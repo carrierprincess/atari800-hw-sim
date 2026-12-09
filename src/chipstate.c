@@ -15,7 +15,7 @@
  * not read (reading some of them changes chip state). *ok is false there. */
 static uint8_t peek(const atari800_t *a, uint16_t ad, bool *ok) {
     *ok = true;
-    if (ad >= 0xD800u) return rom_altirraos_800[ad - 0xD800u];
+    if (ad >= 0xD800u) return a->os_rom[ad - 0xD800u];
     if (ad >= 0xC000u) { *ok = false; return 0xFF; }
     if (ad >= 0xA000u && (a->left_cart.kind == CART_LEFT_8K || a->left_cart.kind == CART_LEFT_16K))
         return a->left_cart.rom[ad - 0x8000u];   /* buffer is laid out from $8000 */

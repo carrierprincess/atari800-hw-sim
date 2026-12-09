@@ -1,5 +1,6 @@
 /* sio_disk.c - Atari 810 Floppy Disk Drive (D1:) over physical SIO serial lines. */
 #include "sio_disk.h"
+#include "atari800_roms.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,10 +39,14 @@ static uint8_t sio_checksum(const uint8_t *buf, int len) {
 void sio_disk_init(sio_disk_t *d) {
     memset(d, 0, sizeof(*d));
     sio_disk_reset_comms(d);
+    d->use_chip = true;
+    sio_disk_use_rom(d, rom_drive810_fw, (int)sizeof(rom_drive810_fw));
+    snprintf(d->rom_name, sizeof(d->rom_name), "built-in");
 }
 
 void sio_disk_free(sio_disk_t *d) {
     free(d->data);
+    free(d->chip);
     memset(d, 0, sizeof(*d));
     d->tx_level = 1;
 }
@@ -61,6 +66,83 @@ void sio_disk_reset_comms(sio_disk_t *d) {
     d->busy_led  = 0;
 }
 
+/* The 810 reads single density only; anything else runs on the protocol model. */
+static bool image_fits_810(const sio_disk_t *d) {
+    return d->sec_size == 128 && d->num_sectors <= D810_TRACKS * D810_SPT;
+}
+
+/* Decide which drive answers the bus and put the diskette in it. */
+static void chip_mount(sio_disk_t *d) {
+    d->chip_active = d->use_chip && d->chip && d->chip->rom_loaded && (!d->mounted || image_fits_810(d));
+    if (!d->chip) return;
+    if (d->chip_active && d->mounted) drive810_insert(d->chip, d->data, d->num_sectors, d->write_prot);
+    else drive810_eject(d->chip);
+}
+
+bool sio_disk_present(const sio_disk_t *d) {
+    return d->attached && (d->chip_active || d->mounted);
+}
+
+void sio_disk_sync(sio_disk_t *d) {
+    if (d->chip_active && d->mounted && d->chip->dirty) {
+        drive810_extract(d->chip, d->data, d->num_sectors);
+        d->chip->dirty = false;
+    }
+}
+
+void sio_disk_use_rom(sio_disk_t *d, const uint8_t *rom, int len) {
+    sio_disk_sync(d);
+    if (!d->chip) { d->chip = calloc(1, sizeof(*d->chip)); drive810_init(d->chip); }
+    drive810_use_rom(d->chip, rom, len);
+    sio_disk_drive_power_on(d);
+}
+
+void sio_disk_drive_power_on(sio_disk_t *d) {
+    if (!d->chip) return;
+    sio_disk_sync(d);
+    /* The drive has its own power switch and is on before the computer: power it up here
+     * and let its firmware settle (4 s covers either firmware's power-up homing). The
+     * firmware reads the drive-code switches now. */
+    drive810_reset(d->chip);
+    for (long i = 0; i < (long)(4.0 * D810_CPU_HZ); i++) drive810_clock(d->chip, 1, 1);
+    chip_mount(d);
+}
+
+bool sio_disk_load_rom(sio_disk_t *d, const char *path, char *msg, int msglen) {
+    FILE *f = fopen(path, "rb");
+    if (!f) { snprintf(msg, (size_t)msglen, "810 ROM: cannot open %s", path); return false; }
+    uint8_t buf[2048];
+    size_t n = fread(buf, 1, sizeof(buf), f);
+    int extra = fgetc(f);
+    fclose(f);
+    if (n != sizeof(buf) || extra != EOF) {
+        snprintf(msg, (size_t)msglen, "810 ROM: %s is not a 2K image", path);
+        return false;
+    }
+    sio_disk_use_rom(d, buf, (int)sizeof(buf));
+    snprintf(d->rom_name, sizeof(d->rom_name), "%s", atr_basename(path));
+    snprintf(msg, (size_t)msglen, "810 ROM loaded from %s", path);
+    return true;
+}
+
+void sio_disk_set_chip(sio_disk_t *d, bool on) {
+    sio_disk_sync(d);
+    d->use_chip = on;
+    sio_disk_reset_comms(d);
+    chip_mount(d);
+}
+
+void sio_disk_set_attached(sio_disk_t *d, bool on) {
+    d->attached = on;
+    if (on) d->stay_off = false;
+    sio_disk_reset_comms(d);
+}
+
+void sio_disk_power_on(sio_disk_t *d) {
+    /* Power-cycling the computer does not reset the drive: it is separately powered. */
+    sio_disk_reset_comms(d);
+}
+
 void sio_disk_eject(sio_disk_t *d) {
     free(d->data);
     d->data = NULL;
@@ -71,6 +153,7 @@ void sio_disk_eject(sio_disk_t *d) {
     d->last_sector = 0;
     d->last_cmd = 0;
     sio_disk_reset_comms(d);
+    chip_mount(d);
 }
 
 const char *sio_disk_inspect_atr(const char *path, char *info, int info_len, bool *bad) {
@@ -108,6 +191,25 @@ const char *sio_disk_inspect_atr(const char *path, char *info, int info_len, boo
     snprintf(info, (size_t)info_len, "Atari 810/1050 Disk (%d sectors, %dB/sec, %ld KB)",
              nsec, sec_sz, payload / 1024);
     return "disk";
+}
+
+bool sio_disk_save_atr(sio_disk_t *d, const char *path, char *msg, int msglen) {
+    if (!d->mounted || !d->data) { snprintf(msg, (size_t)msglen, "no diskette in D1:"); return false; }
+    sio_disk_sync(d);
+    uint8_t hdr[16] = { 0x96, 0x02 };
+    size_t paras = d->data_len / 16;
+    hdr[2] = (uint8_t)paras;
+    hdr[3] = (uint8_t)(paras >> 8);
+    hdr[4] = (uint8_t)d->sec_size;
+    hdr[5] = (uint8_t)(d->sec_size >> 8);
+    hdr[6] = (uint8_t)(paras >> 16);
+    hdr[15] = d->write_prot ? 1 : 0;
+    FILE *f = fopen(path, "wb");
+    if (!f) { snprintf(msg, (size_t)msglen, "cannot write %s", path); return false; }
+    bool ok = fwrite(hdr, 1, 16, f) == 16 && fwrite(d->data, 1, d->data_len, f) == d->data_len;
+    ok = (fclose(f) == 0) && ok;
+    snprintf(msg, (size_t)msglen, ok ? "D1: saved to %s" : "write error saving %s", path);
+    return ok;
 }
 
 bool sio_disk_load_atr(sio_disk_t *d, const char *path, char *msg, int msglen) {
@@ -162,8 +264,12 @@ bool sio_disk_load_atr(sio_disk_t *d, const char *path, char *msg, int msglen) {
     snprintf(d->name, sizeof(d->name), "%s", atr_basename(path));
     snprintf(d->path, sizeof(d->path), "%s", path);
     sio_disk_reset_comms(d);
-    snprintf(msg, (size_t)msglen, "Mounted D1: %s (%d sectors, %dB/sec)",
-             d->name, d->num_sectors, d->sec_size);
+    if (!d->stay_off) d->attached = true;   /* a diskette goes into a drive on the cable */
+    chip_mount(d);
+    snprintf(msg, (size_t)msglen, "Mounted D1: %s (%d sectors, %dB/sec)%s",
+             d->name, d->num_sectors, d->sec_size,
+             d->chip_active ? "" : (d->use_chip ? " - not single density: an 810 cannot read it, "
+                                                  "answered by the protocol model" : " on the protocol model"));
     return true;
 }
 
@@ -278,6 +384,15 @@ static void execute_sio_command(sio_disk_t *d) {
 }
 
 bool sio_disk_phi2_tick(sio_disk_t *d, int cmd_pin, int data_out_pin) {
+    if (d->chip_active) {
+        bool changed = drive810_phi2_tick(d->chip, cmd_pin ? 1 : 0, data_out_pin ? 1 : 0);
+        d->tx_level = d->chip->sio_data_in;
+        d->busy_led = d->chip->motor_on ? 1 : 0;
+        if (d->chip->fdc.active_sector) {
+            d->last_sector = d->chip->fdc.active_track * D810_SPT + d->chip->fdc.active_sector;
+        }
+        return changed;
+    }
     uint8_t prev_tx = d->tx_level;
     int cmd = cmd_pin ? 1 : 0;
     int rx  = data_out_pin ? 1 : 0;

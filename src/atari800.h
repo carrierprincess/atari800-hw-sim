@@ -16,6 +16,7 @@
 #include "pia6520.h"
 #include "cartridge.h"
 #include "sio_disk.h"
+#include "drive810_board.h"
 #include "chips_common.h"
 #include "m6502.h"
 
@@ -141,7 +142,10 @@ typedef struct atari800 {
     int p_left_cart, p_right_cart;
     int p_lc_rom[4];                /* LC_U1..LC_U4 ($B000,$A000,$9000,$8000) on Left Cart PCB */
     int p_lc_rd5, p_lc_rd4, p_lc_edge;
-    int p_sio_d1, p_sio_jd1;        /* External Atari 810 Disk Drive D1: controller & SIO plug */
+    int p_sio_d1, p_sio_jd1;        /* External Atari 810 Disk Drive D1: Q105 DATA IN driver & SIO plug */
+    d810_board_t d810b;             /* the 810's side and rear boards on the nets */
+    bool fast_ok;                   /* the last run was allowed to use the fast path */
+    uint8_t os_rom[0x2800];         /* OS ROM contents (A402, A403, A401 read this copy) */
     sio_disk_t disk1;
     int p_ram[3][8];                /* [slot 0..2][bit 0..7] -> 4116 part index */
     int p_ram_mux[3][2];            /* [slot 0..2][0=Z503, 1=Z504] -> 74LS158 part index */
@@ -160,7 +164,14 @@ typedef struct atari800 {
     #define AUDIO_RING_SIZE 16384
     float    audio_ring[AUDIO_RING_SIZE];
     uint32_t audio_wr, audio_rd;
-    double   audio_phase;
+    /* Output chain as Altirra renders it: box average over 28 cycles (63.9 kHz), a 15 kHz
+     * windowed-sinc low-pass, resampling to 44.1 kHz, then AC coupling. */
+    float    audio_acc;              /* sum of the output level over the current 28 cycles */
+    int      audio_acc_n;
+    float    audio_fir_hist[64];     /* last 64 samples at 63.9 kHz */
+    int      audio_fir_pos;
+    float    audio_y_prev, audio_y_cur;  /* the two newest low-passed 63.9 kHz samples */
+    double   audio_rs_phase;          /* position of the next 44.1 kHz output between them */
     float    audio_hp_prev, audio_lp;
     bool     audio_muted;
 
@@ -210,6 +221,9 @@ typedef struct atari800 {
 atari800_t *atari800_create(bool with_basic);
 void        atari800_destroy(atari800_t *a);
 void        atari800_power_on(atari800_t *a);
+/* The 810's rear drive-code switches (0-3; 0 answers as D1:). */
+int         atari800_drive_code(const atari800_t *a);
+void        atari800_set_drive_code(atari800_t *a, int code);
 void        atari800_rebuild(atari800_t *a);
 void        atari800_run(atari800_t *a, int cycles);
 bool        atari800_fast_active(const atari800_t *a);
@@ -238,6 +252,9 @@ void        atari800_remove_right_cart(atari800_t *a);
 void        atari800_insert_builtin_basic(atari800_t *a);
 const char *atari800_disk1_name(const atari800_t *a);
 void        atari800_eject_disk1(atari800_t *a);
+/* The 810 on the SIO cable: plug it in or take it off (the diskette stays in it). */
+bool        atari800_drive_attached(const atari800_t *a);
+void        atari800_set_drive_attached(atari800_t *a, bool on);
 
 /* Metadata, logic probe, diagnostics & screen text reader */
 bool        atari800_part_simulated(const atari800_t *a, int part);
@@ -257,6 +274,25 @@ void        atari800_monitor(const atari800_t *a, uint32_t *out);
 const char *atari800_cpu_status(const atari800_t *a);
 void        atari800_cpu_regs(const atari800_t *a, char *buf, int len);
 void        atari800_print_text(const atari800_t *a);
+/* Memory held by a chip, for the hex editor. */
+typedef enum { MEM_NONE = 0, MEM_DRAM_BANK, MEM_ROM_PART, MEM_D810_ROM, MEM_D810_RAM, MEM_D810_RIOT } atari800_mem_kind_t;
+typedef struct {
+    atari800_mem_kind_t kind;
+    int      part;          /* board part, or -1 */
+    int      index;         /* DRAM slot */
+    uint32_t base, size;    /* address of byte 0 as the owning CPU sees it, and length */
+    int      bit;           /* the data bit a 1-bit DRAM chip stores, else -1 */
+    bool     writable;
+    char     title[128];
+} atari800_mem_t;
+
+/* The memory a board part holds (DRAM chips show their whole bank). False for other parts. */
+bool    atari800_part_memory(const atari800_t *a, int part, atari800_mem_t *m);
+/* The 810's memories: 0 = firmware ROM, 1 = 6810 RAM, 2 = 6532 RAM. */
+bool    atari800_drive_memory(const atari800_t *a, int which, atari800_mem_t *m);
+uint8_t atari800_mem_read(const atari800_t *a, const atari800_mem_t *m, uint32_t off);
+void    atari800_mem_write(atari800_t *a, const atari800_mem_t *m, uint32_t off, uint8_t v);
+
 uint8_t     atari800_dram_peek(const atari800_t *a, uint16_t addr);
 void        atari800_dram_poke(atari800_t *a, uint16_t addr, uint8_t val);
 

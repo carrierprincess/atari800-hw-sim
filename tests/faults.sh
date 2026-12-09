@@ -159,13 +159,53 @@ A800HW_TYPE=$(printf '? FRE(0)\n ') \
     "$BIN" --headless 180 --regs --text --shot "$OUT/27_ram2_finger_open.png" \
     --fault S2_J501.1:open > "$OUT/27_ram2_finger_open.txt" 2>&1 &
 
-# - External Atari 810 Disk Drive D1: booting tests/fixtures/sio_boot.atr over physical 19.2 kbaud SIO (J204 <-> J_D1).
-"$BIN" --headless 260 --regs --text --shot "$OUT/28_sio_basic_demo_boot.png" \
-    tests/fixtures/sio_boot.atr > "$OUT/28_sio_basic_demo_boot.txt" 2>&1 &
+# Disk tests need a real Atari disk image (kept outside the repo), booted with no cartridge:
+#   A800HW_DISK=/path/to/dos20s.atr A800HW_DISK_EXPECT='SELECT ITEM OR RETURN FOR MENU'
+DISK="${A800HW_DISK:-}"
+if [ -n "$DISK" ] && [ -f "$DISK" ]; then
+    # - External Atari 810 Disk Drive D1: booting "$DISK" over physical 19.2 kbaud SIO (J204 <-> D1_J107),
+    #   the drive running its own firmware on its 6507, 6532 and 1771.
+    "$BIN" --headless 1400 --nobasic --regs --text --shot "$OUT/28_sio_disk_boot.png" \
+        "$DISK" > "$OUT/28_sio_disk_boot.txt" 2>&1 &
 
-# - Lifting J204 pin 3 (SIO DATA IN) breaks disk boot over SIO -> falls back to plain BASIC Ready prompt.
-"$BIN" --headless 260 --regs --text --shot "$OUT/29_sio_datain_open.png" \
-    --fault J204.3:open tests/fixtures/sio_boot.atr > "$OUT/29_sio_datain_open.txt" 2>&1 &
+    # - Lifting J204 pin 3 (SIO DATA IN) breaks disk boot over SIO -> the disk never loads.
+    "$BIN" --headless 1400 --nobasic --regs --text --shot "$OUT/29_sio_datain_open.png" \
+        --fault J204.3:open "$DISK" > "$OUT/29_sio_datain_open.txt" 2>&1 &
+
+    # - The same boot answered by the protocol model instead of the drive's chips.
+    "$BIN" --headless 1400 --nobasic --regs --text --simple-drive \
+        "$DISK" > "$OUT/30_sio_simple_drive_boot.txt" 2>&1 &
+
+    # - The drive taken off the SIO cable: the diskette is never read.
+    "$BIN" --headless 1400 --nobasic --regs --text --no-drive \
+        "$DISK" > "$OUT/31_sio_no_drive.txt" 2>&1 &
+
+    # - The whole machine at pin level, the drive running from its side and rear boards.
+    "$BIN" --headless 1300 --nobasic --regs --text --no-fast \
+        "$DISK" > "$OUT/32_drive_boards_boot.txt" 2>&1 &
+
+    # - The 810's 1 MHz clock lifted off the Z101 divider (pin 11): the drive's 6507 never runs.
+    "$BIN" --headless 1300 --nobasic --regs --text --fault D1_Z101.11:open \
+        "$DISK" > "$OUT/33_drive_clock_open.txt" 2>&1 &
+
+    # - R125 open: the stepper coils lose +12V, the head cannot leave its track.
+    "$BIN" --headless 1300 --nobasic --regs --text --fault D1_R125:open \
+        "$DISK" > "$OUT/34_drive_stepper_open.txt" 2>&1 &
+
+    # - The drive-code switches set to D2: at pin level (S101B closes PA0 to ground): no D1: boots.
+    "$BIN" --headless 1300 --nobasic --regs --text --no-fast --fault DRIVE_CODE:1 \
+        "$DISK" > "$OUT/35_drive_code_d2.txt" 2>&1 &
+
+    # - DOS up from D1:, then the switches moved to D2:: DOS lists the same diskette as D2:.
+    A800HW_TYPE_AT=1450 A800HW_TYPE=$'~~A\n~~D2:\n~' \
+    "$BIN" --headless 2300 --nobasic --regs --text --at 1400:DRIVE_CODE:1 \
+        "$DISK" > "$OUT/36_drive_code_d2_dir.txt" 2>&1 &
+
+    # - Mixed mode as the UI runs it: the first 2000 cycles of each frame at pin level, the rest
+    #   fast, so the drive hands over between its boards and its fast model every frame.
+    A800HW_PIN_SLICE=2000 "$BIN" --headless 1400 --nobasic --regs --text \
+        "$DISK" > "$OUT/37_drive_mixed_slice.txt" 2>&1 &
+fi
 
 wait
 
@@ -205,8 +245,22 @@ check_contains     "$OUT/25_a104_opamp_removed_bw.txt" "Ready"                  
 check_contains     "$OUT/26_j205_mon_gnd_open.txt" "CPU: running"                    "26_j205_mon_gnd_open (CPU runs)"
 check_not_contains "$OUT/26_j205_mon_gnd_open.txt" "Ready"                           "26_j205_mon_gnd_open (CRT snow)"
 check_contains     "$OUT/27_ram2_finger_open.txt"  "13326"                           "27_ram2_finger_open (edge finger D0)"
-check_contains     "$OUT/28_sio_basic_demo_boot.txt" "ATARI 800 SIO DISK DEMO"       "28_sio_basic_demo_boot (810 SIO boot)"
-check_not_contains "$OUT/29_sio_datain_open.txt"   "ATARI 800 SIO DISK DEMO"         "29_sio_datain_open (SIO pin 3 lifted)"
+if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
+    EXP="$A800HW_DISK_EXPECT"
+    check_contains     "$OUT/28_sio_disk_boot.txt" "$EXP"                      "28_sio_disk_boot (810 SIO boot)"
+    check_not_contains "$OUT/29_sio_datain_open.txt"   "$EXP"                        "29_sio_datain_open (SIO pin 3 lifted)"
+    check_contains     "$OUT/30_sio_simple_drive_boot.txt" "$EXP"                    "30_sio_simple_drive_boot (protocol model)"
+    check_not_contains "$OUT/31_sio_no_drive.txt"      "$EXP"                        "31_sio_no_drive (drive unplugged)"
+    check_contains     "$OUT/32_drive_boards_boot.txt" "$EXP"                        "32_drive_boards_boot (810 at pin level)"
+    check_not_contains "$OUT/33_drive_clock_open.txt"  "$EXP"                        "33_drive_clock_open (Z101 pin 11)"
+    check_contains     "$OUT/33_drive_clock_open.txt"  "memo pad"                    "33_drive_clock_open (no drive answers)"
+    check_not_contains "$OUT/34_drive_stepper_open.txt" "$EXP"                       "34_drive_stepper_open (R125)"
+    check_contains     "$OUT/35_drive_code_d2.txt"     "memo pad"                    "35_drive_code_d2 (no D1: answers)"
+    check_contains     "$OUT/36_drive_code_d2_dir.txt" "FREE SECTORS"                "36_drive_code_d2_dir (answers as D2:)"
+    check_contains     "$OUT/37_drive_mixed_slice.txt" "$EXP"                        "37_drive_mixed_slice (UI's mixed mode)"
+else
+    echo "  [SKIPPED] 28-37 disk tests: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
+fi
 
 echo ""
 printf "Summary: %d passed, %d failed (artifacts in %s)\n" "$pass_cnt" "$fail_cnt" "$OUT"

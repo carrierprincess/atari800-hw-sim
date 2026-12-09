@@ -719,7 +719,7 @@ class BoardBuilder:
         self.verify_drc()
 
         # Inter-board ribbon cables in the 10mm gap between Power Board (x=0..88) and Motherboard (x=98..544),
-        # plus the external Atari SIO peripheral cable between J204 (Power Board) and J_D1 (Atari 810 Drive D1:).
+        # plus the external Atari SIO peripheral cable between J204 (Power Board) and the 810's SIO jack D1_J107.
         comp_by_ref = {ref: pads for ref, _, _, _, pads in self.comps}
         lane_idx = 0
         for ha, hb in [("J202", "J114"), ("J201", "J115")]:
@@ -738,9 +738,16 @@ class BoardBuilder:
                 self.add_trace(cx, ay, cx, by, anet, layer=1)
                 self.add_trace(cx, by, bx, by, anet, layer=1)
 
-        if "J204" in comp_by_ref and "J_D1" in comp_by_ref:
+        # 810 side board P101 <-> rear board J106 ribbon: the two headers line up, pin over pin.
+        if "D1_P101" in comp_by_ref and "D1_J106" in comp_by_ref:
+            map_b = {pn: (px, py) for pn, px, py, _, _, _ in comp_by_ref["D1_J106"]}
+            for pn, ax, ay, _, _, anet in comp_by_ref["D1_P101"]:
+                if anet >= 0 and pn in map_b:
+                    self.add_trace(ax, ay, map_b[pn][0], map_b[pn][1], anet, layer=1)
+
+        if "J204" in comp_by_ref and "D1_J107" in comp_by_ref:
             pads_a = comp_by_ref["J204"]
-            map_b = {pn: (px, py) for pn, px, py, _, _, _ in comp_by_ref["J_D1"]}
+            map_b = {pn: (px, py) for pn, px, py, _, _, _ in comp_by_ref["D1_J107"]}
             sio_lane = 0
             for pn, ax, ay, _, _, anet in pads_a:
                 if anet < 0 or pn not in map_b:
@@ -1560,29 +1567,212 @@ def build_left_cartridge_pcb(B, x0, y0):
 
 
 # ============================================================================
-# 7. External Atari 810 Floppy Disk Drive Block (D1:, plugged into J204 SIO)
+# 7. Atari 810 disk drive: side board CA014162 and rear board CA014161
 # ============================================================================
-def build_sio_disk_drive_block(B, x0, y0):
-    """Compact external Atari 810 Disk Drive peripheral block (not a full schematic,
-    just the clean hardware block + 13-pin SIO connector J_D1 wired to J204 so the user
-    can inspect/probe/fault live SIO serial traffic while booting & loading .ATR disks.)."""
-    w, h = 76.0, 128.0
-    B.add_zone("ATARI 810 DISK DRIVE (D1:)", x0, y0, x0 + w, y0 + h, net_prefix="SIO1$")
+# Traced from the Atari 810 Field Service Manual Rev 1 (July 1980), page scans 0041 (side board,
+# sheet 3) and 0043 (rear board).
+# Part references carry a D1_ prefix so they do not collide with the 800's own A101, Z101, X101...
+# The analog read and write channels (head preamp, one-shots, data separator) are traced to block
+# level only; the simulator treats each as one unit.
 
-    # Right-edge 13-pin SIO receptacle J_D1 facing Power Board J204 across the SIO cable gap
-    B.add_header("J_D1", "SIO_IN", x0 + 66.0, y0 + 64.0, [
-        ("1", "SIO_BCLK"), ("2", "SIO_OCLK"), ("3", "SIO_DATA_IN"), ("4", "GND"),
-        ("5", "SIO_DATA_OUT"), ("6", "GND"), ("7", "SIO_CMD"), ("8", "SIO_MOTOR"),
-        ("9", "SIO_PROC"), ("10", "+5V"), ("11", "AUDIO"), ("12", "+12V"), ("13", "SIO_INTER"),
-    ], pitch=2.54, vertical=True)
+D810_IO = {   # P101 (side board) = J106 (rear board), one ribbon cable, pin for pin
+    1: "PWR_SW_A", 2: "PWR_SW_B", 3: "S101B", 4: "S101A", 5: "SIO_DIN", 6: "SIO_DOUT",
+    7: "SIO_CMD", 8: "SIO_RDY", 9: "MOTOR_ON", 10: "NC", 11: "MOTOR_PWR", 12: "GND",
+    13: "+5V", 14: "-5V", 15: "GND", 16: "WR_Q", 17: "WR_NQ", 18: "WG_Q", 19: "WG_NQ",
+    20: "GND", 21: "+12V", 22: "GND", 23: "RD_RAW",
+}
 
-    # Single compact Atari 810 Drive Controller block IC driving SIO_DATA_IN onto the bus.
-    B.add_dip("U_D1", "ATARI_810", 14, x0 + 30.0, y0 + 64.0, {
-        1: "GND",          2: "SIO_CMD",      3: "SIO_DATA_OUT", 4: "SIO_DATA_IN",
-        5: "SIO_MOTOR",    6: "SIO_OCLK",     7: "GND",
-        8: "SIO_BCLK",     9: "SIO_PROC",    10: "SIO_INTER",   11: "AUDIO",
-        12: "+12V",       13: "NC",          14: "+5V",
-    }, orient="V_TL")
+
+def build_810_side_board(B, x0, y0):
+    """810 side board CA014162: 6507 CPU, 2316 firmware ROM, 6810 RAM, 6532 RIOT, 1771 FDC,
+    CMOS glue, the serial buffers, stepper drivers, write-protect sensor and the 1 MHz clock."""
+    w, h = 164.0, 150.0
+    B.add_zone("ATARI 810 SIDE BOARD (CA014162)", x0, y0, x0 + w, y0 + h, net_prefix="D1S$")
+    D = lambda r: "D1_" + r
+
+    # Row 1: firmware ROM, CPU, RAM
+    B.add_dip(D("A102"), "2316", 24, x0 + 26.0, y0 + 20.0, {
+        1: "A7", 2: "A6", 3: "A5", 4: "A4", 5: "A3", 6: "A2", 7: "A1", 8: "A0",
+        9: "D0", 10: "D1", 11: "D2", 12: "GND", 13: "D3", 14: "D4", 15: "D5", 16: "D6", 17: "D7",
+        18: "+5V", 19: "A10", 20: "+5V", 21: "A11", 22: "A9", 23: "A8", 24: "+5V",
+    }, orient="H_TR")
+    B.add_dip(D("A101"), "6507", 28, x0 + 78.0, y0 + 20.0, {
+        1: "RES", 2: "GND", 3: "+5V", 4: "+5V", 5: "A0", 6: "A1", 7: "A2", 8: "A3", 9: "A4",
+        10: "A5", 11: "A6", 12: "A7", 13: "A8", 14: "A9", 15: "A10", 16: "A11", 17: "NC",
+        18: "D7", 19: "D6", 20: "D5", 21: "D4", 22: "D3", 23: "D2", 24: "D1", 25: "D0",
+        26: "RW", 27: "PHI0", 28: "PHI2",
+    }, orient="H_TR")
+    B.add_dip(D("A103"), "6810", 24, x0 + 132.0, y0 + 20.0, {
+        1: "GND", 2: "D0", 3: "D1", 4: "D2", 5: "D3", 6: "D4", 7: "D5", 8: "D6", 9: "D7",
+        10: "A7", 11: "A8", 12: "A11", 13: "PHI2", 14: "GND", 15: "GND", 16: "RW",
+        17: "A6", 18: "A5", 19: "A4", 20: "A3", 21: "A2", 22: "A1", 23: "A0", 24: "+5V",
+    }, orient="H_TR")
+
+    # Row 2: RIOT and floppy controller
+    B.add_dip(D("A104"), "6532", 40, x0 + 42.0, y0 + 50.0, {
+        1: "GND", 2: "A5", 3: "A4", 4: "A3", 5: "A2", 6: "A1", 7: "A0",
+        8: "S101B", 9: "MOTOR_ON", 10: "S101A", 11: "NC", 12: "WG", 13: "PA5_JMP",
+        14: "INTRQ", 15: "DRQ", 16: "PB7_DOUT", 17: "PB6_CMD", 18: "PB5", 19: "PB4", 20: "+5V",
+        21: "PB3", 22: "PB2", 23: "PB1_RDY", 24: "PB0_TXD", 25: "IP",
+        26: "D7", 27: "D6", 28: "D5", 29: "D4", 30: "D3", 31: "D2", 32: "D1", 33: "D0",
+        34: "RES", 35: "RW", 36: "A9", 37: "A11", 38: "A8", 39: "PHI2", 40: "A6",
+    }, orient="H_TR")
+    B.add_dip(D("A105"), "1771", 40, x0 + 112.0, y0 + 50.0, {
+        1: "-5V", 2: "/WE", 3: "FDC_CS", 4: "/RE", 5: "A0", 6: "A1",
+        7: "D0", 8: "D1", 9: "D2", 10: "D3", 11: "D4", 12: "D5", 13: "D6", 14: "D7",
+        15: "NC", 16: "NC", 17: "NC", 18: "NC", 19: "RES", 20: "GND", 21: "+5V",
+        22: "+5V", 23: "+5V", 24: "OSC", 25: "+5V", 26: "+5V", 27: "FDTA", 28: "NC", 29: "NC",
+        30: "WG", 31: "WD", 32: "+5V", 33: "+5V", 34: "+5V", 35: "IP", 36: "/WPRT", 37: "+5V",
+        38: "DRQ", 39: "INTRQ", 40: "+12V",
+    }, orient="H_TR")
+
+    # Row 3: CMOS glue and the transistor array
+    B.add_dip(D("Z101"), "CD4013", 14, x0 + 16.0, y0 + 78.0, {
+        1: "RD_Q", 2: "NC", 3: "RD_CLK", 4: "GND", 5: "+5V", 6: "GND", 7: "GND",
+        8: "GND", 9: "NPHI0", 10: "GND", 11: "OSC", 12: "NPHI0", 13: "PHI0", 14: "+5V",
+    }, orient="H_TR")
+    B.add_dip(D("Z102"), "CD4011", 14, x0 + 40.0, y0 + 78.0, {
+        1: "RW", 2: "PHI2", 3: "/RE", 4: "FDC_SEL_B", 5: "/A11", 6: "/A7", 7: "GND",
+        8: "WE_D", 9: "NRW", 10: "/WE", 11: "NPHI0_D", 12: "PHI0_D", 13: "+5V", 14: "+5V",
+    }, orient="H_TR")
+    B.add_dip(D("Z103"), "CD4069", 14, x0 + 64.0, y0 + 78.0, {
+        1: "A11", 2: "/A11", 3: "A7", 4: "/A7", 5: "RW", 6: "NRW", 7: "GND",
+        8: "RD_CLK", 9: "RD_E9", 10: "/WPRT", 11: "WP_SENSE", 12: "NODE_XN", 13: "NODE_X", 14: "+5V",
+    }, orient="H_TR")
+    B.add_dip(D("Z104"), "CD4077", 14, x0 + 88.0, y0 + 78.0, {
+        1: "RD_L", 2: "GND", 3: "RD_C3", 4: "RD_B4", 5: "RD_C3", 6: "RD_B6", 7: "GND",
+        8: "FDC_SEL_OR", 9: "+5V", 10: "FDC_CS", 11: "FDTA", 12: "RD_WIN", 13: "RD_Q", 14: "+5V",
+    }, orient="H_TR")
+    B.add_dip(D("Z105"), "CD4013", 14, x0 + 112.0, y0 + 78.0, {
+        1: "WG_Q", 2: "WG_NQ", 3: "WR_Q", 4: "GND", 5: "WG", 6: "GND", 7: "GND",
+        8: "GND", 9: "WR_NQ", 10: "GND", 11: "WD", 12: "WR_NQ", 13: "WR_Q", 14: "+5V",
+    }, orient="H_TR")
+    B.add_dip(D("A106"), "CA3086", 14, x0 + 138.0, y0 + 78.0, {
+        1: "PB7_DOUT", 2: "DOUT_B", 3: "GND", 4: "CMD_B", 5: "PB6_CMD", 6: "RDY_B", 7: "GND",
+        8: "PB1_RDY", 9: "TX_B", 10: "GND", 11: "TX_C", 12: "WP_B", 13: "GND", 14: "WP_SENSE",
+    }, orient="H_TR")
+
+    # Clock: 1 MHz crystal oscillator, divided by two in Z101 for the 6507
+    B.add_two_pin(D("X101"), "1MHZ", "HC-18", x0 + 8.0, y0 + 98.0, "X_A", "OSC", vertical=True)
+    B.add_inline_ic(D("Q101"), "2N3904", "TO-92", x0 + 16.0, y0 + 98.0, {1: "OSC", 2: "X_A", 3: "+5V"})
+    B.add_two_pin(D("R104"), "39K", "AXIAL", x0 + 26.0, y0 + 96.0, "X_A", "+5V", vertical=True)
+    B.add_two_pin(D("R106"), "470R", "AXIAL", x0 + 32.0, y0 + 96.0, "OSC", "GND", vertical=True)
+
+    # 1771 select (A7 + A8 + A11 low), read/write strobes, power-on reset
+    B.add_two_pin(D("CR121"), "1N914", "DO-35", x0 + 44.0, y0 + 96.0, "A8", "FDC_SEL_OR")
+    B.add_two_pin(D("CR122"), "1N914", "DO-35", x0 + 44.0, y0 + 101.0, "FDC_SEL_B", "FDC_SEL_OR")
+    B.add_two_pin(D("R108"), "15K", "AXIAL", x0 + 54.0, y0 + 99.0, "FDC_SEL_OR", "GND", vertical=True)
+    B.add_two_pin(D("R101"), "5K6", "AXIAL", x0 + 60.0, y0 + 96.0, "PHI0", "PHI0_D")
+    B.add_two_pin(D("R102"), "5K6", "AXIAL", x0 + 60.0, y0 + 101.0, "NPHI0_D", "WE_D")
+    B.add_two_pin(D("R176H"), "4K7", "AXIAL", x0 + 70.0, y0 + 99.0, "+5V", "RES", vertical=True)
+    B.add_two_pin(D("C102"), "0.1U", "RADIAL", x0 + 75.0, y0 + 99.0, "RES", "GND", vertical=True)
+    B.add_two_pin(D("R176J"), "4K7", "AXIAL", x0 + 81.0, y0 + 99.0, "+5V", "IP", vertical=True)
+    B.add_two_pin(D("R176F"), "4K7", "AXIAL", x0 + 87.0, y0 + 99.0, "+5V", "WG", vertical=True)
+    B.add_two_pin(D("R176B"), "4K7", "AXIAL", x0 + 93.0, y0 + 99.0, "+5V", "A11", vertical=True)
+
+    # Serial: receive buffers (A106A/C/D) and the transmit stage (A106B -> Q105, open collector)
+    B.add_two_pin(D("R135"), "100K", "AXIAL", x0 + 104.0, y0 + 96.0, "SIO_DOUT", "DOUT_B")
+    B.add_two_pin(D("R136"), "100K", "AXIAL", x0 + 104.0, y0 + 101.0, "SIO_CMD", "CMD_B")
+    B.add_two_pin(D("R134"), "10K", "AXIAL", x0 + 114.0, y0 + 96.0, "SIO_RDY", "RDY_B")
+    B.add_two_pin(D("R133"), "4K7", "AXIAL", x0 + 114.0, y0 + 101.0, "RDY_B", "GND")
+    B.add_two_pin(D("R128"), "4K7", "AXIAL", x0 + 124.0, y0 + 96.0, "PB0_TXD", "TX_B")
+    B.add_two_pin(D("R131"), "27K", "AXIAL", x0 + 124.0, y0 + 101.0, "NODE_X", "TX_C")
+    B.add_two_pin(D("R129"), "1K", "AXIAL", x0 + 134.0, y0 + 96.0, "+5V", "NODE_X")
+    B.add_inline_ic(D("Q105"), "2N3904", "TO-92", x0 + 144.0, y0 + 99.0, {1: "GND", 2: "TX_C", 3: "SIO_DIN_Q"})
+    B.add_two_pin(D("L103"), "BEAD", "AXIAL", x0 + 154.0, y0 + 99.0, "SIO_DIN_Q", "SIO_DIN", vertical=True)
+
+    # Stepper drivers: PB2-PB5 -> Q109-Q106 -> J102 coils, clamp diodes to +12
+    for k, (r, q, cr, pb, coil) in enumerate([
+            ("R124", "Q109", "CR104", "PB2", "COIL1"), ("R123", "Q108", "CR103", "PB3", "COIL2"),
+            ("R122", "Q107", "CR102", "PB4", "COIL3"), ("R121", "Q106", "CR101", "PB5", "COIL4")]):
+        cx = x0 + 16.0 + k * 14.0
+        B.add_two_pin(D(r), "1K", "AXIAL", cx, y0 + 114.0, pb, pb + "_B")
+        B.add_inline_ic(D(q), "MPS-U45", "TO-92", cx, y0 + 120.0, {1: "GND", 2: pb + "_B", 3: coil})
+        B.add_two_pin(D(cr), "1N4001", "DO-41", cx, y0 + 126.0, coil, "CLAMP")
+    B.add_two_pin(D("R120"), "270R", "AXIAL", x0 + 74.0, y0 + 126.0, "+12V", "CLAMP")
+    B.add_two_pin(D("R125"), "1R1", "AXIAL", x0 + 74.0, y0 + 120.0, "+12V", "COIL_COM")
+    B.add_header(D("J102"), "STEPPER", x0 + 6.0, y0 + 120.0, [
+        ("1", "COIL4"), ("2", "COIL3"), ("3", "COIL2"), ("4", "COIL1"), ("5", "COIL_COM"),
+    ], vertical=True)
+
+    # Write-protect sensor J101 (LED and phototransistor across the jacket notch)
+    B.add_header(D("J101"), "WP_SENSOR", x0 + 158.0, y0 + 60.0, [
+        ("1", "WP_PHOTO"), ("2", "+5V"), ("3", "+5V"), ("4", "WP_LED"), ("5", "GND"),
+    ], vertical=True)
+    B.add_two_pin(D("R117"), "150R", "AXIAL", x0 + 150.0, y0 + 46.0, "+5V", "WP_LED", vertical=True)
+    B.add_two_pin(D("R118"), "1K", "AXIAL", x0 + 150.0, y0 + 60.0, "WP_PHOTO", "WP_B", vertical=True)
+    B.add_two_pin(D("R119"), "47K", "AXIAL", x0 + 150.0, y0 + 70.0, "WP_PHOTO", "GND", vertical=True)
+
+    # Read channel (traced to block level): head signal in on P101-23
+    B.add_two_pin(D("L102"), "BEAD", "AXIAL", x0 + 96.0, y0 + 120.0, "RD_RAW", "RD_L")
+    B.add_inline_ic(D("Q103"), "2N3904", "TO-92", x0 + 106.0, y0 + 120.0, {1: "GND", 2: "RD_B4", 3: "RD_OS"})
+    B.add_inline_ic(D("Q104"), "2N3906", "TO-92", x0 + 116.0, y0 + 120.0, {1: "+5V", 2: "RD_OS", 3: "RD_E9"})
+    B.add_inline_ic(D("Q102"), "2N3904", "TO-92", x0 + 126.0, y0 + 120.0, {1: "GND", 2: "RD_Q", 3: "RD_WIN"})
+    B.add_two_pin(D("R113"), "10K", "AXIAL", x0 + 136.0, y0 + 120.0, "+5V", "RD_WIN", vertical=True)
+
+    # Status LEDs and the power switch on the front panel
+    B.add_two_pin(D("R126"), "270R", "AXIAL", x0 + 96.0, y0 + 128.0, "MOTOR_PWR", "BUSY_K")
+    B.add_two_pin(D("CR105"), "LED", "LED", x0 + 106.0, y0 + 128.0, "BUSY_K", "GND")
+    B.add_two_pin(D("S102"), "POWER", "SPST", x0 + 120.0, y0 + 128.0, "PWR_SW_A", "PWR_SW_B")
+
+    # P101 ribbon to the rear board J106
+    B.add_header(D("P101"), "TO_REAR", x0 + 84.0, y0 + 142.0,
+                 [(str(i), D810_IO[i]) for i in range(1, 24)], vertical=False)
+
+
+def build_810_rear_board(B, x0, y0):
+    """810 rear board CA014161: power supply, spindle motor driver, drive code switches,
+    the two SIO jacks and the head read/write electronics."""
+    w, h = 164.0, 92.0
+    B.add_zone("ATARI 810 REAR BOARD (CA014161)", x0, y0, x0 + w, y0 + h, net_prefix="D1R$")
+    D = lambda r: "D1_" + r
+
+    B.add_header(D("J106"), "TO_SIDE", x0 + 84.0, y0 + 6.0,
+                 [(str(i), D810_IO[i]) for i in range(1, 24)], vertical=False)
+
+    # SIO jacks: J107 takes the cable from the computer, J108 chains to the next device
+    sio = lambda: [("1", "NC"), ("2", "NC"), ("3", "SIO_DIN"), ("4", "GND"), ("5", "SIO_DOUT"),
+                   ("6", "GND"), ("7", "SIO_CMD"), ("8", "NC"), ("9", "NC"), ("10", "SIO_RDY"),
+                   ("11", "NC"), ("12", "NC"), ("13", "NC")]
+    B.add_header(D("J107"), "SIO_IN", x0 + 156.0, y0 + 56.0, sio(), vertical=True)
+    B.add_header(D("J108"), "SIO_CHAIN", x0 + 146.0, y0 + 56.0, sio(), vertical=True)
+
+    # Drive code switches on the back panel
+    B.add_two_pin(D("S101A"), "CODE_A", "SPST", x0 + 128.0, y0 + 24.0, "S101A", "GND")
+    B.add_two_pin(D("S101B"), "CODE_B", "SPST", x0 + 128.0, y0 + 30.0, "S101B", "GND")
+
+    # Power: AC in, through the front power switch (S102 on the side board), bridge, regulators
+    B.add_header(D("J110"), "POWER_IN", x0 + 6.0, y0 + 60.0, [("1", "AC_IN"), ("2", "GND")], vertical=True)
+    B.add_two_pin(D("L104"), "FEED", "WIRE", x0 + 14.0, y0 + 40.0, "AC_IN", "PWR_SW_A", vertical=True)
+    B.add_two_pin(D("CR111"), "BRIDGE", "BRIDGE", x0 + 24.0, y0 + 56.0, "PWR_SW_B", "RAW", vertical=True)
+    B.add_two_pin(D("C148"), "4700U", "RADIAL", x0 + 32.0, y0 + 56.0, "RAW", "GND", vertical=True)
+    B.add_inline_ic(D("A108"), "7805", "TO-220", x0 + 44.0, y0 + 56.0, {1: "RAW", 2: "GND", 3: "+5V"})
+    B.add_inline_ic(D("Q114"), "+12V_REG", "TO-3", x0 + 44.0, y0 + 70.0, {1: "RAW", 2: "GND", 3: "+12V"})
+    B.add_inline_ic(D("CR117"), "-5V_REG", "TO-92", x0 + 44.0, y0 + 82.0, {1: "RAW", 2: "GND", 3: "-5V"})
+
+    # Spindle motor driver: MOTOR_ON -> A107 -> Q112 -> J103, and back to the BUSY lamp
+    B.add_two_pin(D("R145"), "2K2", "AXIAL", x0 + 60.0, y0 + 24.0, "MOTOR_ON", "MTR_IN")
+    B.add_dip(D("A107"), "CA3086", 14, x0 + 76.0, y0 + 34.0, {
+        1: "MTR_DRV", 2: "MTR_IN", 3: "GND", 4: "NC", 5: "NC", 6: "NC", 7: "GND",
+        8: "NC", 9: "NC", 10: "GND", 11: "NC", 12: "NC", 13: "GND", 14: "NC",
+    }, orient="H_TR")
+    B.add_inline_ic(D("Q112"), "TIP32", "TO-220", x0 + 96.0, y0 + 34.0, {1: "+12V", 2: "MTR_DRV", 3: "MOTOR_PWR"})
+    B.add_header(D("J103"), "MOTOR", x0 + 108.0, y0 + 24.0, [
+        ("1", "MOTOR_PWR"), ("2", "GND"), ("3", "NC"), ("4", "NC"), ("5", "NC"),
+    ], vertical=True)
+
+    # Head read amplifier and write driver (traced to block level), head cable J109
+    B.add_dip(D("A109"), "LM311", 8, x0 + 66.0, y0 + 70.0, {
+        1: "GND", 2: "HEAD_A", 3: "HEAD_B", 4: "-5V", 5: "NC", 6: "NC", 7: "RD_RAW", 8: "+5V",
+    }, orient="H_TR")
+    B.add_dip(D("A111"), "CA3086", 14, x0 + 92.0, y0 + 70.0, {
+        1: "HW_A", 2: "WR_Q", 3: "GND", 4: "WR_NQ", 5: "HW_B", 6: "WG_Q", 7: "GND",
+        8: "HW_EN", 9: "NC", 10: "GND", 11: "NC", 12: "NC", 13: "GND", 14: "NC",
+    }, orient="H_TR")
+    B.add_inline_ic(D("Q117"), "2N3906", "TO-92", x0 + 112.0, y0 + 70.0, {1: "+12V", 2: "HW_EN", 3: "HEAD_CT"})
+    B.add_header(D("J109"), "HEAD_IO", x0 + 126.0, y0 + 70.0, [
+        ("1", "HEAD_A"), ("2", "HEAD_CT"), ("3", "HEAD_B"), ("4", "GND"), ("5", "NC"),
+    ], vertical=True)
 
 
 def main():
@@ -1602,7 +1792,8 @@ def main():
     build_motherboard(B,         98.0, 194.0)   # Zone 5: Motherboard
     build_power_board(B,          0.0,   0.0)   # Zone 6: Power Supply / Side Board
     build_left_cartridge_pcb(B, 530.0,   0.0)   # Zone 7: Left Cartridge PCB (Altirra BASIC / .rom / .car)
-    build_sio_disk_drive_block(B, -88.0, 146.0) # Zone 8: External Atari 810 Floppy Disk Drive Block (D1:)
+    build_810_side_board(B, -182.0, 40.0)       # Zone 8: Atari 810 side board (D1:)
+    build_810_rear_board(B, -182.0, 200.0)      # Zone 9: Atari 810 rear board (D1:)
 
     # Route physical 2-layer PCB copper traces across all 7 boards + harnesses.
     B.route_all_boards()

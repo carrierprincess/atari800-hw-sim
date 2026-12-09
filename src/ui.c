@@ -19,6 +19,8 @@
 #include "ui.h"
 #include "ui_common.h"
 #include "inspector.h"
+#include "hexedit.h"
+#include "diskview.h"
 #include "chipstate.h"
 #include "tv.h"
 #include "file_browser.h"
@@ -538,7 +540,7 @@ static void draw_part(struct nk_command_buffer *cv, struct nk_context *ctx,
         else if (!strcmp(p->ref, "J204")) short_name = "SIO PORT";
         else if (!strcmp(p->ref, "J205")) short_name = "MONITOR DIN";
         else if (!strcmp(p->ref, "J206")) short_name = "9VAC IN";
-        else if (!strcmp(p->ref, "J_D1")) short_name = "810 SIO";
+        else if (!strcmp(p->ref, "D1_J107")) short_name = "810 SIO";
 
         if (U.zoom >= 1.55f) {
             char line1[64];
@@ -559,7 +561,7 @@ static void draw_part(struct nk_command_buffer *cv, struct nk_context *ctx,
                 } else {
                     text_at(cv, ctx, r.x + r.w + 3.0f, r.y + r.h * 0.5f, 0, short_name[0] ? short_name : p->ref, lc);
                 }
-            } else if (!strcmp(p->ref, "J201") || !strcmp(p->ref, "J202") || !strcmp(p->ref, "J203") || !strcmp(p->ref, "J_D1")) {
+            } else if (!strcmp(p->ref, "J201") || !strcmp(p->ref, "J202") || !strcmp(p->ref, "J203") || !strcmp(p->ref, "D1_J107")) {
                 /* Right-edge Power Board headers: label to the left or above */
                 text_centered(cv, ctx, nk_rect(r.x - 44, r.y - fh - 2, r.w + 88, fh), line1, lc);
             } else if (!strcmp(p->ref, "J107") || !strcmp(p->ref, "J104") ||
@@ -940,7 +942,7 @@ static void fault_menu(struct nk_context *ctx) {
                                 !strcmp(pref, "J205") || !strcmp(pref, "J203") ||
                                 !strcmp(pref, "J201") || !strcmp(pref, "J115") ||
                                 !strcmp(pref, "J202") || !strcmp(pref, "J114") ||
-                                !strcmp(pref, "J204") || !strcmp(pref, "J_D1");
+                                !strcmp(pref, "J204") || !strcmp(pref, "D1_J107");
             const char *nm = pp->net >= 0 ? s->nets[pp->net].name : "";
             const char *bn = strchr(nm, '$') ? strchr(nm, '$') + 1 : nm;
             bool is_pwr_net = !strcmp(bn, "+5V") || !strcmp(bn, "+12V") ||
@@ -961,7 +963,9 @@ static void fault_menu(struct nk_context *ctx) {
     } else {
         const sim_part_t *p = &s->parts[U.menu_part];
         snprintf(title, sizeof(title), "%s %s", p->ref, atari800_part_label(U.a, U.menu_part));
-        rows = 3 + ((p->kind == PART_IC && chipstate_kind_of_part(U.a, U.menu_part) != CS_NONE) ? 1 : 0);
+        atari800_mem_t mem;
+        rows = 3 + ((p->kind == PART_IC && chipstate_kind_of_part(U.a, U.menu_part) != CS_NONE) ? 1 : 0)
+                 + ((p->kind == PART_IC && atari800_part_memory(U.a, U.menu_part, &mem)) ? 1 : 0);
     }
 
     float w = fmaxf(270, fmaxf(text_width(ctx, title), text_width(ctx, info)) + 32);
@@ -1017,6 +1021,11 @@ static void fault_menu(struct nk_context *ctx) {
                     nk_button_label(ctx, pinned_index(part) >= 0 ? "Unpin live state card"
                                                                   : "Pin live state card")) {
                     toggle_pinned(part); U.menu_open = false;
+                }
+                atari800_mem_t mem;
+                if (atari800_part_memory(U.a, part, &mem) &&
+                    nk_button_label(ctx, "Hex editor (live memory)")) {
+                    hexedit_open(&mem); U.menu_open = false;
                 }
             } else {
                 int f = p->rfault;
@@ -1079,45 +1088,26 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         nk_push_scissor(cv, area);
         nk_fill_rect(cv, area, 0, COL_BENCH);
 
-        /* Draw all 8 modular Atari 800 PCBs + External Atari 810 Floppy Disk Drive block (Zone 8). */
+        /* Draw the Atari 800's boards and the 810's side and rear boards (zones 8 and 9). */
         const char *lcart_name = atari800_left_cart_name(U.a);
-        const char *disk1_name = atari800_disk1_name(U.a);
         for (int z = 0; z < BD()->nzones; z++) {
             const bd_zone_t *zn = &BD()->zones[z];
             struct nk_rect zr = to_screen(area, zn->box[0], zn->box[1], zn->box[2], zn->box[3]);
             bool is_lcart = (z == 7);
-            bool is_drive = (z == 8);
+            bool is_drive = (z == 8 || z == 9);
             bool card_out = (z < CARD_COUNT && U.a->card_removed[z]) || (is_lcart && !lcart_name);
             /* Subtle drop shadow under each board */
             nk_fill_rect(cv, nk_rect(zr.x + 3, zr.y + 4, zr.w, zr.h), 6, nk_rgba(0, 0, 0, 110));
-            if (is_drive) {
-                /* Classic Atari 810 two-tone beige/charcoal floppy drive housing + 5.25" slot + busy LED. */
-                nk_fill_rect(cv, zr, 7, nk_rgb(56, 52, 46));
-                nk_stroke_rect(cv, zr, 7, 2.2f, nk_rgb(196, 178, 145));
-                struct nk_rect bezel = nk_rect(zr.x + 4.0f, zr.y + 5.0f, zr.w - 8.0f, fmaxf(14.0f, 18.0f * U.zoom));
-                nk_fill_rect(cv, bezel, 4, nk_rgb(30, 28, 26));
-                /* 5.25" diskette slot & flap */
-                float slot_h = fmaxf(3.0f, 3.2f * U.zoom);
-                struct nk_rect slot_r = nk_rect(bezel.x + 6.0f, bezel.y + bezel.h * 0.46f, bezel.w * 0.72f, slot_h);
-                nk_fill_rect(cv, slot_r, 1, disk1_name ? nk_rgb(205, 165, 65) : nk_rgb(12, 12, 14));
-                /* Power & Busy LEDs */
-                float led_r = fmaxf(2.2f, 1.5f * U.zoom);
-                bool busy = U.a->disk1.busy_led > 0;
-                nk_fill_circle(cv, nk_rect(bezel.x + bezel.w - led_r * 3.2f, bezel.y + bezel.h * 0.5f - led_r,
-                                           led_r * 2, led_r * 2),
-                               busy ? nk_rgb(255, 64, 48) : (disk1_name ? nk_rgb(70, 200, 90) : nk_rgb(80, 40, 38)));
-                if (U.zoom >= 1.6f) {
-                    char dstat[96];
-                    if (disk1_name) {
-                        if (U.a->disk1.last_sector > 0)
-                            snprintf(dstat, sizeof(dstat), "%s  [SEC %d]", disk1_name, U.a->disk1.last_sector);
-                        else
-                            snprintf(dstat, sizeof(dstat), "%s  [READY]", disk1_name);
-                    } else {
-                        snprintf(dstat, sizeof(dstat), "NO DISKETTE");
-                    }
-                    text_at(cv, ctx, zr.x + 6.0f, zr.y + zr.h - 10.0f, 0, dstat,
-                            busy ? COL_FAULT : (disk1_name ? COL_GOLD : COL_DIMTEXT));
+            if (is_drive && !atari800_drive_attached(U.a)) {
+                nk_fill_rect(cv, zr, 6, nk_rgb(28, 32, 30));
+                nk_stroke_rect(cv, zr, 6, 2, COL_SOCKET);
+                static const char *lines[3] = { "no drive", "on the cable", "Add drive in Controls" };
+                float ly = zr.y + zr.h * 0.36f;
+                for (int li = 0; li < 3; li++) {
+                    float tw = text_width(ctx, lines[li]);
+                    if (tw > zr.w - 8) break;
+                    text_at(cv, ctx, zr.x + (zr.w - tw) / 2, ly, 0, lines[li], COL_DIMTEXT);
+                    ly += 18;
                 }
             } else if (card_out) {
                 nk_fill_rect(cv, zr, 6, nk_rgb(28, 32, 30));
@@ -1157,7 +1147,9 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                 if (lcart_name) snprintf(ztitle, sizeof(ztitle), "J109 CART: %s", lcart_name);
                 else            snprintf(ztitle, sizeof(ztitle), "LEFT CARTRIDGE (J109 EMPTY)");
             } else if (is_drive) {
-                snprintf(ztitle, sizeof(ztitle), "ATARI 810 DRIVE D1: (SIO)");
+                const char *dn = atari800_disk1_name(U.a);
+                snprintf(ztitle, sizeof(ztitle), "%s%s%s", zn->title, (z == 8 && dn) ? "  D1: " : "",
+                         (z == 8 && dn) ? dn : "");
             } else {
                 snprintf(ztitle, sizeof(ztitle), "%s", zn->title);
             }
@@ -1830,7 +1822,37 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 nk_layout_row_end(ctx);
             } else {
                 nk_layout_row_dynamic(ctx, 22, 1);
-                nk_label_colored(ctx, "Drive D1: (SIO): empty", NK_TEXT_LEFT, COL_DIMTEXT);
+                nk_label_colored(ctx, atari800_drive_attached(a) ? "Drive D1: (SIO): no diskette"
+                                                                 : "Drive D1: (SIO): no drive on the cable",
+                                 NK_TEXT_LEFT, COL_DIMTEXT);
+            }
+            {
+                bool on = atari800_drive_attached(a);
+                char fw[200];
+                if (!a->disk1.chip_active)
+                    snprintf(fw, sizeof(fw), "810: protocol model%s", a->disk1.use_chip ? " (image is not single density)" : "");
+                else
+                    snprintf(fw, sizeof(fw), "810: 6507 + 6532 + 1771, %s firmware, head on track %d%s",
+                             a->disk1.rom_name, drive810_head_track(a->disk1.chip),
+                             a->disk1.chip->motor_on ? ", spinning" : "");
+                nk_layout_row_dynamic(ctx, 18, 1);
+                nk_label_colored(ctx, fw, NK_TEXT_LEFT, on ? COL_DIMTEXT : COL_NONE);
+                nk_layout_row_begin(ctx, NK_STATIC, 22, 5);
+                nk_layout_row_push(ctx, 108);
+                if (nk_button_label(ctx, on ? "Remove drive" : "Add drive")) {
+                    atari800_set_drive_attached(a, !on);
+                    snprintf(U.status, sizeof(U.status), on ? "810 unplugged from the SIO cable"
+                                                            : "810 plugged into the SIO cable and switched on");
+                }
+                static const char *mem_btn[3] = { "Drive ROM", "6810 RAM", "6532 RAM" };
+                for (int i = 0; i < 3; i++) {
+                    atari800_mem_t mem;
+                    nk_layout_row_push(ctx, 84);
+                    if (atari800_drive_memory(a, i, &mem) && nk_button_label(ctx, mem_btn[i])) hexedit_open(&mem);
+                }
+                nk_layout_row_push(ctx, 84);
+                if (nk_button_label(ctx, "Disk view")) diskview_open();
+                nk_layout_row_end(ctx);
             }
 
             const char *lcart = atari800_left_cart_name(a);
@@ -2197,6 +2219,8 @@ void ui_frame(void) {
     tv_panel_window(ctx, bw);
 
     int clicked = inspector_window(ctx, U.a, U.net_state, nk_rect(0, 0, bw, H));
+    diskview_window(ctx, U.a, nk_rect(0, 0, bw, H));
+    hexedit_windows(ctx, U.a, nk_rect(0, 0, bw, H));
     if (clicked >= 0) {
         select_scope_pin(clicked);
         U.menu_open  = true;
@@ -2277,6 +2301,11 @@ void ui_event(const sapp_event *ev) {
         unlock_board();
         return;
     }
+    if (hexedit_wants_keys() && (ev->type == SAPP_EVENTTYPE_KEY_DOWN || ev->type == SAPP_EVENTTYPE_CHAR)) {
+        hexedit_key(U.a, ev);
+        unlock_board();
+        return;
+    }
     if (ev->type == SAPP_EVENTTYPE_KEY_DOWN) {
         if (ev->key_code == SAPP_KEYCODE_F2) { atari800_set_console_switch(U.a, CON_SW_START, true); unlock_board(); return; }
         if (ev->key_code == SAPP_KEYCODE_F3) { atari800_set_console_switch(U.a, CON_SW_SELECT, true); unlock_board(); return; }
@@ -2295,6 +2324,21 @@ void ui_inspect(const char *ref) {
     else fprintf(stderr, "unknown part %s\n", ref);
     unlock_board();
 }
+
+void ui_hex(const char *ref) {
+    lock_board();
+    atari800_mem_t mem;
+    static const char *drv[3] = { "810ROM", "810RAM", "810RIOT" };
+    bool ok = false;
+    for (int i = 0; i < 3; i++)
+        if (!strcmp(ref, drv[i])) ok = atari800_drive_memory(U.a, i, &mem);
+    if (!ok) ok = atari800_part_memory(U.a, net_sim_find_part(S(), ref), &mem);
+    if (ok) hexedit_open(&mem);
+    else fprintf(stderr, "no memory to edit in %s\n", ref);
+    unlock_board();
+}
+
+void ui_disk_view(void) { diskview_open(); }
 
 void ui_pin_card(const char *ref) {
     lock_board();

@@ -298,8 +298,19 @@ void pokey_phi2_tick(pokey_t *pk, int kr1, int kr2, int sid_pin) {
         }
     }
 
-    /* Channels 3 & 4 */
-    if (pk->audctl & 0x08) {
+    /* Channels 3 & 4. In asynchronous receive mode (SKCTL bit 4) they are held at their reload
+     * values, with no output pulses, while the receiver waits for a start bit, and run only
+     * while a byte comes in. This gating is what makes the SIO loading beeps. (Matches the
+     * FPGA POKEY, pokey.vhdl async_serial_reset, and Altirra, pokey.cpp "clock only runs
+     * if receiving".) */
+    if ((pk->skctl & 0x10) && pk->serin_bits == 0 && sid) {
+        if (pk->audctl & 0x08) {
+            pk->cnt[3] = (uint16_t)pk->audf[2] | ((uint16_t)pk->audf[3] << 8);
+        } else {
+            pk->cnt[2] = pk->audf[2];
+            pk->cnt[3] = pk->audf[3];
+        }
+    } else if (pk->audctl & 0x08) {
         /* 16-bit linked 3+4 */
         bool clk = (pk->audctl & 0x20) ? true : base_tick;
         if (clk) {

@@ -30,6 +30,10 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 **Full speed while the board is healthy.** With nothing broken, the same chip models run straight against the memory map and the machine keeps up with a real Atari. Part of every frame still runs through the full wiring so the oscilloscope and probes stay live. The moment a fault goes in, everything drops back to the wiring. The two paths give the same CPU state, picture and video signal, cycle for cycle. Untick "Fast" to run every cycle through the wiring.
 
+**A disk drive with its own computer inside.** The 810 runs drive firmware on its own 6507 processor, with its 6532 RIOT, 6810 RAM and the 1771 floppy controller, over a modelled spinning disk and stepper-driven head. The firmware was written for this project from the drive's wiring, and was checked command by command against an original 810 run on the same models. You can load an original 2K drive ROM instead, plug the drive in or take it off the cable, and run an empty drive to watch the computer report BOOT ERROR as the real one does. The disk view shows the diskette as the drive sees it: every sector at its real place on its track, the head moving over them, the FM pulses passing under the head, and the bytes of each sector as it is read or written.
+
+**Edit memory live.** Click a RAM chip, a ROM, or one of the drive's memories and open a hex editor on it. The bytes update while the machine runs, recent changes light up, and anything you type goes straight into the chip: change the screen, patch the operating system, or rewrite the drive's firmware while it spins.
+
 **Use it to learn repair.** Classic Atari faults show up as they did on the bench decades ago, so you can practice tracking a symptom back to the part that caused it.
 
 ---
@@ -44,7 +48,7 @@ All seven circuit boards of the original Atari 800, plus a plug-in BASIC cartrid
 - the operating system ROM card;
 - three 16K memory cards, for 48K in total;
 - a BASIC cartridge;
-- an Atari 810 disk drive.
+- an Atari 810 disk drive, running its own firmware on its own chips.
 
 That adds up to 169 components, 516 electrical connections and 5,810 copper traces, every one placed from the original Atari schematics.
 
@@ -90,9 +94,14 @@ then open `http://127.0.0.1:8800/`.
 ./atari800-hw-sim program.xex             # your own Atari program
 ./atari800-hw-sim --pin A303 --pin A302    # pin live state cards to the 6502 and ANTIC
 ./atari800-hw-sim --no-fast               # run every cycle through the wiring
+./atari800-hw-sim --hex A401 --hex 810ROM  # open hex editors on the OS ROM and the drive firmware
+./atari800-hw-sim --810-rom 810.rom disk.atr   # run the drive on an original 2K ROM instead
+./atari800-hw-sim --simple-drive disk.atr # answer the disk protocol directly, no drive chips
+./atari800-hw-sim --no-drive disk.atr     # leave the drive off the serial cable
+./atari800-hw-sim --disk-view disk.atr    # open the disk view
 ```
 
-Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it or read about it. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET.
+Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it, read about it, or edit its memory. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET.
 
 ---
 

@@ -12,6 +12,8 @@ void ui_event(const sapp_event *ev);
 void ui_save_screenshot(const char *path);
 int  ui_emulated_frame(void);
 void ui_inspect(const char *ref);
+void ui_hex(const char *ref);
+void ui_disk_view(void);    /* open the 810 disk view */   /* open a hex editor on a chip's memory */
 void ui_pin_card(const char *ref);
 void ui_browse(void);
 void ui_view(float cx, float cy, float zoom);

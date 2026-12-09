@@ -664,3 +664,111 @@ void passive_configure(net_sim_t *s, int part_idx, int kind, int pin_a, int pin_
         if (pin_b >= 0) s->pins[pin_b].flags = PIN_SENSE | PIN_IN;
     }
 }
+
+
+/* ------------------------------------------------------------------------ */
+/* CMOS 4000-series glue and discrete transistors (Atari 810 boards)         */
+/* ------------------------------------------------------------------------ */
+
+/* CD4011: quad 2-input NAND (A 1,2->3  B 5,6->4  C 8,9->10  D 12,13->11). */
+static const int cd_quad[4][3] = { {1, 2, 3}, {5, 6, 4}, {8, 9, 10}, {12, 13, 11} };
+static void cd4011_eval(net_sim_t *s, sim_part_t *p) {
+    for (int i = 0; i < 4; i++)
+        pin_out(s, p, cd_quad[i][2], DRV_BIT(!(pin_in(s, p, cd_quad[i][0]) && pin_in(s, p, cd_quad[i][1]))));
+}
+const ic_type_t IC_CD4011 = {
+    "CD4011",
+    "A1:M A2:M AY:O BY:O B1:M B2:M VSS:P C1:M C2:M CY:O DY:O D1:M D2:M VDD:P",
+    cd4011_eval, 0, 0, 0, TECH_CMOS
+};
+
+/* CD4077: quad 2-input exclusive-NOR, same pinout as the CD4011. */
+static void cd4077_eval(net_sim_t *s, sim_part_t *p) {
+    for (int i = 0; i < 4; i++)
+        pin_out(s, p, cd_quad[i][2], DRV_BIT(pin_in(s, p, cd_quad[i][0]) == pin_in(s, p, cd_quad[i][1])));
+}
+const ic_type_t IC_CD4077 = {
+    "CD4077",
+    "A1:M A2:M AY:O BY:O B1:M B2:M VSS:P C1:M C2:M CY:O DY:O D1:M D2:M VDD:P",
+    cd4077_eval, 0, 0, 0, TECH_CMOS
+};
+
+/* CD4069: hex inverter (1->2 3->4 5->6 9->8 11->10 13->12). */
+static const int cd4069_io[6][2] = { {1, 2}, {3, 4}, {5, 6}, {9, 8}, {11, 10}, {13, 12} };
+static void cd4069_eval(net_sim_t *s, sim_part_t *p) {
+    for (int i = 0; i < 6; i++)
+        pin_out(s, p, cd4069_io[i][1], DRV_BIT(!pin_in(s, p, cd4069_io[i][0])));
+}
+const ic_type_t IC_CD4069 = {
+    "CD4069",
+    "1A:M 1Y:O 2A:M 2Y:O 3A:M 3Y:O VSS:P 4Y:O 4A:M 5Y:O 5A:M 6Y:O 6A:M VDD:P",
+    cd4069_eval, 0, 0, 0, TECH_CMOS
+};
+
+/* CD4013: dual D flip-flop, rising-edge clocked, active-high SET and RESET.
+ * FF1: Q 1, /Q 2, CLK 3, RESET 4, D 5, SET 6.  FF2: SET 8, D 9, RESET 10, CLK 11, /Q 12, Q 13.
+ * The edge is caught in eval (CLK is a sensed input), so the flip-flop runs on its own clock. */
+typedef struct { uint8_t q[2], clk_prev[2]; } cd4013_state_t;
+static const int cd4013_ff[2][6] = { {1, 2, 3, 4, 5, 6}, {13, 12, 11, 10, 9, 8} };   /* Q /Q CLK R D S */
+static void cd4013_eval(net_sim_t *s, sim_part_t *p) {
+    cd4013_state_t *st = p->state;
+    for (int i = 0; i < 2; i++) {
+        const int *f = cd4013_ff[i];
+        int clk = pin_in(s, p, f[2]), r = pin_in(s, p, f[3]), set = pin_in(s, p, f[5]);
+        uint8_t q = st->q[i], nq;
+        if (!st->clk_prev[i] && clk) q = (uint8_t)pin_in(s, p, f[4]);
+        st->clk_prev[i] = (uint8_t)clk;
+        if (r && set) { q = 1; nq = 1; }
+        else if (r)   { q = 0; nq = 1; }
+        else if (set) { q = 1; nq = 0; }
+        else          { nq = (uint8_t)!q; }
+        st->q[i] = q;
+        pin_out(s, p, f[0], DRV_BIT(q));
+        pin_out(s, p, f[1], DRV_BIT(nq));
+    }
+}
+static void cd4013_reset(net_sim_t *s, sim_part_t *p) {
+    (void)s;
+    memset(p->state, 0, sizeof(cd4013_state_t));
+}
+const ic_type_t IC_CD4013 = {
+    "CD4013",
+    "Q1:O /Q1:O CLK1:M R1:M D1:M S1:M VSS:P S2:M D2:M R2:M CLK2:M /Q2:O Q2:O VDD:P",
+    cd4013_eval, 0, cd4013_reset, sizeof(cd4013_state_t), TECH_CMOS
+};
+
+/* Level a transistor base actually sees: 1 or 0 only when something drives the net (a
+ * floating base leaves the transistor off). */
+static int base_drive(net_sim_t *s, sim_part_t *p, int number, int need_strength) {
+    int pi = part_pin(p, number);
+    if (pi < 0 || s->pins[pi].fault == PF_OPEN || s->pins[pi].root < 0) return -1;
+    const sim_net_t *n = &s->nets[s->pins[pi].root];
+    if (n->strength < need_strength) return -1;
+    return n->level;
+}
+
+/* NPN switch with its emitter at ground: the collector sinks while the base is driven high. */
+static void npn_eval(net_sim_t *s, sim_part_t *p) {
+    pin_out(s, p, 3, base_drive(s, p, 2, S_PULL) == 1 ? DRV_LO : DRV_Z);
+}
+const ic_type_t IC_NPN = { "NPN", "GND:P B:M C:O", npn_eval, 0, 0, 0, TECH_CMOS };
+
+/* PNP switch with its emitter at the supply: the collector sources while the base is pulled
+ * hard low (its base load resistor holds it off otherwise). */
+static void pnp_eval(net_sim_t *s, sim_part_t *p) {
+    pin_out(s, p, 3, base_drive(s, p, 2, S_STRONG) == 0 ? DRV_HI : DRV_Z);
+}
+const ic_type_t IC_PNP = { "PNP", "VCC:P B:M C:O", pnp_eval, 0, 0, 0, TECH_CMOS };
+
+/* CA3086: five NPN transistors, emitters at ground in the 810.
+ *   Q1 C1 B2 E3   Q2 B4 C5 E3   Q3 B6 E7 C8   Q4 B9 E10 C11   Q5 B12 E13 C14 */
+static const int ca3086_bc[5][2] = { {2, 1}, {4, 5}, {6, 8}, {9, 11}, {12, 14} };
+static void ca3086_eval(net_sim_t *s, sim_part_t *p) {
+    for (int i = 0; i < 5; i++)
+        pin_out(s, p, ca3086_bc[i][1], base_drive(s, p, ca3086_bc[i][0], S_PULL) == 1 ? DRV_LO : DRV_Z);
+}
+const ic_type_t IC_CA3086 = {
+    "CA3086",
+    "C1:O B1:M GND:P B2:M C2:O B3:M GND:P C3:O B4:M GND:P C4:O B5:M GND:P C5:O",
+    ca3086_eval, 0, 0, 0, TECH_CMOS
+};

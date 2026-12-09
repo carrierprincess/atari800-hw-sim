@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "drive810.h"
 
 typedef struct {
     bool     mounted;
@@ -54,13 +55,44 @@ typedef struct {
     int      wr_expected;
     int      wr_len;
     int      wr_sector;
+
+    /* Chip-level 810 (6507 + 6532 + 1771 + mechanism) running drive firmware: the built-in
+     * firmware unless a ROM file is loaded. A double-density image, or use_chip = false,
+     * is answered by the protocol model above instead. */
+    drive810_t *chip;
+    bool        use_chip;      /* prefer the chip-level drive */
+    bool        chip_active;   /* the chip-level drive is the one on the bus */
+    bool        attached;      /* the drive is on the SIO cable and switched on */
+    bool        stay_off;      /* inserting a diskette does not plug the drive in (--no-drive) */
+    char        rom_name[128]; /* "built-in" or the ROM file name */
 } sio_disk_t;
 
 void sio_disk_init(sio_disk_t *d);
 void sio_disk_free(sio_disk_t *d);
 void sio_disk_reset_comms(sio_disk_t *d);
 bool sio_disk_load_atr(sio_disk_t *d, const char *path, char *msg, int msglen);
+/* Write the diskette in D1: (with the drive's changes) to an .ATR file. */
+bool sio_disk_save_atr(sio_disk_t *d, const char *path, char *msg, int msglen);
 void sio_disk_eject(sio_disk_t *d);
+
+/* True when a drive answers on the SIO bus (attached, and either chip-level or holding a
+ * diskette for the protocol model). */
+bool sio_disk_present(const sio_disk_t *d);
+/* Plug the drive into the SIO chain or take it off. The diskette stays in the drive. */
+void sio_disk_set_attached(sio_disk_t *d, bool on);
+/* Choose the chip-level drive (true) or the protocol model (false). */
+void sio_disk_set_chip(sio_disk_t *d, bool on);
+
+/* Run the chip-level drive on a 2K firmware image instead of the built-in firmware.
+ * Returns false if the file is not a 2K image. */
+bool sio_disk_load_rom(sio_disk_t *d, const char *path, char *msg, int msglen);
+void sio_disk_use_rom(sio_disk_t *d, const uint8_t *rom, int len);
+/* Power-on reset of the drive electronics. */
+void sio_disk_power_on(sio_disk_t *d);
+/* Switch the 810 itself off and on (it reads its drive-code switches at power-up). */
+void sio_disk_drive_power_on(sio_disk_t *d);
+/* Copy sectors written on the chip-level drive back into the image. */
+void sio_disk_sync(sio_disk_t *d);
 
 /* Inspect whether `path` is a valid .ATR floppy disk image (for file browser). */
 const char *sio_disk_inspect_atr(const char *path, char *info, int info_len, bool *bad);

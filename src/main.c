@@ -8,6 +8,13 @@
  *
  * Environment:
  *   A800HW_TYPE=$'PRINT 2+2\n'   type text on the Atari 800 keyboard after boot
+ *   A800HW_TYPE_AT=1400           frame to start typing at (default: just after boot)
+ *                                 a '~' in the typed text waits 60 frames before the next key
+ *   A800HW_WAV=out.wav            record the audio of a headless run (44.1 kHz mono)
+ *   A800HW_PIN_SLICE=2000         run the first N cycles of every frame at pin level, as the UI does
+ *   --save-disk PATH              after a headless run, save D1:'s diskette to PATH
+ *   POWER:cycle (as an --at spec) switches the computer off and on
+ *   DRIVE_CODE:1 (as --fault or --at) sets the 810's rear drive-code switches (0 = D1:)
  *
  * Fault SPEC examples:
  *   A302:removed      S1_Z512.14:gnd    S2_Z505:removed    A401.20:open
@@ -43,12 +50,19 @@ static struct {
     const char *inspect;
     const char *pin[6];
     int fast;               /* -1 default, 0 off, 1 on */
+    const char *rom810;
+    const char *hex[4];
+    int nhex;
+    bool disk_view;
+    int simple_drive;
+    int drive;              /* -1 default, 0 removed, 1 attached */
+    const char *save_disk;
     int npin;
     bool view_set;
     float vx, vy, vzoom;
     bool browse;
     bool text, nets, regs;
-} args = { .ui_frames = 60, .fast = -1 };
+} args = { .ui_frames = 60, .fast = -1, .drive = -1 };
 
 static atari800_t *board;
 
@@ -79,6 +93,7 @@ static int run_headless(void) {
         if (kind && !bad && (!strcmp(kind, "cartridge") || !strcmp(kind, "disk"))) {
             if (!atari800_load_file(board, args.file, false, msg, sizeof(msg)))
                 fprintf(stderr, "%s\n", msg);
+            if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
         } else {
             autoload_xex = args.file;
         }
@@ -92,6 +107,11 @@ static int run_headless(void) {
     int held_key = AKEY_NONE;
     bool held_shift = false;
     int ready_frame = (int)(ATARI_READY_CYCLES / ATARI_CYCLES_PER_FRAME);
+    if (getenv("A800HW_PIN_SLICE")) board->pin_slice = atoi(getenv("A800HW_PIN_SLICE"));
+    FILE *wav = getenv("A800HW_WAV") ? fopen(getenv("A800HW_WAV"), "wb") : NULL;
+    uint32_t wav_n = 0;
+    if (wav) { uint8_t hdr[44] = {0}; fwrite(hdr, 1, 44, wav); }
+    int type_from = getenv("A800HW_TYPE_AT") ? atoi(getenv("A800HW_TYPE_AT")) : ready_frame + 5;
 
     for (int f = 0; f < args.headless_frames; f++) {
         if (args.fault_after && f == args.fault_after)
@@ -110,17 +130,21 @@ static int run_headless(void) {
                 printf("%s\n", msg);
             else
                 fprintf(stderr, "%s\n", msg);
+            if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
         }
 
         /* Type characters from A800HW_TYPE cleanly through the physical CD4051 matrix:
          * POKEY's 2-scan debounce needs ~2-3 scanframes pressed and ~3 scanframes released. */
-        if (type_str && f >= ready_frame + 5) {
+        if (type_str && f >= type_from) {
             if (held_key != AKEY_NONE && f >= next_key_frame) {
                 atari800_key_up(board, held_key);
                 if (held_shift) atari800_key_up(board, AKEY_LSHIFT);
                 held_key = AKEY_NONE;
                 held_shift = false;
                 next_key_frame = f + 3;
+            } else if (held_key == AKEY_NONE && type_str[type_idx] == '~' && f >= next_key_frame) {
+                type_idx++;
+                next_key_frame = f + 60;
             } else if (held_key == AKEY_NONE && type_str[type_idx] && f >= next_key_frame) {
                 int ak = AKEY_NONE;
                 bool sh = false;
@@ -136,6 +160,25 @@ static int run_headless(void) {
         }
 
         atari800_run(board, ATARI_CYCLES_PER_FRAME);
+        if (wav) {
+            uint32_t wr = board->audio_wr;
+            for (uint32_t rd = board->audio_rd; rd != wr; rd++, wav_n++) {
+                float v = board->audio_ring[rd & (AUDIO_RING_SIZE - 1)] * 32767.0f;
+                int16_t smp = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v);
+                fwrite(&smp, 2, 1, wav);
+            }
+            board->audio_rd = wr;
+        }
+    }
+    if (wav) {
+        uint32_t data = wav_n * 2, rate = 44100, brate = 88200, fmt = 16, riff = 36 + data;
+        uint16_t pcm = 1, ch = 1, align = 2, bits = 16;
+        fseek(wav, 0, SEEK_SET);
+        fwrite("RIFF", 1, 4, wav); fwrite(&riff, 4, 1, wav); fwrite("WAVEfmt ", 1, 8, wav);
+        fwrite(&fmt, 4, 1, wav); fwrite(&pcm, 2, 1, wav); fwrite(&ch, 2, 1, wav);
+        fwrite(&rate, 4, 1, wav); fwrite(&brate, 4, 1, wav); fwrite(&align, 2, 1, wav);
+        fwrite(&bits, 2, 1, wav); fwrite("data", 1, 4, wav); fwrite(&data, 4, 1, wav);
+        fclose(wav);
     }
 
     double elapsed = (double)(clock() - t0) / CLOCKS_PER_SEC;
@@ -148,6 +191,10 @@ static int run_headless(void) {
     }
     if (args.nets) report_contentions();
     if (args.text) atari800_print_text(board);
+    if (args.save_disk) {
+        bool ok = sio_disk_save_atr(&board->disk1, args.save_disk, msg, sizeof(msg));
+        fprintf(ok ? stdout : stderr, "%s\n", msg);
+    }
     if (args.shot) {
         uint32_t *px = malloc(GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t));
         atari800_monitor(board, px);
@@ -292,6 +339,8 @@ static void app_init(void) {
 
     ui_init(board, autoload_xex, args.scope);
     if (args.inspect)  ui_inspect(args.inspect);
+    for (int i = 0; i < args.nhex; i++) ui_hex(args.hex[i]);
+    if (args.disk_view) ui_disk_view();
     for (int i = 0; i < args.npin; i++) ui_pin_card(args.pin[i]);
     if (args.browse)   ui_browse();
     if (args.view_set) ui_view(args.vx, args.vy, args.vzoom);
@@ -335,6 +384,12 @@ static void usage(const char *prog) {
            "  --inspect REF         open datasheet IC inspector on REF (graphical)\n"
            "  --pin REF             pin a live state card to chip REF (repeatable)\n"
            "  --fast / --no-fast    run chips directly while nothing is faulted (default on)\n"
+           "  --810-rom FILE        run the 810 drive on this 2K firmware instead of the built-in one\n"
+           "  --disk-view           open the 810 disk view (sector map, FM pulses, sector bytes)\n"
+           "  --hex PART            open a live hex editor on a chip (e.g. A401, S1_Z505, or\n"
+           "                        810ROM / 810RAM / 810RIOT for the drive); up to 4\n"
+           "  --simple-drive        answer the disk protocol directly instead of running the 810's chips\n"
+           "  --drive / --no-drive  plug an empty 810 into the SIO cable / leave it off (a disk image plugs it in)\n"
            "  --view X,Y,ZOOM       center board camera at X,Y mm and zoom factor\n"
            "  --screenshot OUT.png  save full UI window screenshot after --frames N\n"
            "  --frames N            UI frames before --screenshot (default 60)\n", prog);
@@ -355,8 +410,15 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--screenshot") && i + 1 < argc) args.screenshot = argv[++i];
         else if (!strcmp(a, "--scope")    && i + 1 < argc) args.scope = argv[++i];
         else if (!strcmp(a, "--inspect")  && i + 1 < argc) args.inspect = argv[++i];
+        else if (!strcmp(a, "--disk-view")) args.disk_view = true;
+        else if (!strcmp(a, "--hex") && i + 1 < argc) { if (args.nhex < 4) args.hex[args.nhex++] = argv[i + 1]; i++; }
         else if (!strcmp(a, "--fast"))    args.fast = 1;
         else if (!strcmp(a, "--no-fast")) args.fast = 0;
+        else if (!strcmp(a, "--810-rom") && i + 1 < argc) { args.rom810 = argv[i + 1]; i++; }
+        else if (!strcmp(a, "--simple-drive")) args.simple_drive = 1;
+        else if (!strcmp(a, "--drive")) args.drive = 1;
+        else if (!strcmp(a, "--no-drive")) args.drive = 0;
+        else if (!strcmp(a, "--save-disk") && i + 1 < argc) args.save_disk = argv[++i];
         else if (!strcmp(a, "--pin") && i + 1 < argc) { if (args.npin < 6) args.pin[args.npin++] = argv[i + 1]; i++; }
         else if (!strcmp(a, "--fault-after") && i + 1 < argc) args.fault_after = atoi(argv[++i]);
         else if (!strcmp(a, "--fault") && i + 1 < argc) {
@@ -391,6 +453,17 @@ int main(int argc, char **argv) {
 
     if (args.nets) board->full_net_stats = true;
     if (args.fast >= 0) board->fast_enabled = args.fast;
+    {
+        const char *rom810 = args.rom810 ? args.rom810 : getenv("A800HW_810_ROM");
+        char msg810[1200];
+        if (rom810) {
+            if (sio_disk_load_rom(&board->disk1, rom810, msg810, sizeof(msg810))) printf("%s\n", msg810);
+            else fprintf(stderr, "%s\n", msg810);
+        }
+        if (args.simple_drive) sio_disk_set_chip(&board->disk1, false);
+        if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
+        if (args.drive == 0) board->disk1.stay_off = true;
+    }
     if (args.headless_frames > 0)
         return run_headless();
 
