@@ -1098,18 +1098,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
             bool card_out = (z < CARD_COUNT && U.a->card_removed[z]) || (is_lcart && !lcart_name);
             /* Subtle drop shadow under each board */
             nk_fill_rect(cv, nk_rect(zr.x + 3, zr.y + 4, zr.w, zr.h), 6, nk_rgba(0, 0, 0, 110));
-            if (is_drive && !atari800_drive_attached(U.a)) {
-                nk_fill_rect(cv, zr, 6, nk_rgb(28, 32, 30));
-                nk_stroke_rect(cv, zr, 6, 2, COL_SOCKET);
-                static const char *lines[3] = { "no drive", "on the cable", "Add drive in Controls" };
-                float ly = zr.y + zr.h * 0.36f;
-                for (int li = 0; li < 3; li++) {
-                    float tw = text_width(ctx, lines[li]);
-                    if (tw > zr.w - 8) break;
-                    text_at(cv, ctx, zr.x + (zr.w - tw) / 2, ly, 0, lines[li], COL_DIMTEXT);
-                    ly += 18;
-                }
-            } else if (card_out) {
+            if (card_out) {
                 nk_fill_rect(cv, zr, 6, nk_rgb(28, 32, 30));
                 nk_stroke_rect(cv, zr, 6, 2, COL_SOCKET);
                 if (is_lcart) {
@@ -1147,9 +1136,13 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                 if (lcart_name) snprintf(ztitle, sizeof(ztitle), "J109 CART: %s", lcart_name);
                 else            snprintf(ztitle, sizeof(ztitle), "LEFT CARTRIDGE (J109 EMPTY)");
             } else if (is_drive) {
+                /* The 810 stays on the bench when unplugged; the side board's title says so. */
                 const char *dn = atari800_disk1_name(U.a);
-                snprintf(ztitle, sizeof(ztitle), "%s%s%s", zn->title, (z == 8 && dn) ? "  D1: " : "",
-                         (z == 8 && dn) ? dn : "");
+                if (z == 8 && !atari800_drive_attached(U.a))
+                    snprintf(ztitle, sizeof(ztitle), "%s  (unplugged)", zn->title);
+                else
+                    snprintf(ztitle, sizeof(ztitle), "%s%s%s", zn->title, (z == 8 && dn) ? "  D1: " : "",
+                             (z == 8 && dn) ? dn : "");
             } else {
                 snprintf(ztitle, sizeof(ztitle), "%s", zn->title);
             }
