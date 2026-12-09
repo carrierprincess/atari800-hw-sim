@@ -1,0 +1,15 @@
+#ifndef ATARI800_ROMS_H
+#define ATARI800_ROMS_H
+
+#include <stdint.h>
+
+/* 10 KB Atari 400/800 OS replacement (AltirraOS 800, $D800-$FFFF):
+ *   +0x0000..0x07FF (2 KB): A402 Math Pack ROM ($D800-$DFFF)
+ *   +0x0800..0x17FF (4 KB): A403 OS ROM E     ($E000-$EFFF)
+ *   +0x1800..0x27FF (4 KB): A401 OS ROM F     ($F000-$FFFF) */
+extern const uint8_t rom_altirraos_800[0x2800];
+
+/* 8 KB Atari BASIC replacement cartridge (Altirra BASIC, $A000-$BFFF). */
+extern const uint8_t rom_altirra_basic[0x2000];
+
+#endif

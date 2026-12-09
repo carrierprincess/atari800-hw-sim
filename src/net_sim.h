@@ -1,0 +1,211 @@
+/* net_sim.h - pin-level digital electrical network solver for atari800-hw-sim.
+ *
+ * Models physical parts, IC pins, copper nets, drive strengths, bus contention,
+ * floating MOS capacitance drift + pin crosstalk, TTL open-input pull-high,
+ * CMOS phantom power, and dynamic net union-find joins (links, ferrite beads,
+ * keyboard switches, console switches). */
+#ifndef NET_SIM_H
+#define NET_SIM_H
+
+#include <stdint.h>
+#include <stdbool.h>
+#include "board_data.h"
+
+enum { S_Z = 0, S_PULL = 1, S_RES = 2, S_STRONG = 3, S_SUPPLY = 4 };
+
+typedef uint8_t drive_t;
+#define DRIVE(strength, level) ((drive_t)(((strength) << 1) | ((level) & 1)))
+#define DRV_Z       DRIVE(S_Z, 0)
+#define DRV_LO      DRIVE(S_STRONG, 0)
+#define DRV_HI      DRIVE(S_STRONG, 1)
+#define DRV_PULLUP  DRIVE(S_PULL, 1)
+#define DRV_PULLDN  DRIVE(S_PULL, 0)
+#define DRV_BIT(v)  ((v) ? DRV_HI : DRV_LO)
+
+/* Interactive pin fault modes. */
+enum { PF_OK = 0, PF_OPEN, PF_GND, PF_VCC };
+
+/* Pin capability flags. */
+#define PIN_TTL    (1 << 0)
+#define PIN_SENSE  (1 << 1)
+#define PIN_POWER  (1 << 2)
+#define PIN_SWITCH (1 << 3)
+#define PIN_OUT    (1 << 4)
+#define PIN_IN     (1 << 5)
+
+/* IC technology classes. */
+enum { TECH_NMOS = 0, TECH_TTL, TECH_TTL_OC, TECH_CMOS };
+
+/* IC power states. */
+enum { PWR_OK = 0, PWR_OFF, PWR_NO_VCC, PWR_NO_GND };
+
+/* Physical component kinds. */
+enum { PART_IC, PART_RESISTOR, PART_LINK, PART_CONNECTOR, PART_OTHER };
+
+/* Two-pin passive fault modes. */
+enum { RF_OK = 0, RF_OPEN, RF_SHORT };
+
+/* Power rail tags. */
+enum { RAIL_NONE = 0, RAIL_GND, RAIL_VCC };
+
+typedef struct net_sim net_sim_t;
+typedef struct sim_part sim_part_t;
+typedef void (*part_eval_fn)(net_sim_t *s, sim_part_t *p);
+
+typedef struct {
+    int16_t part;
+    int16_t number;
+    int16_t net;
+    int16_t root;
+    drive_t drive;
+    drive_t eff;
+    uint8_t fault;
+    uint8_t flags;
+    uint8_t held;
+    uint8_t locked;
+} sim_pin_t;
+
+typedef struct {
+    uint16_t count[10];
+    uint8_t level;
+    uint8_t strength;
+    uint8_t contention;
+    uint8_t rail;
+    int nreaders, nswitches;
+    int *readers;
+    int *switches;
+    uint64_t busbits;
+    uint64_t float_since;
+    uint64_t hold_until;
+    uint8_t ttl_loaded;
+    int root;
+    int busbit;
+    int *pins, npins;
+    const char *name;
+} sim_net_t;
+
+typedef struct {
+    const int *key;
+    int n;
+    uint32_t epoch;
+    int first;
+    uint64_t mask, ttl;
+} pin_group_t;
+
+#define MAX_PIN_GROUPS 4
+#define SIM_MAX_PARTS  256
+#define SIM_QUEUE_SIZE 512
+
+struct sim_part {
+    const char *ref;
+    const char *name;
+    int kind;
+    int first_pin, npins;
+    int pinmap[64];
+    bool removed;
+    bool no_supply;
+    uint8_t tech;
+    uint8_t power;
+    bool dead;
+    int rfault;
+    part_eval_fn eval;
+    part_eval_fn commit;
+    part_eval_fn reset;
+    void *state;
+    void *user;
+    int ras_pin_first;
+    uint8_t bank_idle;
+    pin_group_t groups[MAX_PIN_GROUPS];
+};
+
+typedef struct {
+    int (*rail_of)(const char *net_name);
+    int (*kind_of)(const char *ref);
+    double cycles_per_us;
+} net_sim_desc_t;
+
+struct net_sim {
+    const board_data_t *bd;
+    double time_scale;
+    sim_pin_t *pins; int npins;
+    const char **pin_names;
+    sim_net_t *nets; int nnets;
+    uint8_t *nread;
+    uint64_t bus_level, bus_float, bus_erratic;
+    uint32_t epoch;
+    sim_part_t parts[SIM_MAX_PARTS]; int nparts;
+    int *commit_list; int ncommit;
+    uint8_t dirty[SIM_MAX_PARTS];
+    int queue[SIM_QUEUE_SIZE];
+    unsigned qhead, qtail;
+    uint64_t cycle;
+    uint64_t changes;
+    uint64_t rng;
+    uint64_t hold_time[2][2];
+    uint64_t *open_since;
+    int *noisy, nnoisy;
+    int *join_a, *join_b, njoin, join_cap;
+};
+
+void net_sim_init(net_sim_t *s, const board_data_t *bd, const net_sim_desc_t *desc);
+void net_sim_free(net_sim_t *s);
+void net_sim_rebuild(net_sim_t *s);
+void net_sim_join_begin(net_sim_t *s);
+void net_sim_join(net_sim_t *s, int net_a, int net_b);
+void net_sim_discharge(net_sim_t *s);
+void net_sim_seed(net_sim_t *s, uint64_t seed);
+void net_sim_wake_erratic(net_sim_t *s);
+void net_sim_set_bus_bit(net_sim_t *s, int net, int bit);
+
+void net_sim_drive_changed(net_sim_t *s, sim_pin_t *p);
+static inline void net_sim_drive(net_sim_t *s, int pin, drive_t d) {
+    if (pin < 0) return;
+    sim_pin_t *p = &s->pins[pin];
+    if (p->drive == d) return;
+    p->drive = d;
+    if (!p->locked) net_sim_drive_changed(s, p);
+}
+
+int net_sim_read_floating(net_sim_t *s, int pin);
+int net_sim_read_open(net_sim_t *s, int pin);
+
+static inline int net_sim_read(net_sim_t *s, int pin) {
+    if (pin < 0) return 1;
+    const sim_pin_t *p = &s->pins[pin];
+    int ttl = p->flags & PIN_TTL;
+    if (p->fault == PF_OPEN || p->root < 0) return ttl ? 1 : net_sim_read_open(s, pin);
+    uint8_t v = s->nread[p->root];
+    if (__builtin_expect((v & 4) && !ttl, 0)) return net_sim_read_floating(s, pin);
+    return (v & 1) | ((v >> 1) & ttl);
+}
+
+unsigned net_sim_read_group(net_sim_t *s, sim_part_t *p, const int *numbers, int n);
+void net_sim_set_pin_fault(net_sim_t *s, int pin, int fault);
+drive_t net_sim_drive_except(net_sim_t *s, int pin_on_net, int except_pin);
+
+static inline int part_pin(const sim_part_t *p, int number) {
+    return (number >= 0 && number < 64) ? p->pinmap[number] : -1;
+}
+static inline void pin_out(net_sim_t *s, sim_part_t *p, int number, drive_t d) {
+    net_sim_drive(s, part_pin(p, number), d);
+}
+static inline int pin_in(net_sim_t *s, sim_part_t *p, int number) {
+    return net_sim_read(s, part_pin(p, number));
+}
+static inline void net_sim_mark_dirty(net_sim_t *s, int part) {
+    if (s->dirty[part]) return;
+    s->dirty[part] = 1;
+    s->queue[s->qtail++ & (SIM_QUEUE_SIZE - 1)] = part;
+}
+
+drive_t effective_pin_drive(const net_sim_t *s, const sim_pin_t *p);
+void net_sim_settle(net_sim_t *s);
+void net_sim_commit(net_sim_t *s);
+void net_sim_update_part_power(net_sim_t *s, int part);
+int  net_sim_find_part(net_sim_t *s, const char *ref);
+int  net_sim_find_net(net_sim_t *s, const char *name);
+static inline const char *net_sim_pin_name(const net_sim_t *s, int pin) {
+    return s->pin_names[pin];
+}
+
+#endif

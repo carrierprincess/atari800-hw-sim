@@ -1,0 +1,91 @@
+/* ic_models.h - pin-level IC and passive component models for the Atari 800:
+ *   - TTL glue: 74LS00, 74LS02, 74LS09 (OC), 74LS10, 74LS32, 74LS42, 74LS74,
+ *               74LS138, 74LS158, 74LS243, 74LS244
+ *   - CMOS:     CD4050B (hex buffer), CD4051B (8-ch analog multiplexer)
+ *   - Memories: 4116 (16K x 1 DRAM), 2332_HI / 2332_LO (4K OS ROMs),
+ *               2316_MATH (2K Floating Point ROM)
+ *   - Passives: pull-ups, pull-downs, delay lines, POR RC, crystal X101 */
+#ifndef IC_MODELS_H
+#define IC_MODELS_H
+
+#include "net_sim.h"
+#include <stddef.h>
+
+typedef struct {
+    const char *name;
+    /* Space-separated "PINNAME:K" for pins 1..N:
+     *   T  TTL input, re-evaluated on change (floating reads 1)
+     *   M  MOS input, re-evaluated on change (floating reads held charge)
+     *   m  MOS/TTL input sampled only at clock edges / commit
+     *   O  output
+     *   B  bidirectional MOS pin sampled by core
+     *   X  bidirectional pin re-evaluated on change
+     *   P  power supply pin (VCC, VDD, VBB, GND, VSS)
+     *   S  analog/transceiver switch pin (re-evaluated on any drive change) */
+    const char *pins;
+    part_eval_fn eval, commit, reset;
+    size_t state_size;
+    int tech;
+} ic_type_t;
+
+extern const ic_type_t IC_74LS00, IC_74LS02, IC_74LS09, IC_74LS10, IC_74LS32;
+extern const ic_type_t IC_74LS42, IC_74LS74, IC_74LS138, IC_74LS158;
+extern const ic_type_t IC_74LS243, IC_74LS244;
+extern const ic_type_t IC_CD4050, IC_CD4051;
+extern const ic_type_t IC_4116;
+extern const ic_type_t IC_ROM_4K_HI, IC_ROM_4K_LO, IC_ROM_2K_HI;
+extern const ic_type_t IC_REG_7805, IC_REG_78M12, IC_REG_NEG5;
+extern const ic_type_t IC_CA1458, IC_RF_MOD, IC_VID_MIX;
+
+void ic_bind_type(net_sim_t *s, int part_idx, const ic_type_t *type);
+unsigned ic_read_bus(net_sim_t *s, sim_part_t *p, const int *pins, int n);
+void ic_drive_bus(net_sim_t *s, sim_part_t *p, const int *pins, int n, unsigned v, bool enable);
+
+static inline void ic_drive_bus_cached(net_sim_t *s, sim_part_t *p, const int *pins, int n,
+                                       unsigned v, bool enable, int32_t *cache) {
+    int32_t key = enable ? (int32_t)v + 1 : -1;
+    if (*cache == key) return;
+    *cache = key;
+    ic_drive_bus(s, p, pins, n, v, enable);
+}
+
+/* Mask ROM state. */
+typedef struct {
+    const uint8_t *data;
+    int32_t out_cache;
+} rom_chip_state_t;
+
+/* 4116 16K x 1 DRAM state (128 rows x 128 cols). */
+typedef struct {
+    uint8_t cells[16384];
+    uint8_t row, col;
+    uint8_t ras_prev, cas_prev;
+    uint8_t out_en, out_bit;
+} dram4116_state_t;
+
+/* 74LS74 dual D flip-flop state. */
+typedef struct {
+    uint8_t q[2], nq[2];
+    uint8_t clk_prev[2];
+} ls74_state_t;
+
+/* Passive two-terminal element models. */
+enum {
+    PASSIVE_NONE = 0,
+    PASSIVE_PULLUP,
+    PASSIVE_PULLDOWN,
+    PASSIVE_LINK,
+    PASSIVE_DELAY,      /* 1-step RC/LC propagation delay from pin 1 to pin 2 */
+    PASSIVE_POR,        /* Power-on reset RC network: holds pin 2 low for ~40ms */
+};
+
+typedef struct {
+    int kind;
+    int pin_a, pin_b;
+    uint8_t delayed;
+    uint64_t por_until;
+} passive_state_t;
+
+void passive_configure(net_sim_t *s, int part_idx, int kind, int signal_pin, int other_pin);
+
+#endif

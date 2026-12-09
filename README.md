@@ -1,0 +1,138 @@
+# atari800-hw-sim
+
+**Open up a 1979 Atari 800. Pull a chip. Watch it break the way the real one does.**
+
+atari800-hw-sim is a working Atari 800 built out of its actual circuit boards. Every chip, resistor, connector and copper trace from the original service manual is in there, wired exactly as Atari wired it. You can boot it, play with it, and then take it apart: lift a pin, unplug a RAM card, kill a power rail, and see what happens on the screen.
+
+Nothing is faked. There is no table of "if this chip is missing, show that symptom". The machine runs because the signals travel through the same wires the real one has, so when you break something, the failure comes out of the circuit by itself.
+
+![The simulated Atari 800 running the bundled demo](docs/media/demo.gif)
+
+![The whole bench: power supply, CPU card, ROM and RAM cards, motherboard and disk drive, with the monitor, controls and oscilloscope](docs/media/bench.gif)
+
+---
+
+## What you can do with it
+
+**Boot a real machine.** It starts into BASIC like the real thing, or into the Memo Pad with no cartridge. Load a floppy disk image, a cartridge, or an Atari program file. The bundled demo, with raster bars, a smooth scroller and POKEY music, runs on the simulated chips, and disk images boot over the simulated disk drive cable.
+
+**Walk around the hardware.** Zoom from an overview of the whole bench down to individual chip pins. Every wire shows live whether it's low, high, switching, floating or fighting another chip. Click a chip to read its datasheet, or open it up to watch its logic gates work.
+
+**A real TV on the bench.** The picture is not copied from the video chip. A model television rebuilds it from the board's actual video output: composite sync, luminance, color carrier and burst. That signal goes through the RF modulator, coax and switch box, with noise, cable loss, reflections and fine tuning along the way, and the set decodes it with its own AGC, sync separator, horizontal and vertical oscillators and burst-locked color. Bad sync makes it roll or tear, a weak signal turns to snow, and a broken chroma path kills the color. The TV knobs (vertical and horizontal hold, fine tuning, brightness, contrast, color, tint, cable length and signal level) behave like the real ones. A checkbox switches back to the direct chip picture.
+
+**Watch the chips think.** A Chip State panel shows every chip live while it runs: the 6502's registers and the code it is executing, ANTIC's beam position and display list, GTIA's colors and players, POKEY's four sound channels and the PIA ports. Pin a live card to any of those chips and it follows it on the board.
+
+**Probe it like a technician.** Click any pin and put it on the oscilloscope. One click shows the video signal, color, sound or the TV output.
+
+**Break it on purpose.** Lift a chip leg, short a pin to ground, pull a chip out of its socket, unplug one of the plug-in cards, or open the power switch. Then see what a real Atari 800 owner would have seen: lost colors, a snowy picture, less memory, a dead screen. Repair everything with one click.
+
+![Two faults: the color op-amp pulled leaves a black-and-white picture; a lifted monitor ground gives snow](docs/media/faults.png)
+
+**Full speed while the board is healthy.** With nothing broken, the same chip models run straight against the memory map and the machine keeps up with a real Atari. Part of every frame still runs through the full wiring so the oscilloscope and probes stay live. The moment a fault goes in, everything drops back to the wiring. The two paths give the same CPU state, picture and video signal, cycle for cycle. Untick "Fast" to run every cycle through the wiring.
+
+**Use it to learn repair.** Classic Atari faults show up as they did on the bench decades ago, so you can practice tracking a symptom back to the part that caused it.
+
+---
+
+## What's inside
+
+All seven circuit boards of the original Atari 800, plus a plug-in BASIC cartridge and an Atari 810 floppy drive on the serial cable:
+
+- the main board with the sound, keyboard and joystick chips, the cartridge slots and the video output;
+- the power board with its three supply voltages, power switch and TV output;
+- the CPU card with the 6502 processor and the ANTIC and GTIA graphics chips;
+- the operating system ROM card;
+- three 16K memory cards, for 48K in total;
+- a BASIC cartridge;
+- an Atari 810 disk drive.
+
+That adds up to 169 components, 516 electrical connections and 5,810 copper traces, every one placed from the original Atari schematics.
+
+It runs on Linux, macOS and Windows, and in a web browser.
+
+---
+
+## Try it
+
+### Build
+
+Linux:
+
+```sh
+sudo apt-get install build-essential libx11-dev libxi-dev libxcursor-dev libvulkan-dev libasound2-dev
+make -j
+```
+
+macOS:
+
+```sh
+xcode-select --install
+make -j BACKEND=SOKOL_METAL
+```
+
+In a browser (needs the Emscripten SDK):
+
+```sh
+make web
+python3 web/serve.py 8800
+```
+
+then open `http://127.0.0.1:8800/`.
+
+### Run
+
+```sh
+./atari800-hw-sim                         # Atari 800 with BASIC
+./atari800-hw-sim --nobasic               # no cartridge: the Memo Pad
+./atari800-hw-sim carts/fuji_demo.xex     # run the demo
+./atari800-hw-sim disk.atr                # boot a disk image
+./atari800-hw-sim game.rom                # your own cartridge (.rom or .car)
+./atari800-hw-sim program.xex             # your own Atari program
+./atari800-hw-sim --pin A303 --pin A302    # pin live state cards to the 6502 and ANTIC
+./atari800-hw-sim --no-fast               # run every cycle through the wiring
+```
+
+Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it or read about it. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET.
+
+---
+
+## For tinkerers
+
+The simulator also runs without a window, so you can script it. It types into BASIC through the real keyboard circuit and saves the screen:
+
+```sh
+A800HW_TYPE=$'PRINT 6*7\n' ./atari800-hw-sim --headless 195 --text --shot basic.png
+```
+
+Faults can be set from the command line:
+
+```sh
+./atari800-hw-sim --fault CARD_RAM3:removed     # pull the third memory card
+./atari800-hw-sim --fault A402:removed          # pull a ROM chip
+./atari800-hw-sim --fault A301.20:open          # lift one leg of the GTIA
+```
+
+| Break | How |
+| --- | --- |
+| a chip or connector pin | `REF.PIN:open`, `REF.PIN:gnd`, `REF.PIN:vcc` |
+| a whole chip | `REF:removed` |
+| a resistor, switch or crystal | `REF:open`, `REF:short` |
+| a plug-in card | `CARD_CPU`, `CARD_ROM`, `CARD_RAM1`, `CARD_RAM2`, `CARD_RAM3` with `:removed` |
+| a console key | `RESET`, `START`, `SELECT`, `OPTION` with `:pressed` |
+
+Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of 36 classic faults and checks each symptom.
+
+---
+
+## License
+
+atari800-hw-sim is released under the [MIT License](LICENSE). The bundled parts listed below keep their own licenses.
+
+## Credits
+
+- Inspired by [c64-hw-simulator](https://github.com/antirez/c64-hw-simulator) by Salvatore Sanfilippo.
+- The operating system and BASIC are **AltirraOS** and **Altirra BASIC 1.58** by Avery Lee.
+- 6502 processor core: [chips](https://github.com/floooh/chips) by Andre Weissflog (zlib license).
+- Graphics, sound and windows: [sokol](https://github.com/floooh/sokol) by Andre Weissflog (zlib license) and [Nuklear](https://github.com/Immediate-Mode-UI/Nuklear) (public domain / MIT).
+- Font: **JetBrains Mono** (SIL Open Font License 1.1).
+- Hardware from the *Atari 400/800 Home Computer Field Service Manual*.

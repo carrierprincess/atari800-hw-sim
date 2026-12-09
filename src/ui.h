@@ -1,0 +1,21 @@
+/* ui.h - graphical workbench: modular Atari 800 PCB view, NTSC CRT monitor,
+ * oscilloscope, console switches, card slots, and fault injection controls. */
+#ifndef UI_H
+#define UI_H
+
+#include "sokol_headers.h"
+#include "atari800.h"
+
+void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec);
+void ui_frame(void);
+void ui_event(const sapp_event *ev);
+void ui_save_screenshot(const char *path);
+int  ui_emulated_frame(void);
+void ui_inspect(const char *ref);
+void ui_pin_card(const char *ref);
+void ui_browse(void);
+void ui_view(float cx, float cy, float zoom);
+void ui_apply_fault(const char *spec);
+void ui_shutdown(void);
+
+#endif

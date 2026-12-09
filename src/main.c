@@ -1,0 +1,433 @@
+/* main.c - atari800-hw-sim entry point (graphical workbench & headless test runner).
+ *
+ * Usage:
+ *   ./atari800-hw-sim [cart.rom | cart.car | prog.xex] [--nobasic] [--fault SPEC]...
+ *
+ *   ./atari800-hw-sim --headless FRAMES [--shot out.png] [--text] [--nets]
+ *                     [--nobasic] [--fault SPEC]... [--at FRAME:SPEC]... [file]
+ *
+ * Environment:
+ *   A800HW_TYPE=$'PRINT 2+2\n'   type text on the Atari 800 keyboard after boot
+ *
+ * Fault SPEC examples:
+ *   A302:removed      S1_Z512.14:gnd    S2_Z505:removed    A401.20:open
+ *   Z105:removed      R403:open         X101:open          CARD_RAM2:removed
+ *   CARD_RAM3:removed RESET:pressed     OPTION:pressed */
+
+#include "app_icon.h"
+#include "sokol_headers.h"
+#include "atari800.h"
+#include "cartridge.h"
+#include "png_out.h"
+#include "ui.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+
+static struct {
+    const char *file;
+    bool nobasic;
+    const char *shot;
+    const char *screenshot;
+    int  headless_frames;
+    int  ui_frames;
+    const char *faults[64];
+    int  nfaults;
+    int  fault_after;
+    struct { int frame; const char *spec; } at[64];
+    int  nat;
+    const char *scope;
+    const char *inspect;
+    const char *pin[6];
+    int fast;               /* -1 default, 0 off, 1 on */
+    int npin;
+    bool view_set;
+    float vx, vy, vzoom;
+    bool browse;
+    bool text, nets, regs;
+} args = { .ui_frames = 60, .fast = -1 };
+
+static atari800_t *board;
+
+static void apply_initial_faults(void) {
+    for (int i = 0; i < args.nfaults; i++)
+        if (!atari800_apply_fault_spec(board, args.faults[i]))
+            fprintf(stderr, "bad fault spec: %s\n", args.faults[i]);
+}
+
+static void report_contentions(void) {
+    net_sim_t *s = &board->sim;
+    int count = 0;
+    for (int i = 0; i < s->nnets; i++) {
+        if (!board->st_fight[i]) continue;
+        printf("contention on net %s (%u steps)\n", s->nets[i].name, board->st_fight[i]);
+        count++;
+    }
+    if (!count) printf("contentions: none\n");
+}
+
+static int run_headless(void) {
+    char msg[256];
+    const char *autoload_xex = NULL;
+    if (args.file) {
+        char info[128];
+        bool bad = false;
+        const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
+        if (kind && !bad && (!strcmp(kind, "cartridge") || !strcmp(kind, "disk"))) {
+            if (!atari800_load_file(board, args.file, false, msg, sizeof(msg)))
+                fprintf(stderr, "%s\n", msg);
+        } else {
+            autoload_xex = args.file;
+        }
+    }
+
+    if (!args.fault_after) apply_initial_faults();
+
+    clock_t t0 = clock();
+    const char *type_str = getenv("A800HW_TYPE");
+    int type_idx = 0, next_key_frame = 0;
+    int held_key = AKEY_NONE;
+    bool held_shift = false;
+    int ready_frame = (int)(ATARI_READY_CYCLES / ATARI_CYCLES_PER_FRAME);
+
+    for (int f = 0; f < args.headless_frames; f++) {
+        if (args.fault_after && f == args.fault_after)
+            apply_initial_faults();
+
+        for (int i = 0; i < args.nat; i++) {
+            if (args.at[i].frame != f) continue;
+            if (!strcmp(args.at[i].spec, "repair"))
+                atari800_clear_faults(board);
+            else if (!atari800_apply_fault_spec(board, args.at[i].spec))
+                fprintf(stderr, "bad fault spec: %s\n", args.at[i].spec);
+        }
+
+        if (autoload_xex && f == ready_frame) {
+            if (atari800_load_file(board, autoload_xex, true, msg, sizeof(msg)))
+                printf("%s\n", msg);
+            else
+                fprintf(stderr, "%s\n", msg);
+        }
+
+        /* Type characters from A800HW_TYPE cleanly through the physical CD4051 matrix:
+         * POKEY's 2-scan debounce needs ~2-3 scanframes pressed and ~3 scanframes released. */
+        if (type_str && f >= ready_frame + 5) {
+            if (held_key != AKEY_NONE && f >= next_key_frame) {
+                atari800_key_up(board, held_key);
+                if (held_shift) atari800_key_up(board, AKEY_LSHIFT);
+                held_key = AKEY_NONE;
+                held_shift = false;
+                next_key_frame = f + 3;
+            } else if (held_key == AKEY_NONE && type_str[type_idx] && f >= next_key_frame) {
+                int ak = AKEY_NONE;
+                bool sh = false;
+                atari800_host_char((unsigned char)type_str[type_idx++], &ak, &sh);
+                if (ak != AKEY_NONE) {
+                    if (sh) atari800_key_down(board, AKEY_LSHIFT);
+                    atari800_key_down(board, ak);
+                    held_key = ak;
+                    held_shift = sh;
+                    next_key_frame = f + 3;
+                }
+            }
+        }
+
+        atari800_run(board, ATARI_CYCLES_PER_FRAME);
+    }
+
+    double elapsed = (double)(clock() - t0) / CLOCKS_PER_SEC;
+    double emu_sec = (double)board->sim.cycle / ATARI_CPU_HZ;
+    if (args.regs) {
+        char rbuf[128];
+        atari800_cpu_regs(board, rbuf, sizeof(rbuf));
+        printf("CPU: %s  %s  (%.1f%% realtime)\n",
+               atari800_cpu_status(board), rbuf, elapsed > 0 ? (emu_sec / elapsed * 100.0) : 0.0);
+    }
+    if (args.nets) report_contentions();
+    if (args.text) atari800_print_text(board);
+    if (args.shot) {
+        uint32_t *px = malloc(GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t));
+        atari800_monitor(board, px);
+        if (!png_write_rgba(args.shot, px, GTIA_SCREEN_W, GTIA_SCREEN_H))
+            fprintf(stderr, "failed writing %s\n", args.shot);
+        free(px);
+    }
+    atari800_destroy(board);
+    return 0;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Graphical Sokol Lifecycle                                                 */
+/* ------------------------------------------------------------------------ */
+
+static int ui_frame_cnt;
+static bool at_done[64];
+
+static struct nk_font_atlas custom_atlas;
+static sg_image custom_font_img;
+static sg_view  custom_font_view;
+static sg_sampler custom_font_smp;
+static snk_image_t custom_font_snk;
+static void *custom_ttf_data;
+
+static void setup_ui_font(void) {
+    static const char *const font_paths[] = {
+        "/assets/JetBrainsMono-Medium.ttf",
+        "web/assets/JetBrainsMono-Medium.ttf",
+        "/usr/share/fonts/TTF/JetBrainsMono-Medium.ttf",
+        "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Medium.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/System/Library/Fonts/SFNSMono.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
+        NULL
+    };
+
+    FILE *f = NULL;
+    for (int i = 0; font_paths[i]; i++) {
+        f = fopen(font_paths[i], "rb");
+        if (f) break;
+    }
+    if (!f) return; /* keep sokol_nuklear's built-in fallback font */
+
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > 16 * 1024 * 1024) { fclose(f); return; }
+
+    custom_ttf_data = malloc((size_t)sz);
+    if (!custom_ttf_data || fread(custom_ttf_data, 1, (size_t)sz, f) != (size_t)sz) {
+        free(custom_ttf_data);
+        custom_ttf_data = NULL;
+        fclose(f);
+        return;
+    }
+    fclose(f);
+
+    float dpi = sapp_dpi_scale();
+    if (dpi < 1.0f) dpi = 1.0f;
+    float bake_px = roundf(14.0f * dpi);
+    nk_font_atlas_init_default(&custom_atlas);
+    nk_font_atlas_begin(&custom_atlas);
+    struct nk_font_config cfg = nk_font_config(bake_px);
+    cfg.oversample_h = 3;
+    cfg.oversample_v = 2;
+    struct nk_font *font = nk_font_atlas_add_from_memory(&custom_atlas, custom_ttf_data, (nk_size)sz, bake_px, &cfg);
+    int w = 0, h = 0;
+    const void *pixels = nk_font_atlas_bake(&custom_atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
+    if (!pixels || w <= 0 || h <= 0 || !font) {
+        nk_font_atlas_clear(&custom_atlas);
+        free(custom_ttf_data);
+        custom_ttf_data = NULL;
+        return;
+    }
+
+    custom_font_smp = sg_make_sampler(&(sg_sampler_desc){
+        .min_filter = SG_FILTER_LINEAR,
+        .mag_filter = SG_FILTER_LINEAR,
+        .wrap_u = SG_WRAP_CLAMP_TO_EDGE,
+        .wrap_v = SG_WRAP_CLAMP_TO_EDGE,
+    });
+    custom_font_img = sg_make_image(&(sg_image_desc){
+        .width = w,
+        .height = h,
+        .pixel_format = SG_PIXELFORMAT_RGBA8,
+        .data.mip_levels[0] = {
+            .ptr = pixels,
+            .size = (size_t)(w * h) * sizeof(uint32_t),
+        },
+    });
+    custom_font_view = sg_make_view(&(sg_view_desc){ .texture.image = custom_font_img });
+    custom_font_snk  = snk_make_image(&(snk_image_desc_t){
+        .texture_view = custom_font_view,
+        .sampler = custom_font_smp,
+    });
+    struct nk_draw_null_texture null_tex;
+    nk_font_atlas_end(&custom_atlas, snk_nkhandle(custom_font_snk), &null_tex);
+    nk_font_atlas_cleanup(&custom_atlas);
+    font->handle.height /= dpi;
+
+    struct nk_context *ctx = snk_new_frame();
+    nk_style_set_font(ctx, &font->handle);
+    nk_style_hide_cursor(ctx);
+}
+
+static void app_init(void) {
+    stm_setup();
+    sg_setup(&(sg_desc){
+        .environment = sglue_environment(),
+        .logger.func = slog_func
+    });
+    snk_setup(&(snk_desc_t){
+        .dpi_scale = sapp_dpi_scale(),
+        .sample_count = sapp_sample_count(),
+        .max_vertices = 524288,
+        .enable_set_mouse_cursor = true,
+        .logger.func = slog_func
+    });
+    setup_ui_font();
+
+    const char *autoload_xex = NULL;
+    if (args.file) {
+        char info[128], msg[256];
+        bool bad = false;
+        const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
+        if (kind && !bad && !strcmp(kind, "cartridge"))
+            atari800_load_file(board, args.file, false, msg, sizeof(msg));
+        else
+            autoload_xex = args.file;
+    }
+    if (!args.fault_after) apply_initial_faults();
+
+#ifdef __EMSCRIPTEN__
+    /* The web page has no command line: start the bundled demo. */
+    if (!args.file) autoload_xex = "carts/fuji_demo.xex";
+#endif
+
+    ui_init(board, autoload_xex, args.scope);
+    if (args.inspect)  ui_inspect(args.inspect);
+    for (int i = 0; i < args.npin; i++) ui_pin_card(args.pin[i]);
+    if (args.browse)   ui_browse();
+    if (args.view_set) ui_view(args.vx, args.vy, args.vzoom);
+}
+
+static void app_frame(void) {
+    int ef = ui_emulated_frame();
+    for (int i = 0; i < args.nat; i++) {
+        if (!at_done[i] && ef >= args.at[i].frame) {
+            ui_apply_fault(args.at[i].spec);
+            at_done[i] = true;
+        }
+    }
+    ui_frame();
+    ui_frame_cnt++;
+    if (args.screenshot && ef >= args.ui_frames && ui_frame_cnt >= 10) {
+        ui_save_screenshot(args.screenshot);
+        sapp_request_quit();
+    }
+}
+
+static void app_cleanup(void) {
+    ui_shutdown();
+    snk_shutdown();
+    sg_shutdown();
+    atari800_destroy(board);
+}
+
+static void usage(const char *prog) {
+    printf("Usage: %s [options] [cart.rom | cart.car | prog.xex]\n"
+           "  --headless FRAMES     run without a window for FRAMES NTSC video frames\n"
+           "  --nobasic             boot with Left Cartridge slot empty (Atari Memo Pad)\n"
+           "  --text                print 40x24 screen text read optically from GTIA pixels\n"
+           "  --shot FILE.png       save 384x240 NTSC monitor output to PNG\n"
+           "  --regs                print 6502B status, registers, and simulation speed\n"
+           "  --nets                report any nets that experienced bus contention\n"
+           "  --fault SPEC          inject fault at power-on (repeatable)\n"
+           "  --fault-after N       delay --fault injections until frame N\n"
+           "  --at N:SPEC           inject fault or 'repair' at frame N\n"
+           "  --scope REF.PIN       attach oscilloscope to REF.PIN (e.g. A302.9)\n"
+           "  --inspect REF         open datasheet IC inspector on REF (graphical)\n"
+           "  --pin REF             pin a live state card to chip REF (repeatable)\n"
+           "  --fast / --no-fast    run chips directly while nothing is faulted (default on)\n"
+           "  --view X,Y,ZOOM       center board camera at X,Y mm and zoom factor\n"
+           "  --screenshot OUT.png  save full UI window screenshot after --frames N\n"
+           "  --frames N            UI frames before --screenshot (default 60)\n", prog);
+}
+
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return 0; }
+        else if (!strcmp(a, "--nobasic")) args.nobasic = true;
+        else if (!strcmp(a, "--text"))    args.text = true;
+        else if (!strcmp(a, "--nets"))    args.nets = true;
+        else if (!strcmp(a, "--regs"))    args.regs = true;
+        else if (!strcmp(a, "--browse"))  args.browse = true;
+        else if (!strcmp(a, "--headless") && i + 1 < argc) args.headless_frames = atoi(argv[++i]);
+        else if (!strcmp(a, "--frames")   && i + 1 < argc) args.ui_frames = atoi(argv[++i]);
+        else if (!strcmp(a, "--shot")     && i + 1 < argc) args.shot = argv[++i];
+        else if (!strcmp(a, "--screenshot") && i + 1 < argc) args.screenshot = argv[++i];
+        else if (!strcmp(a, "--scope")    && i + 1 < argc) args.scope = argv[++i];
+        else if (!strcmp(a, "--inspect")  && i + 1 < argc) args.inspect = argv[++i];
+        else if (!strcmp(a, "--fast"))    args.fast = 1;
+        else if (!strcmp(a, "--no-fast")) args.fast = 0;
+        else if (!strcmp(a, "--pin") && i + 1 < argc) { if (args.npin < 6) args.pin[args.npin++] = argv[i + 1]; i++; }
+        else if (!strcmp(a, "--fault-after") && i + 1 < argc) args.fault_after = atoi(argv[++i]);
+        else if (!strcmp(a, "--fault") && i + 1 < argc) {
+            if (args.nfaults < 64) args.faults[args.nfaults++] = argv[++i];
+        } else if (!strcmp(a, "--at") && i + 1 < argc) {
+            const char *v = argv[++i], *c = strchr(v, ':');
+            if (c && args.nat < 64) {
+                args.at[args.nat].frame = atoi(v);
+                args.at[args.nat].spec  = c + 1;
+                args.nat++;
+            }
+        } else if (!strcmp(a, "--view") && i + 1 < argc) {
+            if (sscanf(argv[++i], "%f,%f,%f", &args.vx, &args.vy, &args.vzoom) == 3)
+                args.view_set = true;
+        } else if (a[0] != '-') {
+            args.file = a;
+        } else {
+            fprintf(stderr, "unknown option: %s\n", a);
+            return 1;
+        }
+    }
+
+    bool with_basic = !args.nobasic;
+    if (args.file) {
+        char info[128];
+        bool bad = false;
+        const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
+        if (kind && !strcmp(kind, "program"))
+            with_basic = false;     /* Boot full 48K RAM without BASIC cart for .xex binaries */
+    }
+    board = atari800_create(with_basic);
+
+    if (args.nets) board->full_net_stats = true;
+    if (args.fast >= 0) board->fast_enabled = args.fast;
+    if (args.headless_frames > 0)
+        return run_headless();
+
+    sapp_run(&(sapp_desc){
+        .init_cb = app_init,
+        .frame_cb = app_frame,
+        .cleanup_cb = app_cleanup,
+        .event_cb = ui_event,
+        .width = 1600,
+        .height = 980,
+#ifdef __EMSCRIPTEN__
+        .sample_count = 4,
+        .high_dpi = true,
+        .swap_interval = 1,
+        .disable_vsync = false,
+        .html5 = {
+            .canvas_selector = "#canvas",
+            .update_document_title = true,
+        },
+#else
+        .sample_count = 4,
+        .high_dpi = false,
+        .swap_interval = 2,
+        .disable_vsync = true,
+#endif
+        .enable_clipboard = true,
+        .window_title = "atari800-hw-sim - Modular Atari 800 Hardware Simulator",
+        .icon.images = {
+            { .width = 16,  .height = 16,  .pixels = SAPP_RANGE(app_icon_16) },
+            { .width = 32,  .height = 32,  .pixels = SAPP_RANGE(app_icon_32) },
+            { .width = 64,  .height = 64,  .pixels = SAPP_RANGE(app_icon_64) },
+            { .width = 128, .height = 128, .pixels = SAPP_RANGE(app_icon_128) },
+        },
+        .enable_dragndrop = true,
+        .max_dropped_files = 1,
+        .max_dropped_file_path_length = 2048,
+        .logger.func = slog_func,
+    });
+    return 0;
+}

@@ -1,0 +1,8 @@
+build/
+web/dist/
+atari800-hw-sim
+atari800-hw-sim.exe
+*.png
+!docs/media/*.png
+*.vcd
+__pycache__/
