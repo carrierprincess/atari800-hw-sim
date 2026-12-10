@@ -8,6 +8,7 @@ the toolbar the way a visitor would, and reads the program's own report after ea
     WEB_NO_NET=1 python3 tests/web_smoke.py   skips the FujiNet boot (it needs the internet)
     WEB_MIN_SPEED=90                      lowest speed, in percent of real time, that passes
     WEB_GPU=1                             render on the GPU instead of in software
+    WEB_URL=https://fujibench.com/        test a deployed site instead of web/dist
 
 Pictures of every step are left in the folder it prints. Exit status is the number of failures.
 """
@@ -37,7 +38,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def main():
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=ROOT))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = "http://127.0.0.1:%d/" % srv.server_address[1]
+    url = os.environ.get("WEB_URL") or "http://127.0.0.1:%d/" % srv.server_address[1]
     results = []
 
     with sync_playwright() as p:

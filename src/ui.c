@@ -175,12 +175,34 @@ static struct nk_rect to_screen(struct nk_rect area, float x0, float y0, float x
                    (x1 - x0) * U.zoom, (y1 - y0) * U.zoom);
 }
 
+static bool zone_hidden(int z);
+
 static void fit_view(struct nk_rect area) {
-    float bw = BD()->outline[2] - BD()->outline[0];
-    float bh = BD()->outline[3] - BD()->outline[1];
+    /* frame the boards that are on the bench, with the margin the whole bench has around its own */
+    float o[4] = { BD()->outline[0], BD()->outline[1], BD()->outline[2], BD()->outline[3] };
+    float v[4] = { 1e9f, 1e9f, -1e9f, -1e9f }, a[4] = { 1e9f, 1e9f, -1e9f, -1e9f };
+    bool any_hidden = false;
+    for (int z = 0; z < BD()->nzones; z++) {
+        const float *b = BD()->zones[z].box;
+        bool hid = zone_hidden(z);
+        any_hidden |= hid;
+        float *into = hid ? NULL : v;
+        for (int k = 0; k < 2; k++) {
+            if (b[k] < a[k]) a[k] = b[k];
+            if (b[k + 2] > a[k + 2]) a[k + 2] = b[k + 2];
+            if (into && b[k] < v[k]) v[k] = b[k];
+            if (into && b[k + 2] > v[k + 2]) v[k + 2] = b[k + 2];
+        }
+    }
+    if (any_hidden && v[2] > v[0]) {
+        o[0] = v[0] - (a[0] - o[0]); o[1] = v[1] - (a[1] - o[1]);
+        o[2] = v[2] + (o[2] - a[2]); o[3] = v[3] + (o[3] - a[3]);
+    }
+    float bw = o[2] - o[0];
+    float bh = o[3] - o[1];
     U.zoom = fminf(area.w / bw, area.h / bh) * 0.97f;
-    U.ox = (area.w - bw * U.zoom) / 2 - BD()->outline[0] * U.zoom;
-    U.oy = (area.h - bh * U.zoom) / 2 - BD()->outline[1] * U.zoom;
+    U.ox = (area.w - bw * U.zoom) / 2 - o[0] * U.zoom;
+    U.oy = (area.h - bh * U.zoom) / 2 - o[1] * U.zoom;
     U.fitted = true;
 }
 
@@ -200,16 +222,43 @@ static int zone_kind(int z) {
     return ZK_BOARD;
 }
 
+/* A device that is not plugged in is not on the bench: its boards, parts, copper and cable are
+ * neither drawn nor clickable. The toolbar's 810 and FujiNet buttons bring it back. */
+static bool zone_hidden(int z) {
+    int zk = zone_kind(z);
+    if (zk == ZK_D810_SIDE || zk == ZK_D810_REAR) return !atari800_drive_attached(U.a);
+    if (zk == ZK_FUJINET) return !atari800_fujinet_attached(U.a);
+    return false;
+}
+
+static struct { float box[4][4]; int n; int key; } HID;
+
+static void hidden_update(void) {
+    HID.n = 0;
+    for (int z = 0; z < BD()->nzones && HID.n < 4; z++)
+        if (zone_hidden(z)) memcpy(HID.box[HID.n++], BD()->zones[z].box, sizeof(HID.box[0]));
+    /* the bench changed size: frame what is on it again */
+    int key = machine_index(U.a) * 4 + (atari800_drive_attached(U.a) ? 1 : 0) + (atari800_fujinet_attached(U.a) ? 2 : 0);
+    if (key != HID.key) { HID.key = key; U.fitted = false; }
+}
+
+static bool hidden_xy(float x, float y) {
+    for (int i = 0; i < HID.n; i++)
+        if (x >= HID.box[i][0] && x <= HID.box[i][2] && y >= HID.box[i][1] && y <= HID.box[i][3]) return true;
+    return false;
+}
+
 static int lcart_zone(void) {
     return (!U.a->xl && BD()->nzones > 7) ? 7 : -1;
 }
 
 /* Parts on the left cartridge PCB are not there while the cartridge is out of J109. */
 static bool part_absent(int part) {
-    if (atari800_left_cart_name(U.a) || lcart_zone() < 0) return false;
-    const float *zb = BD()->zones[7].box;
     const box_t *b = &U.box[part];
     float cx = (b->x0 + b->x1) * 0.5f, cy = (b->y0 + b->y1) * 0.5f;
+    if (hidden_xy(cx, cy)) return true;
+    if (atari800_left_cart_name(U.a) || lcart_zone() < 0) return false;
+    const float *zb = BD()->zones[7].box;
     return cx >= zb[0] && cx <= zb[2] && cy >= zb[1] && cy <= zb[3];
 }
 
@@ -231,7 +280,7 @@ static int pick_passive_pad(float mx, float my) {
         if (pin_is_interactive(i)) continue;
         const sim_part_t *p = &s->parts[s->pins[i].part];
         if (!atari800_part_simulated(U.a, s->pins[i].part)) continue;
-        if (p->removed) continue;
+        if (p->removed || part_absent(s->pins[i].part)) continue;
         const bd_pad_t *bp = &BD()->pads[i];
         float hw = fmaxf(bp->w / 2, 0.7f), hh = fmaxf(bp->h / 2, 0.7f);
         if (fabsf(mx - bp->x) <= hw && fabsf(my - bp->y) <= hh) return i;
@@ -646,6 +695,7 @@ static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
     for (int i = 0; i < bd->ntraces; i++) {
         const bd_trace_t *t = &bd->traces[i];
         if (t->net < 0 || t->net >= s->nnets) continue;
+        if (hidden_xy(t->x0, t->y0)) continue;
         if (lcart_empty && lcart_zn &&
             t->x0 >= lcart_zn->box[0] && t->x0 <= lcart_zn->box[2] &&
             t->y0 >= lcart_zn->box[1] && t->y0 <= lcart_zn->box[3])
@@ -718,6 +768,7 @@ static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
     for (int i = 0; i < bd->nvias; i++) {
         const bd_via_t *v = &bd->vias[i];
         if (v->net < 0 || v->net >= s->nnets) continue;
+        if (hidden_xy(v->x, v->y)) continue;
         if (lcart_empty && lcart_zn &&
             v->x >= lcart_zn->box[0] && v->x <= lcart_zn->box[2] &&
             v->y >= lcart_zn->box[1] && v->y <= lcart_zn->box[3])
@@ -894,6 +945,7 @@ static void draw_pins(struct nk_command_buffer *cv, struct nk_context *ctx, stru
 static bool cable_path(struct nk_rect area, int c, float px[CABLE_SEGS + 1], float py[CABLE_SEGS + 1]) {
     int pa, pb;
     if (!atari800_sio_cable_ends(U.a, c, &pa, &pb)) return false;
+    if (part_absent(pa) || part_absent(pb)) return false;
     const box_t *ba = &U.box[pa], *bb = &U.box[pb];
     float ax = (ba->x0 + ba->x1) * 0.5f, ay = (ba->y0 + ba->y1) * 0.5f;
     float bx = (bb->x0 + bb->x1) * 0.5f, by = (bb->y0 + bb->y1) * 0.5f;
@@ -1202,6 +1254,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
     if (nk_begin(ctx, "Board", nk_rect(0, TOOLBAR_H, w, h - TOOLBAR_H), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         struct nk_rect area = nk_window_get_content_region(ctx);
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        hidden_update();
         if (!U.fitted) fit_view(area);
         if (U.view_set) {
             U.zoom *= U.view_zoom;
@@ -1217,6 +1270,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         const char *lcart_name = atari800_left_cart_name(U.a);
         for (int z = 0; z < BD()->nzones; z++) {
             const bd_zone_t *zn = &BD()->zones[z];
+            if (zone_hidden(z)) continue;
             struct nk_rect zr = to_screen(area, zn->box[0], zn->box[1], zn->box[2], zn->box[3]);
             int zk = zone_kind(z);
             bool is_lcart = zk == ZK_LCART;
