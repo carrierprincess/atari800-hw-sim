@@ -44,6 +44,7 @@ static struct {
     const char *file;
     bool nobasic;
     bool xl;
+    bool xe;
     const char *shot;
     const char *screenshot;
     int  headless_frames;
@@ -488,6 +489,7 @@ static void usage(const char *prog) {
            "  --headless FRAMES     run without a window for FRAMES NTSC video frames\n"
            "  --nobasic             boot with Left Cartridge slot empty (Atari Memo Pad)\n"
            "  --xl                  bench the Atari 800XL board instead of the 800\n"
+           "  --xe                  bench the Atari 130XE board (128K) instead of the 800\n"
            "  --text                print 40x24 screen text read optically from GTIA pixels\n"
            "  --shot FILE.png       save 384x240 NTSC monitor output to PNG\n"
            "  --regs                print 6502B status, registers, and simulation speed\n"
@@ -518,6 +520,7 @@ int main(int argc, char **argv) {
         if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return 0; }
         else if (!strcmp(a, "--nobasic")) args.nobasic = true;
         else if (!strcmp(a, "--xl"))      args.xl = true;
+        else if (!strcmp(a, "--xe"))      args.xe = true;
         else if (!strcmp(a, "--text"))    args.text = true;
         else if (!strcmp(a, "--nets"))    args.nets = true;
         else if (!strcmp(a, "--regs"))    args.regs = true;
@@ -569,7 +572,8 @@ int main(int argc, char **argv) {
         if (kind && !strcmp(kind, "program"))
             with_basic = false;     /* Boot full 48K RAM without BASIC cart for .xex binaries */
     }
-    board = args.xl ? atari800_create_xl(with_basic) : atari800_create(with_basic);
+    board = args.xe ? atari800_create_xe(with_basic) :
+            args.xl ? atari800_create_xl(with_basic) : atari800_create(with_basic);
 
     if (args.nets) board->full_net_stats = true;
     if (args.fast >= 0) board->fast_enabled = args.fast;

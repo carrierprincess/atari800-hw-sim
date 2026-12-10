@@ -189,8 +189,8 @@ static const part_meta_t board_parts[] = {
 typedef struct { const char *ref, *name, *pins; } conn_meta_t;
 
 /* The 800XL board (atari800xl.c, compiled at the end of this file). */
-static const part_meta_t *xl_find_meta(const char *ref);
-static const conn_meta_t *xl_conns(int *n);
+static const part_meta_t *xl_find_meta(const atari800_t *a, const char *ref);
+static const conn_meta_t *xl_conns(const atari800_t *a, int *n);
 static void xl_rebuild_joins(atari800_t *a);
 static void peripheral_joins(atari800_t *a);
 /* The devices on the SIO bus and the cables (peripherals.c, compiled at the end of this file). */
@@ -205,6 +205,9 @@ static void sio_cables_fast(atari800_t *a, uint8_t host[SIO_PINS + 1], uint8_t d
                             uint8_t fn[SIO_PINS + 1]);
 static void xl_run_pin(atari800_t *a, int cycles);
 static void xl_osc_update(atari800_t *a);
+static bool xe_bank_access(uint16_t ad, uint8_t portb, bool antic);
+static void xe_ext_load(atari800_t *a);
+static void xe_ext_store(atari800_t *a);
 static uint8_t xl_dram_peek(const atari800_t *a, uint16_t addr);
 static void xl_dram_poke(atari800_t *a, uint16_t addr, uint8_t val);
 static bool xl_rf_ok(const atari800_t *a);
@@ -279,7 +282,7 @@ static const conn_meta_t board_conns[] = {
 #define N_BOARD_CONNS ((int)(sizeof(board_conns) / sizeof(board_conns[0])))
 
 static const conn_meta_t *conn_table(const atari800_t *a, int *n) {
-    if (a->xl) return xl_conns(n);
+    if (a->xl) return xl_conns(a, n);
     *n = N_BOARD_CONNS;
     return board_conns;
 }
@@ -1271,7 +1274,8 @@ static void fast_enter(atari800_t *a) {
     if (!a->fram) a->fram = calloc(0x10000, 1);     /* 48K on the 800, 64K on the XL */
     if (a->xl)
         for (uint32_t ad = 0; ad < 0x10000u; ad++) a->fram[ad] = xl_dram_peek(a, (uint16_t)ad);
-    else
+    if (a->xe) xe_ext_load(a);
+    if (!a->xl)
         for (uint32_t ad = 0; ad < 0xC000u; ad++) a->fram[ad] = dram_peek_chips(a, (uint16_t)ad);
     a->fast_cpu_clock = (a->seen_phi0 == 0x03);
     a->fast_active = true;
@@ -1281,7 +1285,8 @@ static void fast_leave(atari800_t *a) {
     a->fast_active = false;
     if (a->xl)
         for (uint32_t ad = 0; ad < 0x10000u; ad++) xl_dram_poke(a, (uint16_t)ad, a->fram[ad]);
-    else
+    if (a->xe) xe_ext_store(a);
+    if (!a->xl)
         for (uint32_t ad = 0; ad < 0xC000u; ad++) dram_poke_chips(a, (uint16_t)ad, a->fram[ad]);
     a->seen_phi0 = a->fast_cpu_clock ? 0x03 : 0;
     atari800_rebuild(a);     /* re-drive every net from the chips' current state */
@@ -1298,13 +1303,24 @@ static inline uint8_t fast_xl_sel(const atari800_t *a, uint16_t ad) {
     return xl_mmu_decode(ad, (pb >> 7) & 1, false, false, pb & 1, true, (pb >> 1) & 1, true);
 }
 
-static inline uint8_t fast_mem(const atari800_t *a, uint16_t ad) {
+/* The RAM byte a CPU or ANTIC access reaches: on the 130XE, $4000-$7FFF may be in the
+ * extended bank (PORTB bits 2-3 pick which 16K; bit 4 is the CPU's switch, bit 5 ANTIC's). */
+static inline uint8_t *fast_ram(const atari800_t *a, uint16_t ad, bool antic) {
+    if (a->xe) {
+        uint8_t pb = fast_xl_portb(a);
+        if (xe_bank_access(ad, pb, antic))
+            return &a->xe_ext[(((pb >> 2) & 3u) << 14) | (ad & 0x3FFFu)];
+    }
+    return &a->fram[ad];
+}
+
+static inline uint8_t fast_mem(const atari800_t *a, uint16_t ad, bool antic) {
     if (a->xl) {
         uint8_t sel = fast_xl_sel(a, ad);
         if (sel & XL_SEL_OS)    return a->xl_os_rom[ad & 0x3FFFu];   /* U5: A0-A13 */
         if (sel & XL_SEL_BASIC) return a->xl_basic_rom[ad & 0x1FFFu];
         if (sel & (XL_SEL_IO | XL_SEL_S4 | XL_SEL_S5)) return 0xFF;
-        return a->fram[ad];
+        return *fast_ram(a, ad, antic);
     }
     if (ad < 0xC000u) {
         int lk = a->left_cart.kind;
@@ -1398,7 +1414,7 @@ static void run_fast(atari800_t *a, int cycles) {
                 a->pending_jump = false;
                 a->cpu.PC = a->jump_addr;
                 M6502_SET_ADDR(pins, a->jump_addr);
-                M6502_SET_DATA(pins, fast_mem(a, a->jump_addr));
+                M6502_SET_DATA(pins, fast_mem(a, a->jump_addr, false));
             }
             a->cpu_pins = m6502_tick(&a->cpu, pins);
             a->cpu_ticked = true;
@@ -1433,7 +1449,7 @@ static void run_fast(atari800_t *a, int cycles) {
             case 0xD300: rd_val = pia6520_read(&a->pia, pia_rs(addr), fast_pia_pa(a), fast_pia_pb(a)); break;
             case 0xD200: rd_val = pokey_read(&a->pokey, (uint8_t)(addr & 0x0F)); break;
             case 0xD000: break;   /* GTIA is read after its second color clock */
-            default:     rd_val = fast_mem(a, addr); break;
+            default:     rd_val = fast_mem(a, addr, false); break;
             }
         }
 
@@ -1459,7 +1475,7 @@ static void run_fast(atari800_t *a, int cycles) {
             case 0xD300: pia6520_write(&a->pia, pia_rs(addr), d); break;
             default:
                 if (a->xl) {
-                    if (!(fast_xl_sel(a, addr) & XL_SEL_CI)) a->fram[addr] = d;
+                    if (!(fast_xl_sel(a, addr) & XL_SEL_CI)) *fast_ram(a, addr, false) = d;
                 } else if (addr < 0xC000u) {
                     bool cart = (a->left_cart.kind == CART_LEFT_8K && addr >= 0xA000u) ||
                                 (a->left_cart.kind == CART_LEFT_16K && addr >= 0x8000u) ||
@@ -1490,14 +1506,14 @@ static void run_fast(atari800_t *a, int cycles) {
         if (a->fn.attached)
             fujinet_phi2_tick(&a->fn, fnl[SIO_COMMAND], fnl[SIO_DATA_OUT]);
 
-        if (dma) antic_complete_dma(an, fast_mem(a, an->dma_addr));
+        if (dma) antic_complete_dma(an, fast_mem(a, an->dma_addr, true));
         if (cpu_rd && rd_val >= 0) M6502_SET_DATA(a->cpu_pins, (uint8_t)rd_val);
         a->fast_cpu_clock = !dma;
 
         if (logic_recording(&a->la)) {
             la_bus_t b;
             b.addr = dma ? an->dma_addr : addr;
-            b.data = dma ? fast_mem(a, an->dma_addr) : M6502_GET_DATA(a->cpu_pins);
+            b.data = dma ? fast_mem(a, an->dma_addr, true) : M6502_GET_DATA(a->cpu_pins);
             b.flags = (uint8_t)(((dma || cpu_rd) ? LB_READ : 0) | (dma ? LB_DMA : 0) |
                                 /* a stalled fetch keeps its pins until the cycle it completes on */
                                 ((!dma && (a->cpu_pins & M6502_SYNC)) ? LB_SYNC : 0) |
@@ -1536,11 +1552,12 @@ static void run_mode(atari800_t *a, bool fast, int cycles) {
 }
 
 void atari800_run(atari800_t *a, int cycles) {
-    if (a->xl) { xl_osc_update(a); xl_audio_update(a); }
+    if (a->xl) { if (!a->xe) xl_osc_update(a); xl_audio_update(a); }
     if (!a->fn.attached) fujinet_poll(&a->fn);
     if (a->disk1.chip) d810_board_health(&a->d810b, &a->sim, a->disk1.chip);
     bool can_fast = a->fast_enabled && a->cpu_running && !a->cpu_in_reset && board_is_healthy(a) &&
-                    (!a->xl || (!a->console_sw[CON_SW_RESET] && a->xl_rc_hi));
+                    (!a->xl || (!a->console_sw[CON_SW_RESET] && a->xl_rc_hi)) &&
+                    (!a->xe || fabs(a->xl_rc_v - 5.0) < 0.2);   /* 130XE: C200 recharged after a RESET press */
     a->fast_ok = can_fast;
     if (!can_fast || a->pin_slice <= 0) { run_mode(a, can_fast, cycles); return; }
     /* The first pin_slice cycles of every frame run at pin level, the rest fast. */
@@ -2403,6 +2420,7 @@ void atari800_destroy(atari800_t *a) {
     free(a->screen);
     free(a->vtap);
     free(a->fram);
+    free(a->xe_ext);
     free(a->st_hi); free(a->st_lo); free(a->st_float); free(a->st_fight);
     free(a->pst_hi); free(a->pst_lo); free(a->pst_off); free(a->pst_weak);
     int nconns, nper;
@@ -2792,7 +2810,7 @@ bool atari800_apply_fault_spec(atari800_t *a, const char *spec) {
     for (int sw = 0; sw < CON_SW_COUNT; sw++) {
         if (!strcasecmp(lhs, sw_names[sw])) {
             if (!strcmp(what, "pressed"))  { atari800_set_console_switch(a, sw, true);  return true; }
-            if (!strcmp(what, "released")) { atari800_set_console_switch(a, sw, false); return true; }
+            if (!strcmp(what, "released") || !strcmp(what, "ok")) { atari800_set_console_switch(a, sw, false); return true; }
             return false;
         }
     }
@@ -2987,7 +3005,7 @@ void atari800_host_char(int ch, int *out_akey, bool *out_shift) {
 
 static const part_meta_t *find_meta(const atari800_t *a, const char *ref) {
     if (!strncmp(ref, "D1_", 3) || !strncmp(ref, "FN_", 3)) return periph_find_meta(ref);
-    if (a->xl) return xl_find_meta(ref);
+    if (a->xl) return xl_find_meta(a, ref);
     for (int i = 0; i < N_BOARD_PARTS; i++)
         if (!strcmp(board_parts[i].ref, ref)) return &board_parts[i];
     return NULL;
@@ -3386,4 +3404,5 @@ int logic_source(const atari800_t *a, int pin) {
 
 /* The 800XL board shares this file's chip callbacks and bus-cycle helpers. */
 #include "atari800xl.c"
+#include "atari130xe.c"
 #include "peripherals.c"

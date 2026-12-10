@@ -185,6 +185,8 @@ static void fit_view(struct nk_rect area) {
 /* What a board on the bench is: the 800's plug-in cards are its first zones, its left cartridge
  * PCB is zone 7; the devices are known by their silkscreen titles on either machine. */
 enum { ZK_BOARD, ZK_CARD, ZK_LCART, ZK_D810_SIDE, ZK_D810_REAR, ZK_FUJINET };
+static int machine_index(const atari800_t *a) { return a->xe ? 2 : a->xl ? 1 : 0; }
+
 static int zone_kind(int z) {
     const char *t = BD()->zones[z].title;
     if (!strncmp(t, "ATARI 810 SIDE", 14)) return ZK_D810_SIDE;
@@ -2195,9 +2197,13 @@ static void toolbar_window(struct nk_context *ctx, float w) {
     if (nk_begin(ctx, "Toolbar", r, NK_WINDOW_NO_SCROLLBAR)) {
         atari800_t *a = U.a;
         nk_layout_row_begin(ctx, NK_STATIC, TOOLBAR_H - 4, 25);
-        if (tb_button(ctx, IC_MACHINE, a->xl ? "800XL" : "800", false,
-                      a->xl ? "This is the Atari 800XL. Click to go to the Atari 800 on the other bench."
-                            : "This is the Atari 800. Click to go to the Atari 800XL on the other bench.")) {
+        static const char *const labels[3] = { "800", "800XL", "130XE" };
+        static const char *const tips[3] = {
+            "This is the Atari 800. Click to go to the Atari 800XL on the next bench.",
+            "This is the Atari 800XL. Click to go to the Atari 130XE on the next bench.",
+            "This is the Atari 130XE. Click to go to the Atari 800 on the next bench.",
+        };
+        if (tb_button(ctx, IC_MACHINE, labels[machine_index(a)], false, tips[machine_index(a)])) {
             ui_switch_machine();
             a = U.a;
         }
@@ -2714,8 +2720,10 @@ static pthread_mutex_t sim_lock = PTHREAD_MUTEX_INITIALIZER;
 /* The two machines on the bench: [0] the Atari 800, [1] the 800XL. The one not shown keeps its
  * state, stopped; neither is freed while the UI runs, so the audio thread never reads a freed
  * board. `own` marks the one the UI created (main owns the one it started with). */
-static atari800_t *machines[2];
-static atari800_t *machine_own;
+static atari800_t *machines[3];        /* the 800, the 800XL and the 130XE benches */
+
+static const char *const machine_names[3] = { "Atari 800", "Atari 800XL", "Atari 130XE" };
+static atari800_t *machine_own[3];    /* the benches the UI made (not the one it was given) */
 static atari800_t *audio_board;
 static atomic_bool ui_waiting, sim_quit;
 
@@ -2892,7 +2900,7 @@ void ui_show_start(bool on) {
 
 void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
     U.a = a;
-    machines[a->xl ? 1 : 0] = a;
+    machines[machine_index(a)] = a;
     audio_board = a;
     U.hover_pin = U.hover_part = U.hover_cable = -1;
     U.cable_panel = -1;
@@ -2992,17 +3000,20 @@ void ui_shutdown(void) {
     if (saudio_isvalid()) saudio_shutdown();
     free(U.net_state);
     free(U.monitor);
-    if (machine_own) atari800_destroy(machine_own);
-    machine_own = NULL;
+    for (int i = 0; i < 3; i++) {
+        if (machine_own[i]) atari800_destroy(machine_own[i]);
+        machine_own[i] = NULL;
+    }
 }
 
 /* Go to the other machine. The UI state that names parts or pins of a board starts over. */
 void ui_switch_machine(void) {
     lock_board();
-    int to = U.a->xl ? 0 : 1;
+    int to = (machine_index(U.a) + 1) % 3;
     if (!machines[to]) {
-        machines[to] = to ? atari800_create_xl(true) : atari800_create(true);
-        machine_own = machines[to];
+        machines[to] = to == 2 ? atari800_create_xe(true) : to == 1 ? atari800_create_xl(true) : atari800_create(true);
+        for (int i = 0; i < 3; i++)
+            if (!machine_own[i]) { machine_own[i] = machines[to]; break; }
         machines[to]->pin_stats = false;
     }
     /* The devices are not part of either computer: the same 810 and FujiNet go with you. */
@@ -3028,7 +3039,7 @@ void ui_switch_machine(void) {
     U.view_set = false;
     U.tv_rd = U.a->vtap_wr;
     U.tv_idle = 0;
-    snprintf(U.status, sizeof(U.status), "%s", U.a->xl ? "Atari 800XL" : "Atari 800");
+    snprintf(U.status, sizeof(U.status), "%s", machine_names[machine_index(U.a)]);
     unlock_board();
 }
 

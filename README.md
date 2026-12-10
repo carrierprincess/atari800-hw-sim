@@ -1,8 +1,8 @@
 # fujibench
 
-**Open up a 1979 Atari 800 or a 1983 Atari 800XL. Pull a chip. Watch it break the way the real one does.**
+**Open up a 1979 Atari 800, a 1983 Atari 800XL or a 1985 Atari 130XE. Pull a chip. Watch it break the way the real one does.**
 
-fujibench is two working Atari computers, the 800 and the 800XL, built out of their actual circuit boards, with an 810 disk drive and a FujiNet on the serial bus that either one can use. Every chip, resistor, connector and copper trace from the original schematics is in there, wired exactly as Atari wired it. You can boot them, play with them, and then take them apart: lift a pin, pull a memory chip, kill a power rail, and see what happens on the screen.
+fujibench is three working Atari computers, the 800, the 800XL and the 130XE, built out of their actual circuit boards, with an 810 disk drive and a FujiNet on the serial bus that any of them can use. Every chip, resistor, connector and copper trace from the original schematics is in there, wired exactly as Atari wired it. You can boot them, play with them, and then take them apart: lift a pin, pull a memory chip, kill a power rail, and see what happens on the screen.
 
 **Try it in your browser at [fujibench.com](https://fujibench.com).** The start card sets up a scene in one click: boot from the internet through a FujiNet, call a live bulletin board, load a floppy, type BASIC, break the hardware or watch the video signal.
 
@@ -20,7 +20,11 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 **Boot a real machine.** The 800 starts into BASIC from its cartridge, or into the Memo Pad with no cartridge; the 800XL has BASIC built in, switched in by its memory controller. Load a floppy disk image, a cartridge, or an Atari program file. The bundled demo, with raster bars, a smooth scroller and POKEY music, runs on the simulated chips, and disk images boot over the simulated disk drive cable.
 
-**Two computers, one bench.** The 800XL is its own board: its SALLY processor, FREDDIE and the MMU, 64K of DRAM, the OS and BASIC ROMs the MMU switches in and out, and the analog parts around them. The crystal oscillator, the power-on reset timer, the video amplifier and the LM358 sound mixer are worked out from their real component values. One toolbar button switches between the 800 and the 800XL, and the disk drive and FujiNet move across with you, diskette and all.
+**Three computers, one bench.** The 800XL is its own board: its SALLY processor and the MMU, 64K of DRAM timed by a tapped delay line and address multiplexers, the OS and BASIC ROMs the MMU switches in and out, and the analog parts around them. The crystal oscillator, the power-on reset timer, the video amplifier and the LM358 sound mixer are worked out from their real component values.
+
+The 130XE is the later board, C070067. FREDDIE replaces the XL's delay line and multiplexers, and a second row of eight 4164s adds 64K more. The extended-memory chip maps any of four 16K banks into `$4000-$7FFF`, separately for the CPU and for ANTIC, from the PIA's port B, using a latched copy of ANTIC's HALT to tell their cycles apart. A 555 one-shot makes the reset, so the 130XE resets when the RESET key is let go, as the real one does.
+
+One toolbar button steps from the 800 to the 800XL to the 130XE, and the disk drive and FujiNet move across with you, diskette and all.
 
 **Walk around the hardware.** Zoom from an overview of the whole bench down to individual chip pins. Every wire shows live whether it's low, high, switching, floating or fighting another chip. Click a chip to read its datasheet, or open it up to watch its logic gates work.
 
@@ -65,10 +69,11 @@ All seven circuit boards of the original Atari 800 and a plug-in BASIC cartridge
 - three 16K memory cards, for 48K in total;
 - a BASIC cartridge;
 - the Atari 800XL main board (schematic C061852), on the copper of a published remake of the board;
+- the Atari 130XE main board (C070067), its parts placed where the real board has them and its copper routed by fujibench;
 - an Atari 810 disk drive, running its own firmware on its own chips;
 - a FujiNet FN32ROV 1.7.1 network adapter.
 
-The 800 has 167 components on 504 electrical connections and 5,722 copper traces, the 800XL 319 components on 335 connections and 9,616 traces, the 810 82 components and the FujiNet 15, placed from the original Atari schematics and the published FujiNet board files.
+The 800 has 167 components on 504 electrical connections and 5,722 copper traces, the 800XL 319 components on 335 connections and 9,616 traces, the 130XE 338 components on 275 connections and 4,055 traces, the 810 82 components and the FujiNet 15, placed from the original Atari schematics and the published FujiNet board files.
 
 It runs on Linux, macOS and Windows, and in a web browser.
 
@@ -109,6 +114,7 @@ libcurl is optional: without it the FujiNet's HTTP(S) network device reports an 
 ```sh
 ./fujibench                         # Atari 800 with BASIC
 ./fujibench --xl                    # Atari 800XL with BASIC built in
+./fujibench --xe                    # Atari 130XE, 128K
 ./fujibench --nobasic               # no cartridge: the Memo Pad
 ./fujibench carts/fuji_demo.xex     # run the demo
 ./fujibench disk.atr                # boot a disk image
@@ -149,6 +155,7 @@ Faults can be set from the command line, using the part names printed on each bo
 ./fujibench --xl --fault U4:removed       # 800XL: pull the BASIC ROM
 ./fujibench --xl --fault U9:removed       # 800XL: pull one of the 4164 RAM chips
 ./fujibench --xl --fault U17.20:open      # 800XL: lift one leg of the GTIA
+./fujibench --xe --fault U34:removed      # 130XE: pull the extended-memory chip
 ```
 
 | Break | How |
@@ -187,6 +194,7 @@ fujibench is released under the [MIT License](LICENSE). The bundled parts listed
 - 6502 processor core: [chips](https://github.com/floooh/chips) by Andre Weissflog (zlib license).
 - Graphics, sound and windows: [sokol](https://github.com/floooh/sokol) by Andre Weissflog (zlib license) and [Nuklear](https://github.com/Immediate-Mode-UI/Nuklear) (public domain / MIT).
 - Font: **JetBrains Mono** (SIL Open Font License 1.1).
-- Hardware from the *Atari 400/800 Home Computer Field Service Manual*, the Atari 800XL schematic C061852 and the *Atari 810 Disk Drive Field Service Manual*.
+- Hardware from the *Atari 400/800 Home Computer Field Service Manual*, the Atari 800XL schematic C061852, the *Atari 130XE Personal Computer Field Service Manual* (board C070067), Atari's FREDDIE specification C061922 and the *Atari 810 Disk Drive Field Service Manual*.
+- The 130XE's parts, pads and netlist follow the [KiCad reproduction of C070067](https://github.com/jimbro1000/Atari65_130XE_C070067) by jimbro1000; its extended-memory logic follows Christopher Lang's PAL16L8 replacement for the C025953.
 - The 800XL board's copper is from the [Atari 800XL PCB remake v1.1](https://github.com/marekl123/atari800xl) by marekl123 (CC BY-SA 2.0), with Atari's netlist laid over it; `data/atari800xl_fixes.json` lists each correction to the transcribed netlist.
 - FujiNet: the CONFIG program and the boot loader for Atari program files are from the [FujiNet](https://fujinet.online) project ([fujinet-config](https://github.com/FujiNetWIFI/fujinet-config) and [fujinet-firmware](https://github.com/FujiNetWIFI/fujinet-firmware), GPL-3.0); the board is from [fujinet-hardware](https://github.com/FujiNetWIFI/fujinet-hardware) (CERN-OHL-S-2.0), and the device behavior follows the firmware.

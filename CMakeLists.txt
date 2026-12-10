@@ -18,7 +18,8 @@ check_ipo_supported(RESULT HAVE_LTO OUTPUT LTO_ERR LANGUAGES C)
 
 set(SIM_SRC
   src/net_sim.c src/ic_models.c src/ic_models_xl.c src/analog.c src/atari800.c
-  src/atari800_board_data.c src/atari800xl_board_data.c src/d810_board_data.c src/fujinet_board_data.c
+  src/atari800_board_data.c src/atari800xl_board_data.c
+    src/atari130xe_board_data.c src/d810_board_data.c src/fujinet_board_data.c
   src/bench.c src/sio_cable.c
   src/antic.c src/gtia.c src/pokey.c src/pia6520.c
   src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c

@@ -258,12 +258,19 @@ typedef struct atari800 {
     double  xl_osc_v, xl_osc_lo, xl_osc_hi;
     double  xl_rc_v;                  /* C49 voltage (power-on reset) */
     uint8_t xl_rc_hi;
+    /* 130XE board (atari800_create_xe): an XL with FREDDIE, the EMMU and a second RAM bank */
+    bool    xe;
+    int     p_xe_ram[16];             /* U9-U16 main bank D0-D7, U26-U33 extended bank D0-D7 */
+    int     p_xe_freddie, p_xe_emmu, p_xe_c200, p_xe_r200;
+    uint8_t *xe_ext;                  /* extended bank (4 x 16K) while the fast path runs */
+    double  xe_top_v;                 /* C200's driven end: the R39/R40 junction */
     uint8_t xl_os_rom[0x4000];        /* U5 reads this copy */
     uint8_t xl_basic_rom[0x2000];     /* U4 reads this copy */
 } atari800_t;
 
 atari800_t *atari800_create(bool with_basic);
 atari800_t *atari800_create_xl(bool with_basic);
+atari800_t *atari800_create_xe(bool with_basic);
 void        atari800_destroy(atari800_t *a);
 void        atari800_power_on(atari800_t *a);
 /* The 810's rear drive-code switches (0-3; 0 answers as D1:). */

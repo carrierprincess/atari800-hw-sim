@@ -32,6 +32,8 @@ class BoardBuilder:
         self.vias = []       # [(x, y, net_idx), ...]
         self.zone_prefixes = []
         self.cur_zone = 0
+        self.power_nets = ("+5V", "+12V", "-5V")   # routed after signals, before GND
+        self.first_nets = ()                         # routed before everything else
 
     def net(self, name):
         if not name or name == "NC":
@@ -366,8 +368,9 @@ class BoardBuilder:
             ys = [t[1] for t in terms]
             span = (max(xs) - min(xs)) + (max(ys) - min(ys))
             base_name = self.net_names[nidx].split("$", 1)[-1] if zpref else self.net_names[nidx]
-            is_pwr = 2 if base_name == "GND" else (1 if base_name in ("+5V", "+12V", "-5V") else 0)
-            net_order.append((is_pwr, span, len(terms), nidx))
+            is_pwr = 2 if base_name == "GND" else (1 if base_name in self.power_nets else 0)
+            first = 0 if base_name in self.first_nets else 1
+            net_order.append((first, is_pwr, span, len(terms), nidx))
         net_order.sort()
 
         # 4-connected orthogonal + 45-degree chamfered post-smoothing A* router.
@@ -386,7 +389,7 @@ class BoardBuilder:
         stamp = [0] * (2 * N)
         cur_stamp = 0
 
-        for _, _, _, nidx in net_order:
+        for *_, nidx in net_order:
             terms = net_terms[nidx]
             # Deduplicate grid terminals while recording exact pad world coords
             uniq_terms = []

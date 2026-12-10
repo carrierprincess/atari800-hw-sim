@@ -20,6 +20,17 @@
 
 #include "analog.h"
 
+/* The 130XE (atari130xe.c, compiled after this file) runs through this file's bus cycle. */
+static atari800_t *xl_create_board(bool with_basic, bool xe);
+static bool xe_series_resistor(const char *ref);
+static void xe_rst_step(atari800_t *a, double dt);
+static void xe_input_joins(atari800_t *a);
+static uint8_t xe_dram_peek(const atari800_t *a, int bank, uint16_t ad);
+static void xe_dram_poke(atari800_t *a, int bank, uint16_t ad, uint8_t val);
+static const part_meta_t *xe_find_meta(const char *ref);
+static const conn_meta_t *xe_conns(int *n);
+static const part_meta_t *xe_parts(int *n);
+
 /* ------------------------------------------------------------------------ */
 /* U8 6502C (SALLY)                                                          */
 /* ------------------------------------------------------------------------ */
@@ -294,6 +305,7 @@ static const conn_meta_t xl_board_conns[] = {
 static int xl_rail_of(const char *net) {
     if (!strcmp(net, "GND")) return RAIL_GND;
     if (!strcmp(net, "J7_1")) return RAIL_VCC;          /* the power supply's +5 V on J7 */
+    if (!strcmp(net, "SW1_A")) return RAIL_VCC;         /* the same on the 130XE */
     if (!strcmp(net, "D1R$AC_IN")) return RAIL_VCC;
     if (!strcmp(net, "FN$USB_5V")) return RAIL_VCC;
     if (!strcmp(net, "FN$GND")) return RAIL_GND;
@@ -313,7 +325,7 @@ static int xl_kind_of(const char *ref) {
 
 /* Resistors in series with a signal: low values, or between a chip and a connector. Joined as
  * wires while intact. The others are pull-ups or pull-downs, or belong to the analog stages. */
-static bool xl_series_resistor(const char *ref) {
+static bool xl_series_resistor_800xl(const char *ref) {
     static const char *const list[] = {
         "R8", "R40", "R54", "R55", "R56", "R76", "R77", "R78", "R79", "R90", "R91", "R107", "R108", "R117", "R118", "R119", "R137",
     };
@@ -322,6 +334,10 @@ static bool xl_series_resistor(const char *ref) {
     if (ref[0] != 'R' || !isdigit((unsigned char)ref[1])) return false;
     int n = atoi(ref + 1);
     return (n >= 98 && n <= 105) || (n >= 120 && n <= 136) || (n >= 138 && n <= 145);
+}
+
+static bool xl_series_resistor(const atari800_t *a, const char *ref) {
+    return a->xe ? xe_series_resistor(ref) : xl_series_resistor_800xl(ref);
 }
 
 static bool xl_pins_ok(const net_sim_t *s, const sim_part_t *p, int a_, int b_) {
@@ -367,12 +383,13 @@ static void xl_rebuild_joins(atari800_t *a) {
     for (int i = 0; i < s->nparts; i++) {
         const sim_part_t *p = &s->parts[i];
         if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "FN_", 3)) continue;
-        if (!strcmp(p->ref, "S1")) {
+        if (a->xe && !strcmp(p->ref, "W2")) continue;   /* PAL color jumper: open on NTSC boards */
+        if (!strcmp(p->ref, "S1") || !strcmp(p->ref, "SW1")) {
             /* Power switch, ON: the common pin 1 (J7 +5 V) closes to pin 2 (+5V). */
             int pa = atari800_pad_pin(a, i, "1") - p->first_pin, pb = atari800_pad_pin(a, i, "2") - p->first_pin;
             if (pa >= 0 && pb >= 0) xl_join_part(s, p, pa, pb);
         } else if (p->kind == PART_LINK && p->npins == 2) xl_join_part(s, p, 0, 1);
-        else if (p->kind == PART_RESISTOR && p->npins == 2 && xl_series_resistor(p->ref)) xl_join_part(s, p, 0, 1);
+        else if (p->kind == PART_RESISTOR && p->npins == 2 && xl_series_resistor(a, p->ref)) xl_join_part(s, p, 0, 1);
         else if (!strncmp(p->ref, "RN", 2) && p->npins == 8)
             for (int k = 0; k < 8; k += 2) {
                 /* pads are ordered by number: pins 1-2, 3-4, 5-6, 7-8 are the four resistors */
@@ -389,6 +406,11 @@ static void xl_rebuild_joins(atari800_t *a) {
     peripheral_joins(a);
 
     sio_cable_joins(a);
+
+    if (a->xe) {
+        xe_input_joins(a);
+        goto joysticks;
+    }
 
     /* Keyboard: a key closes a K0-K2 line to a K3-K5 line on J8. SHIFT, CTRL and BREAK close
      * /KR2 (J8 pin 9) to the K3-K5 line POKEY scans them on. */
@@ -418,6 +440,7 @@ static void xl_rebuild_joins(atari800_t *a) {
         if (na >= 0 && ng >= 0) net_sim_join(s, na, ng);
     }
 
+joysticks:
     /* Joysticks: port 1 is J6 (PA0-PA3, TRIG0), port 2 is J5 (PA4-PA7, TRIG1). */
     const int joy_part[2] = { a->p_xl_j6, a->p_xl_j5 };
     for (int pt = 0; pt < 2; pt++) {
@@ -437,7 +460,7 @@ static void xl_setup_passives(atari800_t *a) {
     net_sim_t *s = &a->sim;
     for (int i = 0; i < s->nparts; i++) {
         sim_part_t *p = &s->parts[i];
-        if (p->kind != PART_RESISTOR || p->npins != 2 || xl_series_resistor(p->ref)) continue;
+        if (p->kind != PART_RESISTOR || p->npins != 2 || xl_series_resistor(a, p->ref)) continue;
         if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "FN_", 3)) continue;
         int p1 = p->first_pin, p2 = p->first_pin + 1;
         const char *n1 = s->pins[p1].net >= 0 ? s->nets[s->pins[p1].net].name : "";
@@ -482,6 +505,7 @@ static int xl_dram_cell(uint16_t addr) {
 }
 
 static uint8_t xl_dram_peek(const atari800_t *a, uint16_t addr) {
+    if (a->xe) return xe_dram_peek(a, 0, addr);
     int cell = xl_dram_cell(addr);
     uint8_t v = 0;
     for (int bit = 0; bit < 8; bit++) {
@@ -494,6 +518,7 @@ static uint8_t xl_dram_peek(const atari800_t *a, uint16_t addr) {
 }
 
 static void xl_dram_poke(atari800_t *a, uint16_t addr, uint8_t val) {
+    if (a->xe) { xe_dram_poke(a, 0, addr, val); return; }
     int cell = xl_dram_cell(addr);
     for (int bit = 0; bit < 8; bit++) {
         int pi = a->p_xl_ram[bit];
@@ -518,7 +543,8 @@ static void xl_run_pin(atari800_t *a, int cycles) {
         sim_part_t *p_pia = &s->parts[a->p_pia];
         sim_part_t *p_cpu = &s->parts[a->p_cpu];
 
-        xl_rc_step(a, dt);
+        if (a->xe) xe_rst_step(a, dt);
+        else       xl_rc_step(a, dt);
 
         /* The CPU advances by the cycle it was allowed to run last time. */
         if (a->xl_halted) a->seen_phi0 = 0;
@@ -700,8 +726,13 @@ static void xl_run_pin(atari800_t *a, int cycles) {
 /* ------------------------------------------------------------------------ */
 
 atari800_t *atari800_create_xl(bool with_basic) {
+    return xl_create_board(with_basic, false);
+}
+
+static atari800_t *xl_create_board(bool with_basic, bool xe) {
     atari800_t *a = calloc(1, sizeof(*a));
     a->xl = true;
+    a->xe = xe;
     a->screen = calloc(GTIA_SCREEN_W * GTIA_SCREEN_H, sizeof(uint32_t));
     a->vtap = calloc(VTAP_SIZE, sizeof(uint32_t));
     a->fast_enabled = true;
@@ -709,7 +740,7 @@ atari800_t *atari800_create_xl(bool with_basic) {
     a->xl_osc_sig = 0;
 
     net_sim_desc_t desc = { .rail_of = xl_rail_of, .kind_of = xl_kind_of, .cycles_per_us = ATARI_CPU_HZ / 1e6 };
-    net_sim_init(&a->sim, bench_load(a, &bd_atari800xl), &desc);
+    net_sim_init(&a->sim, bench_load(a, xe ? &bd_atari130xe : &bd_atari800xl), &desc);
     net_sim_t *s = &a->sim;
     for (int i = 0; i < s->nparts; i++) s->parts[i].user = a;
 
@@ -735,9 +766,11 @@ atari800_t *atari800_create_xl(bool with_basic) {
         for (int b = 0; b < 8; b++) a->p_ram[sl][b] = -1;
     }
 
-    for (int i = 0; i < N_XL_PARTS; i++) {
-        int idx = net_sim_find_part(s, xl_board_parts[i].ref);
-        if (idx >= 0 && xl_board_parts[i].type) ic_bind_type(s, idx, xl_board_parts[i].type);
+    int nmetas = N_XL_PARTS;
+    const part_meta_t *metas = xe ? xe_parts(&nmetas) : xl_board_parts;
+    for (int i = 0; i < nmetas; i++) {
+        int idx = net_sim_find_part(s, metas[i].ref);
+        if (idx >= 0 && metas[i].type) ic_bind_type(s, idx, metas[i].type);
     }
     a->p_cpu   = net_sim_find_part(s, "U8");
     a->p_antic = net_sim_find_part(s, "U7");
@@ -748,12 +781,14 @@ atari800_t *atari800_create_xl(bool with_basic) {
     a->p_c49   = net_sim_find_part(s, "C49");
     a->p_r39   = net_sim_find_part(s, "R39");
     a->p_r40   = net_sim_find_part(s, "R40");
-    a->p_l14   = net_sim_find_part(s, "L14");
+    a->p_l14   = net_sim_find_part(s, xe ? "L4" : "L14");     /* the RESET key's inductor */
     a->p_xl_j8 = net_sim_find_part(s, "J8");
     a->p_xl_j5 = net_sim_find_part(s, "J5");
     a->p_xl_j6 = net_sim_find_part(s, "J6");
-    a->p_xl_mux[0] = net_sim_find_part(s, "U26");
-    a->p_xl_mux[1] = net_sim_find_part(s, "U27");
+    /* The parts the bus cycle re-evaluates at the start of every cycle: the XL's address muxes,
+     * or the 130XE's FREDDIE and EMMU. */
+    a->p_xl_mux[0] = net_sim_find_part(s, xe ? "U6" : "U26");
+    a->p_xl_mux[1] = net_sim_find_part(s, xe ? "U34" : "U27");
     a->p_xl_rom[0] = net_sim_find_part(s, "U5");
     a->p_xl_rom[1] = net_sim_find_part(s, "U4");
     for (int b = 0; b < 8; b++) {
@@ -761,7 +796,22 @@ atari800_t *atari800_create_xl(bool with_basic) {
         snprintf(ref, sizeof(ref), "U%d", 9 + b);
         a->p_xl_ram[b] = net_sim_find_part(s, ref);
     }
-    for (int i = 0; i < XL_OSC_NPARTS; i++) a->p_xl_osc_part[i] = net_sim_find_part(s, xl_osc_parts[i]);
+    for (int i = 0; i < XL_OSC_NPARTS; i++) a->p_xl_osc_part[i] = xe ? -1 : net_sim_find_part(s, xl_osc_parts[i]);
+    if (xe) {
+        for (int b = 0; b < 8; b++) {
+            char ref[8];
+            snprintf(ref, sizeof(ref), "U%d", 9 + b);
+            a->p_xe_ram[b] = net_sim_find_part(s, ref);
+            snprintf(ref, sizeof(ref), "U%d", 26 + b);
+            a->p_xe_ram[8 + b] = net_sim_find_part(s, ref);
+        }
+        a->p_xe_freddie = net_sim_find_part(s, "U6");
+        a->p_xe_emmu    = net_sim_find_part(s, "U34");
+        a->p_xe_c200    = net_sim_find_part(s, "C200");
+        a->p_xe_r200    = net_sim_find_part(s, "R200");
+        a->p_c49 = a->p_q8 = -1;
+        a->xl_osc_runs = true;     /* FREDDIE's oscillator: Q4/Q5 and YA1 are not solved */
+    }
 
     memcpy(a->xl_os_rom, rom_altirraos_xl, sizeof(a->xl_os_rom));
     memcpy(a->xl_basic_rom, rom_altirra_basic, sizeof(a->xl_basic_rom));
@@ -796,12 +846,21 @@ atari800_t *atari800_create_xl(bool with_basic) {
     a->p_xl_r38 = net_sim_find_part(s, "R38");
     static const char *const aud[9] = { "U1", "R1", "R4", "R6", "R7", "R5", "C17", "C20", "C23" };
     for (int i = 0; i < 9; i++) a->p_xl_aud[i] = net_sim_find_part(s, aud[i]);
-    a->pin_xl_aud_rf = atari800_pad_pin(a, net_sim_find_part(s, "J3"), "3");
-    /* The RF modulator can plugs into J3: video in on pin 1, its +5 V on pin 2, ground. */
-    int j3 = net_sim_find_part(s, "J3");
-    a->pin_rf_out = atari800_pad_pin(a, j3, "1");
-    a->pin_xl_rf_pwr = atari800_pad_pin(a, j3, "2");
-    a->pin_xl_rf_gnd = atari800_pad_pin(a, j3, "GND");
+    if (xe) {
+        /* The 130XE's RF modulator A1 sits on the board: audio in 1, video in 2, +5 V (L13) 4. */
+        int a1 = net_sim_find_part(s, "A1");
+        a->pin_xl_aud_rf = atari800_pad_pin(a, a1, "1");
+        a->pin_rf_out = atari800_pad_pin(a, a1, "2");
+        a->pin_xl_rf_pwr = atari800_pad_pin(a, a1, "4");
+        a->pin_xl_rf_gnd = atari800_pad_pin(a, a1, "6");
+    } else {
+        a->pin_xl_aud_rf = atari800_pad_pin(a, net_sim_find_part(s, "J3"), "3");
+        /* The RF modulator can plugs into J3: video in on pin 1, its +5 V on pin 2, ground. */
+        int j3 = net_sim_find_part(s, "J3");
+        a->pin_rf_out = atari800_pad_pin(a, j3, "1");
+        a->pin_xl_rf_pwr = atari800_pad_pin(a, j3, "2");
+        a->pin_xl_rf_gnd = atari800_pad_pin(a, j3, "GND");
+    }
 
     periph_bind(a, "J1");
     sio_disk_init(&a->disk1);
@@ -819,10 +878,11 @@ atari800_t *atari800_create_xl(bool with_basic) {
     for (int i = 0; i < 8; i++) {
         snprintf(bname, sizeof(bname), "D%d", i);
         net_sim_set_bus_bit(s, net_sim_find_net(s, bname), 16 + i);
-        snprintf(bname, sizeof(bname), "MD%d", i);
-        net_sim_set_bus_bit(s, net_sim_find_net(s, bname), 24 + i);
+        snprintf(bname, sizeof(bname), xe ? "RA%d" : "MD%d", i);
+        if (!xe) net_sim_set_bus_bit(s, net_sim_find_net(s, bname), 24 + i);
+        else     net_sim_set_bus_bit(s, net_sim_find_net(s, bname), 32 + i);
         snprintf(bname, sizeof(bname), "MA%d", i);
-        net_sim_set_bus_bit(s, net_sim_find_net(s, bname), 32 + i);
+        if (!xe) net_sim_set_bus_bit(s, net_sim_find_net(s, bname), 32 + i);
     }
 
     a->net_gnd = net_sim_find_net(s, "GND");
@@ -837,13 +897,15 @@ atari800_t *atari800_create_xl(bool with_basic) {
     return a;
 }
 
-static const part_meta_t *xl_find_meta(const char *ref) {
+static const part_meta_t *xl_find_meta(const atari800_t *a, const char *ref) {
+    if (a->xe) return xe_find_meta(ref);
     for (int i = 0; i < N_XL_PARTS; i++)
         if (!strcmp(xl_board_parts[i].ref, ref)) return &xl_board_parts[i];
     return NULL;
 }
 
-static const conn_meta_t *xl_conns(int *n) {
+static const conn_meta_t *xl_conns(const atari800_t *a, int *n) {
+    if (a->xe) return xe_conns(n);
     *n = N_XL_CONNS;
     return xl_board_conns;
 }
@@ -878,11 +940,12 @@ static float xl_hp_coef(double r, double c) {
 static void xl_audio_update(atari800_t *a) {
     const net_sim_t *s = &a->sim;
     const int *p = a->p_xl_aud;
+    const double r1_nom = a->xe ? 22e3 : 2.2e3;     /* R1 is 22K on the 130XE */
     bool u1 = p[0] >= 0 && !s->parts[p[0]].dead;
-    double r1 = xl_res_ohms(s, p[1], 2.2e3), r4 = xl_res_ohms(s, p[2], 56e3), r6 = xl_res_ohms(s, p[3], 68e3),
+    double r1 = xl_res_ohms(s, p[1], r1_nom), r4 = xl_res_ohms(s, p[2], 56e3), r6 = xl_res_ohms(s, p[3], 68e3),
            r7 = xl_res_ohms(s, p[4], 2e3), r5 = xl_res_ohms(s, p[5], 470e3);
     int c17 = xl_an_fault(s, p[6]), c20 = xl_an_fault(s, p[7]), c23 = xl_an_fault(s, p[8]);
-    const double gp_nom = (2.2e3 / 56e3) * (68e3 / 2e3), gc_nom = 68e3 / 470e3;
+    const double gp_nom = (r1_nom / 56e3) * (68e3 / 2e3), gc_nom = 68e3 / 470e3;
     a->xl_aud_ok = u1 && !isinf(r6);            /* no feedback: the stage sits at a rail */
     double gp = (isinf(r1) || isinf(r4) || isinf(r7) || c17 == AN_OPEN || c17 == AN_REMOVED ||
                  c20 == AN_OPEN || c20 == AN_REMOVED) ? 0 : (r1 / r4) * (r6 / r7);

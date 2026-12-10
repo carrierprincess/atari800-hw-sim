@@ -47,6 +47,7 @@ typedef struct {
 
 extern const board_data_t bd_atari800;
 extern const board_data_t bd_atari800xl;
+extern const board_data_t bd_atari130xe;
 extern const board_data_t bd_d810;      /* the Atari 810, at its own origin */
 extern const board_data_t bd_fujinet;   /* the FujiNet, at its own origin */
 
