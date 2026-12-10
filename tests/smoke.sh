@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Boot and television checks for every machine, headless and through the window's own frame loop.
+#
+#   tests/smoke.sh            run everything
+#   SMOKE_NO_NET=1            skip the FujiNet boots (they need the internet)
+#   SMOKE_NO_WINDOW=1         skip the window checks (they need xvfb-run)
+#   SMOKE_MIN_SPEED=90        lowest window speed, in percent of real time, that passes
+#
+# Each check runs the real program and reads what it prints. Exit status is the number of failures.
+set -u
+cd "$(dirname "$0")/.."
+BIN=${FUJIBENCH:-./fujibench}
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-smoke.XXXXXX")
+MIN_SPEED=${SMOKE_MIN_SPEED:-90}
+pass=0; fail=0; n=0
+pids=(); names=(); wants=(); nots=()
+
+# start NAME WANT NOT -- command...   WANT must appear in the output, NOT (if given) must not
+start() {
+    local name=$1 want=$2 not=$3; shift 4
+    n=$((n + 1))
+    ( "$@" > "$OUT/$n.log" 2>&1 ) &
+    pids+=($!); names+=("$name"); wants+=("$want"); nots+=("$not")
+}
+
+finish() {
+    local i
+    for i in "${!pids[@]}"; do
+        wait "${pids[$i]}"
+        local log="$OUT/$((n - ${#pids[@]} + i + 1)).log" ok=1
+        grep -q -- "${wants[$i]}" "$log" || ok=0
+        [ -n "${nots[$i]}" ] && grep -q -- "${nots[$i]}" "$log" && ok=0
+        if [ $ok = 1 ]; then pass=$((pass + 1)); printf 'PASS  %s\n' "${names[$i]}"
+        else fail=$((fail + 1)); printf 'FAIL  %s   (wanted "%s"; see %s)\n' "${names[$i]}" "${wants[$i]}" "$log"; fi
+    done
+    pids=(); names=(); wants=(); nots=()
+}
+
+LOCKED='horizontal locked.*vertical locked.*color on'
+
+# --- headless boots: every machine, with the pin-level slice the window uses and one that used to hang
+for m in "--800" "--xl" "--xe" "--xe --pal"; do
+    for slice in 0 1000 2000 2114; do
+        start "boot $m, pin slice $slice" "Ready" "" -- env A800HW_PIN_SLICE=$slice $BIN $m --headless 300 --text
+    done
+done
+start "boot --xe at pin level" "Ready" "" -- $BIN --xe --no-fast --headless 300 --text
+finish
+
+# --- the television on the RF cable and on the monitor jack
+for m in "--800" "--xl" "--xe"; do
+    start "TV over RF, $m" "$LOCKED" "" -- $BIN $m --headless 200 --tv-shot "$OUT/tv$n.png"
+    start "TV on the monitor jack, $m" "$LOCKED" "" -- $BIN $m --headless 200 --tv-monitor --tv-shot "$OUT/tvm$n.png"
+done
+start "PAL 130XE on a PAL set" "$LOCKED" "" -- $BIN --xe --pal --tv pal --headless 200 --tv-shot "$OUT/tvp.png"
+start "PAL 130XE on an NTSC set has no color" "TV (" "color on" -- $BIN --xe --pal --tv ntsc --headless 200 --tv-shot "$OUT/tvx.png"
+finish
+
+# --- FujiNet over the SIO cable (needs the internet)
+if [ -z "${SMOKE_NO_NET:-}" ]; then
+    for m in "--800" "--xl" "--xe"; do
+        start "FujiNet CONFIG, $m" "fujinet.online" "" -- $BIN $m --headless 1500 --nobasic --no-drive --fujinet --text
+    done
+    finish
+fi
+
+# --- the window: same machines through the real frame loop, threads and the television panel
+if [ -z "${SMOKE_NO_WINDOW:-}" ] && command -v xvfb-run > /dev/null; then
+    for m in "--800" "--xl" "--xe" "--xe --pal"; do
+        n=$((n + 1)); log="$OUT/$n.log"
+        env -u WAYLAND_DISPLAY A800HW_STATS=1 timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" \
+            $BIN $m --frames 500 --screenshot "$OUT/win$n.png" > "$log" 2>&1
+        line=$(grep "^FBTEST" "$log" | tail -1)
+        speed=$(sed -n 's/.* speed=\([0-9]*\).*/\1/p' <<< "$line")
+        ok=1
+        grep -q "Ready" "$log" || ok=0
+        grep -q "h=1 v=1 color=1" <<< "$line" || ok=0
+        [ "${speed:-0}" -ge "$MIN_SPEED" ] || ok=0
+        if [ $ok = 1 ]; then pass=$((pass + 1)); printf 'PASS  window %s   (%s%% of real time)\n' "$m" "$speed"
+        else fail=$((fail + 1)); printf 'FAIL  window %s   (%s; see %s)\n' "$m" "${line:-no report}" "$log"; fi
+    done
+fi
+
+echo "Summary: $pass passed, $fail failed (logs in $OUT)"
+exit $fail

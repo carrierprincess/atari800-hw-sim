@@ -1174,8 +1174,8 @@ static void render_physical_video_clock(atari800_t *a, uint16_t cols, int scan_y
         return;
 
     uint32_t *row = a->screen + out_y * GTIA_SCREEN_W + out_x;
-    row[0] = gtia_ntsc_palette_tbl[c0];
-    row[1] = gtia_ntsc_palette_tbl[c1];
+    row[0] = (a->pal ? gtia_pal_palette_tbl : gtia_ntsc_palette_tbl)[c0];
+    row[1] = (a->pal ? gtia_pal_palette_tbl : gtia_ntsc_palette_tbl)[c1];
 }
 
 static void push_audio_sample(atari800_t *a, float sample);
@@ -1439,8 +1439,8 @@ static void fast_video(atari800_t *a, uint16_t cols, int scan_y, int cclk) {
     int out_y = scan_y - 8, out_x = (cclk - 34) * 2;
     if (out_y < 0 || out_y >= GTIA_SCREEN_H || out_x < 0 || out_x + 1 >= GTIA_SCREEN_W) return;
     uint32_t *row = a->screen + out_y * GTIA_SCREEN_W + out_x;
-    row[0] = gtia_ntsc_palette_tbl[c0];
-    row[1] = gtia_ntsc_palette_tbl[c1];
+    row[0] = (a->pal ? gtia_pal_palette_tbl : gtia_ntsc_palette_tbl)[c0];
+    row[1] = (a->pal ? gtia_pal_palette_tbl : gtia_ntsc_palette_tbl)[c1];
 }
 
 static void fast_audio(atari800_t *a) {

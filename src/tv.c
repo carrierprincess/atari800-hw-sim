@@ -1,5 +1,6 @@
 /* tv.c - a television set fed with radio or composite video. See tv.h. */
 #include "tv.h"
+#include "dspk.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,8 @@
 
 static float gauss_tbl[4096];
 static float if_taps[2][IF_TAPS / 2 + 1];      /* center tap first */
+#define IF_VEC ((IF_TAPS + 3) / 4)              /* the taps in vectors of four */
+static float if_full[2][4 * IF_VEC];            /* the same taps laid out end to end, zero padded */
 static float rot16_c[16], rot16_s[16];          /* one turn in sixteen steps */
 #define IF_CENTER_16THS 3                        /* middle of the IF passband: 3/16 of the sample rate above the carrier */
 static bool tables_ready;
@@ -79,7 +82,7 @@ void tv_init(tv_t *tv, int standard) {
     tv->mod_dbm = -56.0f;
     tv->cable_m = 2.0f;
     tv->termination = TV_TERM_BALUN;
-    tv->interference = 0.15f;
+    tv->interference = 0.0f;            /* a quiet room; the knob adds electrical noise */
     tv->agc_pk = 1.0f;
     tv->th_c = 1.0f;
     tv->th_inc_c = 0.0f;
@@ -100,6 +103,11 @@ void tv_init(tv_t *tv, int standard) {
         for (int i = 0; i < 16; i++) { rot16_c[i] = (float)cos(TWO_PI * i / 16.0); rot16_s[i] = (float)sin(TWO_PI * i / 16.0); }
         if_design(if_taps[TV_STD_NTSC], 4.0 * 3579545.0);
         if_design(if_taps[TV_STD_PAL], 4.0 * 4433618.75);
+        for (int st = 0; st < 2; st++)
+            for (int k = 0; k < IF_TAPS; k++) {
+                int d = k - IF_TAPS / 2;
+                if_full[st][k] = if_taps[st][d < 0 ? -d : d];
+            }
         tables_ready = true;
     }
     for (int i = 0; i < TV_W * TV_H; i++) tv->img[i] = 0xFF000000u;
@@ -296,8 +304,12 @@ static inline void tv_sample(tv_t *tv, float v) {
         cu = 0.5f * (c - cd);
         cv = 0.5f * (c + cd) * tv->pal_sw;
     } else {
-        float tr = (tv->tint + TINT_CAL) * 0.017453293f;
-        float kc = cosf(tr), ks = sinf(tr);
+        if (tv->tint != tv->tint_for || !tv->tint_set) {   /* the knob's rotation, worked out when it moves */
+            float tr = (tv->tint + TINT_CAL) * 0.017453293f;
+            tv->tint_c = cosf(tr); tv->tint_s = sinf(tr);
+            tv->tint_for = tv->tint; tv->tint_set = true;
+        }
+        float kc = tv->tint_c, ks = tv->tint_s;
         dc = tc * kc - ts * ks; ds = tc * ks + ts * kc;
     }
     float lpk = 0.3f / kx;
@@ -340,7 +352,9 @@ static inline void tv_video(tv_t *tv, float v, float alpha) {
 }
 
 /* One radio sample at the set's own rate: coax, tuner, IF, detector, AGC. */
-static inline void tv_rf_sample(tv_t *tv, const rf_t *r, rf_iq_t z) {
+/* Front end up to the IF strip's input: tuner, coax reflection, noise, sound trap, and the shift
+ * that puts the middle of the IF passband at zero frequency. */
+static inline void rf_to_if(tv_t *tv, const rf_t *r, rf_iq_t z, float *out_i, float *out_q) {
     /* tuner: bring the wanted channel's picture carrier to zero frequency */
     rf_iq_t m = { r->amp * z.i, r->amp * z.q };
     if (r->lo_c != 1.0f || r->lo_s != 0.0f) {
@@ -353,7 +367,7 @@ static inline void tv_rf_sample(tv_t *tv, const rf_t *r, rf_iq_t z) {
     }
 
     /* reflection from the far end of the coax */
-    unsigned w = (unsigned)tv->n & 2047u;
+    unsigned w = tv->if_pos & 2047u;
     tv->echo_hist[w] = m;
     int ei = (int)r->echo_d;
     float fr = r->echo_d - (float)ei;
@@ -383,30 +397,23 @@ static inline void tv_rf_sample(tv_t *tv, const rf_t *r, rf_iq_t z) {
     tv->trap_lp.q += (bq - tv->trap_lp.q) * 0.03f;
     m.i -= tv->trap_lp.i * ct - tv->trap_lp.q * st;
     m.q -= tv->trap_lp.i * st + tv->trap_lp.q * ct;
-    if ((tv->n & 1023u) == 0) {             /* keep the two oscillators at unit amplitude */
+    if ((tv->if_pos & 1023u) == 0) {             /* keep the two oscillators at unit amplitude */
         float k = 1.0f / sqrtf(ct * ct + st * st);
         tv->trap_c *= k; tv->trap_s *= k;
         k = 1.0f / sqrtf(tv->mix_c * tv->mix_c + tv->mix_s * tv->mix_s);
         tv->mix_c *= k; tv->mix_s *= k;
     }
 
-    /* IF strip: move the middle of the passband to zero frequency and low-pass there */
+    /* IF strip: move the middle of the passband to zero frequency; the low-pass follows in tv_rf_in */
     unsigned rp = tv->if_pos;
     unsigned ph = (rp * IF_CENTER_16THS) & 15u;
-    float wi = m.i * rot16_c[ph] + m.q * rot16_s[ph], wq = m.q * rot16_c[ph] - m.i * rot16_s[ph];
-    unsigned at = (rp & (IF_RING - 1)) + IF_RING;       /* written twice so a window never wraps */
-    tv->if_i[at] = tv->if_i[at - IF_RING] = wi;
-    tv->if_q[at] = tv->if_q[at - IF_RING] = wq;
+    *out_i = m.i * rot16_c[ph] + m.q * rot16_s[ph];
+    *out_q = m.q * rot16_c[ph] - m.i * rot16_s[ph];
     tv->if_pos = rp + 1;
-    const float *taps = if_taps[tv->standard];
-    const float *pi = tv->if_i + at - (IF_TAPS - 1), *pq = tv->if_q + at - (IF_TAPS - 1);
-    const int mid = IF_TAPS / 2;
-    float oi = taps[0] * pi[mid], oq = taps[0] * pq[mid];
-    for (int k = 1; k <= mid; k++) {
-        oi += taps[k] * (pi[mid - k] + pi[mid + k]);
-        oq += taps[k] * (pq[mid - k] + pq[mid + k]);
-    }
+}
 
+/* What follows the IF filter: detector, AGC, and the video stages. */
+static inline void if_to_video(tv_t *tv, const rf_t *r, float oi, float oq) {
     /* envelope detector and AGC: measure the sync tip once a line (smoothed, so a click or
      * a burst of interference cannot pump it) and move slowly toward it */
     float e = sqrtf(oi * oi + oq * oq);
@@ -423,14 +430,31 @@ static inline void tv_rf_sample(tv_t *tv, const rf_t *r, rf_iq_t z) {
         if (tv->agc_pk < 1e-6f) tv->agc_pk = 1e-6f;
         tv->agc_line_pk = 0;
         tv->agc_ctr = 0;
+        tv->agc_db = 20.0f * log10f(fminf(1.0f / tv->agc_pk, r->gmax));    /* the readout, once a line */
     }
     float g = fminf(1.0f / tv->agc_pk, r->gmax);
-    tv->agc_db = 20.0f * log10f(g);
     tv_video(tv, 120.0f - 160.0f * e * g, 0.72f);
 }
 
 static inline float cubic(float p0, float p1, float p2, float p3, float t) {
     return p1 + 0.5f * t * (p2 - p0 + t * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + t * (3.0f * (p1 - p2) + p3 - p0)));
+}
+
+#define RF_BLOCK 256
+
+/* The IF low-pass over one block, then the rest of the set. blk holds IF_TAPS-1 earlier samples
+ * followed by n new ones; the last IF_TAPS-1 are kept for the next block. */
+static void rf_block(tv_t *tv, const rf_t *r, float *blk_i, float *blk_q, int n) {
+    float oi[RF_BLOCK], oq[RF_BLOCK];
+    blk_i[IF_TAPS - 1 + n] = blk_i[IF_TAPS + n] = blk_i[IF_TAPS + 1 + n] = 0.0f;    /* under the zero taps */
+    blk_q[IF_TAPS - 1 + n] = blk_q[IF_TAPS + n] = blk_q[IF_TAPS + 1 + n] = 0.0f;
+    const float *taps = if_full[tv->standard];
+    for (int k = 0; k < n; k++) dspk_dot2(taps, blk_i + k, blk_q + k, IF_VEC, &oi[k], &oq[k]);
+    for (int k = 0; k < n; k++) if_to_video(tv, r, oi[k], oq[k]);
+    memmove(blk_i, blk_i + n, (IF_TAPS - 1) * sizeof(float));
+    memmove(blk_q, blk_q + n, (IF_TAPS - 1) * sizeof(float));
+    memcpy(tv->if_i, blk_i, (IF_TAPS - 1) * sizeof(float));
+    memcpy(tv->if_q, blk_q, (IF_TAPS - 1) * sizeof(float));
 }
 
 void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz) {
@@ -442,6 +466,13 @@ void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz
     r.lo_c = (float)cos(TWO_PI * lo_step); r.lo_s = (float)sin(TWO_PI * lo_step);
     if (lo_step == 0.0) { r.lo_c = 1.0f; r.lo_s = 0.0f; }
     r.trap_c = (float)cos(TWO_PI * tv->sound_hz / tv->fs); r.trap_s = (float)sin(TWO_PI * tv->sound_hz / tv->fs);
+    /* The stages run a block at a time: everything up to the IF filter, then the filter across the
+     * block, then the detector and video. Each stage only feeds the next, so the result is the same
+     * as sample by sample, and the filter never reads a value the loop has only just stored. */
+    float blk_i[IF_TAPS - 1 + RF_BLOCK + 4], blk_q[IF_TAPS - 1 + RF_BLOCK + 4];
+    int fill = 0;
+    memcpy(blk_i, tv->if_i, (IF_TAPS - 1) * sizeof(float));
+    memcpy(blk_q, tv->if_q, (IF_TAPS - 1) * sizeof(float));
     double p = tv->in_pos;
     #define IQ_AT(j) ((j) < 0 ? tv->in_hist[3 + (j)] : iq[(j)])
     while (p < (double)n - 2.0) {
@@ -450,9 +481,11 @@ void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz
         rf_iq_t a = IQ_AT(j - 1), b = IQ_AT(j), c = IQ_AT(j + 1), d = IQ_AT(j + 2), z;
         if (t == 0.0f) z = b;
         else { z.i = cubic(a.i, b.i, c.i, d.i, t); z.q = cubic(a.q, b.q, c.q, d.q, t); }
-        tv_rf_sample(tv, &r, z);
+        rf_to_if(tv, &r, z, &blk_i[IF_TAPS - 1 + fill], &blk_q[IF_TAPS - 1 + fill]);
+        if (++fill == RF_BLOCK) { rf_block(tv, &r, blk_i, blk_q, fill); fill = 0; }
         p += step;
     }
+    if (fill) rf_block(tv, &r, blk_i, blk_q, fill);
     #undef IQ_AT
     tv->in_pos = p - (double)n;
     tv->in_hist[0] = iq[n - 3]; tv->in_hist[1] = iq[n - 2]; tv->in_hist[2] = iq[n - 1];

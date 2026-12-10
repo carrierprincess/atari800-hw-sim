@@ -49,6 +49,7 @@ typedef struct {
 } gtia_t;
 
 extern uint32_t gtia_ntsc_palette_tbl[256];
+extern uint32_t gtia_pal_palette_tbl[256];    /* the same colors as a PAL machine and set show them */
 
 void    gtia_init(gtia_t *g);
 void    gtia_reset(gtia_t *g);

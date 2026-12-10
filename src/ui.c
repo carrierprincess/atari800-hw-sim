@@ -1326,16 +1326,11 @@ static void board_window(struct nk_context *ctx, float w, float h) {
 /* The television runs on its own thread: it takes what the computer put on the cable (the video tap,
  * a ring the machine thread writes) and works through its tuner, sync and color circuits without
  * holding up the machine or the window. tv_mx guards the set, its link and which machine it is on. */
-#ifndef __EMSCRIPTEN__
 static pthread_mutex_t tv_mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t tv_thread;
 static atomic_bool tv_quit, tv_threaded;
 static void tv_lock(void)   { if (atomic_load(&tv_threaded)) pthread_mutex_lock(&tv_mx); }
 static void tv_unlock(void) { if (atomic_load(&tv_threaded)) pthread_mutex_unlock(&tv_mx); }
-#else
-static void tv_lock(void) {}
-static void tv_unlock(void) {}
-#endif
 
 /* One helping of the cable for the set. Returns the tap records taken. */
 static uint32_t tv_feed(void) {
@@ -1346,7 +1341,6 @@ static uint32_t tv_feed(void) {
     return vidlink_run(&U.tv_link, U.a, &U.tv, 4);
 }
 
-#ifndef __EMSCRIPTEN__
 static void *tv_worker(void *arg) {
     (void)arg;
     double last_signal = stm_sec(stm_now());
@@ -1368,12 +1362,20 @@ static void *tv_worker(void *arg) {
     }
     return NULL;
 }
-#endif
+/* Give the set its own thread. Without threads (a browser page that is not cross-origin isolated)
+ * it is run from the window's frame instead. */
+static void tv_thread_start(void) {
+    pthread_mutexattr_t at;         /* the window may take the lock again inside a handler that holds it */
+    pthread_mutexattr_init(&at);
+    pthread_mutexattr_settype(&at, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&tv_mx, &at);
+    pthread_mutexattr_destroy(&at);
+    if (!getenv("A800HW_TV_INLINE"))
+        atomic_store(&tv_threaded, pthread_create(&tv_thread, NULL, tv_worker, NULL) == 0);
+}
 
 static void tv_update(void) {
-#ifndef __EMSCRIPTEN__
     if (atomic_load(&tv_threaded)) return;
-#endif
     if (tv_feed() == 0) {
         if (!U.tv_off && !U.paused && ++U.tv_idle > 8) tv_run_dead(&U.tv, 1.0 / 60.0);
         return;
@@ -1463,7 +1465,7 @@ static void tv_panel_window(struct nk_context *ctx, float right_edge) {
             int input = tv->input;
             tv->fine_tune = 0; tv->v_hold = 0; tv->h_hold = 0; tv->brightness = 0;
             tv->contrast = 1; tv->color = 1; tv->tint = 0; tv->mod_dbm = -56; tv->cable_m = 2;
-            tv->atten_db = 0; tv->interference = 0.15f; tv->termination = TV_TERM_BALUN;
+            tv->atten_db = 0; tv->interference = 0.0f; tv->termination = TV_TERM_BALUN;
             tv->input = input;
         }
     } else {
@@ -3080,37 +3082,47 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
 
 #ifndef __EMSCRIPTEN__
     U.use_thread = (pthread_create(&sim_thread, NULL, sim_worker, NULL) == 0);
-    {   /* the window may take the set's lock again inside a handler that already holds it */
-        pthread_mutexattr_t at;
-        pthread_mutexattr_init(&at);
-        pthread_mutexattr_settype(&at, PTHREAD_MUTEX_RECURSIVE);
-        pthread_mutex_init(&tv_mx, &at);
-        pthread_mutexattr_destroy(&at);
-    }
-    if (!getenv("A800HW_TV_INLINE"))
-        atomic_store(&tv_threaded, pthread_create(&tv_thread, NULL, tv_worker, NULL) == 0);
+    tv_thread_start();
 #else
     U.target_fps = 0; /* browser requestAnimationFrame paces present at 60/120 Hz. */
     U.ui_fps = 60.0;
     int can_thread = EM_ASM_INT({ return (typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated) ? 1 : 0; });
     if (can_thread && pthread_create(&sim_thread, NULL, sim_worker, NULL) == 0) {
         U.use_thread = true;
+        tv_thread_start();
     } else {
         U.use_thread = false;
     }
 #endif
 }
 
+/* One line of state plus the screen's text, for the automated tests (tests/smoke.sh, tests/web_smoke.py). */
+static void test_report(void) {
+    static const char *names[3] = { "800", "800XL", "130XE" };
+    lock_board();
+    tv_lock();
+    printf("FBTEST machine=%s pal=%d vbxe=%d speed=%.0f fps=%.0f tv_pal=%d h=%d v=%d color=%d thread=%d\n",
+           names[machine_index(U.a)], atari800_pal_fitted(U.a), atari800_vbxe_fitted(U.a),
+           U.speed * 100.0, U.ui_fps, U.tv.standard == TV_STD_PAL,
+           U.tv.h_locked, U.tv.v_locked, U.tv.color_on, U.use_thread);
+    tv_unlock();
+    atari800_print_text(U.a);
+    unlock_board();
+    fflush(stdout);
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+void wasm_test_report(void) { test_report(); }
+#endif
+
 void ui_shutdown(void) {
-    if (getenv("A800HW_STATS"))
-        fprintf(stderr, "sim %.0f%% of real time, window %.0f FPS\n", U.speed * 100.0, U.ui_fps);
-#ifndef __EMSCRIPTEN__
+    if (getenv("A800HW_STATS")) test_report();
     if (atomic_load(&tv_threaded)) {
         atomic_store(&tv_quit, true);
         pthread_join(tv_thread, NULL);
         atomic_store(&tv_threaded, false);
     }
-#endif
     if (U.use_thread) {
         atomic_store(&sim_quit, true);
         pthread_join(sim_thread, NULL);

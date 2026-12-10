@@ -4,6 +4,7 @@
 #include <string.h>
 
 uint32_t gtia_ntsc_palette_tbl[256];
+uint32_t gtia_pal_palette_tbl[256];
 static bool palette_built;
 
 static void build_ntsc_palette(void) {
@@ -29,6 +30,30 @@ static void build_ntsc_palette(void) {
         int ig = (int)(g * 255.0 + 0.5); if (ig < 0) ig = 0; if (ig > 255) ig = 255;
         int ib = (int)(b * 255.0 + 0.5); if (ib < 0) ib = 0; if (ib > 255) ib = 255;
         gtia_ntsc_palette_tbl[c] = 0xFF000000u | ((uint32_t)ib << 16) | ((uint32_t)ig << 8) | (uint32_t)ir;
+    }
+    /* PAL: the hue is whichever tap of the chip's delay line the color selects, measured against the
+     * swinging burst, as a PAL set decodes it. Same taps as the cable encoder (pal_tap_even in
+     * vidout.c): 22.5 degrees a tap, bit 3 inverts. */
+    static const unsigned char pal_tap[16] = { 0, 1, 0, 7|8, 6|8, 5|8, 4|8, 2|8, 1|8, 0|8, 7, 5, 4, 3, 2, 1 };
+    for (int c = 0; c < 256; c++) {
+        int hue = (c >> 4) & 0x0F;
+        int lum = c & 0x0F;
+        double y = (c == 0) ? 0.0 : 0.08 + (double)lum / 15.0 * 0.92;
+        double r = y, g = y, b = y;
+        if (hue != 0) {
+            int t = pal_tap[hue];
+            double angle = (112.5 + (t & 7) * 22.5 + ((t & 8) ? 180.0 : 0.0)) * (3.14159265358979323846 / 180.0);
+            double sat = 0.28;
+            double u = sat * cos(angle);
+            double v = sat * sin(angle);
+            r = y + 1.140 * v;
+            g = y - 0.395 * u - 0.581 * v;
+            b = y + 2.032 * u;
+        }
+        int ir = (int)(r * 255.0 + 0.5); if (ir < 0) ir = 0; if (ir > 255) ir = 255;
+        int ig = (int)(g * 255.0 + 0.5); if (ig < 0) ig = 0; if (ig > 255) ig = 255;
+        int ib = (int)(b * 255.0 + 0.5); if (ib < 0) ib = 0; if (ib > 255) ib = 255;
+        gtia_pal_palette_tbl[c] = 0xFF000000u | ((uint32_t)ib << 16) | ((uint32_t)ig << 8) | (uint32_t)ir;
     }
     palette_built = true;
 }

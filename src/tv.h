@@ -62,7 +62,8 @@ typedef struct tv_s {
     float mix_c, mix_s, trap_c, trap_s;
     rf_iq_t echo_hist[2048];
     rf_iq_t trap_lp;
-    float if_i[128], if_q[128]; unsigned if_pos;
+    float tint_c, tint_s, tint_for; bool tint_set;
+    float if_i[128 + 4], if_q[128 + 4]; unsigned if_pos;   /* +4: the filter reads whole vectors */
     float vbuf[3];                      /* composite history for the Y/C split */
     float lp1, lp2;                     /* video bandwidth */
     float agc_pk, agc_es, agc_line_pk;
