@@ -28,13 +28,6 @@
 /* Start the browser's socket helper; call once at startup. Nothing to do natively. */
 void netio_init(void);
 
-/* Nonzero while the sim thread is blocked on the network (browser build): the page's own thread
- * must not wait on the board lock then, or a browser that runs worker requests through the page's
- * thread (Firefox) deadlocks. netio_busy_begin/end bracket every such wait. */
-extern int netio_busy;
-void netio_busy_begin(void);
-void netio_busy_end(void);
-
 int  netio_connect(const char *host, int port, uint8_t *err);
 /* Listen on port on all interfaces. Returns a handle, or -1 with *err set. */
 int  netio_listen(int port, uint8_t *err);

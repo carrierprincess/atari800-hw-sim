@@ -16,6 +16,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <pthread.h>
 
 #define BIT_CYCLES   94      /* 19,200 baud at 1.79 MHz */
 #define T_ACK        1000    /* command frame end -> 'A' (the ESP answers as soon as CMD rises) */
@@ -1616,21 +1617,15 @@ static void fuji_data(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2, uint8_t
 /* Bus                                                                      */
 /* ------------------------------------------------------------------------ */
 
-static void command_frame(fujinet_t *f) {
+static void command_body(fujinet_t *f) {
     uint8_t dev = f->cmd_buf[0], cmd = f->cmd_buf[1], a1 = f->cmd_buf[2], a2 = f->cmd_buf[3];
-    static int trace = -1;
-    if (trace < 0) trace = getenv("A800HW_FN_TRACE") != NULL;
-    if (trace)
-        fprintf(stderr, "fujinet: frame %02X %02X %02X %02X %02X%s\n", dev, cmd, a1, a2, f->cmd_buf[4],
-                sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4] ? " (bad checksum)" : "");
-    if (sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4]) { f->state = FN_IDLE; return; }  /* no reply */
     if (dev >= 0x31 && dev <= 0x38) disk_command(f, dev, cmd, a1 | a2 << 8);
     else if (dev == 0x70) fuji_command(f, cmd, a1, a2);
     else if (dev >= 0x71 && dev <= 0x78) net_command(f, dev, cmd, a1, a2);
     else f->state = FN_IDLE;
 }
 
-static void data_frame(fujinet_t *f) {
+static void data_body(fujinet_t *f) {
     uint8_t dev = f->cmd_buf[0], cmd = f->cmd_buf[1], a1 = f->cmd_buf[2], a2 = f->cmd_buf[3];
     int n = f->rx_expected - 1;
     bool ok = sio_checksum(f->rx_buf, n) == f->rx_buf[n];
@@ -1639,13 +1634,161 @@ static void data_frame(fujinet_t *f) {
     else disk_data(f, dev, cmd, a1 | a2 << 8, f->rx_buf, n, ok);
 }
 
+/* ---- The worker: network commands run here while the computer keeps running ---- */
+
+static pthread_mutex_t job_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t job_cv = PTHREAD_COND_INITIALIZER;
+static fujinet_t *job_f;
+static bool job_thread_up;
+
+static void *job_main(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&job_mx);
+    for (;;) {
+        while (!job_f) pthread_cond_wait(&job_cv, &job_mx);
+        fujinet_t *f = job_f;
+        pthread_mutex_unlock(&job_mx);
+        if (f->job_kind == 1) command_body(f);
+        else data_body(f);
+        pthread_mutex_lock(&job_mx);
+        job_f = NULL;
+        __atomic_store_n(&f->job, 2, __ATOMIC_RELEASE);
+    }
+    return NULL;
+}
+
+/* Run a frame's handler on the worker; ack_pre is when the module ACKs if the work is not done. */
+static void job_start(fujinet_t *f, int kind, int ack_pre) {
+    static int sync_mode = -1;
+    if (sync_mode < 0) sync_mode = getenv("A800HW_FN_SYNC") != NULL;
+    if (!job_thread_up && !sync_mode) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, job_main, NULL) == 0) {
+            pthread_detach(t);
+            job_thread_up = true;
+        }
+    }
+    f->state = FN_IDLE;
+    if (!job_thread_up) {                     /* no thread: the old blocking way */
+        if (kind == 1) command_body(f);
+        else data_body(f);
+        return;
+    }
+    f->job_kind = (uint8_t)kind;
+    f->ack_sent = false;
+    f->ack_wait = 0;
+    f->ack_pre = ack_pre;
+    f->ack_bits = 0;
+    pthread_mutex_lock(&job_mx);
+    f->job = 1;
+    job_f = f;
+    pthread_cond_signal(&job_cv);
+    pthread_mutex_unlock(&job_mx);
+}
+
+static bool job_busy(const fujinet_t *f) { return __atomic_load_n(&f->job, __ATOMIC_ACQUIRE) != 0; }
+
+static void power_on_now(fujinet_t *f);
+static bool boot_image_now(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len);
+static void io_reset(fujinet_t *f);
+
+enum { PEND_POWER_ON = 1, PEND_BOOT, PEND_IO_RESET };
+
+static void pend(fujinet_t *f, int op, int slot, const char *path, uint8_t *data, size_t len) {
+    if (f->npend >= 4) {                      /* full: the newest power-on wins */
+        for (int i = 0; i < f->npend; i++) if (f->pend[i].op == PEND_BOOT) free(f->pend[i].data);
+        f->npend = 0;
+    }
+    f->pend[f->npend].op = op;
+    f->pend[f->npend].slot = slot;
+    snprintf(f->pend[f->npend].path, sizeof(f->pend[0].path), "%s", path ? path : "");
+    f->pend[f->npend].data = data;
+    f->pend[f->npend].len = len;
+    f->npend++;
+}
+
+/* The worker is done: send its reply (minus the ACK already sent), then the queued UI calls. */
+static void job_finish(fujinet_t *f) {
+    f->job = 0;
+    if (f->ack_sent) {
+        if (f->state == FN_TX && f->tx_len > 0) {
+            if (f->tx_buf[0] == 'A') f->tx_pos = 1;
+            else if (f->tx_buf[0] == 'N') { f->tx_buf[0] = 'E'; f->tx_pre[0] = T5; }
+        } else if (f->state != FN_RX_DATA) {
+            q_clear(f);
+            q_byte(f, T5, 'E');
+            q_start(f, FN_IDLE);
+        }
+    }
+    for (int i = 0; i < f->npend; i++) {
+        if (f->pend[i].op == PEND_POWER_ON) power_on_now(f);
+        else if (f->pend[i].op == PEND_BOOT)
+            boot_image_now(f, f->pend[i].slot, f->pend[i].path, f->pend[i].data, f->pend[i].len);
+        else if (f->pend[i].op == PEND_IO_RESET) io_reset(f);
+    }
+    f->npend = 0;
+}
+
+static bool command_slow(const fujinet_t *f) {
+    uint8_t dev = f->cmd_buf[0];
+    return dev >= 0x70 && dev <= 0x78;
+}
+
+static bool data_slow(const fujinet_t *f) {
+    uint8_t dev = f->cmd_buf[0];
+    if (dev >= 0x70 && dev <= 0x78) return true;
+    if (dev >= 0x31 && dev <= 0x38) return f->media[dev - 0x31].tnfs_fd >= 0;   /* write-through */
+    return false;
+}
+
+static void command_frame(fujinet_t *f) {
+    uint8_t dev = f->cmd_buf[0], cmd = f->cmd_buf[1], a1 = f->cmd_buf[2], a2 = f->cmd_buf[3];
+    static int trace = -1;
+    if (trace < 0) trace = getenv("A800HW_FN_TRACE") != NULL;
+    if (trace)
+        fprintf(stderr, "fujinet: frame %02X %02X %02X %02X %02X%s\n", dev, cmd, a1, a2, f->cmd_buf[4],
+                sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4] ? " (bad checksum)" : "");
+    if (sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4]) { f->state = FN_IDLE; return; }  /* no reply */
+    if (command_slow(f)) job_start(f, 1, T_ACK);
+    else command_body(f);
+}
+
+static void data_frame(fujinet_t *f) {
+    if (data_slow(f)) job_start(f, 2, T4);
+    else data_body(f);
+}
+
 bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin) {
     uint8_t prev = f->tx_level;
     int cmd = cmd_pin ? 1 : 0, rx = data_out_pin ? 1 : 0;
     f->cycles++;
     /* The ESP's main loop: PROCEED is re-evaluated between commands, not during one. */
-    if ((f->cycles & 1023) == 0 && f->state == FN_IDLE) f->proceed_level = net_poll_proceed(f);
     if (f->busy_led > 0) f->busy_led--;
+
+    if (__atomic_load_n(&f->job, __ATOMIC_ACQUIRE)) {
+        /* The worker has the firmware state. Keep the bus: ACK on time, ignore new frames. */
+        if (f->ack_bits > 0) {
+            if (--f->ack_timer <= 0) {
+                f->ack_timer = BIT_CYCLES;
+                f->tx_level = (uint8_t)(f->ack_shift & 1u);
+                f->ack_shift >>= 1;
+                if (--f->ack_bits == 0) f->tx_level = 1;
+            }
+        } else if (!f->ack_sent && ++f->ack_wait >= f->ack_pre &&
+                   __atomic_load_n(&f->job, __ATOMIC_ACQUIRE) == 1) {
+            f->ack_sent = true;
+            f->tx_level = 0;
+            f->ack_shift = (uint16_t)('A' | 0x100);
+            f->ack_bits = 10;
+            f->ack_timer = BIT_CYCLES;
+        }
+        f->cmd_prev = (uint8_t)(cmd_pin ? 1 : 0);
+        f->rx_prev = (uint8_t)(data_out_pin ? 1 : 0);
+        f->rx_bits = 0;
+        if (f->ack_bits == 0 && __atomic_load_n(&f->job, __ATOMIC_ACQUIRE) == 2) job_finish(f);
+        return f->tx_level != prev;
+    }
+    if ((f->cycles & 1023) == 0 && f->state == FN_IDLE) f->proceed_level = net_poll_proceed(f);
 
     /* /COMMAND falling starts a frame; rising ends it (the ESP waits for CMD high). */
     if (f->cmd_prev && !cmd) {
@@ -1737,6 +1880,12 @@ void fujinet_init(fujinet_t *f) {
 }
 
 void fujinet_free(fujinet_t *f) {
+    while (job_busy(f) && f->job != 2) {   /* let a request in flight end (desktop exit only) */
+        struct timespec ts = { 0, 10000000 };
+        nanosleep(&ts, NULL);
+    }
+    for (int i = 0; i < f->npend; i++) if (f->pend[i].op == PEND_BOOT) free(f->pend[i].data);
+    f->npend = 0;
     for (int i = 0; i < 8; i++) net_reset_unit(&f->net[i], false);
     for (int i = 0; i < FN_SLOTS; i++) media_close(f, i);
     for (int h = 0; h < FN_HOSTS; h++) host_unmount_fs(f, h);
@@ -1744,6 +1893,11 @@ void fujinet_free(fujinet_t *f) {
 }
 
 void fujinet_power_on(fujinet_t *f) {
+    if (job_busy(f)) { pend(f, PEND_POWER_ON, 0, NULL, NULL, 0); return; }
+    power_on_now(f);
+}
+
+static void power_on_now(fujinet_t *f) {
     for (int i = 0; i < FN_SLOTS; i++) media_close(f, i);
     for (int h = 0; h < FN_HOSTS; h++) host_unmount_fs(f, h);
     dir_close(f);
@@ -1772,6 +1926,11 @@ void fujinet_power_on(fujinet_t *f) {
  * as CONFIG's MOUNT_ALL + CONFIG_BOOT would. Takes ownership of data. XEX files become the
  * firmware's XEX disk. */
 bool fujinet_boot_image(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len) {
+    if (job_busy(f) && slot >= 0 && slot < FN_SLOTS) { pend(f, PEND_BOOT, slot, path, data, len); return true; }
+    return boot_image_now(f, slot, path, data, len);
+}
+
+static bool boot_image_now(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len) {
     if (slot < 0 || slot >= FN_SLOTS) { free(data); return false; }
     if (is_xex_path(path)) {
         size_t alen = 0;
@@ -1796,9 +1955,22 @@ bool fujinet_boot_image(fujinet_t *f, int slot, const char *path, uint8_t *data,
     return true;
 }
 
-void fujinet_set_attached(fujinet_t *f, bool on) {
-    f->attached = on;
+void fujinet_poll(fujinet_t *f) {
+    if (__atomic_load_n(&f->job, __ATOMIC_ACQUIRE) != 2) return;
+    f->ack_bits = 0;
+    f->tx_level = 1;
+    job_finish(f);
+    io_reset(f);
+}
+
+static void io_reset(fujinet_t *f) {
     f->state = FN_IDLE;
     f->tx_level = 1;
     f->tx_bits = f->rx_bits = 0;
+}
+
+void fujinet_set_attached(fujinet_t *f, bool on) {
+    f->attached = on;
+    if (job_busy(f)) pend(f, PEND_IO_RESET, 0, NULL, NULL, 0);
+    else io_reset(f);
 }

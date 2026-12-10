@@ -4,10 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-int netio_busy;
-void netio_busy_begin(void) { __atomic_add_fetch(&netio_busy, 1, __ATOMIC_SEQ_CST); }
-void netio_busy_end(void) { __atomic_sub_fetch(&netio_busy, 1, __ATOMIC_SEQ_CST); }
-
 #ifdef __EMSCRIPTEN__
 
 /* In the browser, TCP goes through the site's BBS relay (/bbs/ws, a WebSocket per connection,
@@ -155,9 +151,7 @@ int netio_connect(const char *host, int port, uint8_t *err) {
     if (!c) { *err = FNE_GENERAL; return -1; }
     relay_ws_url(host, port, c->url, sizeof(c->url));
     atomic_store(&slots[h], c);         /* the helper opens it on its next poll */
-    netio_busy_begin();
     for (int i = 0; i < 1500 && atomic_load(&c->state) == 0; i++) usleep(10000);   /* 15 s */
-    netio_busy_end();
     if (atomic_load(&c->state) != 1) {
         netio_close(h);
         *err = FNE_REFUSED;             /* not on the list, relay down, or the board did not answer */
@@ -219,9 +213,7 @@ int netio_http_get(const char *url, uint8_t **body, size_t *len, char *msg, size
     *body = NULL; *len = 0;
     uint8_t *b = NULL;
     int l = 0;
-    netio_busy_begin();
     int st = http_relay_js(url, &b, &l);
-    netio_busy_end();
     if (st == 200) {
         *body = b; *len = (size_t)l;
         snprintf(msg, msglen, "HTTP: 200, %d bytes (through fujibench.com)", l);

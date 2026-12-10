@@ -72,7 +72,7 @@ EMCC_FLAGS := -O3 -flto -msimd128 -pthread -DNDEBUG -DSOKOL_GLES3 \
               -Isrc -Ichips -Iroms -Ithird_party \
               -Wno-unused-parameter -Wno-unused-but-set-variable -Wno-sign-compare -Wno-unused-variable \
               -sUSE_WEBGL2=1 -sFULL_ES3=1 \
-              -sPTHREAD_POOL_SIZE=2 \
+              -sPTHREAD_POOL_SIZE=3 \
               -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=2097152 \
               -sEXPORTED_FUNCTIONS='["_main","_malloc","_free","_wasm_load_uploaded_file","_wasm_boot_fujinet"]' \
               -sEXPORTED_RUNTIME_METHODS='["HEAPU8","stringToUTF8","lengthBytesUTF8"]' \

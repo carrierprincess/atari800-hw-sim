@@ -26,7 +26,6 @@
 #include "file_browser.h"
 #include "png_out.h"
 #include "tnfs.h"
-#include "fn_netio.h"
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
@@ -2777,7 +2776,6 @@ void ui_shutdown(void) {
 }
 
 void ui_frame(void) {
-    if (__atomic_load_n(&netio_busy, __ATOMIC_SEQ_CST)) return;   /* sim is on the network: hands off */
     if (!lock_board_timed(100)) return;             /* the sim is waiting on the network: keep the last picture */
     for (int i = 0; i < evq_n; i++) ui_event(&evq[i]);
     evq_n = 0;
@@ -3065,7 +3063,7 @@ static int arrow_akey(sapp_keycode kc) {
 }
 
 void ui_event(const sapp_event *ev) {
-    if (__atomic_load_n(&netio_busy, __ATOMIC_SEQ_CST) || !lock_board_timed(30)) {
+    if (!lock_board_timed(30)) {
         if (evq_n < EVQ_LEN) evq[evq_n++] = *ev;   /* replayed by the next frame */
         return;
     }

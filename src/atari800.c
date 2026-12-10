@@ -1448,6 +1448,7 @@ static void run_mode(atari800_t *a, bool fast, int cycles) {
 }
 
 void atari800_run(atari800_t *a, int cycles) {
+    if (!a->fn.attached) fujinet_poll(&a->fn);
     if (a->disk1.chip) d810_board_health(&a->d810b, &a->sim, a->disk1.chip);
     bool can_fast = a->fast_enabled && a->cpu_running && !a->cpu_in_reset && board_is_healthy(a);
     a->fast_ok = can_fast;

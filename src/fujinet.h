@@ -101,6 +101,17 @@ typedef struct {
     int      rx_expected, rx_len;
     int      wait;                   /* cycles left in a timed wait */
 
+    /* Commands that touch the network run on a worker thread, so the computer keeps running (and
+     * drawing) while the ESP waits on the network. The module ACKs on time by itself and sends
+     * COMPLETE when the work is done. Calls from the UI that arrive meanwhile are queued. */
+    int      job;                    /* 0 none, 1 running, 2 done (set by the worker) */
+    uint8_t  job_kind;               /* 1 command frame, 2 data frame */
+    bool     ack_sent;
+    int      ack_wait, ack_pre, ack_bits, ack_timer;
+    uint16_t ack_shift;
+    int      npend;
+    struct { int op, slot; char path[256]; uint8_t *data; size_t len; } pend[4];
+
     /* Firmware state */
     char        hosts[FN_HOSTS][FN_HOSTNAME_LEN];
     char        prefix[FN_HOSTS][FN_PATH_LEN];
@@ -145,5 +156,7 @@ void fujinet_set_attached(fujinet_t *f, bool on);
 bool fujinet_boot_image(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len);
 /* Advance one PHI2 cycle from the module's COMMAND and DATA OUT inputs; true when tx_level changes. */
 bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin);
+/* While unplugged (no ticks): collect a finished network request and run the queued calls. */
+void fujinet_poll(fujinet_t *f);
 
 #endif

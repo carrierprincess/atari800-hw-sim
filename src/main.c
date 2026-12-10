@@ -510,8 +510,12 @@ int main(int argc, char **argv) {
         if (args.fujinet_sd) snprintf(board->fn.sd_root, sizeof(board->fn.sd_root), "%s", args.fujinet_sd);
         if (args.fujinet) atari800_set_fujinet_attached(board, true);
     }
-    if (args.headless_frames > 0)
+    /* Headless runs go faster than real time, so a network wait would stretch into an SIO timeout:
+     * there the FujiNet answers in line (and the run stays repeatable). */
+    if (args.headless_frames > 0) {
+        setenv("A800HW_FN_SYNC", "1", 0);
         return run_headless();
+    }
 
     sapp_run(&(sapp_desc){
         .init_cb = app_init,
