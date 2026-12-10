@@ -1,8 +1,8 @@
 # fujibench
 
-**Open up a 1979 Atari 800. Pull a chip. Watch it break the way the real one does.**
+**Open up a 1979 Atari 800 or a 1983 Atari 800XL. Pull a chip. Watch it break the way the real one does.**
 
-fujibench is a working Atari 800 built out of its actual circuit boards, and an Atari 800XL beside it. Every chip, resistor, connector and copper trace from the original schematics is in there, wired exactly as Atari wired it. You can boot it, play with it, and then take it apart: lift a pin, unplug a RAM card, kill a power rail, and see what happens on the screen.
+fujibench is two working Atari computers, the 800 and the 800XL, built out of their actual circuit boards, with an 810 disk drive and a FujiNet on the serial bus that either one can use. Every chip, resistor, connector and copper trace from the original schematics is in there, wired exactly as Atari wired it. You can boot them, play with them, and then take them apart: lift a pin, pull a memory chip, kill a power rail, and see what happens on the screen.
 
 **Try it in your browser at [fujibench.com](https://fujibench.com).** The start card sets up a scene in one click: boot from the internet through a FujiNet, call a live bulletin board, load a floppy, type BASIC, break the hardware or watch the video signal.
 
@@ -10,7 +10,7 @@ fujibench is a working Atari 800 built out of its actual circuit boards, and an 
 
 Nothing is faked. There is no table of "if this chip is missing, show that symptom". The machine runs because the signals travel through the same wires the real one has, so when you break something, the failure comes out of the circuit by itself.
 
-![The simulated Atari 800 running the bundled demo](docs/media/demo.gif)
+![The simulated Atari running the bundled demo](docs/media/demo.gif)
 
 ![The whole bench: toolbar, power supply, CPU card, ROM and RAM cards, motherboard, 810 drive and FujiNet boards, with the TV, chip state, controls and oscilloscope](docs/media/bench.gif)
 
@@ -18,7 +18,7 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 ## What you can do with it
 
-**Boot a real machine.** It starts into BASIC like the real thing, or into the Memo Pad with no cartridge. Load a floppy disk image, a cartridge, or an Atari program file. The bundled demo, with raster bars, a smooth scroller and POKEY music, runs on the simulated chips, and disk images boot over the simulated disk drive cable.
+**Boot a real machine.** The 800 starts into BASIC from its cartridge, or into the Memo Pad with no cartridge; the 800XL has BASIC built in, switched in by its memory controller. Load a floppy disk image, a cartridge, or an Atari program file. The bundled demo, with raster bars, a smooth scroller and POKEY music, runs on the simulated chips, and disk images boot over the simulated disk drive cable.
 
 **Two computers, one bench.** The 800XL is its own board: its SALLY processor, FREDDIE and the MMU, 64K of DRAM, the OS and BASIC ROMs the MMU switches in and out, and the analog parts around them. The crystal oscillator, the power-on reset timer, the video amplifier and the LM358 sound mixer are worked out from their real component values. One toolbar button switches between the 800 and the 800XL, and the disk drive and FujiNet move across with you, diskette and all.
 
@@ -34,7 +34,7 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 ![The logic analyzer caught on a disk boot: the command frame, the drive's ACK, and the bus listing](docs/media/logic.png)
 
-**Break it on purpose.** Lift a chip leg, short a pin to ground, pull a chip out of its socket, unplug one of the plug-in cards, or open the power switch. Then see what a real Atari 800 owner would have seen: lost colors, a snowy picture, less memory, a dead screen. Repair everything with one click.
+**Break it on purpose.** Lift a chip leg, short a pin to ground, pull a chip out of its socket, unplug one of the plug-in cards, or open the power switch. Then see what a real Atari owner would have seen: lost colors, a snowy picture, less memory, a dead screen. Repair everything with one click.
 
 ![Two faults: the color op-amp pulled leaves a black-and-white picture; a lifted monitor ground gives snow](docs/media/faults.png)
 
@@ -140,12 +140,15 @@ A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 195 --text --shot basic.png
 `A800HW_JOY=1:UF` holds a joystick during a headless run (port 1-4, then U D L R F).
 `A800HW_LA=J204.7,J204.5,J204.3` probes those pins on the logic analyzer during a headless run, triggers on the first one falling, and prints the decoded SIO frames at the end.
 
-Faults can be set from the command line:
+Faults can be set from the command line, using the part names printed on each board:
 
 ```sh
-./fujibench --fault CARD_RAM3:removed     # pull the third memory card
-./fujibench --fault A402:removed          # pull a ROM chip
-./fujibench --fault A301.20:open          # lift one leg of the GTIA
+./fujibench --fault CARD_RAM3:removed     # 800: pull the third memory card
+./fujibench --fault A402:removed          # 800: pull a ROM chip
+./fujibench --fault A301.20:open          # 800: lift one leg of the GTIA
+./fujibench --xl --fault U4:removed       # 800XL: pull the BASIC ROM
+./fujibench --xl --fault U9:removed       # 800XL: pull one of the 4164 RAM chips
+./fujibench --xl --fault U17.20:open      # 800XL: lift one leg of the GTIA
 ```
 
 | Break | How |
@@ -153,7 +156,7 @@ Faults can be set from the command line:
 | a chip or connector pin | `REF.PIN:open`, `REF.PIN:gnd`, `REF.PIN:vcc` |
 | a whole chip | `REF:removed` |
 | a resistor, switch or crystal | `REF:open`, `REF:short` |
-| a plug-in card | `CARD_CPU`, `CARD_ROM`, `CARD_RAM1`, `CARD_RAM2`, `CARD_RAM3` with `:removed` |
+| a plug-in card (800) | `CARD_CPU`, `CARD_ROM`, `CARD_RAM1`, `CARD_RAM2`, `CARD_RAM3` with `:removed` |
 | a console key | `RESET`, `START`, `SELECT`, `OPTION` with `:pressed` |
 
 Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of classic faults and checks each symptom; with `A800HW_DISK` set to a DOS disk image it also boots that disk through the 810 and the FujiNet.
