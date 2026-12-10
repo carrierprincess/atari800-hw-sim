@@ -167,6 +167,18 @@ A800HW_TYPE=$(printf '? FRE(0)\n ') \
 "$BIN" --headless 1500 --nobasic --no-drive --fujinet --regs --text --fault FN_U4.6:open \
     > "$OUT/39_fujinet_datain_open.txt" 2>&1 &
 
+# - Joysticks: switches close PIA lines and TRIG to ground on J110-J113; BASIC reads them back.
+A800HW_JOY=1:RF A800HW_TYPE=$(printf '?STICK(0);"/";STRIG(0);"/";PEEK(54018)\n ') \
+    "$BIN" --headless 700 --text > "$OUT/41_stick_port1.txt" 2>&1 &
+A800HW_JOY=4:UR A800HW_TYPE=$(printf '?STICK(3);"/";STICK(0)\n ') \
+    "$BIN" --headless 700 --text > "$OUT/42_stick_port4.txt" 2>&1 &
+# - Port 1's UP contact (J110 pin 1) lifted: pushing up no longer reaches PA0.
+A800HW_JOY=1:U A800HW_TYPE=$(printf '?STICK(0);"/";PEEK(54018)\n ') \
+    "$BIN" --headless 700 --text --fault J110.1:open > "$OUT/43_stick_up_open.txt" 2>&1 &
+# - The same stick read through the full wiring path.
+A800HW_JOY=1:RF A800HW_TYPE=$(printf '?STICK(0);"/";STRIG(0);"/";PEEK(54018)\n ') \
+    "$BIN" --headless 700 --text --no-fast > "$OUT/44_stick_port1_wiring.txt" 2>&1 &
+
 # Disk tests need a real Atari disk image (kept outside the repo), booted with no cartridge:
 #   A800HW_DISK=/path/to/dos20s.atr A800HW_DISK_EXPECT='SELECT ITEM OR RETURN FOR MENU'
 DISK="${A800HW_DISK:-}"
@@ -260,6 +272,10 @@ check_not_contains "$OUT/26_j205_mon_gnd_open.txt" "Ready"                      
 check_contains     "$OUT/27_ram2_finger_open.txt"  "13326"                           "27_ram2_finger_open (edge finger D0)"
 check_contains     "$OUT/38_fujinet_config.txt"    "fujinet.atari8bit.net"           "38_fujinet_config (CONFIG from FujiNet)"
 check_not_contains "$OUT/39_fujinet_datain_open.txt" "fujinet.atari8bit.net"         "39_fujinet_datain_open (FN_U4.6 lifted)"
+check_contains     "$OUT/41_stick_port1.txt"       "7/0/60"                          "41_stick_port1 (right + fire, PACTL)"
+check_contains     "$OUT/42_stick_port4.txt"       "6/15"                            "42_stick_port4 (up-right on PB4-7)"
+check_contains     "$OUT/43_stick_up_open.txt"     "15/60"                           "43_stick_up_open (J110.1 lifted)"
+check_contains     "$OUT/44_stick_port1_wiring.txt" "7/0/60"                         "44_stick_port1_wiring (no fast path)"
 if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     EXP="$A800HW_DISK_EXPECT"
     check_contains     "$OUT/28_sio_disk_boot.txt" "$EXP"                      "28_sio_disk_boot (810 SIO boot)"

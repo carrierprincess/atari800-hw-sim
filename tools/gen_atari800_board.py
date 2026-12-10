@@ -1210,7 +1210,9 @@ def build_motherboard(B, x0, y0):
         18: "SIO_INTER", 19: "SIO_CMD", 20: "+5V",
         21: "R/W_EARLY", 22: "+5V", 23: "/PIA_CS", 24: "+5V", 25: "PHI2",
         26: "MD7", 27: "MD6", 28: "MD5", 29: "MD4", 30: "MD3", 31: "MD2", 32: "MD1", 33: "MD0",
-        34: "/RESET_M", 35: "A1", 36: "A0", 37: "/IRQ", 38: "/IRQ", 39: "SIO_MOTOR", 40: "SIO_PROC",
+        # RS1 (35) is on A0 and RS0 (36) on A1, which gives $D300 PORTA, $D301 PORTB,
+        # $D302 PACTL, $D303 PBCTL.
+        34: "/RESET_M", 35: "A0", 36: "A1", 37: "/IRQ", 38: "/IRQ", 39: "SIO_MOTOR", 40: "SIO_PROC",
     }, orient="V_TL")
 
     B.add_dip("A101", "POKEY", 40, x0 + 160.0, y0 + 50.0, {

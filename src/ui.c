@@ -31,6 +31,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1666,7 +1667,7 @@ static void boot_fujinet(atari800_t *a) {
 
 enum {
     IC_POWER, IC_RESET, IC_PAUSE, IC_PLAY, IC_FAST, IC_WIFI, IC_DRIVE, IC_CART, IC_LOAD,
-    IC_BREAK, IC_WAVE, IC_FIT, IC_GRID, IC_HELP, IC_TERM, IC_CLOSE, IC_CODE
+    IC_BREAK, IC_WAVE, IC_FIT, IC_GRID, IC_HELP, IC_TERM, IC_CLOSE, IC_CODE, IC_STICK
 };
 
 /* An open arc as a polyline (nk_stroke_arc draws a closed pie slice). */
@@ -1761,6 +1762,12 @@ static void draw_icon(struct nk_command_buffer *cv, int id, float cx, float cy, 
     case IC_CODE:
         LN(8, 6, 2, 12); LN(2, 12, 8, 18); LN(16, 6, 22, 12); LN(22, 12, 16, 18); LN(14, 4, 10, 20);
         break;
+    case IC_STICK:                                   /* base, shaft, knob, fire button */
+        LN(4, 20, 20, 20); LN(20, 20, 20, 16); LN(20, 16, 4, 16); LN(4, 16, 4, 20);
+        LN(12, 16, 12, 9);
+        arc_line(cv, X(12), Y(6.5f), 3.2f * s, 0, 2 * NK_PI, t, c);
+        LN(6, 14, 8, 14);
+        break;
     }
 #undef LN
 #undef X
@@ -1793,6 +1800,16 @@ static void open_load_file(void) {
 }
 
 /* A toolbar button: icon over a short label, tooltip on hover. Returns true when clicked. */
+/* Joystick input state (see "Joysticks" below). */
+static struct {
+    bool    stick_mode;                 /* arrows and Right Ctrl / Alt drive port 1 */
+    uint8_t kb;                         /* port 1 bits held on the keyboard */
+    uint8_t pad[4];                     /* per gamepad */
+    int     npads;
+} JOY;
+
+static void joy_update(void);
+
 static float tb_w = 62;                 /* toolbar button width, shrunk to fit narrow windows */
 
 static bool tb_button(struct nk_context *ctx, int icon, const char *label, bool on, const char *tip) {
@@ -1975,9 +1992,9 @@ static void toolbar_window(struct nk_context *ctx, float w) {
     ctx->style.window.padding = nk_vec2(8, 2);
     ctx->style.window.spacing = nk_vec2(2, 0);
 #ifdef __EMSCRIPTEN__
-    const int nbtn = 15;
+    const int nbtn = 16;
 #else
-    const int nbtn = 14;
+    const int nbtn = 15;
 #endif
     /* padding, four gaps, the Boot FujiNet button, spacing: the rest is shared by the buttons */
     float fixed = 16 + 4 * 12 + text_width(ctx, "Boot FujiNet") + 46 + (nbtn + 5) * 2 + 8;
@@ -2023,6 +2040,19 @@ static void toolbar_window(struct nk_context *ctx, float w) {
             if (cart) atari800_remove_left_cart(a);
             else atari800_insert_builtin_basic(a);
             select_scope_pin(a->scope_pin);
+        }
+        char stip[200];
+        snprintf(stip, sizeof(stip), "Joystick in port 1: arrows move, Right Ctrl or Alt fires (off: arrows are the "
+                 "Atari's cursor keys). The numpad is always a stick.%s",
+                 JOY.npads ? " Gamepads plug into ports 1-4." : "");
+        if (tb_button(ctx, IC_STICK, "Stick", JOY.stick_mode, stip)) {
+            JOY.stick_mode = !JOY.stick_mode;
+            JOY.kb = 0;
+            set_hint(JOY.stick_mode
+                     ? "Stick: the arrow keys are the joystick in port 1, Right Ctrl or Alt is fire. The scope is "
+                       "on PA0, the stick's up switch on the PIA."
+                     : "Stick off: the arrow keys are the Atari's cursor keys again. The numpad is still a stick.");
+            if (JOY.stick_mode) select_scope_probe("J110", "1");
         }
         if (tb_button(ctx, IC_LOAD, "Load file", false,
                       "Run your own disk (.atr), program (.xex) or cartridge (.rom, .car). You can also drop one on the page."))
@@ -2129,7 +2159,7 @@ static void start_window(struct nk_context *ctx, float bw, float h) {
 
 static void help_window(struct nk_context *ctx, float bw) {
     if (!UX.help_open) return;
-    struct nk_rect r = nk_rect(bw - 470, TOOLBAR_H + 6, 460, 300);
+    struct nk_rect r = nk_rect(bw - 470, TOOLBAR_H + 6, 460, 344);
     if (nk_begin(ctx, "Help", r, NK_WINDOW_BORDER | NK_WINDOW_TITLE | NK_WINDOW_CLOSABLE | NK_WINDOW_MOVABLE)) {
         static const char *lines[] = {
             "Bench:  drag to pan, scroll to zoom, Fit view to see everything.",
@@ -2138,6 +2168,8 @@ static void help_window(struct nk_context *ctx, float bw) {
             "TV:     click it, then type: your keyboard is the Atari's.",
             "Keys:   arrows = CTRL + - = + *, ` = ATARI, F1 = BREAK,",
             "        F2 START, F3 SELECT, F4 OPTION, F5 RESET.",
+            "Stick:  numpad 1-9 moves, 0 or 5 fires (port 1). Stick button:",
+            "        arrows move, Right Ctrl / Alt fires. Gamepads = ports 1-4.",
             "Disks:  Load file, or drop an .atr / .xex / .rom on the page.",
             "FujiNet: Boot FujiNet, then 2 + RETURN to browse a server.",
             "Panels: Chip State shows registers; Controls has every setting.",
@@ -2701,6 +2733,7 @@ void ui_shutdown(void) {
 
 void ui_frame(void) {
     lock_board();
+    joy_update();
 
     static uint64_t last_cycle;
     double now = stm_sec(stm_now());
@@ -2850,6 +2883,124 @@ void ui_frame(void) {
     }
 }
 
+/* ------------------------------------------------------------------------ */
+/* Joysticks: numpad (always), arrows + fire keys (Stick mode), gamepads    */
+/* ------------------------------------------------------------------------ */
+
+/* Keyboard keys that act as port 1's stick. Returns the bit, or 0. */
+static uint8_t joy_key_bit(sapp_keycode kc) {
+    switch (kc) {
+    case SAPP_KEYCODE_KP_8: return JOY_UP;
+    case SAPP_KEYCODE_KP_2: return JOY_DOWN;
+    case SAPP_KEYCODE_KP_4: return JOY_LEFT;
+    case SAPP_KEYCODE_KP_6: return JOY_RIGHT;
+    case SAPP_KEYCODE_KP_7: return JOY_UP | JOY_LEFT;
+    case SAPP_KEYCODE_KP_9: return JOY_UP | JOY_RIGHT;
+    case SAPP_KEYCODE_KP_1: return JOY_DOWN | JOY_LEFT;
+    case SAPP_KEYCODE_KP_3: return JOY_DOWN | JOY_RIGHT;
+    case SAPP_KEYCODE_KP_0: case SAPP_KEYCODE_KP_5: return JOY_FIRE;
+    default: break;
+    }
+    if (!JOY.stick_mode) return 0;
+    switch (kc) {
+    case SAPP_KEYCODE_UP:            return JOY_UP;
+    case SAPP_KEYCODE_DOWN:          return JOY_DOWN;
+    case SAPP_KEYCODE_LEFT:          return JOY_LEFT;
+    case SAPP_KEYCODE_RIGHT:         return JOY_RIGHT;
+    case SAPP_KEYCODE_RIGHT_CONTROL: case SAPP_KEYCODE_LEFT_ALT: case SAPP_KEYCODE_RIGHT_ALT: return JOY_FIRE;
+    default:                         return 0;
+    }
+}
+
+#if defined(__EMSCRIPTEN__)
+/* Gamepad API: d-pad buttons 12-15 or the left stick for directions, face buttons 0-3 fire. */
+EM_JS(int, web_pad_bits, (int i), {
+    const ps = navigator.getGamepads ? navigator.getGamepads() : [];
+    const g = ps && ps[i];
+    if (!g || !g.connected) return -1;
+    const b = (n) => g.buttons[n] && g.buttons[n].pressed;
+    const ax = g.axes.length > 0 ? g.axes[0] : 0, ay = g.axes.length > 1 ? g.axes[1] : 0;
+    let v = 0;
+    if (b(12) || ay < -0.5) v |= 1;
+    if (b(13) || ay > 0.5) v |= 2;
+    if (b(14) || ax < -0.5) v |= 4;
+    if (b(15) || ax > 0.5) v |= 8;
+    if (b(0) || b(1) || b(2) || b(3)) v |= 16;
+    return v;
+});
+
+static void joy_poll_pads(void) {
+    JOY.npads = 0;
+    for (int i = 0; i < 4; i++) {
+        int v = web_pad_bits(i);
+        JOY.pad[i] = v < 0 ? 0 : (uint8_t)v;
+        if (v >= 0) JOY.npads++;
+    }
+}
+#elif defined(__linux__)
+#include <fcntl.h>
+#include <linux/joystick.h>
+#include <unistd.h>
+/* The kernel's joystick devices (/dev/input/js0-3): axes 0/1 or a d-pad on axes 6/7, any button fires. */
+static struct { int fd; int16_t ax[8]; uint32_t buttons; } jsdev[4] = {
+    { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 } };
+
+static void joy_poll_pads(void) {
+    static double next_scan;
+    double now = stm_sec(stm_now());
+    if (now >= next_scan) {                      /* pick up pads plugged in later */
+        next_scan = now + 2.0;
+        for (int i = 0; i < 4; i++) {
+            if (jsdev[i].fd >= 0) continue;
+            char path[32];
+            snprintf(path, sizeof(path), "/dev/input/js%d", i);
+            jsdev[i].fd = open(path, O_RDONLY | O_NONBLOCK);
+            memset(jsdev[i].ax, 0, sizeof(jsdev[i].ax));
+            jsdev[i].buttons = 0;
+        }
+    }
+    JOY.npads = 0;
+    for (int i = 0; i < 4; i++) {
+        if (jsdev[i].fd < 0) { JOY.pad[i] = 0; continue; }
+        struct js_event e;
+        ssize_t r;
+        while ((r = read(jsdev[i].fd, &e, sizeof(e))) == (ssize_t)sizeof(e)) {
+            uint8_t t = e.type & (uint8_t)~JS_EVENT_INIT;
+            if (t == JS_EVENT_AXIS && e.number < 8) jsdev[i].ax[e.number] = e.value;
+            else if (t == JS_EVENT_BUTTON && e.number < 32) {
+                if (e.value) jsdev[i].buttons |= 1u << e.number;
+                else jsdev[i].buttons &= ~(1u << e.number);
+            }
+        }
+        if (r < 0 && errno != EAGAIN) {          /* unplugged */
+            close(jsdev[i].fd);
+            jsdev[i].fd = -1;
+            JOY.pad[i] = 0;
+            continue;
+        }
+        const int16_t *ax = jsdev[i].ax;
+        const int th = 16384;
+        uint8_t v = 0;
+        if (ax[1] < -th || ax[7] < -th) v |= JOY_UP;
+        if (ax[1] > th || ax[7] > th) v |= JOY_DOWN;
+        if (ax[0] < -th || ax[6] < -th) v |= JOY_LEFT;
+        if (ax[0] > th || ax[6] > th) v |= JOY_RIGHT;
+        if (jsdev[i].buttons) v |= JOY_FIRE;
+        JOY.pad[i] = v;
+        JOY.npads++;
+    }
+}
+#else
+static void joy_poll_pads(void) { JOY.npads = 0; }   /* gamepads: Linux and the browser for now */
+#endif
+
+/* Once a frame: port 1 is the keyboard stick plus pad 1; ports 2-4 are pads 2-4. */
+static void joy_update(void) {
+    joy_poll_pads();
+    atari800_set_joystick(U.a, 0, (uint8_t)(JOY.kb | JOY.pad[0]));
+    for (int i = 1; i < 4; i++) atari800_set_joystick(U.a, i, JOY.pad[i]);
+}
+
 /* The Atari has no separate arrow keys: they are CTRL with - = + *. A host arrow presses CTRL
  * with that key, and lets CTRL go on release unless the host's own CTRL is held down. */
 static int arrow_akey(sapp_keycode kc) {
@@ -2881,6 +3032,14 @@ void ui_event(const sapp_event *ev) {
     if (ev->type == SAPP_EVENTTYPE_KEY_DOWN && ev->key_code == SAPP_KEYCODE_O &&
         (ev->modifiers & (SAPP_MODIFIER_CTRL | SAPP_MODIFIER_SUPER))) {
         file_browser_open();
+        unlock_board();
+        return;
+    }
+    if ((ev->type == SAPP_EVENTTYPE_KEY_DOWN || ev->type == SAPP_EVENTTYPE_KEY_UP) &&
+        !file_browser_is_open() && !hexedit_wants_keys() && joy_key_bit(ev->key_code)) {
+        uint8_t bit = joy_key_bit(ev->key_code);
+        if (ev->type == SAPP_EVENTTYPE_KEY_DOWN) JOY.kb |= bit;
+        else JOY.kb &= (uint8_t)~bit;
         unlock_board();
         return;
     }

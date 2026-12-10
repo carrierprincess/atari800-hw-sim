@@ -13,6 +13,7 @@
  *                                 '^x' types CTRL+x (^- and ^= are the cursor keys)
  *   A800HW_WAV=out.wav            record the audio of a headless run (44.1 kHz mono)
  *   A800HW_DUMP_RAM=ram.bin       after a headless run in fast mode, write the 48K RAM image
+ *   A800HW_JOY=1:UF                 hold a joystick: port 1-4, then U D L R F (up down left right fire)
  *   A800HW_POWER=FN_                print the power state of every part whose ref starts with FN_
  *   A800HW_FN_TRACE=1             log every SIO command frame the FujiNet sees
  *   A800HW_FUJINET_SD=DIR         folder the FujiNet serves as its SD host
@@ -107,6 +108,17 @@ static int run_headless(void) {
     }
 
     if (!args.fault_after) apply_initial_faults();
+
+    if (getenv("A800HW_JOY")) {
+        const char *j = getenv("A800HW_JOY");
+        int port = j[0] - '1';
+        uint8_t bits = 0;
+        for (const char *c = j + 1; *c; c++)
+            bits |= *c == 'U' ? JOY_UP : *c == 'D' ? JOY_DOWN : *c == 'L' ? JOY_LEFT : *c == 'R' ? JOY_RIGHT :
+                    *c == 'F' ? JOY_FIRE : 0;
+        if (port < 0 || port > 3 || j[1] != ':') fprintf(stderr, "bad A800HW_JOY: %s\n", j);
+        else atari800_set_joystick(board, port, bits);
+    }
 
     clock_t t0 = clock();
     const char *type_str = getenv("A800HW_TYPE");

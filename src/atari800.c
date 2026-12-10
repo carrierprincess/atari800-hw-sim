@@ -1264,7 +1264,10 @@ static inline uint8_t fast_mem(const atari800_t *a, uint16_t ad) {
 }
 
 static inline uint8_t fast_trig_pins(const atari800_t *a) {
-    return (uint8_t)(0x0E | ((a->joy0 & 0x10) ? 0 : 1));
+    uint8_t t = 0x0F;
+    for (int i = 0; i < 4; i++)
+        if (a->joy[i] & JOY_FIRE) t &= (uint8_t)~(1u << i);
+    return t;
 }
 
 static inline uint8_t fast_consol_pins(const atari800_t *a) {
@@ -1275,13 +1278,19 @@ static inline uint8_t fast_consol_pins(const atari800_t *a) {
     return c;
 }
 
+/* The PIA's RS1 is on A0 and RS0 on A1: $D301 is port B, $D302 is PACTL. */
+static inline uint8_t pia_rs(uint16_t addr) {
+    return (uint8_t)(((addr & 1) << 1) | ((addr >> 1) & 1));
+}
+
 static inline uint8_t fast_pia_pa(const atari800_t *a) {
     uint8_t v = (uint8_t)((a->pia.ora & a->pia.ddra) | (uint8_t)~a->pia.ddra);
-    return (uint8_t)(v & ~(a->joy0 & 0x0F));
+    return (uint8_t)(v & ~((a->joy[0] & 0x0F) | (a->joy[1] & 0x0F) << 4));
 }
 
 static inline uint8_t fast_pia_pb(const atari800_t *a) {
-    return (uint8_t)((a->pia.orb & a->pia.ddrb) | (uint8_t)~a->pia.ddrb);
+    uint8_t v = (uint8_t)((a->pia.orb & a->pia.ddrb) | (uint8_t)~a->pia.ddrb);
+    return (uint8_t)(v & ~((a->joy[2] & 0x0F) | (a->joy[3] & 0x0F) << 4));
 }
 
 static void fast_video(atari800_t *a, uint16_t cols, int scan_y, int cclk) {
@@ -1359,7 +1368,7 @@ static void run_fast(atari800_t *a, int cycles) {
         if (cpu_rd) {
             switch (addr & 0xFF00u) {
             case 0xD400: rd_val = antic_read(an, (uint8_t)addr); break;
-            case 0xD300: rd_val = pia6520_read(&a->pia, (uint8_t)(addr & 3), fast_pia_pa(a), fast_pia_pb(a)); break;
+            case 0xD300: rd_val = pia6520_read(&a->pia, pia_rs(addr), fast_pia_pa(a), fast_pia_pb(a)); break;
             case 0xD200: rd_val = pokey_read(&a->pokey, (uint8_t)(addr & 0x0F)); break;
             case 0xD000: break;   /* GTIA is read after its second color clock */
             default:     rd_val = fast_mem(a, addr); break;
@@ -1385,7 +1394,7 @@ static void run_fast(atari800_t *a, int cycles) {
             case 0xD400: antic_write(an, (uint8_t)addr, d); break;
             case 0xD000: gtia_write(&a->gtia, (uint8_t)(addr & 0x1F), d); break;
             case 0xD200: pokey_write(&a->pokey, (uint8_t)(addr & 0x0F), d); break;
-            case 0xD300: pia6520_write(&a->pia, (uint8_t)(addr & 3), d); break;
+            case 0xD300: pia6520_write(&a->pia, pia_rs(addr), d); break;
             default:
                 if (addr < 0xC000u) {
                     bool cart = (a->left_cart.kind == CART_LEFT_8K && addr >= 0xA000u) ||
@@ -1909,11 +1918,22 @@ void atari800_rebuild(atari800_t *a) {
         }
     }
 
-    /* 4. Joystick Port 1 switches (short PA0..3 or TRIG0 to GND on J110.) */
-    for (int d = 0; d < 4; d++)
-        if (a->joy0 & (1u << d)) net_sim_join(s, a->net_joy_dir[d], a->net_gnd);
-    if (a->joy0 & 0x10)
-        net_sim_join(s, a->net_joy_trig, a->net_gnd);
+    /* 4. Joystick switches. A stick closes a contact between its connector's pin (1-4 directions,
+     *    6 trigger) and pin 8 (GND) on J110-J113, so a lifted pin on either side breaks it. */
+    static const char *const joy_refs[4] = { "J110", "J111", "J112", "J113" };
+    for (int p = 0; p < 4; p++) {
+        if (!a->joy[p]) continue;
+        int jp = net_sim_find_part(s, joy_refs[p]);
+        if (jp < 0 || s->parts[jp].npins < 9) continue;
+        int p0 = s->parts[jp].first_pin;
+        if (s->pins[p0 + 7].fault == PF_OPEN) continue;            /* pin 8, the stick's ground */
+        for (int c = 0; c < 5; c++) {
+            if (!(a->joy[p] & (1u << c))) continue;
+            int pin = c < 4 ? c : 5;                               /* pins 1-4, or 6 for fire */
+            if (s->pins[p0 + pin].fault == PF_OPEN) continue;
+            net_sim_join(s, s->pins[p0 + pin].net, s->pins[p0 + 7].net);
+        }
+    }
 
     /* Reset bus drive caches so rebuilt nets get fresh drives */
     for (int i = 0; i < s->nparts; i++) {
@@ -2237,11 +2257,6 @@ atari800_t *atari800_create(bool with_basic) {
     a->net_con[CON_SW_START]  = net_sim_find_net(s, "CON_S0");
     a->net_con[CON_SW_SELECT] = net_sim_find_net(s, "CON_S1");
     a->net_con[CON_SW_OPTION] = net_sim_find_net(s, "CON_S2");
-    for (int i = 0; i < 4; i++) {
-        snprintf(bname, sizeof(bname), "PA%d", i);
-        a->net_joy_dir[i] = net_sim_find_net(s, bname);
-    }
-    a->net_joy_trig = net_sim_find_net(s, "TRIG0");
 
     /* Default scope trace: CPU/ANTIC address bit A0 (ANTIC A302 pin 13) so the user
      * immediately sees a live, dynamically changing digital bus waveform on boot. */
@@ -2657,6 +2672,16 @@ bool atari800_apply_fault_spec(atari800_t *a, const char *spec) {
 /* ------------------------------------------------------------------------ */
 /* Input Mapping (Host Keyboard & Console Switches)                          */
 /* ------------------------------------------------------------------------ */
+
+void atari800_set_joystick(atari800_t *a, int port, uint8_t bits) {
+    if (port < 0 || port > 3) return;
+    bits &= 0x1F;
+    if ((bits & (JOY_UP | JOY_DOWN)) == (JOY_UP | JOY_DOWN)) bits &= (uint8_t)~(JOY_UP | JOY_DOWN);
+    if ((bits & (JOY_LEFT | JOY_RIGHT)) == (JOY_LEFT | JOY_RIGHT)) bits &= (uint8_t)~(JOY_LEFT | JOY_RIGHT);
+    if (a->joy[port] == bits) return;
+    a->joy[port] = bits;
+    atari800_rebuild(a);
+}
 
 void atari800_key_down(atari800_t *a, int akey) {
     if (akey > 0 && akey < AKEY_COUNT && !a->keys[akey]) {

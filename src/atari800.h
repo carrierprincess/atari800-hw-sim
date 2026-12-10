@@ -194,17 +194,16 @@ typedef struct atari800 {
     atari_cart_t left_cart;
     atari_cart_t right_cart;
 
-    /* Keyboard matrix switches, console switches, joystick Port 1 state */
+    /* Keyboard matrix switches, console switches, joysticks in ports 1-4 */
     bool keys[AKEY_COUNT];
     bool console_sw[CON_SW_COUNT];
-    uint8_t joy0;                   /* bit0=up,1=down,2=left,3=right,4=fire */
+    uint8_t joy[4];                 /* per port: bit0=up,1=down,2=left,3=right,4=fire */
     bool card_removed[CARD_COUNT];
 
-    /* Net indices cached for fast joins (keyboard, console switches, joystick) */
+    /* Net indices cached for fast joins (keyboard, console switches) */
     int net_gnd, net_vcc, net_kr2;
     int net_kbr[8], net_kbc[8];
     int net_con[CON_SW_COUNT];
-    int net_joy_dir[4], net_joy_trig;
 
     /* Oscilloscope & logic probe statistics */
     int      scope_pin;
@@ -243,6 +242,10 @@ bool atari800_apply_fault_spec(atari800_t *a, const char *spec);
 void atari800_key_down(atari800_t *a, int akey);
 void atari800_key_up(atari800_t *a, int akey);
 void atari800_set_console_switch(atari800_t *a, int sw, bool pressed);
+/* A joystick in port 0-3: JOY_UP|JOY_DOWN|JOY_LEFT|JOY_RIGHT|JOY_FIRE closes those switches
+ * to ground on the port's connector. */
+enum { JOY_UP = 1, JOY_DOWN = 2, JOY_LEFT = 4, JOY_RIGHT = 8, JOY_FIRE = 16 };
+void atari800_set_joystick(atari800_t *a, int port, uint8_t bits);
 int  atari800_host_key(int sokol_keycode);
 void atari800_host_char(int ch, int *out_akey, bool *out_shift);
 

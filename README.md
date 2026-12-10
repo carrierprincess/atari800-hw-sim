@@ -114,7 +114,7 @@ libcurl is optional: without it the FujiNet's HTTP(S) network device reports an 
 ./atari800-hw-sim --fujinet-sd DIR        # give the FujiNet an SD card: a folder of disk images
 ```
 
-Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it, read about it, or edit its memory. The toolbar along the top powers, resets and pauses the machine, plugs devices in and out, and opens the start card again. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET, and the arrow keys are the Atari's CTRL cursor keys.
+Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it, read about it, or edit its memory. The toolbar along the top powers, resets and pauses the machine, plugs devices in and out, and opens the start card again. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET, and the arrow keys are the Atari's CTRL cursor keys. The numpad is a joystick in port 1 (1-9 to move, 0 or 5 to fire); the Stick button turns the arrow keys into it as well, with Right Ctrl or Alt as fire. Gamepads plug into ports 1-4 in the browser and on Linux.
 
 ---
 
@@ -125,6 +125,8 @@ The simulator also runs without a window, so you can script it. It types into BA
 ```sh
 A800HW_TYPE=$'PRINT 6*7\n' ./atari800-hw-sim --headless 195 --text --shot basic.png
 ```
+
+`A800HW_JOY=1:UF` holds a joystick during a headless run (port 1-4, then U D L R F).
 
 Faults can be set from the command line:
 
