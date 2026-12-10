@@ -8,6 +8,7 @@
 #define LOGIC_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define LA_CH     16
@@ -17,7 +18,9 @@ enum { LA_OFF, LA_RUN, LA_ARMED, LA_TRIGGERED, LA_DONE };
 enum { LT_NONE, LT_FALL, LT_RISE, LT_EDGE, LT_ADDR };
 
 /* bus record flags */
-enum { LB_READ = 1, LB_DMA = 2, LB_SYNC = 4, LB_IRQ = 8, LB_NMI = 16, LB_FAST = 32 };
+enum { LB_READ = 1, LB_DMA = 2, LB_SYNC = 4, LB_IRQ = 8, LB_NMI = 16, LB_FAST = 32,
+       LB_VBL = 64,       /* ANTIC is in vertical blank (scan lines 248-261) */
+       LB_WSYNC = 128 };  /* the CPU is held on WSYNC */
 
 typedef struct {
     uint16_t addr;
@@ -90,6 +93,10 @@ typedef struct {
 } logic_byte_t;
 int logic_uart(const logic_t *la, int ch, uint64_t from, uint64_t to, double bit,
                logic_byte_t *out, int max);
+
+/* The record as a VCD file (for PulseView, GTKWave): bus, CPU lines and the probed channels, named
+ * by names[]. Returns a malloc'd buffer and its length in *len, or NULL. */
+char *logic_vcd(const logic_t *la, const char *const *names, size_t *len);
 
 /* Name an SIO command frame (device, command, aux): "D1: READ SECTOR 1". */
 void logic_sio_frame_name(const uint8_t *f, char *out, int outlen);

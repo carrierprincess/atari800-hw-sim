@@ -1433,7 +1433,8 @@ static void run_fast(atari800_t *a, int cycles) {
                                 /* a stalled fetch keeps its pins until the cycle it completes on */
                                 ((!dma && (a->cpu_pins & M6502_SYNC)) ? LB_SYNC : 0) |
                                 ((pokey_irq_asserted(&a->pokey) || pia6520_irqa(&a->pia) || pia6520_irqb(&a->pia)) ? LB_IRQ : 0) |
-                                (an->nmi_pulse ? LB_NMI : 0));
+                                (an->nmi_pulse ? LB_NMI : 0) | (an->scan_y >= 248 ? LB_VBL : 0) |
+                                (an->wsync_halt ? LB_WSYNC : 0));
             int c2 = pia6520_cb2_out(&a->pia);
             logic_fast_t fs = {
                 .sio_in = (uint8_t)sid, .sio_out = a->pokey.sod_level, .sio_cmd = (uint8_t)(c2 < 0 ? 1 : c2),
@@ -1706,7 +1707,8 @@ static void run_pin(atari800_t *a, int cycles) {
             bool dma = a->antic.halt_active;
             b.flags = (uint8_t)((dma ? LB_READ | LB_DMA : (pin_in(s, p_cpu, 34) ? LB_READ : 0) |
                                                          (pin_in(s, p_cpu, 7) ? LB_SYNC : 0)) |
-                                (!pin_in(s, p_cpu, 4) ? LB_IRQ : 0) | (!pin_in(s, p_cpu, 6) ? LB_NMI : 0));
+                                (!pin_in(s, p_cpu, 4) ? LB_IRQ : 0) | (!pin_in(s, p_cpu, 6) ? LB_NMI : 0) |
+                                (a->antic.scan_y >= 248 ? LB_VBL : 0) | (a->antic.wsync_halt ? LB_WSYNC : 0));
             logic_fast_t fs = { 0 };
             logic_sample(a, b, &fs, false);
         }

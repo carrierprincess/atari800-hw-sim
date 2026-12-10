@@ -1,6 +1,7 @@
 /* logic.c - logic analyzer record, trigger and serial decoding (see logic.h). */
 #include "logic.h"
 #include "atari800.h"
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -213,4 +214,101 @@ void logic_sio_frame_name(const uint8_t *f, char *out, int outlen) {
     }
     if (cn) snprintf(out, (size_t)outlen, "%s %s", dn, cn);
     else    snprintf(out, (size_t)outlen, "%s CMD $%02X  aux $%04X", dn, cmd, aux);
+}
+
+/* ---- VCD export ---- */
+
+typedef struct { char *p; size_t n, cap; } sbuf_t;
+
+static void sb_put(sbuf_t *b, const char *s, size_t n) {
+    if (!b->p) return;
+    if (b->n + n + 1 > b->cap) {
+        size_t cap = b->cap * 2 + n + 4096;
+        char *q = realloc(b->p, cap);
+        if (!q) { free(b->p); b->p = NULL; return; }
+        b->p = q;
+        b->cap = cap;
+    }
+    memcpy(b->p + b->n, s, n);
+    b->n += n;
+}
+
+static void sb_printf(sbuf_t *b, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void sb_printf(sbuf_t *b, const char *fmt, ...) {
+    char t[256];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(t, sizeof(t), fmt, ap);
+    va_end(ap);
+    if (n > 0) sb_put(b, t, (size_t)(n < (int)sizeof(t) ? n : (int)sizeof(t) - 1));
+}
+
+/* The bus goes out as single-bit wires: older libsigrok (PulseView 0.4) misreads vectors. */
+static void vcd_bus_bits(sbuf_t *b, unsigned v, unsigned pv, bool all, int w, char id0) {
+    char t[4 * 16];
+    int k = 0;
+    for (int i = 0; i < w; i++) {
+        if (!all && !(((v ^ pv) >> i) & 1)) continue;
+        t[k++] = (char)('0' + ((v >> i) & 1));
+        t[k++] = (char)(id0 + i);
+        t[k++] = '\n';
+    }
+    if (k) sb_put(b, t, (size_t)k);
+}
+
+char *logic_vcd(const logic_t *la, const char *const *names, size_t *len) {
+    *len = 0;
+    if (!la->bus || la->wr == 0) return NULL;
+    sbuf_t b = { malloc(65536), 0, 65536 };
+    if (!b.p) return NULL;
+    /* one machine cycle is 558.73 ns (1.7897725 MHz) */
+    sb_printf(&b, "$comment fujibench logic analyzer: one sample per machine cycle $end\n");
+    sb_printf(&b, "$timescale 1 ns $end\n$scope module atari800 $end\n");
+    /* identifiers: A-H for the CPU lines, a-p for the channels, 0-? the address bits, q-x the data bits */
+    sb_printf(&b, "$var wire 1 C RW $end\n");
+    sb_printf(&b, "$var wire 1 D SYNC $end\n$var wire 1 E DMA $end\n$var wire 1 F IRQ_N $end\n");
+    sb_printf(&b, "$var wire 1 G NMI_N $end\n$var wire 1 H VBLANK $end\n");
+    for (int c = 0; c < la->nch; c++) {
+        char nm[64];
+        int k = 0;
+        for (const char *p = names && names[c] ? names[c] : "CH"; *p && k < 60; p++)
+            nm[k++] = (*p == ' ' || *p == '$') ? '_' : *p;
+        nm[k] = 0;
+        sb_printf(&b, "$var wire 1 %c %s $end\n", (char)('a' + c), nm);
+    }
+    for (int i = 0; i < 16; i++) sb_printf(&b, "$var wire 1 %c A%d $end\n", (char)('0' + i), i);
+    for (int i = 0; i < 8; i++) sb_printf(&b, "$var wire 1 %c D%d $end\n", (char)('q' + i), i);
+    sb_printf(&b, "$upscope $end\n$enddefinitions $end\n");
+    uint64_t first = logic_first(la);
+    la_bus_t pb = { 0, 0, 0 };
+    uint16_t plev = 0, punk = 0;
+    for (uint64_t s = first; s < la->wr && b.p; s++) {
+        uint32_t i = logic_ix(s);
+        la_bus_t cb = la->bus[i];
+        uint16_t lev = la->lev[i], unk = la->unk[i];
+        bool all = s == first;
+        if (!all && cb.addr == pb.addr && cb.data == pb.data && cb.flags == pb.flags && lev == plev && unk == punk)
+            continue;
+        sb_printf(&b, "#%llu\n", (unsigned long long)((double)(s - first) * 558.73 + 0.5));
+        vcd_bus_bits(&b, cb.addr, pb.addr, all, 16, '0');
+        vcd_bus_bits(&b, cb.data, pb.data, all, 8, 'q');
+        static const struct { uint8_t bit; char id; bool inv; } fl[] = {
+            { LB_READ, 'C', false }, { LB_SYNC, 'D', false }, { LB_DMA, 'E', false },
+            { LB_IRQ, 'F', true }, { LB_NMI, 'G', true }, { LB_VBL, 'H', false },
+        };
+        for (int k = 0; k < 6; k++) {
+            bool v = (cb.flags & fl[k].bit) != 0, pv = (pb.flags & fl[k].bit) != 0;
+            if (all || v != pv) sb_printf(&b, "%c%c\n", (v != fl[k].inv) ? '1' : '0', fl[k].id);
+        }
+        for (int c = 0; c < la->nch; c++) {
+            uint16_t m = (uint16_t)(1u << c);
+            if (all || ((lev ^ plev) & m) || ((unk ^ punk) & m))
+                sb_printf(&b, "%c%c\n", (unk & m) ? 'x' : (lev & m) ? '1' : '0', (char)('a' + c));
+        }
+        pb = cb; plev = lev; punk = unk;
+    }
+    if (!b.p) return NULL;
+    b.p[b.n] = 0;
+    *len = b.n;
+    return b.p;
 }

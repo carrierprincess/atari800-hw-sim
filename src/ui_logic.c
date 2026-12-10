@@ -5,11 +5,16 @@
 #include "chipstate.h"
 #include <math.h>
 #include <stdlib.h>
+#include <time.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #define NAME_W   150.0f
 #define LIST_W   440.0f
 #define LANE_H   28.0f
 #define DEC_H    22.0f
+#define EV_H     17.0f
 #define RULER_H  18.0f
 #define BAR_H    30.0f
 #define BIT_CYC  94.0                 /* POKEY at 19,040 baud: 2 x (40 + 7) cycles a bit */
@@ -42,6 +47,9 @@ static struct {
     uint64_t dec_wr;
     int dec_state, dec_nch, dec_age, ndec;
     dec_t dec[MAX_DEC];
+    uint64_t vbl[64];               /* samples where vertical blank begins */
+    int nvbl;
+    char msg[200];
 } L = { .cpp = 64, .follow = true, .addr = "D301", .addr_len = 4 };
 
 bool la_dock_open(void) { return L.open; }
@@ -75,6 +83,7 @@ static void restart(atari800_t *a) {
     L.follow = la->state == LA_RUN;
     L.fit_pending = true;
     L.has_cur = L.has_curb = false;
+    L.msg[0] = 0;
 }
 
 void la_toggle_pin(atari800_t *a, int pin) {
@@ -169,7 +178,11 @@ static void decode(const atari800_t *a) {
     const logic_t *la = &a->la;
     static logic_byte_t b[8192];
     L.ndec = 0;
+    L.nvbl = 0;
     if (!la->bus) return;
+    for (uint64_t s = logic_first(la) + 1; s < la->wr && L.nvbl < 64; s++)
+        if ((la->bus[logic_ix(s)].flags & LB_VBL) && !(la->bus[logic_ix(s - 1)].flags & LB_VBL))
+            L.vbl[L.nvbl++] = s;
     int co = find_src(la, LS_SIO_OUT), ci = find_src(la, LS_SIO_IN), cc = find_src(la, LS_SIO_CMD);
     uint64_t first = logic_first(la);
     double gap = BIT_CYC * 15;                       /* bytes closer than this are one frame */
@@ -364,6 +377,11 @@ static void plot(struct nk_context *ctx, atari800_t *a, struct nk_rect r) {
                                     d->kind == DK_LETTER ? nk_rgb(95, 211, 141) : nk_rgb(70, 82, 104);
                 draw_box(cv, ctx, fmaxf(x0, px0), fminf(x1, px1), y + 2, DEC_H - 4, d->text, f, e,
                          d->kind == DK_CMD ? COL_GOLD : COL_TEXT);
+                if (nk_input_is_mouse_hovering_rect(in, nk_rect(fmaxf(x0, px0), y + 2, fmaxf(fminf(x1, px1) - fmaxf(x0, px0), 3), DEC_H - 4)) && !L.pressing) {
+                    char tip[120];
+                    snprintf(tip, sizeof(tip), "%s  (%.0f us)", d->text, (double)(d->e - d->s) / CPU_MHZ);
+                    nk_tooltip(ctx, tip);
+                }
             }
             y += DEC_H;
         }
@@ -391,7 +409,8 @@ static void plot(struct nk_context *ctx, atari800_t *a, struct nk_rect r) {
 
     /* channel lanes: fold each pixel column's samples into or/and/unknown masks */
     static uint16_t cor[MAX_COLS], cand[MAX_COLS], cunk[MAX_COLS];
-    static uint8_t cvalid[MAX_COLS];
+    static uint8_t cvalid[MAX_COLS], cflags[MAX_COLS];
+    static float cdma[MAX_COLS];
     for (int x = 0; x < W; x++) {
         double s0 = L.v0 + x * L.cpp, s1 = s0 + L.cpp;
         if (s1 <= (double)first || s0 >= (double)end) { cvalid[x] = 0; continue; }
@@ -399,28 +418,82 @@ static void plot(struct nk_context *ctx, atari800_t *a, struct nk_rect r) {
         uint64_t i1 = s1 > (double)end ? end : (uint64_t)s1;
         if (i1 <= i0) i1 = i0 + 1;
         uint16_t o = 0, n = 0xFFFF, u = 0;
+        uint8_t fl = 0;
+        unsigned nd = 0;
         for (uint64_t i = i0; i < i1; i++) {
             uint32_t k = logic_ix(i);
             o |= la->lev[k]; n &= la->lev[k]; u |= la->unk[k];
+            fl |= la->bus[k].flags;
+            nd += (la->bus[k].flags & LB_DMA) != 0;
         }
         cor[x] = o; cand[x] = n; cunk[x] = u; cvalid[x] = 1;
+        cflags[x] = fl; cdma[x] = (float)nd / (float)(i1 - i0);
     }
+    /* event lanes, as Altirra's trace view: frames, the CPU's interrupts and waits, ANTIC's DMA load */
+    text_at(cv, ctx, r.x + 8, y + EV_H / 2, 0, "Frames", COL_DIMTEXT);
+    for (int x = 0; x < W; x++)
+        if (cvalid[x] && (cflags[x] & LB_VBL))
+            nk_fill_rect(cv, nk_rect(px0 + x, y + 3, 1, EV_H - 6), 0, nk_rgb(42, 62, 104));
+    for (int i = 0; i < L.nvbl; i++) {
+        float x = XS(L.vbl[i]);
+        if (x < px0 - 60 || x > px1) continue;
+        char t[24];
+        snprintf(t, sizeof(t), "VBI %d", i + 1);
+        /* zoomed out, label every few frames so the labels do not run together */
+        int step = 1;
+        if (L.nvbl > 1) {
+            float gap = (XS(L.vbl[1]) - XS(L.vbl[0]));
+            if (gap > 0) step = (int)ceilf(48.0f / gap);
+            if (step < 1) step = 1;
+        }
+        if (i % step) continue;
+        if (x >= px0) text_at(cv, ctx, x + 3, y + EV_H / 2, 0, t, nk_rgb(150, 175, 230));
+    }
+    y += EV_H;
+    text_at(cv, ctx, r.x + 8, y + EV_H / 2, 0, "CPU IRQ/NMI", COL_DIMTEXT);
+    for (int x = 0; x < W; x++) {
+        if (!cvalid[x]) continue;
+        if (cflags[x] & LB_WSYNC)
+            nk_fill_rect(cv, nk_rect(px0 + x, y + 6, 1, EV_H - 12), 0, nk_rgb(70, 74, 82));
+        if (cflags[x] & LB_IRQ)
+            nk_fill_rect(cv, nk_rect(px0 + x, y + 2, 1, 5), 0, nk_rgb(230, 90, 100));
+        if (cflags[x] & LB_NMI)
+            nk_fill_rect(cv, nk_rect(px0 + x, y + EV_H - 7, 1, 5), 0, nk_rgb(217, 107, 217));
+    }
+    y += EV_H;
+    text_at(cv, ctx, r.x + 8, y + EV_H / 2, 0, "ANTIC DMA", COL_DIMTEXT);
+    for (int x = 0; x < W; x++) {
+        if (!cvalid[x] || cdma[x] <= 0) continue;
+        float hh = (EV_H - 6) * cdma[x];
+        nk_fill_rect(cv, nk_rect(px0 + x, y + EV_H - 3 - hh, 1, hh), 0, nk_rgb(120, 86, 150));
+    }
+    y += EV_H;
+
     struct nk_rect xr_hit = nk_rect(0, 0, 0, 0);
     int remove_ch = -1;
-    for (int c = 0; c < la->nch; c++, y += LANE_H) {
+    /* channel lanes share what is left above the help line */
+    float lh = LANE_H;
+    if (la->nch > 0) lh = fminf(LANE_H, fmaxf(16.0f, (r.y + r.h - 18 - y) / (float)la->nch));
+    for (int c = 0; c < la->nch; c++, y += lh) {
         if (y > r.y + r.h) break;
         struct nk_color col = la_channel_color(c);
         char top[40], sub[40];
         chan_label(a, c, top, sizeof(top), sub, sizeof(sub));
         nk_stroke_line(cv, r.x, y, r.x + r.w, y, 1, nk_rgb(30, 33, 39));
-        text_at(cv, ctx, r.x + 8, y + 9, 0, top, col);
-        text_at(cv, ctx, r.x + 8, y + 21, 0, sub, COL_DIMTEXT);
+        if (lh >= 26) {
+            text_at(cv, ctx, r.x + 8, y + 9, 0, top, col);
+            text_at(cv, ctx, r.x + 8, y + 21, 0, sub, COL_DIMTEXT);
+        } else {
+            char both[84];
+            snprintf(both, sizeof(both), "%s %s", top, sub);
+            text_at(cv, ctx, r.x + 8, y + lh / 2, 0, both, col);
+        }
         xr_hit = nk_rect(r.x + NAME_W - 18, y + 4, 14, 14);
         bool hx = nk_input_is_mouse_hovering_rect(in, xr_hit);
         text_centered(cv, ctx, xr_hit, "x", hx ? COL_TEXT : nk_rgb(80, 86, 96));
         if (hx && nk_input_is_mouse_released(in, NK_BUTTON_LEFT)) remove_ch = c;
 
-        float yh = y + 6, yl = y + LANE_H - 6;
+        float yh = y + (lh >= 26 ? 6 : 3), yl = y + lh - (lh >= 26 ? 6 : 3);
         uint16_t m = (uint16_t)(1u << c);
         int prev = -9;
         float run_x = px0;
@@ -449,7 +522,8 @@ static void plot(struct nk_context *ctx, atari800_t *a, struct nk_rect r) {
         }
     }
     nk_stroke_line(cv, px0, r.y, px0, r.y + r.h, 1, nk_rgb(44, 48, 56));
-    text_at(cv, ctx, r.x + 8, r.y + r.h - 9, 0, "wheel zoom, drag pan, click A, shift+click B", nk_rgb(84, 90, 100));
+    if (L.msg[0]) text_at(cv, ctx, r.x + 8, r.y + r.h - 9, 0, L.msg, COL_GOLD);
+    else text_at(cv, ctx, r.x + 8, r.y + r.h - 9, 0, "wheel zoom, drag pan, click A, shift+click B", nk_rgb(84, 90, 100));
 
     /* trigger and cursors */
     if (la->state >= LA_TRIGGERED && la->trig_at >= first) {
@@ -516,6 +590,54 @@ static void state_list(struct nk_context *ctx, atari800_t *a, float h) {
     }
 }
 
+/* ---- export ---- */
+
+#ifdef __EMSCRIPTEN__
+EM_JS(void, la_download, (const char *name, const char *data, int len), {
+    var bytes = HEAPU8.slice(data, data + len);
+    var url = URL.createObjectURL(new Blob([bytes], { type: 'text/plain' }));
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = UTF8ToString(name);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 5000);
+});
+#endif
+
+static void save_vcd(atari800_t *a) {
+    const logic_t *la = &a->la;
+    if (!la->bus || la->wr == 0) { snprintf(L.msg, sizeof(L.msg), "nothing recorded yet"); return; }
+    static char names[LA_CH][48];
+    const char *np[LA_CH];
+    for (int c = 0; c < la->nch; c++) {
+        char top[40], sub[40];
+        chan_label(a, c, top, sizeof(top), sub, sizeof(sub));
+        snprintf(names[c], sizeof(names[c]), "%s_%s", top, sub);
+        np[c] = names[c];
+    }
+    size_t len = 0;
+    char *v = logic_vcd(la, np, &len);
+    if (!v) { snprintf(L.msg, sizeof(L.msg), "could not build the VCD (out of memory)"); return; }
+    char fname[64];
+    time_t t = time(NULL);
+    strftime(fname, sizeof(fname), "fujibench-%Y%m%d-%H%M%S.vcd", localtime(&t));
+#ifdef __EMSCRIPTEN__
+    la_download(fname, v, (int)len);
+    snprintf(L.msg, sizeof(L.msg), "downloaded %s (%.1f MB)", fname, (double)len / 1e6);
+#else
+    const char *home = getenv("HOME");
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", home && home[0] ? home : ".", fname);
+    FILE *f = fopen(path, "wb");
+    if (f && fwrite(v, 1, len, f) == len) snprintf(L.msg, sizeof(L.msg), "saved %s", path);
+    else snprintf(L.msg, sizeof(L.msg), "could not write %s", path);
+    if (f) fclose(f);
+#endif
+    free(v);
+}
+
 /* ---- the dock ---- */
 
 static const char *state_text(const atari800_t *a, char *buf, size_t n) {
@@ -536,7 +658,7 @@ void la_window(struct nk_context *ctx, atari800_t *a, struct nk_rect r) {
     logic_t *la = &a->la;
     nk_window_set_bounds(ctx, "Logic Analyzer", r);
     if (nk_begin(ctx, "Logic Analyzer", r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
-        nk_layout_row_begin(ctx, NK_STATIC, 24, 13);
+        nk_layout_row_begin(ctx, NK_STATIC, 24, 14);
         nk_layout_row_push(ctx, 52);
         if (nk_button_label(ctx, "Run")) {
             la->trig_kind = LT_NONE;
@@ -599,12 +721,14 @@ void la_window(struct nk_context *ctx, atari800_t *a, struct nk_rect r) {
         if (nk_button_label(ctx, "Stick 1")) la_preset(a, LA_PRESET_STICK);
         nk_layout_row_push(ctx, 40);
         if (nk_button_label(ctx, "Fit")) { if (la->bus) fit(la, r.w - LIST_W - NAME_W - 30); L.follow = false; }
+        nk_layout_row_push(ctx, 84);
+        if (nk_button_label(ctx, "Save VCD")) save_vcd(a);
         char info[96] = "";
         if (L.has_cur && L.has_curb) {
             long long d = (long long)L.curb - (long long)L.cur;
             snprintf(info, sizeof(info), "A to B: %lld cycles, %.1f us", d, (double)d / CPU_MHZ);
         }
-        nk_layout_row_push(ctx, fmaxf(60, r.w - 1000));
+        nk_layout_row_push(ctx, fmaxf(60, r.w - 1090));
         nk_label_colored(ctx, info, NK_TEXT_LEFT, COL_DIMTEXT);
         nk_layout_row_end(ctx);
 
