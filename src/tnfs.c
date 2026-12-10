@@ -1,6 +1,7 @@
 /* tnfs.c - TNFS client over UDP, following FujiNetWIFI/fujinet-firmware lib/TNFSlib/tnfslib.cpp.
  * The firmware tries TCP first and falls back to UDP; this client speaks UDP only. */
 #include "tnfs.h"
+#include "fn_netio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,7 +62,9 @@ static int relay(const char *op, const char *host, const char *path, const char 
     char *url = relay_url(op, host, path, pat);
     *body = NULL;
     *len = 0;
+    netio_busy_begin();
     int st = relay_get(url, body, len);
+    netio_busy_end();
     free(url);
     return st;
 }

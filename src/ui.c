@@ -26,9 +26,11 @@
 #include "file_browser.h"
 #include "png_out.h"
 #include "tnfs.h"
+#include "fn_netio.h"
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
+#include <time.h>
 #include <sched.h>
 #include <stdatomic.h>
 #include <errno.h>
@@ -2503,17 +2505,45 @@ static pthread_t sim_thread;
 static pthread_mutex_t sim_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_bool ui_waiting, sim_quit;
 
+/* The UI side takes the board lock with lock_board(); calls nest, so a queued event can be replayed
+ * while a frame holds the lock. The sim thread can hold the lock for seconds while a FujiNet waits on
+ * the network, so the frame and event entry points only wait a few milliseconds (lock_board_timed):
+ * if the board stays busy the frame is skipped and the event queued, and the page never hangs. */
+static int ui_lock_depth;
+
 static void lock_board(void) {
     if (!U.use_thread) return;
+    if (ui_lock_depth++ > 0) return;
     atomic_store(&ui_waiting, true);
     pthread_mutex_lock(&sim_lock);
     atomic_store(&ui_waiting, false);
 }
 
+static bool lock_board_timed(int ms) {
+    if (!U.use_thread) return true;
+    if (ui_lock_depth > 0) { ui_lock_depth++; return true; }
+    atomic_store(&ui_waiting, true);
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_nsec += (long)ms * 1000000L;
+    ts.tv_sec += ts.tv_nsec / 1000000000L;
+    ts.tv_nsec %= 1000000000L;
+    bool ok = pthread_mutex_timedlock(&sim_lock, &ts) == 0;
+    atomic_store(&ui_waiting, false);
+    if (ok) ui_lock_depth = 1;
+    return ok;
+}
+
 static void unlock_board(void) {
     if (!U.use_thread) return;
+    if (--ui_lock_depth > 0) return;
     pthread_mutex_unlock(&sim_lock);
 }
+
+/* Events that arrived while the board was busy, replayed by the next frame that gets the lock. */
+#define EVQ_LEN 128
+static sapp_event evq[EVQ_LEN];
+static int evq_n;
 
 #define SIM_CHUNK 1000
 
@@ -2545,6 +2575,28 @@ static void *sim_worker(void *arg) {
 }
 
 #ifdef __EMSCRIPTEN__
+/* Calls from the page's JavaScript never wait for the board: the sim thread can hold it while a
+ * FujiNet request is out, and in Firefox that request needs this thread free. They leave the work
+ * here for the next ui_frame. */
+static struct { char load[512]; bool load_run, boot_fujinet; } web_pending;
+
+static void web_defer_load(const char *path, bool run) {
+    snprintf(web_pending.load, sizeof(web_pending.load), "%s", path);
+    web_pending.load_run = run;
+}
+
+static void web_run_pending(void) {
+    if (web_pending.load[0]) {
+        load_user_file(web_pending.load, web_pending.load_run);
+        web_pending.load[0] = 0;
+    }
+    if (web_pending.boot_fujinet) {
+        web_pending.boot_fujinet = false;
+        UX.start_open = false;
+        scene_fujinet();
+    }
+}
+
 static uint8_t wasm_drop_buf[4 * 1024 * 1024];
 
 static void wasm_drop_cb(const sapp_html5_fetch_response *resp) {
@@ -2552,7 +2604,6 @@ static void wasm_drop_cb(const sapp_html5_fetch_response *resp) {
         snprintf(U.status, sizeof(U.status), "Browser file drop failed (code %d)", resp->error_code);
         return;
     }
-    lock_board();
     const char *fname = sapp_get_dropped_file_path(resp->file_index);
     const char *base = strrchr(fname, '/');
     base = base ? base + 1 : fname;
@@ -2562,24 +2613,19 @@ static void wasm_drop_cb(const sapp_html5_fetch_response *resp) {
     if (f) {
         fwrite(resp->data.ptr, 1, resp->data.size, f);
         fclose(f);
-        load_user_file(dst, true);
+        web_defer_load(dst, true);
     }
-    unlock_board();
 }
 
 /* The page's "Boot FujiNet" button and the ?fujinet link. */
 EMSCRIPTEN_KEEPALIVE
 void wasm_boot_fujinet(void) {
-    lock_board();
-    UX.start_open = false;
-    scene_fujinet();
-    unlock_board();
+    web_pending.boot_fujinet = true;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void wasm_load_uploaded_file(const char *filename, const uint8_t *data, int len, int run) {
     if (!filename || !data || len <= 0) return;
-    lock_board();
     const char *base = strrchr(filename, '/');
     base = base ? base + 1 : filename;
     const char *bs2 = strrchr(base, '\\');
@@ -2590,9 +2636,8 @@ void wasm_load_uploaded_file(const char *filename, const uint8_t *data, int len,
     if (f) {
         fwrite(data, 1, (size_t)len, f);
         fclose(f);
-        load_user_file(dst, run != 0);
+        web_defer_load(dst, run != 0);
     }
-    unlock_board();
 }
 #endif
 
@@ -2732,7 +2777,13 @@ void ui_shutdown(void) {
 }
 
 void ui_frame(void) {
-    lock_board();
+    if (__atomic_load_n(&netio_busy, __ATOMIC_SEQ_CST)) return;   /* sim is on the network: hands off */
+    if (!lock_board_timed(100)) return;             /* the sim is waiting on the network: keep the last picture */
+    for (int i = 0; i < evq_n; i++) ui_event(&evq[i]);
+    evq_n = 0;
+#ifdef __EMSCRIPTEN__
+    web_run_pending();
+#endif
     joy_update();
 
     static uint64_t last_cycle;
@@ -3014,7 +3065,10 @@ static int arrow_akey(sapp_keycode kc) {
 }
 
 void ui_event(const sapp_event *ev) {
-    lock_board();
+    if (__atomic_load_n(&netio_busy, __ATOMIC_SEQ_CST) || !lock_board_timed(30)) {
+        if (evq_n < EVQ_LEN) evq[evq_n++] = *ev;   /* replayed by the next frame */
+        return;
+    }
     snk_handle_event(ev);
     if (ev->type == SAPP_EVENTTYPE_FILES_DROPPED && sapp_get_num_dropped_files() > 0) {
 #ifdef __EMSCRIPTEN__
@@ -3126,10 +3180,8 @@ void ui_view(float cx, float cy, float zoom) {
 }
 
 int ui_emulated_frame(void) {
-    lock_board();
-    int f = (int)(U.a->sim.cycle / ATARI_CYCLES_PER_FRAME);
-    unlock_board();
-    return f;
+    /* No lock: this runs on every page frame, and the sim may hold the board for seconds. */
+    return (int)(__atomic_load_n(&U.a->sim.cycle, __ATOMIC_RELAXED) / ATARI_CYCLES_PER_FRAME);
 }
 
 void ui_apply_fault(const char *spec) {
