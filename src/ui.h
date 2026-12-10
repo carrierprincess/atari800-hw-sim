@@ -20,5 +20,6 @@ void ui_browse(void);
 void ui_view(float cx, float cy, float zoom);
 void ui_apply_fault(const char *spec);
 void ui_shutdown(void);
+void ui_switch_machine(void);          /* Atari 800 <-> 800XL */
 
 #endif

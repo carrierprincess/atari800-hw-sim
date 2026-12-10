@@ -302,3 +302,9 @@ void hexedit_windows(struct nk_context *ctx, atari800_t *a, struct nk_rect area)
         if (W[i].open) hex_window(ctx, a, i, area);
     if (focus >= 0 && !W[focus].open) { focus = -1; go_mode = false; }
 }
+
+void hexedit_close_all(void) {
+    for (int i = 0; i < HEX_MAX; i++) W[i].open = false;
+    focus = -1;
+    go_mode = false;
+}

@@ -18,6 +18,8 @@
 #include "sio_disk.h"
 #include "fujinet.h"
 #include "logic.h"
+#include "sio_cable.h"
+#include "board_data.h"
 #include "drive810_board.h"
 #include "chips_common.h"
 #include "m6502.h"
@@ -145,6 +147,18 @@ typedef struct atari800 {
     int p_lc_rom[4];                /* LC_U1..LC_U4 ($B000,$A000,$9000,$8000) on Left Cart PCB */
     int p_lc_rd5, p_lc_rd4, p_lc_edge;
     int p_sio_d1, p_sio_jd1;        /* External Atari 810 Disk Drive D1: Q105 DATA IN driver & SIO plug */
+    /* The bench: this machine's board with the devices' boards beside it (bench.c). */
+    board_data_t *bench_bd;
+    /* SIO jacks on the bench: the computer's, the 810's two (J107, J108), the FujiNet's plug and
+     * receptacle (J1, J3), and what the cables drive on each of their pins (drive_t). */
+    int p_jack[5];
+    uint8_t jack_drv[5][SIO_PINS + 1];
+    /* The links: cable[0] is the 810's SIO cable, cable[1] the FujiNet's plug. cab_a (the end
+     * toward the computer) and cab_b are jack slots (p_jack index), -1 when not in use. */
+    sio_cable_t cable[2];
+    int cab_a[2], cab_b[2];
+    uint8_t cab_in[2][SIO_PINS + 1];
+    uint8_t fast_sio_host[SIO_PINS + 1];   /* fast path: what the computer receives */
     int p_fn_esp, p_fn_j1;          /* FujiNet: ESP32 module U1 and SIO plug J1 */
     d810_board_t d810b;             /* the 810's side and rear boards on the nets */
     bool fast_ok;                   /* the last run was allowed to use the fast path */
@@ -222,9 +236,34 @@ typedef struct atari800 {
     /* Connector pin function descriptions */
     const char **pin_func;
     char       **conn_strings;
+
+    /* 800XL board (atari800_create_xl); unused on the 800 */
+    bool    gtia_trig_pu;             /* GTIA's trigger pull-ups have been driven */
+    bool    xl;
+    bool    xl_halted;                /* SALLY's /HALT was low in the last cycle */
+    int     p_q8, p_c49, p_r39, p_r40, p_l14;
+    int     p_xl_j8, p_xl_j5, p_xl_j6, p_xl_u20, p_xl_r38;
+    int     pin_xl_rf_pwr, pin_xl_rf_gnd;   /* J3 (RF modulator) supply and ground */
+    int     p_xl_aud[9];              /* U1 R1 R4 R6 R7 R5 C17 C20 C23: the LM358 audio mixer */
+    int     pin_xl_aud_rf;            /* J3 pin 3 */
+    float   xl_aud_gp, xl_aud_gc;     /* POKEY and keyclick gains through the mixer */
+    float   xl_aud_k1, xl_aud_k2, xl_aud_kc;   /* coupling high-pass coefficients per cycle */
+    float   xl_aud_y1, xl_aud_x1, xl_aud_y2, xl_aud_x2, xl_aud_yc, xl_aud_xc;
+    bool    xl_aud_ok;
+    int     p_xl_mux[2], p_xl_rom[2], p_xl_ram[8];
+    int     p_xl_osc_part[10];
+    uint32_t xl_osc_sig;              /* fault signature the oscillator was last solved for */
+    bool    xl_osc_runs;
+    int     xl_osc_dc_level;          /* OSC level when it does not oscillate (-1 floating) */
+    double  xl_osc_v, xl_osc_lo, xl_osc_hi;
+    double  xl_rc_v;                  /* C49 voltage (power-on reset) */
+    uint8_t xl_rc_hi;
+    uint8_t xl_os_rom[0x4000];        /* U5 reads this copy */
+    uint8_t xl_basic_rom[0x2000];     /* U4 reads this copy */
 } atari800_t;
 
 atari800_t *atari800_create(bool with_basic);
+atari800_t *atari800_create_xl(bool with_basic);
 void        atari800_destroy(atari800_t *a);
 void        atari800_power_on(atari800_t *a);
 /* The 810's rear drive-code switches (0-3; 0 answers as D1:). */
@@ -308,5 +347,14 @@ void    atari800_mem_write(atari800_t *a, const atari800_mem_t *m, uint32_t off,
 
 uint8_t     atari800_dram_peek(const atari800_t *a, uint16_t addr);
 void        atari800_dram_poke(atari800_t *a, uint16_t addr, uint8_t val);
+
+/* SIO links on the bench: 0 is the 810's SIO cable, 1 the FujiNet's plug (into the 810's chain
+ * jack, or the computer's when the 810 is off). Ends are the jack parts; false when not in use. */
+sio_cable_t *atari800_sio_cable(atari800_t *a, int index);
+bool atari800_sio_cable_ends(const atari800_t *a, int index, int *part_a, int *part_b);
+void atari800_sio_cable_changed(atari800_t *a, int index);
+/* Carry the 810 and the FujiNet, with their cables, over to another machine's bench. False while
+ * the FujiNet is busy on the network; try again a moment later. */
+bool atari800_move_devices(atari800_t *from, atari800_t *to);
 
 #endif

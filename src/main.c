@@ -43,6 +43,7 @@
 static struct {
     const char *file;
     bool nobasic;
+    bool xl;
     const char *shot;
     const char *screenshot;
     int  headless_frames;
@@ -276,6 +277,15 @@ static int run_headless(void) {
         atari800_cpu_regs(board, rbuf, sizeof(rbuf));
         printf("CPU: %s  %s  (%.1f%% realtime)\n",
                atari800_cpu_status(board), rbuf, elapsed > 0 ? (emu_sec / elapsed * 100.0) : 0.0);
+        for (int c = 0; c < 2; c++) {
+            int pa, pb;
+            if (!atari800_sio_cable_ends(board, c, &pa, &pb)) continue;
+            const sio_cable_t *cb = atari800_sio_cable(board, c);
+            printf("SIO cable %d: %s -> %s, %.1f m, DATA IN RC %.2f us, %u noise glitches\n", c,
+                   board->sim.parts[pa].ref, board->sim.parts[pb].ref, cb->cfg.length_m,
+                   cb->a_rise[SIO_DATA_IN] < 1.0f ? -1e6 / ATARI_CPU_HZ / log(1.0 - cb->a_rise[SIO_DATA_IN]) : 0.0,
+                   cb->glitches);
+        }
     }
     if (args.nets) report_contentions();
     if (getenv("A800HW_POWER")) {          /* power state of every part whose ref starts with the value */
@@ -477,6 +487,7 @@ static void usage(const char *prog) {
     printf("Usage: %s [options] [cart.rom | cart.car | prog.xex]\n"
            "  --headless FRAMES     run without a window for FRAMES NTSC video frames\n"
            "  --nobasic             boot with Left Cartridge slot empty (Atari Memo Pad)\n"
+           "  --xl                  bench the Atari 800XL board instead of the 800\n"
            "  --text                print 40x24 screen text read optically from GTIA pixels\n"
            "  --shot FILE.png       save 384x240 NTSC monitor output to PNG\n"
            "  --regs                print 6502B status, registers, and simulation speed\n"
@@ -506,6 +517,7 @@ int main(int argc, char **argv) {
         const char *a = argv[i];
         if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return 0; }
         else if (!strcmp(a, "--nobasic")) args.nobasic = true;
+        else if (!strcmp(a, "--xl"))      args.xl = true;
         else if (!strcmp(a, "--text"))    args.text = true;
         else if (!strcmp(a, "--nets"))    args.nets = true;
         else if (!strcmp(a, "--regs"))    args.regs = true;
@@ -557,7 +569,7 @@ int main(int argc, char **argv) {
         if (kind && !strcmp(kind, "program"))
             with_basic = false;     /* Boot full 48K RAM without BASIC cart for .xex binaries */
     }
-    board = atari800_create(with_basic);
+    board = args.xl ? atari800_create_xl(with_basic) : atari800_create(with_basic);
 
     if (args.nets) board->full_net_stats = true;
     if (args.fast >= 0) board->fast_enabled = args.fast;
@@ -577,7 +589,7 @@ int main(int argc, char **argv) {
     /* Headless runs go faster than real time, so a network wait would stretch into an SIO timeout:
      * there the FujiNet answers in line (and the run stays repeatable). */
     if (args.headless_frames > 0) {
-        setenv("A800HW_FN_SYNC", "1", 0);
+        if (!getenv("A800HW_FN_ASYNC")) setenv("A800HW_FN_SYNC", "1", 0);   /* ASYNC: as in the window */
         return run_headless();
     }
 

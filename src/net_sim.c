@@ -121,6 +121,15 @@ void net_sim_init(net_sim_t *s, const board_data_t *bd, const net_sim_desc_t *de
                 p->pinmap[num] = pi;
             }
         }
+        /* Parts whose pads are all named, not numbered (a transistor's B C E, a diode's A K):
+         * their models number the pins in pad order. */
+        bool any_num = false;
+        for (int i = 1; i < 64; i++) if (p->pinmap[i] >= 0) any_num = true;
+        if (!any_num)
+            for (int i = 0; i < bc->npads && i + 1 < 64; i++) {
+                p->pinmap[i + 1] = bc->first_pad + i;
+                s->pins[bc->first_pad + i].number = (int16_t)(i + 1);
+            }
         s->nparts++;
     }
     net_sim_rebuild(s);

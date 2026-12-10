@@ -751,7 +751,7 @@ const ic_type_t IC_CD4013 = {
 
 /* Level a transistor base actually sees: 1 or 0 only when something drives the net (a
  * floating base leaves the transistor off). */
-static int base_drive(net_sim_t *s, sim_part_t *p, int number, int need_strength) {
+int base_drive(net_sim_t *s, sim_part_t *p, int number, int need_strength) {
     int pi = part_pin(p, number);
     if (pi < 0 || s->pins[pi].fault == PF_OPEN || s->pins[pi].root < 0) return -1;
     const sim_net_t *n = &s->nets[s->pins[pi].root];

@@ -38,8 +38,19 @@ extern const ic_type_t IC_REG_7805, IC_REG_78M12, IC_REG_NEG5;
 extern const ic_type_t IC_CA1458, IC_RF_MOD, IC_VID_MIX;
 extern const ic_type_t IC_CD4011, IC_CD4013, IC_CD4069, IC_CD4077, IC_NPN, IC_PNP, IC_CA3086;
 extern const ic_type_t IC_74LS07, IC_XC6220, IC_NFET, IC_PFET;
+/* 800XL parts (ic_models_xl.c) */
+extern const ic_type_t IC_74LS08, IC_74LS14, IC_74LS51, IC_74LS375, IC_DELAY_C060472;
+extern const ic_type_t IC_MMU_C061618, IC_4164, IC_ROM_16K, IC_ROM_8K;
+
+/* The MMU's selects for an address (XL_SEL_* bits set where the output is active). The inputs
+ * are the levels on the MMU's pins: map = /MAP (PB7), romen = REN (PB0), ben = /BE (PB1),
+ * ref = /REF, mpd = /MPD. */
+enum { XL_SEL_S4 = 1, XL_SEL_S5 = 2, XL_SEL_BASIC = 4, XL_SEL_IO = 8, XL_SEL_OS = 16, XL_SEL_CI = 32 };
+uint8_t xl_mmu_decode(uint16_t addr, bool map, bool rd4, bool rd5, bool romen, bool ref, bool ben, bool mpd);
 
 void ic_bind_type(net_sim_t *s, int part_idx, const ic_type_t *type);
+/* Level a transistor base sees: 1 or 0 while driven at need_strength or more, else -1. */
+int base_drive(net_sim_t *s, sim_part_t *p, int number, int need_strength);
 unsigned ic_read_bus(net_sim_t *s, sim_part_t *p, const int *pins, int n);
 void ic_drive_bus(net_sim_t *s, sim_part_t *p, const int *pins, int n, unsigned v, bool enable);
 
@@ -64,6 +75,14 @@ typedef struct {
     uint8_t ras_prev, cas_prev;
     uint8_t out_en, out_bit;
 } dram4116_state_t;
+
+/* 4164 64K x 1 DRAM state (256 rows x 256 cols). */
+typedef struct {
+    uint8_t cells[65536];
+    uint8_t row, col;
+    uint8_t ras_prev, cas_prev;
+    uint8_t out_en, out_bit;
+} dram4164_state_t;
 
 /* 74LS74 dual D flip-flop state. */
 typedef struct {

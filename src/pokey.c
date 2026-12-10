@@ -155,20 +155,18 @@ static void pokey_step_kscan(pokey_t *pk, int kr1, int kr2) {
      * past 114 PHI2 cycles while Z103/Z104 settled across the netlist.). */
     bool pressed = !kr1;
 
-    /* Sample /KR2 at column 0 of the dedicated modifier rows:
-     * With Z103 C(9)=/K3, B(10)=/K4, A(11)=/K5, `row = kscan[5:3]`:
-     *   row 5 (0b101 -> /K3=0,/K4=1,/K5=0 -> CBA=010 -> Z103 X2 pin 15): CTRL  (KBCODE bit 7)
-     *   row 2 (0b010 -> /K3=1,/K4=0,/K5=1 -> CBA=101 -> Z103 X5 pin 5):  SHIFT (KBCODE bit 6 & SKSTAT bit 3)
-     *   row 3 (0b011 -> /K3=0,/K4=0,/K5=1 -> CBA=001 -> Z103 X1 pin 14): BREAK (IRQ bit 7) */
+    /* Sample /KR2 for the modifier keys at fixed scan codes inside POKEY (as in the POKEY
+     * schematic and the MiSTer re-implementation): CTRL at code $00, SHIFT at $10 and BREAK at
+     * $30. Which keyboard line carries each key is a matter of the board's wiring. */
     static uint8_t ctrl_latch, shift_latch;
     if (col == 0) {
-        if (row == 5) {
+        if (row == 0) {
             ctrl_latch = !kr2;
         } else if (row == 2) {
             shift_latch = !kr2;
             if (shift_latch) pk->skstat &= (uint8_t)~0x08;
             else             pk->skstat |= 0x08;
-        } else if (row == 3) {
+        } else if (row == 6) {
             bool brk = !kr2;
             if (brk && !pk->break_prev)
                 pokey_assert_irq(pk, 0x80);

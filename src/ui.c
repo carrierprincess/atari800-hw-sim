@@ -69,6 +69,8 @@ static struct {
     bool tv_panel;                      /* TV adjustment panel open */
     bool tv_off;                        /* TV mode off: show GTIA's colors directly */
     struct nk_rect tv_panel_rect;       /* where the TV panel was last drawn */
+    int hover_cable;                    /* SIO link under the mouse, or -1 */
+    int cable_panel;                    /* SIO link whose settings are open, or -1 */
     sg_image tv_img;
     sg_view tv_view;
     snk_image_t tv_snk;
@@ -146,7 +148,10 @@ static void compute_part_boxes(void) {
             if (bp->w > pad) pad = bp->w;
             if (bp->h > pad) pad = bp->h;
         }
-        if (p->kind == PART_IC) {
+        if (!strcmp(p->ref, "NF")) {
+            /* Unfitted footprints gathered under one name: pads only, no body to draw or click. */
+            U.box[i] = (box_t){ x0, y0, x0, y0 };
+        } else if (p->kind == PART_IC) {
             /* Distinguish dual-row DIPs from single-row inline TO-220/TO-92/RF modules */
             if (x1 - x0 < 1.0f || y1 - y0 < 1.0f) {
                 float m = pad / 2 + 1.6f;
@@ -177,9 +182,27 @@ static void fit_view(struct nk_rect area) {
     U.fitted = true;
 }
 
+/* What a board on the bench is: the 800's plug-in cards are its first zones, its left cartridge
+ * PCB is zone 7; the devices are known by their silkscreen titles on either machine. */
+enum { ZK_BOARD, ZK_CARD, ZK_LCART, ZK_D810_SIDE, ZK_D810_REAR, ZK_FUJINET };
+static int zone_kind(int z) {
+    const char *t = BD()->zones[z].title;
+    if (!strncmp(t, "ATARI 810 SIDE", 14)) return ZK_D810_SIDE;
+    if (!strncmp(t, "ATARI 810 REAR", 14)) return ZK_D810_REAR;
+    if (!strncmp(t, "FUJINET", 7)) return ZK_FUJINET;
+    if (U.a->xl) return ZK_BOARD;
+    if (z < CARD_COUNT) return ZK_CARD;
+    if (z == 7) return ZK_LCART;
+    return ZK_BOARD;
+}
+
+static int lcart_zone(void) {
+    return (!U.a->xl && BD()->nzones > 7) ? 7 : -1;
+}
+
 /* Parts on the left cartridge PCB are not there while the cartridge is out of J109. */
 static bool part_absent(int part) {
-    if (atari800_left_cart_name(U.a) || BD()->nzones <= 7) return false;
+    if (atari800_left_cart_name(U.a) || lcart_zone() < 0) return false;
     const float *zb = BD()->zones[7].box;
     const box_t *b = &U.box[part];
     float cx = (b->x0 + b->x1) * 0.5f, cy = (b->y0 + b->y1) * 0.5f;
@@ -375,6 +398,7 @@ static void draw_part(struct nk_command_buffer *cv, struct nk_context *ctx,
     const box_t *b = &U.box[i];
     struct nk_rect r = to_screen(area, b->x0, b->y0, b->x1, b->y1);
     bool sim = atari800_part_simulated(U.a, i);
+    if (!strcmp(p->ref, "NF")) return;      /* unfitted footprints: pads only */
 
     switch (p->kind) {
     case PART_IC: {
@@ -610,7 +634,7 @@ static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
     float hi_w   = fminf(fmaxf(0.55f * U.zoom, 2.2f),  7.0f);
 
     /* Pass 0: normal 2-layer PCB copper traces; Pass 1: highlighted scope / hovered net on top. */
-    const bd_zone_t *lcart_zn = BD()->nzones > 7 ? &BD()->zones[7] : NULL;
+    const bd_zone_t *lcart_zn = lcart_zone() >= 0 ? &BD()->zones[lcart_zone()] : NULL;
     bool lcart_empty = (atari800_left_cart_name(U.a) == NULL);
     int special_idx[512];
     int nspecial = 0;
@@ -856,6 +880,76 @@ static void draw_pins(struct nk_command_buffer *cv, struct nk_context *ctx, stru
     }
 }
 
+/* ------------------------------------------------------------------------ */
+/* SIO cables between the jacks                                             */
+/* ------------------------------------------------------------------------ */
+
+#define CABLE_SEGS 28
+
+/* The cable's path on screen: a curve hanging between the centers of its two jacks. */
+static bool cable_path(struct nk_rect area, int c, float px[CABLE_SEGS + 1], float py[CABLE_SEGS + 1]) {
+    int pa, pb;
+    if (!atari800_sio_cable_ends(U.a, c, &pa, &pb)) return false;
+    const box_t *ba = &U.box[pa], *bb = &U.box[pb];
+    float ax = (ba->x0 + ba->x1) * 0.5f, ay = (ba->y0 + ba->y1) * 0.5f;
+    float bx = (bb->x0 + bb->x1) * 0.5f, by = (bb->y0 + bb->y1) * 0.5f;
+    float sag = fmaxf(ay, by) + 18.0f + 0.12f * fabsf(bx - ax);
+    float c1x = ax + (bx - ax) * 0.2f, c2x = ax + (bx - ax) * 0.8f;
+    for (int i = 0; i <= CABLE_SEGS; i++) {
+        float t = (float)i / CABLE_SEGS, u = 1.0f - t;
+        float x = u * u * u * ax + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * bx;
+        float y = u * u * u * ay + 3 * u * u * t * sag + 3 * u * t * t * sag + t * t * t * by;
+        px[i] = area.x + U.ox + x * U.zoom;
+        py[i] = area.y + U.oy + y * U.zoom;
+    }
+    return true;
+}
+
+static int pick_cable(struct nk_rect area, float sx, float sy) {
+    for (int c = 0; c < 2; c++) {
+        float px[CABLE_SEGS + 1], py[CABLE_SEGS + 1];
+        if (!cable_path(area, c, px, py)) continue;
+        for (int i = 0; i < CABLE_SEGS; i++) {
+            float dx = px[i + 1] - px[i], dy = py[i + 1] - py[i];
+            float l2 = dx * dx + dy * dy, t = l2 > 0 ? ((sx - px[i]) * dx + (sy - py[i]) * dy) / l2 : 0;
+            t = fminf(fmaxf(t, 0.0f), 1.0f);
+            float ex = px[i] + t * dx - sx, ey = py[i] + t * dy - sy;
+            if (ex * ex + ey * ey < 49.0f) return c;
+        }
+    }
+    return -1;
+}
+
+static void draw_cables(struct nk_command_buffer *cv, struct nk_context *ctx, struct nk_rect area) {
+    for (int c = 0; c < 2; c++) {
+        float px[CABLE_SEGS + 1], py[CABLE_SEGS + 1];
+        if (!cable_path(area, c, px, py)) continue;
+        const sio_cable_t *cb = atari800_sio_cable(U.a, c);
+        bool plug = cb->cfg.length_m <= 0.0f;
+        bool hot = U.hover_cable == c || U.cable_panel == c;
+        bool noisy = !sio_cable_clean(cb) && (cb->cfg.noise_mv > 0 || cb->cfg.impulses_per_s > 0 ||
+                     cb->cfg.crosstalk_pct > 0 || cb->cfg.dropouts_per_s > 0 || cb->cfg.ground_ohm > 0);
+        float w = fminf(fmaxf((plug ? 1.0f : 2.2f) * U.zoom, plug ? 2.0f : 3.5f), plug ? 6.0f : 14.0f);
+        struct nk_color sheath = plug ? nk_rgb(150, 120, 60) : nk_rgb(46, 46, 50);
+        struct nk_color core = noisy ? nk_rgb(210, 110, 70) : (plug ? nk_rgb(225, 185, 90) : nk_rgb(120, 122, 130));
+        for (int i = 0; i < CABLE_SEGS; i++) {
+            if (hot) nk_stroke_line(cv, px[i], py[i], px[i + 1], py[i + 1], w + 4, COL_GOLD);
+            nk_stroke_line(cv, px[i], py[i], px[i + 1], py[i + 1], w, sheath);
+        }
+        for (int i = 0; i < CABLE_SEGS; i++)
+            nk_stroke_line(cv, px[i], py[i] - w * 0.2f, px[i + 1], py[i + 1] - w * 0.2f, fmaxf(1.0f, w * 0.25f), core);
+        /* plug shells at both ends */
+        float ps = w * 1.6f;
+        nk_fill_rect(cv, nk_rect(px[0] - ps, py[0] - ps, ps * 2, ps * 2), 2, nk_rgb(70, 70, 76));
+        nk_fill_rect(cv, nk_rect(px[CABLE_SEGS] - ps, py[CABLE_SEGS] - ps, ps * 2, ps * 2), 2, nk_rgb(70, 70, 76));
+        char lab[64];
+        if (plug) snprintf(lab, sizeof(lab), "FujiNet plugged in%s", noisy ? ", bad contacts" : "");
+        else      snprintf(lab, sizeof(lab), "SIO cable %.1f m%s", cb->cfg.length_m, noisy ? ", noisy" : "");
+        int m = CABLE_SEGS / 2;
+        text_at(cv, ctx, px[m] - text_width(ctx, lab) * 0.5f, py[m] + w + 3, 0, lab, hot ? COL_GOLD : COL_DIMTEXT);
+    }
+}
+
 static void board_input(struct nk_context *ctx, struct nk_rect area) {
     struct nk_input *in = &ctx->input;
     float mx = (in->mouse.pos.x - area.x - U.ox) / U.zoom;
@@ -875,13 +969,14 @@ static void board_input(struct nk_context *ctx, struct nk_rect area) {
         if (nk_input_is_mouse_hovering_rect(in, b)) inside = false;
     }
 
-    U.hover_pin = U.hover_pad = U.hover_part = -1;
+    U.hover_pin = U.hover_pad = U.hover_part = U.hover_cable = -1;
     if (U.menu_open) return;
 
     if (inside) {
         U.hover_pin = pick_pin(mx, my);
         if (U.hover_pin < 0) U.hover_pad = pick_passive_pad(mx, my);
-        if (U.hover_pin < 0) U.hover_part = pick_part(mx, my);
+        if (U.hover_pin < 0) U.hover_cable = pick_cable(area, in->mouse.pos.x, in->mouse.pos.y);
+        if (U.hover_pin < 0 && U.hover_cable < 0) U.hover_part = pick_part(mx, my);
         if (in->mouse.scroll_delta.y != 0) {
             float f = powf(1.15f, in->mouse.scroll_delta.y);
             float nz = fminf(fmaxf(U.zoom * f, 0.8f), 60.0f);
@@ -920,7 +1015,9 @@ static void board_input(struct nk_context *ctx, struct nk_rect area) {
                         nk_input_is_mouse_released(in, NK_BUTTON_RIGHT);
         if (released) {
             U.dragging = false;
-            if (!U.drag_moved && inside && (U.hover_pin >= 0 || U.hover_part >= 0)) {
+            if (!U.drag_moved && inside && U.hover_cable >= 0) {
+                U.cable_panel = U.hover_cable;
+            } else if (!U.drag_moved && inside && (U.hover_pin >= 0 || U.hover_part >= 0)) {
                 U.menu_open = true;
                 U.menu_pin  = U.hover_pin;
                 U.menu_part = U.hover_part;
@@ -1117,9 +1214,10 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         for (int z = 0; z < BD()->nzones; z++) {
             const bd_zone_t *zn = &BD()->zones[z];
             struct nk_rect zr = to_screen(area, zn->box[0], zn->box[1], zn->box[2], zn->box[3]);
-            bool is_lcart = (z == 7);
-            bool is_drive = (z == 8 || z == 9);
-            bool card_out = (z < CARD_COUNT && U.a->card_removed[z]) || (is_lcart && !lcart_name);
+            int zk = zone_kind(z);
+            bool is_lcart = zk == ZK_LCART;
+            bool is_drive = zk == ZK_D810_SIDE || zk == ZK_D810_REAR;
+            bool card_out = (zk == ZK_CARD && U.a->card_removed[z]) || (is_lcart && !lcart_name);
             /* Subtle drop shadow under each board */
             nk_fill_rect(cv, nk_rect(zr.x + 3, zr.y + 4, zr.w, zr.h), 6, nk_rgba(0, 0, 0, 110));
             if (card_out) {
@@ -1148,7 +1246,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                     float hy[2] = { zr.y + inset, zr.y + zr.h - inset };
                     for (int ix = 0; ix < 2; ix++) {
                         for (int iy = 0; iy < 2; iy++) {
-                            if ((z < CARD_COUNT || is_lcart) && iy == 1) continue; /* bottom is edge fingers. */
+                            if ((zk == ZK_CARD || is_lcart) && iy == 1) continue; /* bottom is edge fingers. */
                             nk_fill_circle(cv, nk_rect(hx[ix] - hr, hy[iy] - hr, hr * 2, hr * 2), COL_BENCH);
                             nk_stroke_circle(cv, nk_rect(hx[ix] - hr, hy[iy] - hr, hr * 2, hr * 2), 1.0f, COL_GOLD);
                         }
@@ -1159,16 +1257,17 @@ static void board_window(struct nk_context *ctx, float w, float h) {
             if (is_lcart) {
                 if (lcart_name) snprintf(ztitle, sizeof(ztitle), "J109 CART: %s", lcart_name);
                 else            snprintf(ztitle, sizeof(ztitle), "LEFT CARTRIDGE (J109 EMPTY)");
-            } else if (is_drive || z == 10) {
+            } else if (is_drive || zk == ZK_FUJINET) {
                 /* The 810 and the FujiNet stay on the bench when unplugged; their titles say so. */
                 const char *dn = atari800_disk1_name(U.a);
-                if (z == 10 && !atari800_fujinet_attached(U.a))
+                bool side = zk == ZK_D810_SIDE;
+                if (zk == ZK_FUJINET && !atari800_fujinet_attached(U.a))
                     snprintf(ztitle, sizeof(ztitle), "%s  (unplugged)", zn->title);
-                else if (z == 8 && !atari800_drive_attached(U.a))
+                else if (side && !atari800_drive_attached(U.a))
                     snprintf(ztitle, sizeof(ztitle), "%s  (unplugged)", zn->title);
                 else
-                    snprintf(ztitle, sizeof(ztitle), "%s%s%s", zn->title, (z == 8 && dn) ? "  D1: " : "",
-                             (z == 8 && dn) ? dn : "");
+                    snprintf(ztitle, sizeof(ztitle), "%s%s%s", zn->title, (side && dn) ? "  D1: " : "",
+                             (side && dn) ? dn : "");
             } else {
                 snprintf(ztitle, sizeof(ztitle), "%s", zn->title);
             }
@@ -1180,7 +1279,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
 
         /* Dashed card-edge mating bus guide between the Left Cartridge PCB fingers (J_LCART)
          * and Motherboard slot J109 whenever a cartridge is inserted. */
-        if (lcart_name && BD()->nzones > 7) {
+        if (lcart_name && lcart_zone() >= 0) {
             int p_lce = net_sim_find_part(S(), "J_LCART");
             int p_j109 = net_sim_find_part(S(), "J109");
             if (p_lce >= 0 && p_j109 >= 0) {
@@ -1203,6 +1302,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                 if ((s->parts[i].kind == PART_IC) == (pass == 1) && !part_absent(i))
                     draw_part(cv, ctx, area, i);
         draw_pins(cv, ctx, area);
+        draw_cables(cv, ctx, area);
         la_draw_probes(cv, ctx, U.a, area, U.ox, U.oy, U.zoom);
         draw_pinned_cards(cv, ctx, area);
         if (U.hover_part >= 0) {
@@ -1334,6 +1434,72 @@ static void tv_panel_window(struct nk_context *ctx, float right_edge) {
         }
     } else {
         U.tv_panel = false;
+    }
+    nk_end(ctx);
+}
+
+static void lock_board(void);
+static void unlock_board(void);
+
+/* The settings of one SIO link: the cable itself and what it picks up on the way. */
+static void cable_panel_window(struct nk_context *ctx, float right_edge) {
+    int c = U.cable_panel;
+    int pa, pb;
+    if (c < 0 || !atari800_sio_cable_ends(U.a, c, &pa, &pb)) { U.cable_panel = -1; return; }
+    sio_cable_t *cb = atari800_sio_cable(U.a, c);
+    sio_cable_cfg_t g = cb->cfg;
+    struct nk_rect r = nk_rect(right_edge - 340, 40, 336, 430);
+    const char *title = c == 0 ? "810 SIO cable" : "FujiNet plug";
+    if (nk_begin(ctx, title, r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE |
+                                NK_WINDOW_CLOSABLE | NK_WINDOW_NO_SCROLLBAR)) {
+        char line[128];
+        nk_layout_row_dynamic(ctx, 18, 1);
+        snprintf(line, sizeof(line), "%s  ->  %s", S()->parts[pa].ref, S()->parts[pb].ref);
+        nk_label_colored(ctx, line, NK_TEXT_LEFT, COL_DIMTEXT);
+        nk_label_colored(ctx, "The cable", NK_TEXT_LEFT, COL_GOLD);
+        tv_row(ctx, "Length", &g.length_m, 0.0f, 100.0f, 0.1f, g.length_m > 0 ? "%.1f m" : "plugged in");
+        tv_row(ctx, "Capacitance", &g.pf_per_m, 30.0f, 300.0f, 5.0f, "%.0f pF/m");
+        tv_row(ctx, "Ground return", &g.ground_ohm, 0.0f, 200.0f, 0.5f, "%.1f ohm");
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label_colored(ctx, "What it picks up", NK_TEXT_LEFT, COL_GOLD);
+        tv_row(ctx, "Noise", &g.noise_mv, 0.0f, 800.0f, 5.0f, "%.0f mV rms");
+        tv_row(ctx, "Spikes", &g.impulses_per_s, 0.0f, 5000.0f, 10.0f, "%.0f /s");
+        tv_row(ctx, "Crosstalk", &g.crosstalk_pct, 0.0f, 60.0f, 0.5f, "%.1f %%");
+        tv_row(ctx, "Contact dropouts", &g.dropouts_per_s, 0.0f, 50.0f, 0.1f, "%.1f /s");
+
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label_colored(ctx, "On the wire", NK_TEXT_LEFT, COL_GOLD);
+        double tau = cb->a_rise[SIO_DATA_IN] < 1.0f ? -1e6 / ATARI_CPU_HZ / log(1.0 - cb->a_rise[SIO_DATA_IN]) : 0.0;
+        snprintf(line, sizeof(line), "DATA IN pull-up %.0f ohm, %.0f pF at the ends",
+                 cb->r_pull[SIO_DATA_IN], cb->c_ends[SIO_DATA_IN] * 1e12f);
+        nk_label(ctx, line, NK_TEXT_LEFT);
+        snprintf(line, sizeof(line), "DATA IN rises with RC %.2f us (a bit is 52 us)", tau);
+        nk_label(ctx, line, NK_TEXT_LEFT);
+        snprintf(line, sizeof(line), "Ground shift %.0f mV", g.ground_ohm * cb->device_amps * 1000.0f);
+        nk_label(ctx, line, NK_TEXT_LEFT);
+        snprintf(line, sizeof(line), "Levels noise flipped: %u", cb->glitches);
+        nk_label_colored(ctx, line, NK_TEXT_LEFT, cb->glitches ? nk_rgb(230, 140, 90) : COL_DIMTEXT);
+
+        nk_layout_row_dynamic(ctx, 24, 2);
+        bool clean = nk_button_label(ctx, "Good cable");
+        bool bad = nk_button_label(ctx, "Worn-out cable");
+        if (clean) {
+            float len = c == 0 ? 1.0f : 0.0f;
+            sio_cable_defaults(&g, len);
+        }
+        if (bad) {
+            g.length_m = c == 0 ? 6.0f : 0.0f;
+            g.noise_mv = 120; g.impulses_per_s = 40; g.crosstalk_pct = 8; g.dropouts_per_s = 0.5f;
+            g.ground_ohm = 20;
+        }
+        if (memcmp(&g, &cb->cfg, sizeof(g))) {
+            lock_board();
+            cb->cfg = g;
+            atari800_sio_cable_changed(U.a, c);
+            unlock_board();
+        }
+    } else {
+        U.cable_panel = -1;
     }
     nk_end(ctx);
 }
@@ -1679,7 +1845,8 @@ static void boot_fujinet(atari800_t *a) {
 
 enum {
     IC_POWER, IC_RESET, IC_PAUSE, IC_PLAY, IC_FAST, IC_WIFI, IC_DRIVE, IC_CART, IC_LOAD,
-    IC_BREAK, IC_WAVE, IC_FIT, IC_GRID, IC_HELP, IC_TERM, IC_CLOSE, IC_CODE, IC_STICK, IC_LOGIC
+    IC_BREAK, IC_WAVE, IC_FIT, IC_GRID, IC_HELP, IC_TERM, IC_CLOSE, IC_CODE, IC_STICK, IC_LOGIC,
+    IC_MACHINE
 };
 
 /* An open arc as a polyline (nk_stroke_arc draws a closed pie slice). */
@@ -1702,6 +1869,10 @@ static void draw_icon(struct nk_command_buffer *cv, int id, float cx, float cy, 
 #define Y(v) (cy + ((v) - 12.0f) * s)
 #define LN(a, b, c2, d) nk_stroke_line(cv, X(a), Y(b), X(c2), Y(d), t, c)
     switch (id) {
+    case IC_MACHINE:    /* a computer seen from the front: the case wedge and its keyboard */
+        LN(3, 17, 21, 17); LN(3, 17, 5, 9); LN(21, 17, 19, 9); LN(5, 9, 19, 9);
+        LN(7, 12, 17, 12); LN(8, 14.5f, 16, 14.5f); LN(3, 20, 21, 20);
+        break;
     case IC_POWER:
         LN(12, 2, 12, 12);
         arc_line(cv, X(12), Y(13), 8 * s, -NK_PI / 2 + 0.75f, 3 * NK_PI / 2 - 0.75f, t, c);
@@ -1808,7 +1979,8 @@ static struct {
     char fetch_err[200];
 } UX;
 
-static void set_hint(const char *msg) { snprintf(UX.hint, sizeof(UX.hint), "%s", msg); }
+/* The hint bar is switched off for now: scenes still name their hint here. */
+static void set_hint(const char *msg) { (void)msg; UX.hint[0] = 0; }
 
 static void open_load_file(void) {
 #ifdef __EMSCRIPTEN__
@@ -2011,9 +2183,9 @@ static void toolbar_window(struct nk_context *ctx, float w) {
     ctx->style.window.padding = nk_vec2(8, 2);
     ctx->style.window.spacing = nk_vec2(2, 0);
 #ifdef __EMSCRIPTEN__
-    const int nbtn = 17;
+    const int nbtn = 18;
 #else
-    const int nbtn = 16;
+    const int nbtn = 17;
 #endif
     /* padding, four gaps, the Boot FujiNet button, spacing: the rest is shared by the buttons */
     float fixed = 16 + 4 * 12 + text_width(ctx, "Boot FujiNet") + 46 + (nbtn + 5) * 2 + 8;
@@ -2022,7 +2194,14 @@ static void toolbar_window(struct nk_context *ctx, float w) {
     if (tb_w < 46) tb_w = 46;
     if (nk_begin(ctx, "Toolbar", r, NK_WINDOW_NO_SCROLLBAR)) {
         atari800_t *a = U.a;
-        nk_layout_row_begin(ctx, NK_STATIC, TOOLBAR_H - 4, 24);
+        nk_layout_row_begin(ctx, NK_STATIC, TOOLBAR_H - 4, 25);
+        if (tb_button(ctx, IC_MACHINE, a->xl ? "800XL" : "800", false,
+                      a->xl ? "This is the Atari 800XL. Click to go to the Atari 800 on the other bench."
+                            : "This is the Atari 800. Click to go to the Atari 800XL on the other bench.")) {
+            ui_switch_machine();
+            a = U.a;
+        }
+        tb_gap(ctx, 12);
         if (tb_button(ctx, IC_POWER, "Power", false, "Power cycle the Atari: a cold start.")) {
             atari800_power_on(a);
             select_scope_pin(a->scope_pin);
@@ -2531,6 +2710,13 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
 
 static pthread_t sim_thread;
 static pthread_mutex_t sim_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The two machines on the bench: [0] the Atari 800, [1] the 800XL. The one not shown keeps its
+ * state, stopped; neither is freed while the UI runs, so the audio thread never reads a freed
+ * board. `own` marks the one the UI created (main owns the one it started with). */
+static atari800_t *machines[2];
+static atari800_t *machine_own;
+static atari800_t *audio_board;
 static atomic_bool ui_waiting, sim_quit;
 
 /* The UI side takes the board lock with lock_board(); calls nest, so a queued event can be replayed
@@ -2674,7 +2860,8 @@ void wasm_load_uploaded_file(const char *filename, const uint8_t *data, int len,
 /* ------------------------------------------------------------------------ */
 
 static void audio_stream_cb(float *buffer, int num_frames, int num_channels, void *user_data) {
-    atari800_t *a = user_data;
+    (void)user_data;
+    atari800_t *a = __atomic_load_n(&audio_board, __ATOMIC_ACQUIRE);
     uint32_t rd = __atomic_load_n(&a->audio_rd, __ATOMIC_RELAXED);
     uint32_t wr = __atomic_load_n(&a->audio_wr, __ATOMIC_ACQUIRE);
     float last = 0.0f;
@@ -2705,7 +2892,10 @@ void ui_show_start(bool on) {
 
 void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
     U.a = a;
-    U.hover_pin = U.hover_part = -1;
+    machines[a->xl ? 1 : 0] = a;
+    audio_board = a;
+    U.hover_pin = U.hover_part = U.hover_cable = -1;
+    U.cable_panel = -1;
     U.show_traces = true;
     U.live_traces = true;
     U.trigger = true;
@@ -2775,7 +2965,7 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
         .num_channels = 1,
         .buffer_frames = 1024,
         .stream_userdata_cb = audio_stream_cb,
-        .user_data = a,
+        .user_data = NULL,
         .logger.func = slog_func,
     });
 
@@ -2802,6 +2992,44 @@ void ui_shutdown(void) {
     if (saudio_isvalid()) saudio_shutdown();
     free(U.net_state);
     free(U.monitor);
+    if (machine_own) atari800_destroy(machine_own);
+    machine_own = NULL;
+}
+
+/* Go to the other machine. The UI state that names parts or pins of a board starts over. */
+void ui_switch_machine(void) {
+    lock_board();
+    int to = U.a->xl ? 0 : 1;
+    if (!machines[to]) {
+        machines[to] = to ? atari800_create_xl(true) : atari800_create(true);
+        machine_own = machines[to];
+        machines[to]->pin_stats = false;
+    }
+    /* The devices are not part of either computer: the same 810 and FujiNet go with you. */
+    if (!atari800_move_devices(U.a, machines[to])) {
+        snprintf(U.status, sizeof(U.status), "FujiNet is busy on the network; switch again in a moment");
+        unlock_board();
+        return;
+    }
+    if (la_dock_open()) la_dock_set_open(U.a, false);
+    inspector_open(U.a, -1);
+    hexedit_close_all();
+    U.cable_panel = -1;
+    U.a = machines[to];
+    __atomic_store_n(&audio_board, U.a, __ATOMIC_RELEASE);
+    free(U.net_state);
+    U.net_state = calloc((size_t)U.a->sim.nnets, 1);
+    compute_part_boxes();
+    U.hover_pin = U.hover_pad = U.hover_part = U.hover_cable = -1;
+    U.menu_open = false;
+    U.npinned = 0;
+    U.dragging = U.drag_moved = U.mid_dragging = false;
+    U.fitted = false;
+    U.view_set = false;
+    U.tv_rd = U.a->vtap_wr;
+    U.tv_idle = 0;
+    snprintf(U.status, sizeof(U.status), "%s", U.a->xl ? "Atari 800XL" : "Atari 800");
+    unlock_board();
 }
 
 void ui_frame(void) {
@@ -2912,6 +3140,7 @@ void ui_frame(void) {
     controls_window(ctx, bw, mon_total_h + state_h, right_w, ctrl_h);
     scope_window(ctx, bw, mon_total_h + state_h + ctrl_h, right_w, scope_h);
     tv_panel_window(ctx, bw);
+    cable_panel_window(ctx, bw);
 
     int clicked = inspector_window(ctx, U.a, U.net_state, nk_rect(0, 0, bw, H));
     diskview_window(ctx, U.a, nk_rect(0, 0, bw, H));

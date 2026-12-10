@@ -1,0 +1,317 @@
+{
+ "_why": "Corrections to the transcribed C061852 netlist, each checked against the schematic scan and the remake copper.",
+ "rename_nets": {
+  "Q8_C": "OSC",
+  "L12_2": "+5P",
+  "/CI": "/EXTENB",
+  "L6_1": "VIDEO_MOD"
+ },
+ "pins": {
+  "R34": {
+   "1": "+5A",
+   "2": "RDY",
+   "_src": "copper: R34 pad on U7.15/U8.2; scan: R34 lead runs to a line separate from CADJ"
+  },
+  "R80": {
+   "1": "+5B",
+   "2": "POKEY_AUD",
+   "_src": "copper: R80 on the +5B group and U22.37"
+  },
+  "R106": {
+   "1": "+5B",
+   "2": "U30_PU",
+   "_src": "copper: R106 on U30.3/U30.4"
+  },
+  "Y1": {
+   "1": "Q8_B",
+   "2": "Q9_C",
+   "_src": "scan oscillator crop + copper nets 1210/1161"
+  },
+  "Q8": {
+   "C": "OSC",
+   "B": "Q8_B",
+   "E": "OSC_EMIT",
+   "_src": "scan + copper"
+  },
+  "Q9": {
+   "C": "Q9_C",
+   "B": "Q9_B",
+   "E": "OSC_EMIT",
+   "_src": "scan + copper"
+  },
+  "R109": {
+   "1": "Q9_B",
+   "2": "Q8_B",
+   "_src": "scan + copper"
+  },
+  "R111": {
+   "1": "+5A",
+   "2": "OSC_EMIT",
+   "_src": "scan"
+  },
+  "R113": {
+   "1": "+5A",
+   "2": "Q9_B",
+   "_src": "scan + copper"
+  },
+  "R114": {
+   "1": "Q9_B",
+   "2": "GND",
+   "_src": "scan + copper"
+  },
+  "C109": {
+   "1": "Q9_B",
+   "2": "GND",
+   "_src": "scan"
+  },
+  "R110": {
+   "1": "OSC",
+   "2": "GND",
+   "_src": "scan + copper"
+  },
+  "R112": {
+   "1": "Q9_C",
+   "2": "GND",
+   "_src": "scan + copper"
+  },
+  "R107": {
+   "1": "U30_RAS",
+   "2": "/RAS",
+   "_src": "copper: U30.6 -> R107 -> RAM pin 4"
+  },
+  "R108": {
+   "1": "U30_CAS",
+   "2": "/CAS",
+   "_src": "copper: U30.8 -> R108 -> RAM pin 15"
+  },
+  "R33": {
+   "1": "+5A",
+   "2": "/LP",
+   "_src": "copper: R33 between the +5A group and U7.4/U18.3"
+  },
+  "L1": {
+   "1": "+5V",
+   "2": "+5A",
+   "_src": "scan power section: +5V -> L1 -> +5A; copper L1 on the +5A group"
+  },
+  "C8": {
+   "1": "+5A",
+   "2": "GND",
+   "_src": "scan: C8 after L1"
+  },
+  "C11": {
+   "1": "+5A",
+   "2": "GND",
+   "_src": "scan: C11 after L1"
+  },
+  "R1": {
+   "1": "U1_7",
+   "2": "U1_6",
+   "_src": "scan audio block + copper: R1 2.2K is U1A feedback, pads on U1.7 and U1.6"
+  },
+  "R4": {
+   "1": "U1_6",
+   "2": "R4_2",
+   "_src": "scan audio block + copper"
+  },
+  "C17": {
+   "1": "R4_2",
+   "2": "POKEY_AUD",
+   "_src": "scan audio block + copper: POKEY pin 37 -> C17 -> R4 -> U1.6"
+  },
+  "C23": {
+   "1": "S3",
+   "2": "R5_2",
+   "_src": "scan audio block + copper: GTIA S3 (U17.15) speaker -> C23 -> R5 -> U1.2"
+  },
+  "R5": {
+   "1": "U1_2",
+   "2": "R5_2",
+   "_src": "scan audio block + copper"
+  },
+  "C19": {
+   "1": "R2_2",
+   "2": "SIO_AUDIO_IN",
+   "_src": "scan audio block + copper: SIO pin 11 copper"
+  },
+  "C112": {
+   "1": "SIO_AUDIO_IN",
+   "2": "GND",
+   "_src": "scan audio block + copper"
+  },
+  "C22": {
+   "1": "R2_2",
+   "2": "AUDIO_IN",
+   "_src": "scan audio block + copper: PBI pin 49 copper"
+  },
+  "R8": {
+   "1": "AUDIO",
+   "2": "MON_AUD",
+   "_src": "scan audio block + copper: U1.1 -> R8 -> R10 to GND, middle to the monitor jack"
+  },
+  "R10": {
+   "1": "MON_AUD",
+   "2": "GND",
+   "_src": "scan audio block + copper"
+  },
+  "J2": {
+   "1": "COMP_LUM",
+   "2": "GND",
+   "3": "MON_AUD",
+   "4": "COMP_VIDEO",
+   "5": "NC",
+   "_src": "scan audio block + copper: DIN pin 3 copper runs to R8/R10"
+  },
+  "J3": {
+   "1": "VIDEO_MOD",
+   "2": "+5C_MOD",
+   "3": "AUDIO",
+   "4": "CH_SEL",
+   "GND": "GND",
+   "_src": "scan: +5C -> L13 -> J3.2; copper: J3.1 on L6/C55, J3.3 on U1.1"
+  },
+  "J9": {
+   "3": "A0",
+   "4": "A1",
+   "5": "A2",
+   "6": "A3",
+   "7": "A4",
+   "8": "A5",
+   "9": "A6",
+   "11": "A7",
+   "12": "A8",
+   "13": "A9",
+   "14": "A10",
+   "15": "A11",
+   "16": "A12",
+   "17": "A13",
+   "18": "A14",
+   "20": "A15",
+   "21": "D0",
+   "22": "D1",
+   "23": "D2",
+   "24": "D3",
+   "25": "D4",
+   "26": "D5",
+   "27": "D6",
+   "28": "D7",
+   "41": "U30_CAS",
+   "46": "LR/W",
+   "44": "U30_RAS",
+   "36": "RDY",
+   "38": "/EXTENB",
+   "40": "/REF",
+   "31": "PHI2",
+   "43": "/MPD",
+   "2": "/EXTSEL",
+   "49": "AUDIO_IN",
+   "34": "/RESET",
+   "35": "/IRQ",
+   "33": "RESERVED",
+   "37": "RESERVED",
+   "39": "RESERVED",
+   "47": "RESERVED",
+   "1": "GND",
+   "10": "GND",
+   "19": "GND",
+   "29": "GND",
+   "30": "GND",
+   "32": "GND",
+   "42": "GND",
+   "45": "GND",
+   "50": "GND",
+   "_src": "copper: edge fingers on the ground pour; 41/44/46 copper: PBI takes /CAS and /RAS ahead of R108/R107 and the RAM-side LR/W"
+  },
+  "S1": {
+   "1": "J7_1",
+   "2": "+5V",
+   "3": "S1_NC",
+   "_src": "copper: three-pin slide switch, common on raw +5V, one throw on the power jack"
+  },
+  "C44": {
+   "1": "Q1_B",
+   "2": "N1960",
+   "_src": "copper: C44 from the Q1 base copper to U8.3"
+  },
+  "R93": {
+   "1": "+5",
+   "2": "CB1",
+   "_src": "copper + silkscreen: R93 pulls up PIA CB1 (U23.18), not the SIO interrupt line"
+  },
+  "L14": {
+   "1": "R40_2",
+   "2": "J8_23",
+   "_src": "copper: RESET key (J8.23) -> L14 -> R40 into the reset circuit"
+  },
+  "RN1": {
+   "1": "J8_2",
+   "3": "J8_4",
+   "6": "J8_6",
+   "8": "J8_8",
+   "2": "U24_1",
+   "4": "U24_15",
+   "5": "U24_13",
+   "7": "U24_5",
+   "_src": "copper: each resistor joins a J8 pad to a CD4051 channel pad"
+  },
+  "RN2": {
+   "1": "J8_3",
+   "3": "J8_1",
+   "6": "J8_5",
+   "8": "J8_7",
+   "2": "U24_2",
+   "4": "U24_14",
+   "5": "U24_4",
+   "7": "U24_12",
+   "_src": "copper: each resistor joins a J8 pad to a CD4051 channel pad"
+  },
+  "RN3": {
+   "1": "J8_11",
+   "3": "J8_13",
+   "5": "J8_14",
+   "8": "J8_17",
+   "2": "U25_2",
+   "4": "U25_4",
+   "6": "U25_5",
+   "7": "U25_12",
+   "_src": "copper: each resistor joins a J8 pad to a CD4051 channel pad"
+  },
+  "RN4": {
+   "1": "J8_10",
+   "3": "J8_12",
+   "5": "J8_15",
+   "8": "J8_16",
+   "2": "U25_1",
+   "4": "U25_15",
+   "6": "U25_14",
+   "7": "U25_13",
+   "_src": "copper: each resistor joins a J8 pad to a CD4051 channel pad"
+  }
+ },
+ "values": {
+  "Y1": "3.579545MHz",
+  "Q8": "2N3906",
+  "Q9": "2N3906",
+  "R109": "100",
+  "R110": "220",
+  "R111": "27",
+  "R112": "100",
+  "R113": "470",
+  "R114": "1.5K",
+  "C109": "0.1uF",
+  "R34": "3K",
+  "R80": "1K",
+  "R106": "3K"
+ },
+ "add": {
+  "W2": {
+   "value": "jumper (domestic, note 8)",
+   "pins": {
+    "1": "OSC",
+    "2": "PAL"
+   },
+   "_src": "copper: W2 joins U17.28 and U17.16"
+  }
+ },
+ "drop_pal_only": "Note 7 parts (U21, Q6, Y2, R69-R73, C58-C61, C111, L8, CR2, CR5) are not fitted on domestic boards."
+}

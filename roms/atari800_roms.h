@@ -9,6 +9,10 @@
  *   +0x1800..0x27FF (4 KB): A401 OS ROM F     ($F000-$FFFF) */
 extern const uint8_t rom_altirraos_800[0x2800];
 
+/* 16 KB XL/XE OS replacement (AltirraOS XL, $C000-$FFFF): U5 on the 800XL board.
+ * $D000-$D7FF of it is hidden by the I/O chips; $5000-$57FF shows its Self Test. */
+extern const uint8_t rom_altirraos_xl[0x4000];
+
 /* 8 KB Atari BASIC replacement cartridge (Altirra BASIC, $A000-$BFFF). */
 extern const uint8_t rom_altirra_basic[0x2000];
 

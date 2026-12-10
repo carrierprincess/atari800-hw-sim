@@ -6,3 +6,4 @@ fujibench.exe
 !docs/media/*.png
 *.vcd
 __pycache__/
+build-web/

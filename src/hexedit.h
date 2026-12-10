@@ -14,5 +14,7 @@ void hexedit_windows(struct nk_context *ctx, atari800_t *a, struct nk_rect area)
 bool hexedit_wants_keys(void);
 /* A key or character event for the focused editor. */
 void hexedit_key(atari800_t *a, const sapp_event *ev);
+/* Close every editor (the machine they look into is going away). */
+void hexedit_close_all(void);
 
 #endif

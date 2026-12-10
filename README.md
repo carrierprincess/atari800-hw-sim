@@ -2,7 +2,7 @@
 
 **Open up a 1979 Atari 800. Pull a chip. Watch it break the way the real one does.**
 
-fujibench is a working Atari 800 built out of its actual circuit boards. Every chip, resistor, connector and copper trace from the original service manual is in there, wired exactly as Atari wired it. You can boot it, play with it, and then take it apart: lift a pin, unplug a RAM card, kill a power rail, and see what happens on the screen.
+fujibench is a working Atari 800 built out of its actual circuit boards, and an Atari 800XL beside it. Every chip, resistor, connector and copper trace from the original schematics is in there, wired exactly as Atari wired it. You can boot it, play with it, and then take it apart: lift a pin, unplug a RAM card, kill a power rail, and see what happens on the screen.
 
 **Try it in your browser at [fujibench.com](https://fujibench.com).** The start card sets up a scene in one click: boot from the internet through a FujiNet, call a live bulletin board, load a floppy, type BASIC, break the hardware or watch the video signal.
 
@@ -19,6 +19,8 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 ## What you can do with it
 
 **Boot a real machine.** It starts into BASIC like the real thing, or into the Memo Pad with no cartridge. Load a floppy disk image, a cartridge, or an Atari program file. The bundled demo, with raster bars, a smooth scroller and POKEY music, runs on the simulated chips, and disk images boot over the simulated disk drive cable.
+
+**Two computers, one bench.** The 800XL is its own board: its SALLY processor, FREDDIE and the MMU, 64K of DRAM, the OS and BASIC ROMs the MMU switches in and out, and the analog parts around them. The crystal oscillator, the power-on reset timer, the video amplifier and the LM358 sound mixer are worked out from their real component values. One toolbar button switches between the 800 and the 800XL, and the disk drive and FujiNet move across with you, diskette and all.
 
 **Walk around the hardware.** Zoom from an overview of the whole bench down to individual chip pins. Every wire shows live whether it's low, high, switching, floating or fighting another chip. Click a chip to read its datasheet, or open it up to watch its logic gates work.
 
@@ -40,7 +42,9 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 **A disk drive with its own computer inside.** The 810 runs drive firmware on its own 6507 processor, with its 6532 RIOT, 6810 RAM and the 1771 floppy controller, over a modelled spinning disk and stepper-driven head. The firmware was written for this project from the drive's wiring, and was checked command by command against an original 810 run on the same models. You can load an original 2K drive ROM instead, plug the drive in or take it off the cable, and run an empty drive to watch the computer report BOOT ERROR as the real one does. The disk view shows the diskette as the drive sees it: every sector at its real place on its track, the head moving over them, the FM pulses passing under the head, and the bytes of each sector as it is read or written.
 
-**A FujiNet on the serial cable.** The FN32ROV 1.7.1 board plugs onto the same cable as the 810, with its ESP32 and the 74LS07 buffers that drive the bus. It boots its CONFIG program, lists real TNFS disk servers on the internet, and mounts and boots their disk images and Atari programs. Its network devices N1 to N8 speak TCP, Telnet and HTTP(S) as the FujiNet firmware does, and N1 signals incoming data on the serial cable's PROCEED line, so terminal programs work: the FujiNet BBS client fetches the live list of Atari bulletin boards and dials them. The computer keeps running while the FujiNet waits on the network, as with the real device. In the browser the disk servers and bulletin boards are reached through two small read-only relays on the site, limited to the known FujiNet servers and to the boards on FujiNet's list.
+**A FujiNet on the serial bus.** The FN32ROV 1.7.1 board plugs into the 810's second SIO jack, or straight into the computer's when the drive is off, with its ESP32 and the 74LS07 buffers that drive the bus. It boots its CONFIG program, lists real TNFS disk servers on the internet, and mounts and boots their disk images and Atari programs. Its network devices N1 to N8 speak TCP, Telnet and HTTP(S) as the FujiNet firmware does, and N1 signals incoming data on the serial cable's PROCEED line, so terminal programs work: the FujiNet BBS client fetches the live list of Atari bulletin boards and dials them. The computer keeps running while the FujiNet waits on the network, as with the real device. In the browser the disk servers and bulletin boards are reached through two small read-only relays on the site, limited to the known FujiNet servers and to the boards on FujiNet's list.
+
+**Real SIO cables.** The 810 and the FujiNet are separate devices with their own boards, the same on either computer. A cable joins each one to the jack before it, and carries each of the 13 lines the way it really runs: the computer drives COMMAND, DATA OUT and MOTOR toward the devices, and the devices pull DATA IN, PROCEED and INTERRUPT low against the computer's own pull-up resistors. Each line is a resistance into the capacitance of the jacks' filter parts and the cable, read off the boards, so a long cable slows the edges the way a real one does. Click a cable to change its length and capacitance, or to add noise, spikes, crosstalk between neighboring wires, contacts that let go, or a bad ground, and watch the bus start to fail.
 
 ![The FujiNet's CONFIG listing disk servers, the BBS client's live list of boards, and a board answering](docs/media/fujinet.png)
 
@@ -52,7 +56,7 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 ## What's inside
 
-All seven circuit boards of the original Atari 800, plus a plug-in BASIC cartridge, and an Atari 810 floppy drive and a FujiNet on the serial cable:
+All seven circuit boards of the original Atari 800 and a plug-in BASIC cartridge, the Atari 800XL main board, and an Atari 810 floppy drive and a FujiNet on the serial bus:
 
 - the main board with the sound, keyboard and joystick chips, the cartridge slots and the video output;
 - the power board with its three supply voltages, power switch and TV output;
@@ -60,10 +64,11 @@ All seven circuit boards of the original Atari 800, plus a plug-in BASIC cartrid
 - the operating system ROM card;
 - three 16K memory cards, for 48K in total;
 - a BASIC cartridge;
+- the Atari 800XL main board (schematic C061852), on the copper of a published remake of the board;
 - an Atari 810 disk drive, running its own firmware on its own chips;
 - a FujiNet FN32ROV 1.7.1 network adapter.
 
-That adds up to 264 components, 665 electrical connections and 6,829 copper traces, placed from the original Atari schematics and the published FujiNet board files.
+The 800 has 167 components on 504 electrical connections and 5,722 copper traces, the 800XL 319 components on 335 connections and 9,616 traces, the 810 82 components and the FujiNet 15, placed from the original Atari schematics and the published FujiNet board files.
 
 It runs on Linux, macOS and Windows, and in a web browser.
 
@@ -76,21 +81,22 @@ It runs on Linux, macOS and Windows, and in a web browser.
 Linux:
 
 ```sh
-sudo apt-get install build-essential libx11-dev libxi-dev libxcursor-dev libvulkan-dev libasound2-dev libcurl4-openssl-dev
-make -j
+sudo apt-get install build-essential cmake ninja-build libx11-dev libxi-dev libxcursor-dev libvulkan-dev libasound2-dev libcurl4-openssl-dev
+cmake -G Ninja -B build && ninja -C build
 ```
 
 macOS:
 
 ```sh
 xcode-select --install
-make -j BACKEND=SOKOL_METAL
+brew install cmake ninja
+cmake -G Ninja -B build -DBACKEND=SOKOL_METAL && ninja -C build
 ```
 
 In a browser (needs the Emscripten SDK):
 
 ```sh
-make web
+emcmake cmake -G Ninja -B build-web && ninja -C build-web
 python3 web/serve.py 8800
 ```
 
@@ -102,6 +108,7 @@ libcurl is optional: without it the FujiNet's HTTP(S) network device reports an 
 
 ```sh
 ./fujibench                         # Atari 800 with BASIC
+./fujibench --xl                    # Atari 800XL with BASIC built in
 ./fujibench --nobasic               # no cartridge: the Memo Pad
 ./fujibench carts/fuji_demo.xex     # run the demo
 ./fujibench disk.atr                # boot a disk image
@@ -153,20 +160,30 @@ Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of classic f
 
 `A800HW_FN_TRACE=1` logs every command frame the FujiNet sees.
 
+The SIO cables can be set from the command line too: `CABLE0` is the 810's cable and `CABLE1` the FujiNet's plug. `--regs` prints each cable's ends, its DATA IN time constant and how many levels noise flipped.
+
+```sh
+./fujibench --xl --fujinet --fault CABLE1:length=30,noise=150,impulses=200 --headless 700 --text --regs
+./fujibench --drive --fujinet --fault DRIVE_CODE:1        # the 810 as D2, the FujiNet behind it
+```
+
+Cable keys are `length` (m), `pf` (per m), `noise` (mV rms), `impulses` (per second), `crosstalk` (%), `dropouts` (per second) and `ground` (ohms).
+
 The two relays the browser build uses are in `tools/`: `tnfs-relay` (a read-only TNFS reader that runs as an AWS Lambda) and `bbs-relay` (a WebSocket-to-TCP relay for the BBS list's boards). Each has a `deploy.sh` that puts it behind the site's CloudFront distribution.
 
 ---
 
 ## License
 
-fujibench is released under the [MIT License](LICENSE). The bundled parts listed below keep their own licenses.
+fujibench is released under the [MIT License](LICENSE). The bundled parts listed below keep their own licenses. The 800XL board geometry (`data/atari800xl_board.json` and the generated `src/atari800xl_board_data.c`) comes from the 800XL PCB remake and stays under its CC BY-SA 2.0 license.
 
 ## Credits
 
 - Inspired by [c64-hw-simulator](https://github.com/antirez/c64-hw-simulator) by Salvatore Sanfilippo.
-- The operating system and BASIC are **AltirraOS** and **Altirra BASIC 1.58** by Avery Lee.
+- The operating systems and BASIC are **AltirraOS** (the 800 and XL kernels) and **Altirra BASIC** by Avery Lee.
 - 6502 processor core: [chips](https://github.com/floooh/chips) by Andre Weissflog (zlib license).
 - Graphics, sound and windows: [sokol](https://github.com/floooh/sokol) by Andre Weissflog (zlib license) and [Nuklear](https://github.com/Immediate-Mode-UI/Nuklear) (public domain / MIT).
 - Font: **JetBrains Mono** (SIL Open Font License 1.1).
-- Hardware from the *Atari 400/800 Home Computer Field Service Manual*.
+- Hardware from the *Atari 400/800 Home Computer Field Service Manual*, the Atari 800XL schematic C061852 and the *Atari 810 Disk Drive Field Service Manual*.
+- The 800XL board's copper is from the [Atari 800XL PCB remake v1.1](https://github.com/marekl123/atari800xl) by marekl123 (CC BY-SA 2.0), with Atari's netlist laid over it; `data/atari800xl_fixes.json` lists each correction to the transcribed netlist.
 - FujiNet: the CONFIG program and the boot loader for Atari program files are from the [FujiNet](https://fujinet.online) project ([fujinet-config](https://github.com/FujiNetWIFI/fujinet-config) and [fujinet-firmware](https://github.com/FujiNetWIFI/fujinet-firmware), GPL-3.0); the board is from [fujinet-hardware](https://github.com/FujiNetWIFI/fujinet-hardware) (CERN-OHL-S-2.0), and the device behavior follows the firmware.

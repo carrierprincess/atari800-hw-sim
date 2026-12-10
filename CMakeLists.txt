@@ -1,0 +1,93 @@
+# fujibench - pin-level simulator of the Atari 800 and 800XL.
+#
+#   cmake -G Ninja -B build && ninja -C build             desktop build, writes ./fujibench
+#   cmake -G Ninja -B build -DBACKEND=SOKOL_METAL          macOS
+#   emcmake cmake -G Ninja -B build-web && ninja -C build-web   browser build in web/dist
+
+cmake_minimum_required(VERSION 3.20)
+project(fujibench C)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(CheckIPOSupported)
+check_ipo_supported(RESULT HAVE_LTO OUTPUT LTO_ERR LANGUAGES C)
+
+set(SIM_SRC
+  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/analog.c src/atari800.c
+  src/atari800_board_data.c src/atari800xl_board_data.c src/d810_board_data.c src/fujinet_board_data.c
+  src/bench.c src/sio_cable.c
+  src/antic.c src/gtia.c src/pokey.c src/pia6520.c
+  src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c
+  src/png_out.c src/chips_impl.c
+  src/fujinet.c src/tnfs.c src/fn_netio.c src/logic.c
+  roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/drive810_fw.c roms/fujinet_autorun.c)
+set(APP_SRC
+  src/main.c src/ui.c src/ui_logic.c src/inspector.c src/hexedit.c src/diskview.c
+  src/file_browser.c src/chipstate.c src/tv.c)
+
+add_executable(fujibench ${SIM_SRC} ${APP_SRC} src/sokol_impl.c)
+target_include_directories(fujibench PRIVATE src chips roms third_party)
+target_compile_options(fujibench PRIVATE -g -Wall -Wextra -Wno-unused-parameter)
+if(HAVE_LTO)
+  set_property(TARGET fujibench PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+
+set(SOKOL_WARN -Wno-unused-but-set-variable -Wno-sign-compare -Wno-unused-variable)
+
+if(EMSCRIPTEN)
+  set(WEB_DIR ${CMAKE_SOURCE_DIR}/web/dist)
+  target_compile_definitions(fujibench PRIVATE SOKOL_GLES3)
+  target_compile_options(fujibench PRIVATE -msimd128 -pthread ${SOKOL_WARN})
+  target_link_options(fujibench PRIVATE
+    -msimd128 -pthread
+    -sUSE_WEBGL2=1 -sFULL_ES3=1 -sPTHREAD_POOL_SIZE=3
+    -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=2097152
+    "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_wasm_load_uploaded_file\",\"_wasm_boot_fujinet\"]"
+    "-sEXPORTED_RUNTIME_METHODS=[\"HEAPU8\",\"stringToUTF8\",\"lengthBytesUTF8\"]"
+    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/carts@/carts"
+    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/web/assets@/assets"
+    "SHELL:--shell-file ${CMAKE_SOURCE_DIR}/web/shell.html")
+  set_target_properties(fujibench PROPERTIES
+    OUTPUT_NAME index SUFFIX ".html" RUNTIME_OUTPUT_DIRECTORY ${WEB_DIR}
+    LINK_DEPENDS ${CMAKE_SOURCE_DIR}/web/shell.html)
+  add_custom_command(TARGET fujibench POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_SOURCE_DIR}/web/coi-serviceworker.js ${CMAKE_SOURCE_DIR}/web/_headers ${WEB_DIR})
+else()
+  set(BACKEND SOKOL_VULKAN CACHE STRING "sokol graphics backend: SOKOL_VULKAN, SOKOL_GLCORE, SOKOL_METAL, SOKOL_D3D11")
+  target_compile_definitions(fujibench PRIVATE ${BACKEND})
+  set_target_properties(fujibench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+  if(WIN32)
+    set_source_files_properties(src/sokol_impl.c PROPERTIES COMPILE_OPTIONS
+      "${SOKOL_WARN};-Wno-cast-function-type;-Wno-unknown-pragmas")
+    target_link_options(fujibench PRIVATE -static)
+    target_link_libraries(fujibench PRIVATE kernel32 user32 gdi32 shell32 opengl32 ws2_32 m)
+  elseif(APPLE)
+    set_source_files_properties(src/sokol_impl.c PROPERTIES COMPILE_OPTIONS
+      "-x;objective-c;-Wno-deprecated-declarations;${SOKOL_WARN}")
+    target_link_libraries(fujibench PRIVATE "-framework Cocoa" "-framework QuartzCore"
+                                            "-framework OpenGL" "-framework AudioToolbox")
+  else()
+    set_source_files_properties(src/sokol_impl.c PROPERTIES COMPILE_OPTIONS "${SOKOL_WARN}")
+    if(BACKEND STREQUAL "SOKOL_VULKAN")
+      target_link_libraries(fujibench PRIVATE X11 Xi Xcursor vulkan asound dl pthread m)
+    else()
+      target_link_libraries(fujibench PRIVATE X11 Xi Xcursor GL asound dl pthread m)
+    endif()
+  endif()
+
+  # libcurl gives the FujiNet's N: devices HTTP and HTTPS; without it those opens fail.
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(CURL QUIET IMPORTED_TARGET libcurl)
+    if(CURL_FOUND)
+      target_compile_definitions(fujibench PRIVATE HAVE_CURL)
+      target_link_libraries(fujibench PRIVATE PkgConfig::CURL)
+    endif()
+  endif()
+endif()
