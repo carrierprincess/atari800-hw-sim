@@ -1,0 +1,1014 @@
+/* fujinet.c - the FujiNet firmware's Atari SIO side, as a behavioral model of the ESP32 module.
+ *
+ * Follows FujiNetWIFI/fujinet-firmware: bus framing from lib/bus/sio/sio.cpp, the Fuji device
+ * from lib/device/fujiDevice/fujiDevice.cpp and lib/device/sio/sioFuji.cpp, the disk drives from
+ * lib/device/sio/disk.cpp and lib/media/atari/diskTypeAtr.cpp. Network I/O blocks the simulation
+ * while it runs, so the computer sees it as instantaneous. */
+#include "fujinet.h"
+#include "tnfs.h"
+#include "atari800_roms.h"
+#include <ctype.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#define BIT_CYCLES   94      /* 19,200 baud at 1.79 MHz */
+#define T_ACK        1000    /* command frame end -> 'A' (the ESP answers as soon as CMD rises) */
+#define T4           1521    /* 850 us: data frame -> 'A' */
+#define T5           447     /* 250 us: before 'C' / 'E' */
+#define MAX_IMAGE    (16u << 20)
+
+enum { FN_IDLE = 0, FN_RX_CMD, FN_WAIT_CMD_HIGH, FN_TX, FN_RX_DATA };
+
+static const char *const default_hosts[FN_HOSTS] = {
+    "SD", "tnfs.fujinet.online", "apps.irata.online", "fujinet.atari8bit.net", "fujinet.pl", "", "", ""
+};
+
+/* ------------------------------------------------------------------------ */
+/* Helpers                                                                  */
+/* ------------------------------------------------------------------------ */
+
+static uint8_t sio_checksum(const uint8_t *b, int n) {
+    unsigned c = 0;
+    for (int i = 0; i < n; i++) {
+        c += b[i];
+        c = (c >> 8) + (c & 0xFF);
+    }
+    return (uint8_t)c;
+}
+
+static void note(fujinet_t *f, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#include <stdarg.h>
+static void note(fujinet_t *f, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(f->status, sizeof(f->status), fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "fujinet: %s\n", f->status);
+}
+
+/* Transmit queue */
+static void q_clear(fujinet_t *f) { f->tx_len = 0; }
+static void q_byte(fujinet_t *f, int pre, uint8_t b) {
+    if (f->tx_len >= (int)sizeof(f->tx_buf)) return;
+    f->tx_pre[f->tx_len] = (uint16_t)pre;
+    f->tx_buf[f->tx_len++] = b;
+}
+static void q_data(fujinet_t *f, const uint8_t *d, int n) {
+    for (int i = 0; i < n; i++) q_byte(f, 0, d[i]);
+    q_byte(f, 0, sio_checksum(d, n));
+}
+static void q_start(fujinet_t *f, int after) {
+    f->tx_pos = 0;
+    f->tx_bits = 0;
+    f->tx_delay = 0;
+    f->state = FN_TX;
+    f->after_tx = after;
+}
+static void reply_nak(fujinet_t *f) { q_clear(f); q_byte(f, T_ACK, 'N'); q_start(f, FN_IDLE); }
+/* 'A' ... 'C'/'E' [+ data frame] */
+static void reply(fujinet_t *f, bool ok, const uint8_t *data, int n) {
+    q_clear(f);
+    q_byte(f, T_ACK, 'A');
+    q_byte(f, T5, ok ? 'C' : 'E');
+    if (data && n > 0) q_data(f, data, n);
+    q_start(f, FN_IDLE);
+}
+/* Accept a data frame from the computer: 'A', then receive n bytes + checksum. */
+static void accept_get(fujinet_t *f, int n) {
+    q_clear(f);
+    q_byte(f, T_ACK, 'A');
+    f->rx_expected = n + 1;
+    f->rx_len = 0;
+    q_start(f, FN_RX_DATA);
+}
+/* After a data frame: 'A' (850 us later), then 'C'/'E'. */
+static void finish_get(fujinet_t *f, bool ok) {
+    q_clear(f);
+    q_byte(f, T4, 'A');
+    q_byte(f, T5, ok ? 'C' : 'E');
+    q_start(f, FN_IDLE);
+}
+
+static void copy_padded(uint8_t *dst, const char *src, int n) {
+    memset(dst, 0, (size_t)n);
+    if (src) memcpy(dst, src, strnlen(src, (size_t)n - 1));
+}
+
+static const char *base_name(const char *p) {
+    const char *s = strrchr(p, '/');
+    return s ? s + 1 : p;
+}
+
+/* fujiHost prefix + filename */
+static void host_path(const fujinet_t *f, int host, const char *name, char *out, size_t n) {
+    const char *pre = f->prefix[host];
+    if (!pre[0]) snprintf(out, n, "%s", name);
+    else if (name[0] == '/') snprintf(out, n, "%s%s", pre, name);
+    else snprintf(out, n, "%s/%s", pre, name);
+}
+
+static bool host_is_sd(const fujinet_t *f, int host) { return !strcmp(f->hosts[host], "SD"); }
+
+static void local_path(const fujinet_t *f, const char *path, char *out, size_t n) {
+    snprintf(out, n, "%s%s%s", f->sd_root, path[0] == '/' ? "" : "/", path);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Hosts                                                                    */
+/* ------------------------------------------------------------------------ */
+
+static void host_unmount_fs(fujinet_t *f, int h) {
+    if (f->tnfs[h]) { tnfs_umount(f->tnfs[h]); f->tnfs[h] = NULL; }
+    f->host_mounted[h] = false;
+}
+
+static bool host_mount(fujinet_t *f, int h) {
+    if (h < 0 || h >= FN_HOSTS) return false;
+    if (f->host_mounted[h]) return true;
+    if (!f->hosts[h][0]) return false;
+    if (host_is_sd(f, h)) {                          /* succeeds even without a card */
+        f->host_mounted[h] = true;
+        return true;
+    }
+    char err[200];
+    note(f, "mounting TNFS host %s", f->hosts[h]);
+    f->tnfs[h] = tnfs_mount(f->hosts[h], err, sizeof(err));
+    if (!f->tnfs[h]) { note(f, "%s", err); return false; }
+    note(f, "mounted %s", f->hosts[h]);
+    f->host_mounted[h] = true;
+    return true;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Media                                                                    */
+/* ------------------------------------------------------------------------ */
+
+static void media_close(fujinet_t *f, int i) {
+    fn_media_t *m = &f->media[i];
+    if (m->tnfs_fd >= 0 && m->host >= 0) tnfs_close(f->tnfs[m->host], m->tnfs_fd);
+    free(m->data);
+    memset(m, 0, sizeof(*m));
+    m->tnfs_fd = -1;
+    m->host = -1;
+}
+
+static bool atr_geometry(fn_media_t *m) {
+    const uint8_t *h = m->data;
+    if (m->len < 16 || h[0] != 0x96 || h[1] != 0x02) return false;
+    uint32_t paras = (uint32_t)(h[2] | h[3] << 8 | h[6] << 16);
+    int ss = h[4] | h[5] << 8;
+    if (ss != 128 && ss != 256 && ss != 512) return false;
+    m->sec_size = ss;
+    m->num_sectors = (int)(paras * 16u / (uint32_t)ss) + (ss == 256 ? 2 : 0);
+    return m->num_sectors > 0;
+}
+
+static int sector_size(const fn_media_t *m, int n) {
+    if (m->sec_size == 512) return 512;
+    return n <= 3 ? 128 : m->sec_size;
+}
+static size_t sector_offset(const fn_media_t *m, int n) {
+    if (m->sec_size == 512) return 16u + (size_t)(n - 1) * 512u;
+    if (n <= 3) return 16u + (size_t)(n - 1) * 128u;
+    if (m->sec_size == 256) return 16u + 384u + (size_t)(n - 4) * 256u;
+    return 16u + (size_t)(n - 1) * 128u;
+}
+
+static void percom(const fn_media_t *m, uint8_t pc[12], int *sides) {
+    int n = m->num_sectors, tracks = 40, spt = 18, ds = 0, dens = 0;
+    if (n == 1040) { spt = 26; dens = 4; }
+    else if (n == 720 && m->sec_size == 256) dens = 4;
+    else if (n == 1440) { ds = 1; dens = 4; }
+    else if (n == 2880) { ds = 1; tracks = 80; dens = 4; }
+    else if (n == 2002 && m->sec_size == 128) tracks = 77;
+    else if (n == 2002 && m->sec_size == 256) { tracks = 77; dens = 4; }
+    else if (n == 4004 && m->sec_size == 128) tracks = 77;
+    else if (n == 4004 && m->sec_size == 256) { ds = 1; tracks = 77; dens = 4; }
+    else if (n == 5760) { ds = 1; tracks = 80; spt = 36; dens = 8; }
+    else if (n != 720) { tracks = 1; spt = n; }
+    pc[0] = (uint8_t)tracks; pc[1] = 1;
+    pc[2] = (uint8_t)(spt >> 8); pc[3] = (uint8_t)spt;
+    pc[4] = (uint8_t)ds; pc[5] = (uint8_t)dens;
+    pc[6] = (uint8_t)(m->sec_size >> 8); pc[7] = (uint8_t)m->sec_size;
+    pc[8] = 0xFF; pc[9] = pc[10] = pc[11] = 0;
+    if (sides) *sides = ds;
+}
+
+static bool media_ext_ok(const char *path, char *why, size_t n) {
+    size_t l = strlen(path);
+    if (l > 4 && path[l - 4] == '.') {
+        const char *e = path + l - 3;
+        if (!strcasecmp(e, "xex") || !strcasecmp(e, "com") || !strcasecmp(e, "bin") ||
+            !strcasecmp(e, "atx") || !strcasecmp(e, "cas") || !strcasecmp(e, "wav")) {
+            snprintf(why, n, "%s: only ATR images are modeled", base_name(path));
+            return false;
+        }
+    }
+    return true;
+}
+
+/* fujicore_mount_disk_image: open host prefix + slot path and put it in the drive. */
+static bool mount_image(fujinet_t *f, int slot, uint8_t mode) {
+    fn_slot_t *s = &f->slots[slot];
+    if (s->host_slot >= FN_HOSTS || !s->path[0]) return false;
+    int h = s->host_slot;
+    char full[FN_PATH_LEN * 2], why[200];
+    host_path(f, h, s->path, full, sizeof(full));
+    if (!media_ext_ok(full, why, sizeof(why))) { note(f, "%s", why); return false; }
+    uint8_t *data = NULL;
+    size_t len = 0;
+    int fd = -1;
+    if (host_is_sd(f, h)) {
+        if (!f->sd_root[0]) { note(f, "SD: no card (no folder set)"); return false; }
+        char lp[2048];
+        local_path(f, full, lp, sizeof(lp));
+        FILE *fp = fopen(lp, "rb");
+        if (!fp) { note(f, "SD: cannot open %s", full); return false; }
+        fseek(fp, 0, SEEK_END);
+        long sz = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        if (sz <= 0 || (unsigned long)sz > MAX_IMAGE) { fclose(fp); note(f, "SD: %s has a bad size", full); return false; }
+        data = malloc((size_t)sz);
+        len = fread(data, 1, (size_t)sz, fp);
+        fclose(fp);
+    } else {
+        if (!f->tnfs[h] && !host_mount(f, h)) return false;
+        note(f, "loading %s from %s", full, f->hosts[h]);
+        int rc = tnfs_read_file(f->tnfs[h], full, MAX_IMAGE, &data, &len);
+        if (rc != TNFS_OK) { note(f, "%s: TNFS error $%02X reading %s", f->hosts[h], rc, full); return false; }
+        if (mode & 2) {
+            fd = tnfs_open_rw(f->tnfs[h], full);
+            if (fd < 0) { free(data); note(f, "%s: %s cannot be opened for writing", f->hosts[h], full); return false; }
+        }
+    }
+    media_close(f, slot);
+    fn_media_t *m = &f->media[slot];
+    m->data = data;
+    m->len = len;
+    if (!atr_geometry(m)) {
+        note(f, "%s is not an ATR image", full);
+        if (fd >= 0) tnfs_close(f->tnfs[h], fd);
+        media_close(f, slot);
+        return false;
+    }
+    m->mode = mode;
+    m->active = true;
+    m->status_wait = 5;
+    m->host = h;
+    m->tnfs_fd = fd;
+    snprintf(m->path, sizeof(m->path), "%s", full);
+    note(f, "D%d: %s (%d x %d)%s", slot + 1, base_name(full), m->num_sectors, m->sec_size,
+         (mode & 2) ? " read/write" : "");
+    return true;
+}
+
+/* The CONFIG image from flash, read-only, into slot 0. */
+static void mount_config(fujinet_t *f) {
+    media_close(f, 0);
+    fn_media_t *m = &f->media[0];
+    m->len = rom_fujinet_autorun_len;
+    m->data = malloc(m->len);
+    memcpy(m->data, rom_fujinet_autorun, m->len);
+    atr_geometry(m);
+    m->mode = 1;
+    m->is_config = true;
+    m->active = true;
+    m->status_wait = 5;
+    snprintf(m->path, sizeof(m->path), "/autorun.atr");
+}
+
+/* Write one sector back to where the image came from. */
+static bool write_through(fujinet_t *f, int slot, size_t off, const uint8_t *b, int n) {
+    fn_media_t *m = &f->media[slot];
+    if (m->host < 0) return false;
+    if (host_is_sd(f, m->host)) {
+        char lp[2048];
+        local_path(f, m->path, lp, sizeof(lp));
+        FILE *fp = fopen(lp, "r+b");
+        if (!fp) return false;
+        bool ok = fseek(fp, (long)off, SEEK_SET) == 0 && fwrite(b, 1, (size_t)n, fp) == (size_t)n;
+        fclose(fp);
+        return ok;
+    }
+    return tnfs_pwrite(f->tnfs[m->host], m->tnfs_fd, (uint32_t)off, b, n) == TNFS_OK;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Directories                                                              */
+/* ------------------------------------------------------------------------ */
+
+static int dirent_cmp(const void *a, const void *b) {
+    const fn_dirent_t *x = a, *y = b;
+    if (x->is_dir != y->is_dir) return y->is_dir - x->is_dir;
+    return strcasecmp(x->name, y->name);
+}
+
+static bool wild_match(const char *p, const char *s) {
+    for (; *p; p++, s++) {
+        if (*p == '*') {
+            while (p[1] == '*') p++;
+            if (!p[1]) return true;
+            for (; *s; s++) if (wild_match(p + 1, s)) return true;
+            return false;
+        }
+        if (!*s) return false;
+        if (*p != '?' && tolower((unsigned char)*p) != tolower((unsigned char)*s)) return false;
+    }
+    return !*s;
+}
+
+static void dir_close(fujinet_t *f) {
+    free(f->dir);
+    f->dir = NULL;
+    f->dir_count = f->dir_pos = 0;
+    f->dir_open = false;
+    f->dir_host = -1;
+}
+
+static bool dir_open(fujinet_t *f, int h, const char *path, const char *pattern) {
+    dir_close(f);
+    char full[FN_PATH_LEN * 2];
+    host_path(f, h, path, full, sizeof(full));
+    if (host_is_sd(f, h)) {
+        if (!f->sd_root[0]) { note(f, "SD: no card (no folder set)"); return false; }
+        char lp[2048];
+        local_path(f, full, lp, sizeof(lp));
+        DIR *d = opendir(lp);
+        if (!d) { note(f, "SD: cannot open %s", full); return false; }
+        int cap = 64;
+        f->dir = malloc(sizeof(fn_dirent_t) * (size_t)cap);
+        struct dirent *de;
+        while ((de = readdir(d))) {
+            if (de->d_name[0] == '.') continue;
+            char ep[4096];
+            struct stat st;
+            snprintf(ep, sizeof(ep), "%s/%s", lp, de->d_name);
+            if (stat(ep, &st) != 0) continue;
+            bool isdir = S_ISDIR(st.st_mode);
+            if (!isdir && pattern[0] && !wild_match(pattern, de->d_name)) continue;
+            if (f->dir_count == cap) { cap *= 2; f->dir = realloc(f->dir, sizeof(fn_dirent_t) * (size_t)cap); }
+            fn_dirent_t *e = &f->dir[f->dir_count++];
+            snprintf(e->name, sizeof(e->name), "%s", de->d_name);
+            e->is_dir = isdir;
+            e->size = (uint32_t)st.st_size;
+            e->mtime = (uint32_t)st.st_mtime;
+        }
+        closedir(d);
+        qsort(f->dir, (size_t)f->dir_count, sizeof(fn_dirent_t), dirent_cmp);
+    } else {
+        if (!f->tnfs[h]) return false;
+        tnfs_entry_t *ents = NULL;
+        int n = tnfs_list(f->tnfs[h], full[0] ? full : "/", pattern, &ents);
+        if (n < 0) { note(f, "%s: cannot list %s", f->hosts[h], full); return false; }
+        f->dir = malloc(sizeof(fn_dirent_t) * (size_t)(n ? n : 1));
+        for (int i = 0; i < n; i++) {
+            snprintf(f->dir[i].name, sizeof(f->dir[i].name), "%s", ents[i].name);
+            f->dir[i].is_dir = ents[i].is_dir;
+            f->dir[i].size = ents[i].size;
+            f->dir[i].mtime = ents[i].mtime;
+        }
+        f->dir_count = n;
+        free(ents);
+    }
+    f->dir_open = true;
+    f->dir_host = h;
+    return true;
+}
+
+/* util_ellipsize (lib/utils/utils.cpp) */
+static void ellipsize(const char *src, char *dst, int dstsize) {
+    if (dstsize <= 1) { if (dstsize == 1) dst[0] = 0; return; }
+    int srclen = (int)strlen(src);
+    if (srclen < dstsize || dstsize < 6) { snprintf(dst, (size_t)dstsize, "%s", src); return; }
+    const char *bn = strrchr(src, '/');
+    if (bn && strlen(bn) > 1 && dstsize >= 5) {
+        bn++;
+        snprintf(dst, (size_t)dstsize, "...");
+        int remaining = dstsize - 3 - 1;
+        if ((int)strlen(bn) < remaining) {
+            strncat(dst, src + (srclen - remaining), (size_t)(dstsize - 1 - (int)strlen(dst)));
+        } else {
+            char tmp[512];
+            strncat(dst, "/", (size_t)(dstsize - 1 - (int)strlen(dst)));
+            ellipsize(bn, tmp, dstsize - 4);
+            strncat(dst, tmp, (size_t)(dstsize - 1 - (int)strlen(dst)));
+        }
+        return;
+    }
+    int rightlen = (dstsize - 4) / 2;
+    int leftlen = rightlen + dstsize % 2;
+    memcpy(dst, src, (size_t)leftlen);
+    dst[leftlen] = dst[leftlen + 1] = dst[leftlen + 2] = '.';
+    memcpy(dst + leftlen + 3, src + (srclen - rightlen), (size_t)rightlen);
+    dst[leftlen + 3 + rightlen] = 0;
+}
+
+static uint8_t media_type_of(const char *name) {
+    size_t l = strlen(name);
+    if (l <= 4 || name[l - 4] != '.') return 0;
+    const char *e = name + l - 3;
+    if (!strcasecmp(e, "atr")) return 1;
+    if (!strcasecmp(e, "atx")) return 2;
+    if (!strcasecmp(e, "xex") || !strcasecmp(e, "com") || !strcasecmp(e, "bin")) return 3;
+    if (!strcasecmp(e, "cas")) return 4;
+    if (!strcasecmp(e, "wav")) return 5;
+    return 0;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Disk drives $31-$38                                                      */
+/* ------------------------------------------------------------------------ */
+
+static void disk_command(fujinet_t *f, int dev, uint8_t cmd, int aux) {
+    int slot = dev - 0x31;
+    if (dev == 0x31 && f->boot_config) {
+        slot = 0;
+        /* A READ before the boot disk has answered: a real D1 is on the bus. */
+        if (f->media[0].status_wait > 0 && cmd == 'R') {
+            f->boot_config = false;
+            f->media[0].active = false;
+            note(f, "a READ to D1 arrived first: CONFIG boot off");
+            f->state = FN_IDLE;
+            return;
+        }
+    }
+    fn_media_t *m = &f->media[slot];
+    if (!m->data || (!m->active && dev != 0x31) || (!m->active && !f->boot_config)) {
+        f->state = FN_IDLE;
+        return;
+    }
+    f->last_dev = (uint8_t)dev;
+    f->last_cmd = cmd;
+    f->busy_led = 200000;
+    switch (cmd) {
+    case 'R': case 0xD2: {
+        if (aux < 1 || aux > m->num_sectors) { reply_nak(f); return; }
+        uint8_t buf[512];
+        int n = sector_size(m, aux);
+        size_t off = sector_offset(m, aux);
+        memset(buf, 0, sizeof(buf));
+        bool ok = off + (size_t)n <= m->len;
+        if (ok) memcpy(buf, m->data + off, (size_t)n);
+        reply(f, ok, buf, n);
+        return;
+    }
+    case 'W': case 'P': case 0xD7: case 0xD0:
+        accept_get(f, sector_size(m, aux < 1 ? 1 : aux));
+        return;
+    case 'S': case 0xD3: {
+        if (m->is_config) {
+            if (!f->boot_config) { f->state = FN_IDLE; return; }
+            if (m->status_wait > 0) { m->status_wait--; f->state = FN_IDLE; return; }
+            m->active = true;
+        }
+        uint8_t pc[12], st[4];
+        int ds = 0;
+        percom(m, pc, &ds);
+        st[0] = (uint8_t)((m->num_sectors == 1040 || (pc[2] << 8 | pc[3]) == 26) ? 0x80 : (m->sec_size > 128 ? 0x20 : 0));
+        if (ds) st[0] |= 0x40;
+        st[1] = 0xFF;
+        st[2] = 0xE0;
+        st[3] = 0x00;
+        reply(f, true, st, 4);
+        return;
+    }
+    case '!': case '"': case 0xA1: case 0xA2: {
+        uint8_t buf[512];
+        memset(buf, 0, sizeof(buf));
+        buf[0] = buf[1] = 0xFF;
+        reply(f, true, buf, m->sec_size);
+        return;
+    }
+    case 'N': {
+        uint8_t pc[12];
+        percom(m, pc, NULL);
+        reply(f, true, pc, 12);
+        return;
+    }
+    case 'O':
+        accept_get(f, 12);
+        return;
+    case '?': {
+        uint8_t idx = 40;                            /* high speed off (hsioindex -1) */
+        reply(f, true, &idx, 1);
+        return;
+    }
+    default:
+        reply_nak(f);
+        return;
+    }
+}
+
+static void disk_data(fujinet_t *f, int dev, uint8_t cmd, int aux, const uint8_t *d, int n, bool ck_ok) {
+    if (!ck_ok) {                                    /* 'E' instead of 'A', then a second 'E' */
+        q_clear(f);
+        q_byte(f, T4, 'E');
+        q_byte(f, T5, 'E');
+        q_start(f, FN_IDLE);
+        return;
+    }
+    if (cmd == 'O') { finish_get(f, true); return; }
+    int slot = (dev == 0x31 && f->boot_config) ? 0 : dev - 0x31;
+    fn_media_t *m = &f->media[slot];
+    bool ok = aux >= 1 && aux <= m->num_sectors && (m->mode & 2) && !m->is_config;
+    if (ok) {
+        size_t off = sector_offset(m, aux);
+        ok = off + (size_t)n <= m->len;
+        if (ok) {
+            memcpy(m->data + off, d, (size_t)n);
+            if (!write_through(f, slot, off, d, n))
+                note(f, "D%d: sector %d kept in memory, the write to %s failed", slot + 1, aux,
+                     m->host >= 0 ? f->hosts[m->host] : "?");
+        }
+    }
+    finish_get(f, ok);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Fuji device $70                                                          */
+/* ------------------------------------------------------------------------ */
+
+static void unmount_host_disks(fujinet_t *f, int h) {
+    for (int i = 0; i < FN_SLOTS; i++)
+        if (f->slots[i].host_slot == h && f->media[i].data && !f->media[i].is_config) {
+            media_close(f, i);
+        }
+}
+
+static void fuji_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
+    f->last_dev = 0x70;
+    f->last_cmd = cmd;
+    f->busy_led = 200000;
+    uint8_t buf[320];
+    memset(buf, 0, sizeof(buf));
+    switch (cmd) {
+    case 0xFF:                                       /* RESET: the ESP reboots, no reply */
+        fujinet_power_on(f);
+        return;
+    case 0xFE: {                                     /* GET_SSID: ssid[33] password[64] */
+        copy_padded(buf, "HOST NETWORK", 33);
+        reply(f, true, buf, 97);
+        return;
+    }
+    case 0xFD:                                       /* SCAN_NETWORKS: count in byte 0 */
+        buf[0] = 1;
+        reply(f, true, buf, 4);
+        return;
+    case 0xFC:                                       /* GET_SCAN_RESULT */
+        if (a1 >= 1) { reply(f, false, buf, 34); return; }
+        copy_padded(buf, "HOST NETWORK", 33);
+        buf[33] = 0xD0;                              /* -48 dBm */
+        reply(f, true, buf, 34);
+        return;
+    case 0xFB: accept_get(f, 97); return;            /* SET_SSID */
+    case 0xFA: buf[0] = 3; reply(f, true, buf, 1); return;      /* connected */
+    case 0xEA: buf[0] = 1; reply(f, true, buf, 1); return;      /* WiFi enabled */
+    case 0xF9:                                       /* MOUNT_HOST */
+        reply(f, a1 < FN_HOSTS && host_mount(f, a1), NULL, 0);
+        return;
+    case 0xF8: {                                     /* MOUNT_IMAGE */
+        bool ok = a1 < FN_SLOTS && mount_image(f, a1, a2);
+        if (ok) f->boot_config = false;
+        reply(f, ok, NULL, 0);
+        return;
+    }
+    case 0xF7:                                       /* OPEN_DIRECTORY */
+        if (a1 >= FN_HOSTS) { reply(f, false, NULL, 0); return; }
+        accept_get(f, 256);
+        return;
+    case 0xF6: {                                     /* READ_DIR_ENTRY */
+        if (!f->dir_open || (a2 & 0xC0) == 0xC0) { reply_nak(f); return; }
+        int maxlen = a1;
+        uint8_t out[256];
+        memset(out, 0, sizeof(out));
+        if (f->dir_pos >= f->dir_count) {
+            out[0] = out[1] = 0x7F;
+        } else {
+            const fn_dirent_t *e = &f->dir[f->dir_pos++];
+            if (getenv("A800HW_FN_TRACE")) fprintf(stderr, "fujinet: entry %d = %s\n", f->dir_pos - 1, e->name);
+            int off = 0;
+            if (a2 & 0x80) {
+                time_t t = (time_t)e->mtime;
+                struct tm *tm = localtime(&t);
+                out[0] = (uint8_t)(tm ? tm->tm_year - 70 : 0);
+                out[1] = (uint8_t)(tm ? tm->tm_mon + 1 : 1);
+                out[2] = (uint8_t)(tm ? tm->tm_mday : 1);
+                out[3] = (uint8_t)(tm ? tm->tm_hour : 0);
+                out[4] = (uint8_t)(tm ? tm->tm_min : 0);
+                out[5] = (uint8_t)(tm ? tm->tm_sec : 0);
+                out[6] = (uint8_t)e->size; out[7] = (uint8_t)(e->size >> 8);
+                out[8] = (uint8_t)(e->size >> 16); out[9] = (uint8_t)(e->size >> 24);
+                out[10] = e->is_dir;
+                int room = maxlen - 13 - (e->is_dir ? 1 : 0);
+                out[11] = (int)strlen(e->name) >= room ? 2 : 0;
+                out[12] = media_type_of(e->name);
+                off = 13;
+            }
+            int buflen = maxlen - off;
+            char *dst = (char *)out + off;
+            if (buflen > 0) {
+                if ((int)strlen(e->name) >= buflen) {
+                    ellipsize(e->name, dst, buflen - 1);
+                } else {
+                    memcpy(dst, e->name, strlen(e->name));
+                    if (e->is_dir && (int)strlen(e->name) < buflen - 2) dst[strlen(e->name)] = '/';
+                }
+            }
+        }
+        reply(f, true, out, maxlen);
+        return;
+    }
+    case 0xF5: dir_close(f); reply(f, true, NULL, 0); return;    /* CLOSE_DIRECTORY */
+    case 0xF4:                                       /* READ_HOST_SLOTS */
+        for (int i = 0; i < FN_HOSTS; i++) copy_padded(buf + i * 32, f->hosts[i], 32);
+        reply(f, true, buf, 256);
+        return;
+    case 0xF3: accept_get(f, 256); return;           /* WRITE_HOST_SLOTS */
+    case 0xF2:                                       /* READ_DEVICE_SLOTS */
+        for (int i = 0; i < FN_SLOTS; i++) {
+            uint8_t *r = buf + i * 38;
+            const fn_slot_t *s = &f->slots[i];
+            r[0] = s->host_slot;
+            r[1] = (uint8_t)(s->mode | ((f->media[i].data && !f->media[i].is_config) ? 0x40 : 0));
+            copy_padded(r + 2, base_name(s->path), 36);
+        }
+        reply(f, true, buf, 304);
+        return;
+    case 0xF1: accept_get(f, 304); return;           /* WRITE_DEVICE_SLOTS */
+    case 0xE9:                                       /* UNMOUNT_IMAGE */
+        if (a1 >= FN_SLOTS) { reply(f, false, NULL, 0); return; }
+        media_close(f, a1);
+        f->slots[a1].host_slot = 0xFF;
+        f->slots[a1].mode = 1;
+        f->slots[a1].path[0] = 0;
+        reply(f, true, NULL, 0);
+        return;
+    case 0xE8: case 0xC4: {                          /* GET_ADAPTERCONFIG (+EXTENDED) */
+        copy_padded(buf, "HOST NETWORK", 33);
+        copy_padded(buf + 33, "fujinet-sim", 64);
+        buf[97] = 127; buf[100] = 1;                 /* the simulator speaks from this computer */
+        buf[105] = 255;
+        copy_padded(buf + 125, "v1.6.2-dev", 15);
+        if (cmd == 0xC4) {
+            copy_padded(buf + 140, "127.0.0.1", 16);
+            copy_padded(buf + 156, "0.0.0.0", 16);
+            copy_padded(buf + 172, "255.0.0.0", 16);
+            copy_padded(buf + 188, "0.0.0.0", 16);
+            copy_padded(buf + 204, "00:00:00:00:00:00", 18);
+            copy_padded(buf + 222, "00:00:00:00:00:00", 18);
+            reply(f, true, buf, 240);
+        } else {
+            reply(f, true, buf, 140);
+        }
+        return;
+    }
+    case 0xE7: accept_get(f, 262); return;           /* NEW_DISK */
+    case 0xE6:                                       /* UNMOUNT_HOST */
+        if (a1 >= FN_HOSTS || !f->host_mounted[a1] || host_is_sd(f, a1)) { reply(f, false, NULL, 0); return; }
+        unmount_host_disks(f, a1);
+        host_unmount_fs(f, a1);
+        reply(f, true, NULL, 0);
+        return;
+    case 0xE5:                                       /* GET_DIRECTORY_POSITION */
+        if (!f->dir_open) { reply(f, false, buf, 2); return; }
+        buf[0] = (uint8_t)f->dir_pos;
+        buf[1] = (uint8_t)(f->dir_pos >> 8);
+        reply(f, true, buf, 2);
+        return;
+    case 0xE4:                                       /* SET_DIRECTORY_POSITION */
+        if (!f->dir_open) { reply(f, false, NULL, 0); return; }
+        f->dir_pos = a1 | a2 << 8;
+        reply(f, true, NULL, 0);
+        return;
+    case 0xE3:                                       /* SET_HSIO_INDEX: accepted, speed stays */
+        if (a1 > 10) { reply_nak(f); return; }
+        reply(f, true, NULL, 0);
+        return;
+    case 0xE2: accept_get(f, 256); return;           /* SET_DEVICE_FULLPATH */
+    case 0xE1: accept_get(f, 256); return;           /* SET_HOST_PREFIX */
+    case 0xE0:                                       /* GET_HOST_PREFIX */
+        if (a1 < FN_HOSTS) copy_padded(buf, f->prefix[a1], 256);
+        reply(f, a1 < FN_HOSTS, buf, 256);
+        return;
+    case 0xDA:                                       /* GET_DEVICE_FULLPATH */
+        if (a1 >= FN_SLOTS) { reply(f, false, buf, 256); return; }
+        copy_padded(buf, f->slots[a1].path, 256);
+        reply(f, true, buf, 256);
+        return;
+    case 0xD9:                                       /* CONFIG_BOOT */
+        if (a1 == 0 && f->slots[0].host_slot == 0xFF) media_close(f, 0);
+        reply(f, true, NULL, 0);
+        return;
+    case 0xD8: accept_get(f, 256); return;           /* COPY_FILE */
+    case 0xD7: {                                     /* MOUNT_ALL */
+        bool ok = true;
+        for (int i = 0; i < FN_SLOTS && ok; i++) {
+            fn_slot_t *s = &f->slots[i];
+            if (s->host_slot == 0xFF || !s->path[0]) continue;
+            ok = host_mount(f, s->host_slot) && mount_image(f, i, s->mode);
+        }
+        f->boot_config = false;
+        reply(f, ok, NULL, 0);
+        return;
+    }
+    case 0xD6:                                       /* SET_BOOT_MODE: only CONFIG is on board */
+        f->boot_mode = a1;
+        if (a1 != 0) note(f, "boot mode %u is not modeled; CONFIG is mounted instead", a1);
+        mount_config(f);
+        f->boot_config = true;
+        reply(f, true, NULL, 0);
+        return;
+    case 0xD3: {                                     /* RANDOM_NUMBER */
+        uint32_t r = (uint32_t)rand() ^ ((uint32_t)rand() << 16);
+        for (int i = 0; i < 4; i++) buf[i] = (uint8_t)(r >> (8 * i));
+        reply(f, true, buf, 4);
+        return;
+    }
+    case 0xBB: {                                     /* GENERATE_GUID */
+        static const char hx[] = "0123456789abcdef";
+        char g[37];
+        for (int i = 0; i < 36; i++) g[i] = hx[rand() & 15];
+        g[8] = g[13] = g[18] = g[23] = '-';
+        g[14] = '4';
+        g[19] = hx[8 + (rand() & 3)];
+        g[36] = 0;
+        memcpy(buf, g, 37);
+        reply(f, true, buf, 37);
+        return;
+    }
+    case 0x53: reply(f, true, buf, 4); return;       /* STATUS */
+    case 0x3F: buf[0] = 40; reply(f, true, buf, 1); return;
+    default:
+        note(f, "$70 command $%02X is not modeled", cmd);
+        reply_nak(f);
+        return;
+    }
+}
+
+static void fuji_data(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2, uint8_t *d, int n, bool ck_ok) {
+    if (!ck_ok) {
+        q_clear(f);
+        q_byte(f, T4, 'E');
+        q_byte(f, T5, 'E');
+        q_start(f, FN_IDLE);
+        return;
+    }
+    bool ok = true;
+    switch (cmd) {
+    case 0xFB:                                       /* SET_SSID: there is no radio to join */
+        break;
+    case 0xF7: {                                     /* OPEN_DIRECTORY: path\0[filter\0] */
+        d[255] = 0;
+        char path[256], pat[64] = "";
+        snprintf(path, sizeof(path), "%s", (char *)d);
+        size_t l = strlen(path);
+        if (l < 253) snprintf(pat, sizeof(pat), "%s", (char *)d + l + 1);
+        if (l > 1 && path[l - 1] == '/') path[l - 1] = 0;
+        ok = f->host_mounted[a1] && dir_open(f, a1, path, pat);
+        break;
+    }
+    case 0xF3:                                       /* WRITE_HOST_SLOTS */
+        for (int i = 0; i < FN_HOSTS; i++) {
+            char nm[33];
+            memcpy(nm, d + i * 32, 32);
+            nm[32] = 0;
+            if (strcasecmp(nm, f->hosts[i])) {
+                unmount_host_disks(f, i);
+                host_unmount_fs(f, i);
+                snprintf(f->hosts[i], sizeof(f->hosts[i]), "%s", nm);
+            }
+        }
+        for (int i = 0; i < FN_HOSTS; i++) f->host_mounted[i] = false;
+        break;
+    case 0xF1:                                       /* WRITE_DEVICE_SLOTS: host and mode only */
+        for (int i = 0; i < FN_SLOTS; i++) {
+            f->slots[i].host_slot = d[i * 38];
+            f->slots[i].mode = d[i * 38 + 1] & (uint8_t)~0x40;
+        }
+        break;
+    case 0xE7: {                                     /* NEW_DISK */
+        int nsec = d[0] | d[1] << 8, ss = d[2] | d[3] << 8, h = d[4], s = d[5];
+        d[261] = 0;
+        const char *name = (char *)d + 6;
+        ok = h < FN_HOSTS && s < FN_SLOTS && name[0] && (ss == 128 || ss == 256 || ss == 512) && nsec > 0;
+        if (!ok) break;
+        size_t body = (size_t)nsec * (size_t)ss - (ss == 256 ? 384 : 0);
+        size_t len = 16 + body;
+        uint8_t *img = calloc(1, len);
+        uint32_t paras = (uint32_t)(body / 16);
+        img[0] = 0x96; img[1] = 0x02;
+        img[2] = (uint8_t)paras; img[3] = (uint8_t)(paras >> 8); img[6] = (uint8_t)(paras >> 16);
+        img[4] = (uint8_t)ss; img[5] = (uint8_t)(ss >> 8);
+        char full[FN_PATH_LEN * 2];
+        host_path(f, h, name, full, sizeof(full));
+        if (host_is_sd(f, h)) {
+            char lp[2048];
+            struct stat st;
+            local_path(f, full, lp, sizeof(lp));
+            FILE *fp = (f->sd_root[0] && stat(lp, &st) != 0) ? fopen(lp, "wb") : NULL;
+            ok = fp && fwrite(img, 1, len, fp) == len;
+            if (fp) fclose(fp);
+        } else {
+            ok = host_mount(f, h) && tnfs_create_file(f->tnfs[h], full, img, len) == TNFS_OK;
+        }
+        free(img);
+        if (ok) {
+            f->slots[s].host_slot = (uint8_t)h;
+            f->slots[s].mode = 2;
+            snprintf(f->slots[s].path, sizeof(f->slots[s].path), "%s", name);
+            note(f, "new disk %s on %s", name, f->hosts[h]);
+        } else {
+            note(f, "new disk %s on %s failed", name, h < FN_HOSTS ? f->hosts[h] : "?");
+        }
+        break;
+    }
+    case 0xE2: {                                     /* SET_DEVICE_FULLPATH: aux2 = host<<4 | mode */
+        if (a1 >= FN_SLOTS) { ok = false; break; }
+        d[255] = 0;
+        fn_slot_t *s = &f->slots[a1];
+        if (!d[0]) {
+            s->host_slot = 0xFF;
+        } else {
+            snprintf(s->path, sizeof(s->path), "%s", (char *)d);
+            s->host_slot = a2 >> 4;
+            s->mode = a2 & 0x0F;
+        }
+        break;
+    }
+    case 0xE1: {                                     /* SET_HOST_PREFIX */
+        if (a1 >= FN_HOSTS) { ok = false; break; }
+        d[255] = 0;
+        char *p = f->prefix[a1];
+        if (!d[0]) p[0] = 0;
+        else if (d[0] == '/' || d[0] == '\\') snprintf(p, FN_PATH_LEN, "%s", (char *)d);
+        else {
+            char tmp[FN_PATH_LEN * 2];
+            snprintf(tmp, sizeof(tmp), "%s/%s", p, (char *)d);
+            snprintf(p, FN_PATH_LEN, "%s", tmp);
+        }
+        break;
+    }
+    case 0xD8:                                       /* COPY_FILE */
+        note(f, "COPY_FILE is not modeled");
+        ok = false;
+        break;
+    }
+    finish_get(f, ok);
+    (void)n;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Bus                                                                      */
+/* ------------------------------------------------------------------------ */
+
+static void command_frame(fujinet_t *f) {
+    uint8_t dev = f->cmd_buf[0], cmd = f->cmd_buf[1], a1 = f->cmd_buf[2], a2 = f->cmd_buf[3];
+    static int trace = -1;
+    if (trace < 0) trace = getenv("A800HW_FN_TRACE") != NULL;
+    if (trace)
+        fprintf(stderr, "fujinet: frame %02X %02X %02X %02X %02X%s\n", dev, cmd, a1, a2, f->cmd_buf[4],
+                sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4] ? " (bad checksum)" : "");
+    if (sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4]) { f->state = FN_IDLE; return; }  /* no reply */
+    if (dev >= 0x31 && dev <= 0x38) disk_command(f, dev, cmd, a1 | a2 << 8);
+    else if (dev == 0x70) fuji_command(f, cmd, a1, a2);
+    else f->state = FN_IDLE;
+}
+
+static void data_frame(fujinet_t *f) {
+    uint8_t dev = f->cmd_buf[0], cmd = f->cmd_buf[1], a1 = f->cmd_buf[2], a2 = f->cmd_buf[3];
+    int n = f->rx_expected - 1;
+    bool ok = sio_checksum(f->rx_buf, n) == f->rx_buf[n];
+    if (dev == 0x70) fuji_data(f, cmd, a1, a2, f->rx_buf, n, ok);
+    else disk_data(f, dev, cmd, a1 | a2 << 8, f->rx_buf, n, ok);
+}
+
+bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin) {
+    uint8_t prev = f->tx_level;
+    int cmd = cmd_pin ? 1 : 0, rx = data_out_pin ? 1 : 0;
+    if (f->busy_led > 0) f->busy_led--;
+
+    /* /COMMAND falling starts a frame; rising ends it (the ESP waits for CMD high). */
+    if (f->cmd_prev && !cmd) {
+        f->state = FN_RX_CMD;
+        f->cmd_len = 0;
+        f->tx_level = 1;
+        f->tx_bits = 0;
+    } else if (!f->cmd_prev && cmd) {
+        if (f->state == FN_WAIT_CMD_HIGH) command_frame(f);
+        else if (f->state == FN_RX_CMD) f->state = FN_IDLE;
+    }
+    f->cmd_prev = (uint8_t)cmd;
+
+    /* Receiver on DATA OUT */
+    bool got = false;
+    uint8_t byte = 0;
+    if (f->rx_bits == 0) {
+        if (f->rx_prev && !rx) { f->rx_bits = 10; f->rx_timer = BIT_CYCLES / 2; f->rx_shift = 0; }
+    } else if (--f->rx_timer <= 0) {
+        if (f->rx_bits == 10) {
+            if (rx) f->rx_bits = 0;
+            else { f->rx_bits = 9; f->rx_timer = BIT_CYCLES; }
+        } else if (f->rx_bits > 1) {
+            if (rx) f->rx_shift |= (uint16_t)(1u << (9 - f->rx_bits));
+            f->rx_bits--;
+            f->rx_timer = BIT_CYCLES;
+        } else {
+            f->rx_bits = 0;
+            if (rx) { got = true; byte = (uint8_t)f->rx_shift; }
+        }
+    }
+    f->rx_prev = (uint8_t)rx;
+    if (got) {
+        if (f->state == FN_RX_CMD && f->cmd_len < 5) {
+            f->cmd_buf[f->cmd_len++] = byte;
+            if (f->cmd_len == 5) f->state = cmd ? FN_IDLE : FN_WAIT_CMD_HIGH;
+        } else if (f->state == FN_RX_DATA && f->rx_len < f->rx_expected) {
+            f->rx_buf[f->rx_len++] = byte;
+            if (f->rx_len == f->rx_expected) data_frame(f);
+        }
+    }
+
+    /* Transmitter on DATA IN (through U4) */
+    if (f->state == FN_TX) {
+        if (f->tx_bits > 0) {
+            if (--f->tx_timer <= 0) {
+                f->tx_timer = BIT_CYCLES;
+                f->tx_level = (uint8_t)(f->tx_shift & 1u);
+                f->tx_shift >>= 1;
+                if (--f->tx_bits == 0) {
+                    f->tx_level = 1;
+                    if (f->tx_pos >= f->tx_len) f->state = f->after_tx;
+                }
+            }
+        } else if (f->tx_pos < f->tx_len) {
+            if (f->tx_delay < f->tx_pre[f->tx_pos]) {
+                f->tx_delay++;
+            } else {
+                uint8_t b = f->tx_buf[f->tx_pos++];
+                f->tx_delay = 0;
+                f->tx_level = 0;
+                f->tx_shift = (uint16_t)(b | 0x100);
+                f->tx_bits = 10;
+                f->tx_timer = BIT_CYCLES;
+            }
+        } else {
+            f->state = f->after_tx;
+        }
+    }
+    return f->tx_level != prev;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Lifecycle                                                                */
+/* ------------------------------------------------------------------------ */
+
+void fujinet_init(fujinet_t *f) {
+    memset(f, 0, sizeof(*f));
+    f->tx_level = 1;
+    f->rx_prev = 1;
+    f->cmd_prev = 1;
+    f->dir_host = -1;
+    for (int i = 0; i < FN_SLOTS; i++) { f->media[i].tnfs_fd = -1; f->media[i].host = -1; }
+    const char *sd = getenv("A800HW_FUJINET_SD");
+    if (sd) snprintf(f->sd_root, sizeof(f->sd_root), "%s", sd);
+}
+
+void fujinet_free(fujinet_t *f) {
+    for (int i = 0; i < FN_SLOTS; i++) media_close(f, i);
+    for (int h = 0; h < FN_HOSTS; h++) host_unmount_fs(f, h);
+    dir_close(f);
+}
+
+void fujinet_power_on(fujinet_t *f) {
+    for (int i = 0; i < FN_SLOTS; i++) media_close(f, i);
+    for (int h = 0; h < FN_HOSTS; h++) host_unmount_fs(f, h);
+    dir_close(f);
+    for (int h = 0; h < FN_HOSTS; h++) {
+        snprintf(f->hosts[h], sizeof(f->hosts[h]), "%s", default_hosts[h]);
+        f->prefix[h][0] = 0;
+    }
+    for (int i = 0; i < FN_SLOTS; i++) {
+        f->slots[i].host_slot = 0xFF;
+        f->slots[i].mode = 1;
+        f->slots[i].path[0] = 0;
+    }
+    mount_config(f);
+    f->boot_config = true;
+    f->boot_mode = 0;
+    f->state = FN_IDLE;
+    f->tx_level = 1;
+    f->tx_bits = f->rx_bits = 0;
+    snprintf(f->status, sizeof(f->status), "CONFIG on D1");
+}
+
+void fujinet_set_attached(fujinet_t *f, bool on) {
+    f->attached = on;
+    f->state = FN_IDLE;
+    f->tx_level = 1;
+    f->tx_bits = f->rx_bits = 0;
+}

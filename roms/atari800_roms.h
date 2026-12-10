@@ -15,5 +15,7 @@ extern const uint8_t rom_altirra_basic[0x2000];
 /* 2 KB firmware for the 810 disk drive's 6507 ($0800-$0FFF), written for this project
  * (firmware/drive810/drive810.asm). */
 extern const uint8_t rom_drive810_fw[0x800];
+extern const unsigned int rom_fujinet_autorun_len;
+extern const uint8_t rom_fujinet_autorun[];
 
 #endif

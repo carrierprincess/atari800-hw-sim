@@ -93,8 +93,8 @@ typedef struct {
 } pin_group_t;
 
 #define MAX_PIN_GROUPS 4
-#define SIM_MAX_PARTS  256
-#define SIM_QUEUE_SIZE 512
+#define SIM_MAX_PARTS  512
+#define SIM_QUEUE_SIZE 1024
 
 struct sim_part {
     const char *ref;

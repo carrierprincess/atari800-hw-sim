@@ -16,6 +16,7 @@
 #include "pia6520.h"
 #include "cartridge.h"
 #include "sio_disk.h"
+#include "fujinet.h"
 #include "drive810_board.h"
 #include "chips_common.h"
 #include "m6502.h"
@@ -143,10 +144,12 @@ typedef struct atari800 {
     int p_lc_rom[4];                /* LC_U1..LC_U4 ($B000,$A000,$9000,$8000) on Left Cart PCB */
     int p_lc_rd5, p_lc_rd4, p_lc_edge;
     int p_sio_d1, p_sio_jd1;        /* External Atari 810 Disk Drive D1: Q105 DATA IN driver & SIO plug */
+    int p_fn_esp, p_fn_j1;          /* FujiNet: ESP32 module U1 and SIO plug J1 */
     d810_board_t d810b;             /* the 810's side and rear boards on the nets */
     bool fast_ok;                   /* the last run was allowed to use the fast path */
     uint8_t os_rom[0x2800];         /* OS ROM contents (A402, A403, A401 read this copy) */
     sio_disk_t disk1;
+    fujinet_t fn;                   /* FujiNet on the SIO bus */
     int p_ram[3][8];                /* [slot 0..2][bit 0..7] -> 4116 part index */
     int p_ram_mux[3][2];            /* [slot 0..2][0=Z503, 1=Z504] -> 74LS158 part index */
     int p_ram_z501[3];              /* [slot 0..2] -> 74LS10 part index */
@@ -255,6 +258,9 @@ void        atari800_eject_disk1(atari800_t *a);
 /* The 810 on the SIO cable: plug it in or take it off (the diskette stays in it). */
 bool        atari800_drive_attached(const atari800_t *a);
 void        atari800_set_drive_attached(atari800_t *a, bool on);
+/* FujiNet on the SIO cable (it keeps its own USB power and state while unplugged). */
+bool        atari800_fujinet_attached(const atari800_t *a);
+void        atari800_set_fujinet_attached(atari800_t *a, bool on);
 
 /* Metadata, logic probe, diagnostics & screen text reader */
 bool        atari800_part_simulated(const atari800_t *a, int part);

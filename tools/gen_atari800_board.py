@@ -759,6 +759,20 @@ class BoardBuilder:
                 self.add_trace(cx, ay, cx, by, anet, layer=1)
                 self.add_trace(cx, by, bx, by, anet, layer=1)
 
+        # FujiNet: its SIO plug J1 on the computer's SIO port J204 (bottom layer, its own lanes).
+        if "J204" in comp_by_ref and "FN_J1" in comp_by_ref:
+            map_b = {pn: (px, py) for pn, px, py, _, _, _ in comp_by_ref["FN_J1"]}
+            fn_lane = 0
+            for pn, ax, ay, _, _, anet in comp_by_ref["J204"]:
+                if anet < 0 or pn not in map_b:
+                    continue
+                bx, by = map_b[pn]
+                cx = -16.0 + fn_lane * 0.36
+                fn_lane += 1
+                self.add_trace(ax, ay, cx, ay, anet, layer=0)
+                self.add_trace(cx, ay, cx, by, anet, layer=0)
+                self.add_trace(cx, by, bx, by, anet, layer=0)
+
     def verify_drc(self):
         """Strict geometric DRC & physical copper continuity verifier:
           1. Every multi-pin net inside every PCB zone is 100% physically connected by
@@ -1775,6 +1789,54 @@ def build_810_rear_board(B, x0, y0):
     ], vertical=True)
 
 
+def build_fujinet_board(B, x0, y0):
+    """FujiNet FN32ROV 1.7.1 (open hardware, FujiNetWIFI/fujinet-hardware): ESP32-WROVER module,
+    two SN74LS07 open-collector buffers between the module and the SIO bus, the 3.3 V regulator
+    and the buffer power switch. Parts and pin numbers follow the published schematic; the
+    USB-UART bridge, SD socket, buttons and audio input are left off."""
+    w, h = 164.0, 64.0
+    B.add_zone("FUJINET (FN32ROV 1.7.1)", x0, y0, x0 + w, y0 + h, net_prefix="FN$")
+    F = lambda r: "FN_" + r
+
+    # ESP32-WROVER module pins 1..38 (pin 39, the ground pad, is folded into GND)
+    esp = {i: "NC" for i in range(1, 39)}
+    esp.update({1: "GND", 2: "3V3", 3: "EN", 4: "IO36_MCTRL", 5: "IO39_CMD", 8: "IO32_CKOUT",
+                9: "IO33_DATOUT", 11: "IO26_INT", 12: "IO27_CKIN", 15: "GND", 33: "IO21_DATIN",
+                36: "IO22_PROC", 38: "GND"})
+    B.add_dip(F("U1"), "ESP32-WROVER", 38, x0 + 62.0, y0 + 24.0, esp, orient="H_TR")
+    # SIO buffers (SN74LS07: Y follows A, open collector)
+    B.add_dip(F("U3"), "74LS07", 14, x0 + 122.0, y0 + 16.0, {
+        1: "SIO_CMD", 2: "IO39_CMD", 3: "SIO_MCTL", 4: "IO36_MCTRL", 5: "IO22_PROC", 6: "SIO_PROC",
+        7: "GND", 8: "SIO_INT", 9: "IO26_INT", 10: "NC", 11: "GND", 12: "NC", 13: "GND", 14: "VCC_BUF",
+    }, orient="H_TR")
+    B.add_dip(F("U4"), "74LS07", 14, x0 + 122.0, y0 + 40.0, {
+        1: "IO27_CKIN", 2: "SIO_CKIN", 3: "SIO_CKOUT", 4: "IO32_CKOUT", 5: "IO21_DATIN", 6: "SIO_DATAIN",
+        7: "GND", 8: "IO33_DATOUT", 9: "SIO_DATAOUT", 10: "NC", 11: "GND", 12: "NC", 13: "GND", 14: "VCC_BUF",
+    }, orient="H_TR")
+    B.add_two_pin(F("R16"), "4K7", "0402", x0 + 140.0, y0 + 54.0, "SIO_DATAIN", "SIO_5V")
+    B.add_two_pin(F("R12"), "10K", "0402", x0 + 104.0, y0 + 54.0, "3V3", "IO39_CMD")
+
+    # Power: USB 5 V (J2) and SIO 5 V diode-OR into VCC, XC6220 3.3 V regulator for the module,
+    # Q3/Q2 switch VCC onto the buffers once 3.3 V is up.
+    B.add_header(F("J2"), "USB-C", x0 + 6.0, y0 + 14.0, [("VBUS", "USB_5V"), ("GND", "GND")], vertical=True)
+    B.add_two_pin(F("D7"), "PMEG2010", "SOD-123", x0 + 16.0, y0 + 12.0, "USB_5V", "VCC")
+    B.add_two_pin(F("D8"), "PMEG2010", "SOD-123", x0 + 16.0, y0 + 20.0, "SIO_5V", "VCC")
+    B.add_inline_ic(F("U5"), "XC6220", "SOT-25", x0 + 18.0, y0 + 34.0,
+                    {1: "VCC", 2: "GND", 3: "VCC", 4: "NC", 5: "3V3"})
+    B.add_two_pin(F("R21"), "1K", "0402", x0 + 10.0, y0 + 46.0, "3V3", "Q3_G")
+    B.add_inline_ic(F("Q3"), "DMG2302", "SOT-23", x0 + 22.0, y0 + 46.0, {1: "Q3_G", 2: "GND", 3: "Q2_G"})
+    B.add_two_pin(F("R20"), "10K", "0402", x0 + 10.0, y0 + 56.0, "VCC", "Q2_G")
+    B.add_inline_ic(F("Q2"), "DMP2035", "SOT-23", x0 + 22.0, y0 + 56.0, {1: "Q2_G", 2: "VCC", 3: "VCC_BUF"})
+
+    # SIO plug J1 (to the computer) and receptacle J3 (the next device), wired pin for pin
+    sio = lambda: [("1", "SIO_CKIN"), ("2", "SIO_CKOUT"), ("3", "SIO_DATAIN"), ("4", "GND"),
+                   ("5", "SIO_DATAOUT"), ("6", "GND"), ("7", "SIO_CMD"), ("8", "SIO_MCTL"),
+                   ("9", "SIO_PROC"), ("10", "SIO_5V"), ("11", "SIO_AUDIOIN"), ("12", "SIO_12V"),
+                   ("13", "SIO_INT")]
+    B.add_header(F("J1"), "SIO_PLUG", x0 + 157.0, y0 + 24.0, sio(), vertical=True)
+    B.add_header(F("J3"), "SIO_RCPT", x0 + 62.0, y0 + 56.0, sio(), vertical=False)
+
+
 def main():
     B = BoardBuilder()
 
@@ -1794,6 +1856,7 @@ def main():
     build_left_cartridge_pcb(B, 530.0,   0.0)   # Zone 7: Left Cartridge PCB (Altirra BASIC / .rom / .car)
     build_810_side_board(B, -182.0, 40.0)       # Zone 8: Atari 810 side board (D1:)
     build_810_rear_board(B, -182.0, 200.0)      # Zone 9: Atari 810 rear board (D1:)
+    build_fujinet_board(B, -182.0, 304.0)       # Zone 10: FujiNet on the SIO bus
 
     # Route physical 2-layer PCB copper traces across all 7 boards + harnesses.
     B.route_all_boards()

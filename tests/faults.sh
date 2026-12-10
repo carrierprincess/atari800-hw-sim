@@ -159,6 +159,14 @@ A800HW_TYPE=$(printf '? FRE(0)\n ') \
     "$BIN" --headless 180 --regs --text --shot "$OUT/27_ram2_finger_open.png" \
     --fault S2_J501.1:open > "$OUT/27_ram2_finger_open.txt" 2>&1 &
 
+# - FujiNet alone on the SIO port: it answers D1: from its CONFIG image and CONFIG starts.
+"$BIN" --headless 1500 --nobasic --no-drive --fujinet --regs --text \
+    > "$OUT/38_fujinet_config.txt" 2>&1 &
+
+# - The FujiNet's DATA IN buffer output (U4 pin 6) lifted: its replies never reach POKEY.
+"$BIN" --headless 1500 --nobasic --no-drive --fujinet --regs --text --fault FN_U4.6:open \
+    > "$OUT/39_fujinet_datain_open.txt" 2>&1 &
+
 # Disk tests need a real Atari disk image (kept outside the repo), booted with no cartridge:
 #   A800HW_DISK=/path/to/dos20s.atr A800HW_DISK_EXPECT='SELECT ITEM OR RETURN FOR MENU'
 DISK="${A800HW_DISK:-}"
@@ -205,6 +213,11 @@ if [ -n "$DISK" ] && [ -f "$DISK" ]; then
     #   fast, so the drive hands over between its boards and its fast model every frame.
     A800HW_PIN_SLICE=2000 "$BIN" --headless 1400 --nobasic --regs --text \
         "$DISK" > "$OUT/37_drive_mixed_slice.txt" 2>&1 &
+
+    # - The 810 and a FujiNet on the same bus: the FujiNet ignores the first STATUS frames to D1:
+    #   so a real drive answers, sees the READ and stands its CONFIG disk down.
+    "$BIN" --headless 1400 --nobasic --regs --text --fujinet \
+        "$DISK" > "$OUT/40_fujinet_and_810.txt" 2>&1 &
 fi
 
 wait
@@ -245,6 +258,8 @@ check_contains     "$OUT/25_a104_opamp_removed_bw.txt" "Ready"                  
 check_contains     "$OUT/26_j205_mon_gnd_open.txt" "CPU: running"                    "26_j205_mon_gnd_open (CPU runs)"
 check_not_contains "$OUT/26_j205_mon_gnd_open.txt" "Ready"                           "26_j205_mon_gnd_open (CRT snow)"
 check_contains     "$OUT/27_ram2_finger_open.txt"  "13326"                           "27_ram2_finger_open (edge finger D0)"
+check_contains     "$OUT/38_fujinet_config.txt"    "fujinet.atari8bit.net"           "38_fujinet_config (CONFIG from FujiNet)"
+check_not_contains "$OUT/39_fujinet_datain_open.txt" "fujinet.atari8bit.net"         "39_fujinet_datain_open (FN_U4.6 lifted)"
 if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     EXP="$A800HW_DISK_EXPECT"
     check_contains     "$OUT/28_sio_disk_boot.txt" "$EXP"                      "28_sio_disk_boot (810 SIO boot)"
@@ -258,8 +273,9 @@ if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     check_contains     "$OUT/35_drive_code_d2.txt"     "memo pad"                    "35_drive_code_d2 (no D1: answers)"
     check_contains     "$OUT/36_drive_code_d2_dir.txt" "FREE SECTORS"                "36_drive_code_d2_dir (answers as D2:)"
     check_contains     "$OUT/37_drive_mixed_slice.txt" "$EXP"                        "37_drive_mixed_slice (UI's mixed mode)"
+    check_contains     "$OUT/40_fujinet_and_810.txt"   "$EXP"                        "40_fujinet_and_810 (real D1: wins)"
 else
-    echo "  [SKIPPED] 28-37 disk tests: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
+    echo "  [SKIPPED] 28-37, 40 disk tests: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
 fi
 
 echo ""

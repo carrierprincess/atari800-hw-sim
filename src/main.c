@@ -9,8 +9,13 @@
  * Environment:
  *   A800HW_TYPE=$'PRINT 2+2\n'   type text on the Atari 800 keyboard after boot
  *   A800HW_TYPE_AT=1400           frame to start typing at (default: just after boot)
- *                                 a '~' in the typed text waits 60 frames before the next key
+ *                                 a '~' in the typed text waits 60 frames before the next key,
+ *                                 '^x' types CTRL+x (^- and ^= are the cursor keys)
  *   A800HW_WAV=out.wav            record the audio of a headless run (44.1 kHz mono)
+ *   A800HW_DUMP_RAM=ram.bin       after a headless run in fast mode, write the 48K RAM image
+ *   A800HW_POWER=FN_                print the power state of every part whose ref starts with FN_
+ *   A800HW_FN_TRACE=1             log every SIO command frame the FujiNet sees
+ *   A800HW_FUJINET_SD=DIR         folder the FujiNet serves as its SD host
  *   A800HW_PIN_SLICE=2000         run the first N cycles of every frame at pin level, as the UI does
  *   --save-disk PATH              after a headless run, save D1:'s diskette to PATH
  *   POWER:cycle (as an --at spec) switches the computer off and on
@@ -56,6 +61,8 @@ static struct {
     bool disk_view;
     int simple_drive;
     int drive;              /* -1 default, 0 removed, 1 attached */
+    bool fujinet;           /* plug the FujiNet into the SIO port */
+    const char *fujinet_sd; /* folder served as the FujiNet's SD host */
     const char *save_disk;
     int npin;
     bool view_set;
@@ -105,6 +112,7 @@ static int run_headless(void) {
     const char *type_str = getenv("A800HW_TYPE");
     int type_idx = 0, next_key_frame = 0;
     int held_key = AKEY_NONE;
+    bool held_ctrl = false;
     bool held_shift = false;
     int ready_frame = (int)(ATARI_READY_CYCLES / ATARI_CYCLES_PER_FRAME);
     if (getenv("A800HW_PIN_SLICE")) board->pin_slice = atoi(getenv("A800HW_PIN_SLICE"));
@@ -139,17 +147,21 @@ static int run_headless(void) {
             if (held_key != AKEY_NONE && f >= next_key_frame) {
                 atari800_key_up(board, held_key);
                 if (held_shift) atari800_key_up(board, AKEY_LSHIFT);
+                if (held_ctrl) atari800_key_up(board, AKEY_CTRL);
                 held_key = AKEY_NONE;
-                held_shift = false;
+                held_shift = held_ctrl = false;
                 next_key_frame = f + 3;
             } else if (held_key == AKEY_NONE && type_str[type_idx] == '~' && f >= next_key_frame) {
                 type_idx++;
                 next_key_frame = f + 60;
             } else if (held_key == AKEY_NONE && type_str[type_idx] && f >= next_key_frame) {
                 int ak = AKEY_NONE;
-                bool sh = false;
+                bool sh = false, ctl = false;
+                if (type_str[type_idx] == '^' && type_str[type_idx + 1]) { ctl = true; type_idx++; }
                 atari800_host_char((unsigned char)type_str[type_idx++], &ak, &sh);
                 if (ak != AKEY_NONE) {
+                    if (ctl) atari800_key_down(board, AKEY_CTRL);
+                    held_ctrl = ctl;
                     if (sh) atari800_key_down(board, AKEY_LSHIFT);
                     atari800_key_down(board, ak);
                     held_key = ak;
@@ -190,10 +202,24 @@ static int run_headless(void) {
                atari800_cpu_status(board), rbuf, elapsed > 0 ? (emu_sec / elapsed * 100.0) : 0.0);
     }
     if (args.nets) report_contentions();
+    if (getenv("A800HW_POWER")) {          /* power state of every part whose ref starts with the value */
+        const char *pre = getenv("A800HW_POWER");
+        for (int i = 0; i < board->sim.nparts; i++) {
+            const sim_part_t *p = &board->sim.parts[i];
+            if (strncmp(p->ref, pre, strlen(pre))) continue;
+            printf("power %-8s %s%s\n", p->ref, p->dead ? "DEAD " : "ok   ",
+                   p->power == PWR_NO_VCC ? "(no VCC)" : p->power == PWR_NO_GND ? "(no GND)" :
+                   p->power == PWR_OFF ? "(off)" : "");
+        }
+    }
     if (args.text) atari800_print_text(board);
     if (args.save_disk) {
         bool ok = sio_disk_save_atr(&board->disk1, args.save_disk, msg, sizeof(msg));
         fprintf(ok ? stdout : stderr, "%s\n", msg);
+    }
+    if (getenv("A800HW_DUMP_RAM") && board->fram) {
+        FILE *fp = fopen(getenv("A800HW_DUMP_RAM"), "wb");
+        if (fp) { fwrite(board->fram, 1, 0xC000, fp); fclose(fp); }
     }
     if (args.shot) {
         uint32_t *px = malloc(GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t));
@@ -390,6 +416,8 @@ static void usage(const char *prog) {
            "                        810ROM / 810RAM / 810RIOT for the drive); up to 4\n"
            "  --simple-drive        answer the disk protocol directly instead of running the 810's chips\n"
            "  --drive / --no-drive  plug an empty 810 into the SIO cable / leave it off (a disk image plugs it in)\n"
+           "  --fujinet             plug a FujiNet into the SIO port (it boots CONFIG on D1)\n"
+           "  --fujinet-sd DIR      folder the FujiNet serves as its SD host\n"
            "  --view X,Y,ZOOM       center board camera at X,Y mm and zoom factor\n"
            "  --screenshot OUT.png  save full UI window screenshot after --frames N\n"
            "  --frames N            UI frames before --screenshot (default 60)\n", prog);
@@ -418,6 +446,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--simple-drive")) args.simple_drive = 1;
         else if (!strcmp(a, "--drive")) args.drive = 1;
         else if (!strcmp(a, "--no-drive")) args.drive = 0;
+        else if (!strcmp(a, "--fujinet")) args.fujinet = true;
+        else if (!strcmp(a, "--fujinet-sd") && i + 1 < argc) args.fujinet_sd = argv[++i];
         else if (!strcmp(a, "--save-disk") && i + 1 < argc) args.save_disk = argv[++i];
         else if (!strcmp(a, "--pin") && i + 1 < argc) { if (args.npin < 6) args.pin[args.npin++] = argv[i + 1]; i++; }
         else if (!strcmp(a, "--fault-after") && i + 1 < argc) args.fault_after = atoi(argv[++i]);
@@ -463,6 +493,8 @@ int main(int argc, char **argv) {
         if (args.simple_drive) sio_disk_set_chip(&board->disk1, false);
         if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
         if (args.drive == 0) board->disk1.stay_off = true;
+        if (args.fujinet_sd) snprintf(board->fn.sd_root, sizeof(board->fn.sd_root), "%s", args.fujinet_sd);
+        if (args.fujinet) atari800_set_fujinet_attached(board, true);
     }
     if (args.headless_frames > 0)
         return run_headless();

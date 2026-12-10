@@ -95,6 +95,18 @@ const ic_type_t IC_74LS09 = {
     ls09_eval, 0, 0, 0, TECH_TTL_OC
 };
 
+/* 74LS07: hex buffer, open collector (FujiNet SIO buffers U3/U4). Y sinks while A is low. */
+static const int hex_buf[6][2] = { {1, 2}, {3, 4}, {5, 6}, {9, 8}, {11, 10}, {13, 12} };
+static void ls07_eval(net_sim_t *s, sim_part_t *p) {
+    for (int i = 0; i < 6; i++)
+        pin_out(s, p, hex_buf[i][1], pin_in(s, p, hex_buf[i][0]) ? DRV_Z : DRV_LO);
+}
+const ic_type_t IC_74LS07 = {
+    "74LS07",
+    "1A:T 1Y:O 2A:T 2Y:O 3A:T 3Y:O GND:P 4Y:O 4A:T 5Y:O 5A:T 6Y:O 6A:T VCC:P",
+    ls07_eval, 0, 0, 0, TECH_TTL_OC
+};
+
 /* 74LS10: triple 3-input NAND (Z501 on each 16K RAM Card). */
 static const int triple_nand[3][4] = { {1, 2, 13, 12}, {3, 4, 5, 6}, {9, 10, 11, 8} };
 static void ls10_eval(net_sim_t *s, sim_part_t *p) {
@@ -759,6 +771,23 @@ static void pnp_eval(net_sim_t *s, sim_part_t *p) {
     pin_out(s, p, 3, base_drive(s, p, 2, S_STRONG) == 0 ? DRV_HI : DRV_Z);
 }
 const ic_type_t IC_PNP = { "PNP", "VCC:P B:M C:O", pnp_eval, 0, 0, 0, TECH_CMOS };
+
+/* MOSFET switches on the FujiNet board: Q3 (N channel, source at ground) sinks while its gate
+ * is driven high; Q2 (P channel, source at VCC) sources while its gate is pulled hard low. */
+static void nfet_eval(net_sim_t *s, sim_part_t *p) {
+    pin_out(s, p, 3, base_drive(s, p, 1, S_PULL) == 1 ? DRV_LO : DRV_Z);
+}
+const ic_type_t IC_NFET = { "NFET", "G:M GND:P D:O", nfet_eval, 0, 0, 0, TECH_CMOS };
+static void pfet_eval(net_sim_t *s, sim_part_t *p) {
+    pin_out(s, p, 3, base_drive(s, p, 1, S_STRONG) == 0 ? DRV_HI : DRV_Z);
+}
+const ic_type_t IC_PFET = { "PFET", "G:M VCC:P D:O", pfet_eval, 0, 0, 0, TECH_CMOS };
+
+/* XC6220 3.3 V LDO (SOT-25): 1=IN 2=GND 3=CE 4=NC 5=OUT. */
+static void xc6220_eval(net_sim_t *s, sim_part_t *p) {
+    pin_out(s, p, 5, pin_in(s, p, 3) == 1 ? DRV_HI : DRV_Z);
+}
+const ic_type_t IC_XC6220 = { "XC6220", "VIN:P GND:P CE:M NC:m OUT:O", xc6220_eval, 0, 0, 0, TECH_CMOS };
 
 /* CA3086: five NPN transistors, emitters at ground in the 810.
  *   Q1 C1 B2 E3   Q2 B4 C5 E3   Q3 B6 E7 C8   Q4 B9 E10 C11   Q5 B12 E13 C14 */

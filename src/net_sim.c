@@ -1,4 +1,5 @@
 /* net_sim.c - pin-level digital electrical network solver. */
+#include <stdio.h>
 #include "net_sim.h"
 #include <stdlib.h>
 #include <string.h>
@@ -95,6 +96,9 @@ void net_sim_init(net_sim_t *s, const board_data_t *bd, const net_sim_desc_t *de
         s->nets[i].level = s->nets[i].rail == RAIL_VCC;
     }
 
+    if (bd->ncomps > SIM_MAX_PARTS)
+        fprintf(stderr, "net_sim: board has %d parts, only %d fit (raise SIM_MAX_PARTS)\n",
+                bd->ncomps, SIM_MAX_PARTS);
     for (int c = 0; c < bd->ncomps && s->nparts < SIM_MAX_PARTS; c++) {
         const bd_comp_t *bc = &bd->comps[c];
         sim_part_t *p = &s->parts[s->nparts];

@@ -13,7 +13,7 @@ void pokey_reset(pokey_t *pk) {
     memcpy(targets, pk->pot_target, 8);
     memset(pk, 0, sizeof(*pk));
     memcpy(pk->pot_target, targets, 8);
-    pk->irqst  = 0xFF;
+    pk->irqst  = 0xF7;   /* bit 3 low: the transmitter is idle (Altirra resets IRQST to $F7) */
     pk->skstat = 0xFF;
     pk->allpot = 0x00;
     pk->poly17 = 0x1FFFFu;
@@ -360,7 +360,10 @@ void pokey_phi2_tick(pokey_t *pk, int kr1, int kr2, int sid_pin) {
                     pk->serout_shift >>= 1;
                     pokey_assert_irq(pk, 0x10); /* serial out data needed */
                 } else {
-                    if (pk->irqen & 0x08) pk->irqst &= (uint8_t)~0x08; /* serial transmit complete */
+                    /* Serial output complete: IRQST bit 3 follows the transmitter whatever IRQEN
+                     * says (Altirra pokey.cpp OnSerialOutputTick: "bit 3 is special and doesn't
+                     * get cleared by IRQEN"). Loaders poll it with the interrupt masked. */
+                    pk->irqst &= (uint8_t)~0x08;
                 }
             }
         }
@@ -474,10 +477,9 @@ void pokey_write(pokey_t *pk, uint8_t addr, uint8_t data) {
         break;
     case 0x0E: /* IRQEN */
         pk->irqen = data;
-        /* Disabled IRQ bits in IRQEN immediately force their IRQST bits high (1 = inactive). */
-        pk->irqst |= (uint8_t)~data;
-        if ((data & 0x08) && pk->serout_bits == 0 && !pk->serout_has_pending)
-            pk->irqst &= (uint8_t)~0x08;
+        /* Disabled IRQ bits in IRQEN immediately force their IRQST bits high (1 = inactive),
+         * except bit 3, which only reports the transmitter (Altirra: mIRQST |= ~value & 0xF7). */
+        pk->irqst |= (uint8_t)(~data & 0xF7);
         break;
     case 0x0F: /* SKCTL */
         pk->skctl = data;
@@ -493,7 +495,7 @@ void pokey_write(pokey_t *pk, uint8_t addr, uint8_t data) {
 }
 
 bool pokey_irq_asserted(const pokey_t *pk) {
-    return (pk->irqst & 0xFF) != 0xFF;
+    return (pk->irqen & (uint8_t)~pk->irqst) != 0;   /* bit 3 is status only until enabled */
 }
 
 int pokey_audio_level(const pokey_t *pk) {

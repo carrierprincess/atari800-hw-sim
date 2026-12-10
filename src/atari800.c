@@ -96,7 +96,7 @@ typedef struct {
 } part_meta_t;
 
 /* Forward declarations for LSI IC descriptors */
-static const ic_type_t IC_6502B, IC_ANTIC, IC_GTIA, IC_POKEY, IC_PIA6520, IC_ATARI810;
+static const ic_type_t IC_6502B, IC_ANTIC, IC_GTIA, IC_POKEY, IC_PIA6520, IC_ATARI810, IC_FUJINET_ESP32;
 
 static const part_meta_t board_parts[] = {
     /* CPU Card (CA017173) */
@@ -194,6 +194,14 @@ static const part_meta_t board_parts[] = {
     { "D1_A108", &IC_REG_7805,  "7805",   ROLE_GLUE,   "+5V\nregulator",               "810 +5V regulator" },
     { "D1_Q114", &IC_REG_78M12, "+12V",   ROLE_GLUE,   "+12V\nregulator",              "810 +12V series regulator (Q113-Q115), modelled as one part" },
     { "D1_CR117", &IC_REG_NEG5, "-5V",    ROLE_GLUE,   "-5V\nsupply",                  "810 -5V supply (CR117/CR118, C150/C151), modelled as one part" },
+
+    /* FujiNet FN32ROV 1.7.1 */
+    { "FN_U1", &IC_FUJINET_ESP32, "ESP32", ROLE_CPU,  "ESP32-WROVER\nFujiNet fw",    "ESP32 module running the FujiNet firmware's SIO devices (behavioral)" },
+    { "FN_U3", &IC_74LS07,    "SIOBUF1", ROLE_GLUE,   "74LS07 OC\nCMD,MCTL,PROC,INT", "Open-collector buffers: SIO COMMAND/MOTOR in, PROCEED/INTERRUPT out" },
+    { "FN_U4", &IC_74LS07,    "SIOBUF2", ROLE_GLUE,   "74LS07 OC\nDATA IN/OUT",     "Open-collector buffers: SIO DATA IN out, DATA OUT and clocks in" },
+    { "FN_U5", &IC_XC6220,    "3V3",     ROLE_GLUE,   "3.3V\nregulator",            "XC6220 3.3 V LDO for the ESP32 module" },
+    { "FN_Q3", &IC_NFET,      "Q3",      ROLE_GLUE,   "DMG2302\nbuffer enable",     "N-channel FET: turns Q2 on once 3.3 V is up" },
+    { "FN_Q2", &IC_PFET,      "Q2",      ROLE_GLUE,   "DMP2035\nbuffer power",      "P-channel FET: switches VCC onto the SIO buffers (VCC_BUF)" },
 };
 #define N_BOARD_PARTS ((int)(sizeof(board_parts) / sizeof(board_parts[0])))
 
@@ -510,6 +518,27 @@ static void atari810_eval(net_sim_t *s, sim_part_t *p) {
 static const ic_type_t IC_ATARI810 = {
     "Q105", "GND:P B:M C:O",
     atari810_eval, 0, 0, 0, TECH_NMOS
+};
+
+/* FujiNet U1, the ESP32-WROVER: IO21 drives U4's DATA IN buffer with the firmware's UART, IO22,
+ * IO26 and IO27 hold PROCEED, INTERRUPT and CLOCK IN released, and the inputs IO33 (DATA OUT) and
+ * IO39 (COMMAND) are pulled up (IO39 by R12 on the board, IO33 inside the module). */
+static void fujinet_esp_eval(net_sim_t *s, sim_part_t *p) {
+    atari800_t *a = p->user;
+    pin_out(s, p, 33, a->fn.tx_level ? DRV_HI : DRV_LO);
+    pin_out(s, p, 36, DRV_HI);
+    pin_out(s, p, 11, DRV_HI);
+    pin_out(s, p, 12, DRV_HI);
+    pin_out(s, p, 9, DRV_PULLUP);
+    pin_out(s, p, 5, DRV_PULLUP);
+}
+
+static const ic_type_t IC_FUJINET_ESP32 = {
+    "ESP32-WROVER",
+    "GND:P 3V3:P EN:m IO36:m IO39:B IO34:m IO35:m IO32:m IO33:B IO25:m IO26:O IO27:O IO14:m IO12:m "
+    "GND:P IO13:m SD2:m SD3:m CMD:m CLK:m SD0:m SD1:m IO15:m IO2:m IO0:m IO4:m NC:m NC:m IO5:m "
+    "IO18:m IO19:m NC:m IO21:O RXD0:m TXD0:m IO22:O IO23:m GND:P",
+    fujinet_esp_eval, 0, 0, 0, TECH_CMOS
 };
 
 /* Small-signal diode: the cathode follows a high anode, otherwise it is left to its load
@@ -1370,11 +1399,15 @@ static void run_fast(atari800_t *a, int cycles) {
         int kr1 = !((a->kgrid[r] >> c) & 1);
         int kr2 = !((a->kmod_rows >> r) & 1);
         int sid = sio_disk_present(&a->disk1) ? a->disk1.tx_level : 1;
+        if (a->fn.attached && !a->fn.tx_level) sid = 0;     /* open-collector DATA IN: wired AND */
         pokey_phi2_tick(&a->pokey, kr1, kr2, sid);
 
-        if (sio_disk_present(&a->disk1)) {
+        if (sio_disk_present(&a->disk1) || a->fn.attached) {
             cb2 = pia6520_cb2_out(&a->pia);
-            sio_disk_phi2_tick(&a->disk1, cb2 < 0 ? 1 : cb2, a->pokey.sod_level);
+            if (sio_disk_present(&a->disk1))
+                sio_disk_phi2_tick(&a->disk1, cb2 < 0 ? 1 : cb2, a->pokey.sod_level);
+            if (a->fn.attached)
+                fujinet_phi2_tick(&a->fn, cb2 < 0 ? 1 : cb2, a->pokey.sod_level);
         }
 
         if (dma) antic_complete_dma(an, fast_mem(a, an->dma_addr));
@@ -1614,6 +1647,13 @@ static void run_pin(atari800_t *a, int cycles) {
             }
         }
 
+        /* Step the FujiNet's ESP32 from its own pins (U3 1Y = COMMAND, U4 4Y = DATA OUT). */
+        if (a->fn.attached && a->p_fn_esp >= 0 && !s->parts[a->p_fn_esp].dead) {
+            sim_part_t *pe = &s->parts[a->p_fn_esp];
+            if (fujinet_phi2_tick(&a->fn, pin_in(s, pe, 5) != 0, pin_in(s, pe, 9) != 0))
+                net_sim_mark_dirty(s, a->p_fn_esp);
+        }
+
         /* Latch physical data bus D0..D7 into ANTIC (on DMA cycle) or 6502 (on CPU read cycle). */
         if (!p_an->dead && a->antic.halt_active) {
             uint8_t dma_d = (uint8_t)ic_read_bus(s, p_an, antic_data_pins, 8);
@@ -1646,6 +1686,8 @@ static int atari_rail_of(const char *net) {
      * through S202 (Power Switch) & S201 (Cover Interlock Switch) on the Power Board. */
     if (!strcmp(net, "9VAC_IN") || !strcmp(net, "PWR$9VAC_IN")) return RAIL_VCC;
     if (!strcmp(net, "D1R$AC_IN")) return RAIL_VCC;     /* the 810's own wall supply */
+    if (!strcmp(net, "FN$USB_5V")) return RAIL_VCC;     /* the FujiNet's USB supply */
+    if (!strcmp(net, "FN$GND")) return RAIL_GND;
     return RAIL_NONE;
 }
 
@@ -1662,6 +1704,13 @@ static int atari_kind_of(const char *ref) {
             !strncmp(dr, "CR", 2)) return PART_IC;
         if (dr[0] == 'J' || dr[0] == 'P') return PART_CONNECTOR;
         if (dr[0] == 'R') return PART_RESISTOR;
+        return PART_OTHER;
+    }
+    if (!strncmp(ref, "FN_", 3)) {                 /* FujiNet board */
+        const char *fr = ref + 3;
+        if (fr[0] == 'U' || fr[0] == 'Q' || !strcmp(fr, "D7") || !strcmp(fr, "D8")) return PART_IC;
+        if (fr[0] == 'J') return PART_CONNECTOR;
+        if (fr[0] == 'R') return PART_RESISTOR;
         return PART_OTHER;
     }
     if (!strncmp(ref, "LC_U", 4)) return PART_IC;
@@ -1766,12 +1815,14 @@ void atari800_rebuild(atari800_t *a) {
         { "J202", "J114" },
         { "J204", "D1_J107" },
         { "D1_P101", "D1_J106" },
+        { "J204", "FN_J1" },
     };
     for (size_t hi = 0; hi < sizeof(harnesses) / sizeof(harnesses[0]); hi++) {
         int pa = net_sim_find_part(s, harnesses[hi].ha);
         int pb = net_sim_find_part(s, harnesses[hi].hb);
         if (pa < 0 || pb < 0 || s->parts[pa].removed || s->parts[pb].removed) continue;
         if (pb == a->p_sio_jd1 && !a->disk1.attached) continue;     /* SIO cable unplugged */
+        if (pb == a->p_fn_j1 && !a->fn.attached) continue;          /* FujiNet unplugged */
         const sim_part_t *ap = &s->parts[pa];
         for (int k = 0; k < ap->npins; k++) {
             int api = ap->first_pin + k;
@@ -1805,6 +1856,18 @@ void atari800_rebuild(atari800_t *a) {
             join = !rail;
         }
         if (join) net_sim_join(s, n0, n1);
+    }
+
+    /* 0d. FujiNet: R21 feeds 3.3 V to Q3's gate (the board's other resistors are pull-ups). */
+    {
+        int pr = net_sim_find_part(s, "FN_R21");
+        if (pr >= 0 && !s->parts[pr].removed && s->parts[pr].rfault != RF_OPEN) {
+            const sim_part_t *p = &s->parts[pr];
+            int n0 = s->pins[p->first_pin].net, n1 = s->pins[p->first_pin + 1].net;
+            if (n0 >= 0 && n1 >= 0 && s->pins[p->first_pin].fault != PF_OPEN &&
+                s->pins[p->first_pin + 1].fault != PF_OPEN)
+                net_sim_join(s, n0, n1);
+        }
     }
 
     /* 1. Ferrite beads, switches, cartridge RD5/RD4 jumpers, and 1-ohm links */
@@ -2094,15 +2157,20 @@ atari800_t *atari800_create(bool with_basic) {
     a->p_sio_d1     = net_sim_find_part(s, "D1_Q105");
     if (a->p_sio_d1 >= 0) ic_bind_type(s, a->p_sio_d1, &IC_ATARI810);
     {
-        static const char *const diodes[] = { "D1_CR121", "D1_CR122", "D1_CR101", "D1_CR102", "D1_CR103", "D1_CR104" };
+        static const char *const diodes[] = { "D1_CR121", "D1_CR122", "D1_CR101", "D1_CR102", "D1_CR103", "D1_CR104",
+                                              "FN_D7", "FN_D8" };
         for (size_t k = 0; k < sizeof(diodes) / sizeof(diodes[0]); k++) {
             int di = net_sim_find_part(s, diodes[k]);
             if (di >= 0) ic_bind_type(s, di, &IC_DIODE);
         }
     }
     a->p_sio_jd1    = net_sim_find_part(s, "D1_J107");
+    a->p_fn_esp     = net_sim_find_part(s, "FN_U1");
+    a->p_fn_j1      = net_sim_find_part(s, "FN_J1");
     d810_board_bind(&a->d810b, s);
     sio_disk_init(&a->disk1);
+    fujinet_init(&a->fn);
+    fujinet_power_on(&a->fn);
     setup_cart_slot_pins(a, a->p_right_cart, false);
     if (a->p_right_cart >= 0) {
         s->parts[a->p_right_cart].eval = right_cart_eval;
@@ -2183,6 +2251,7 @@ atari800_t *atari800_create(bool with_basic) {
 void atari800_destroy(atari800_t *a) {
     if (!a) return;
     sio_disk_free(&a->disk1);
+    fujinet_free(&a->fn);
     net_sim_free(&a->sim);
     free(a->screen);
     free(a->vtap);
@@ -2415,6 +2484,13 @@ bool atari800_drive_attached(const atari800_t *a) {
 
 void atari800_set_drive_attached(atari800_t *a, bool on) {
     sio_disk_set_attached(&a->disk1, on);
+    atari800_rebuild(a);
+}
+bool atari800_fujinet_attached(const atari800_t *a) {
+    return a->fn.attached;
+}
+void atari800_set_fujinet_attached(atari800_t *a, bool on) {
+    fujinet_set_attached(&a->fn, on);
     atari800_rebuild(a);
 }
 

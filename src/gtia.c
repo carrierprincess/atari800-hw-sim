@@ -297,7 +297,10 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
             } else if (pri & 0x04) {/* PF0-3 > PM0-3 > BK */
                 if (!has_pf01 && !has_pf23 && (has_pm01 || has_pm23)) c = pm_c;
             } else {                /* PF0-1 > PM0-3 > PF2-3 > BK */
-                if (!has_pf01 && (has_pm01 || has_pm23)) c = pm_c;
+                /* In hi-res modes the lit pixels keep PF1's luminance over a player too, so text
+                 * stays readable under a selection bar drawn with players (PRIOR = $08). */
+                if (!has_pf01 && (has_pm01 || has_pm23))
+                    c = g->hires_line && hfg ? ((pm_c & 0xF0) | (g->colpf[1] & 0x0E)) : pm_c;
             }
             if (sub == 0) col_lo = c;
             else          col_hi = c;

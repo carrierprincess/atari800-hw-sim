@@ -859,6 +859,15 @@ static void board_input(struct nk_context *ctx, struct nk_rect area) {
     if (inspector_bounds(&ir) && nk_input_is_mouse_hovering_rect(in, ir)) inside = false;
     if (file_browser_bounds(&ir) && nk_input_is_mouse_hovering_rect(in, ir)) inside = false;
     if (U.tv_panel && nk_input_is_mouse_hovering_rect(in, U.tv_panel_rect)) inside = false;
+    /* Any other open window (hex editors, disk view, chip state...) owns the mouse over it; their
+     * bounds are last frame's, which is where they are drawn on top of the board. */
+    for (struct nk_window *w = ctx->begin; w && inside; w = w->next) {
+        if (w == ctx->current || (w->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED | NK_WINDOW_BACKGROUND)))
+            continue;
+        struct nk_rect b = w->bounds;
+        if (w->flags & NK_WINDOW_MINIMIZED) b.h = ctx->style.font->height + 2 * ctx->style.window.header.padding.y;
+        if (nk_input_is_mouse_hovering_rect(in, b)) inside = false;
+    }
 
     U.hover_pin = U.hover_pad = U.hover_part = -1;
     if (U.menu_open) return;
@@ -1135,10 +1144,12 @@ static void board_window(struct nk_context *ctx, float w, float h) {
             if (is_lcart) {
                 if (lcart_name) snprintf(ztitle, sizeof(ztitle), "J109 CART: %s", lcart_name);
                 else            snprintf(ztitle, sizeof(ztitle), "LEFT CARTRIDGE (J109 EMPTY)");
-            } else if (is_drive) {
-                /* The 810 stays on the bench when unplugged; the side board's title says so. */
+            } else if (is_drive || z == 10) {
+                /* The 810 and the FujiNet stay on the bench when unplugged; their titles say so. */
                 const char *dn = atari800_disk1_name(U.a);
-                if (z == 8 && !atari800_drive_attached(U.a))
+                if (z == 10 && !atari800_fujinet_attached(U.a))
+                    snprintf(ztitle, sizeof(ztitle), "%s  (unplugged)", zn->title);
+                else if (z == 8 && !atari800_drive_attached(U.a))
                     snprintf(ztitle, sizeof(ztitle), "%s  (unplugged)", zn->title);
                 else
                     snprintf(ztitle, sizeof(ztitle), "%s%s%s", zn->title, (z == 8 && dn) ? "  D1: " : "",
@@ -1847,6 +1858,23 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 if (nk_button_label(ctx, "Disk view")) diskview_open();
                 nk_layout_row_end(ctx);
             }
+            {
+                bool on = atari800_fujinet_attached(a);
+                const fujinet_t *fn = &a->fn;
+                char line[260];
+                snprintf(line, sizeof(line), "FujiNet: %s", fn->status);
+                nk_layout_row_begin(ctx, NK_STATIC, 22, 2);
+                nk_layout_row_push(ctx, 108);
+                if (nk_button_label(ctx, on ? "Remove FujiNet" : "Add FujiNet")) {
+                    atari800_set_fujinet_attached(a, !on);
+                    snprintf(U.status, sizeof(U.status), on ? "FujiNet unplugged from the SIO port"
+                                                            : "FujiNet plugged into the SIO port");
+                }
+                nk_layout_row_push(ctx, 420);
+                nk_label_colored(ctx, line, NK_TEXT_LEFT,
+                                 on ? (fn->busy_led ? COL_GOLD : COL_DIMTEXT) : COL_NONE);
+                nk_layout_row_end(ctx);
+            }
 
             const char *lcart = atari800_left_cart_name(a);
             if (lcart) {
@@ -2259,6 +2287,18 @@ void ui_frame(void) {
     }
 }
 
+/* The Atari has no separate arrow keys: they are CTRL with - = + *. A host arrow presses CTRL
+ * with that key, and lets CTRL go on release unless the host's own CTRL is held down. */
+static int arrow_akey(sapp_keycode kc) {
+    switch (kc) {
+    case SAPP_KEYCODE_UP:    return AKEY_MINUS;
+    case SAPP_KEYCODE_DOWN:  return AKEY_EQUAL;
+    case SAPP_KEYCODE_LEFT:  return AKEY_PLUS;
+    case SAPP_KEYCODE_RIGHT: return AKEY_ASTERISK;
+    default:                 return AKEY_NONE;
+    }
+}
+
 void ui_event(const sapp_event *ev) {
     lock_board();
     snk_handle_event(ev);
@@ -2280,6 +2320,10 @@ void ui_event(const sapp_event *ev) {
         file_browser_open();
         unlock_board();
         return;
+    }
+    if (ev->type == SAPP_EVENTTYPE_KEY_UP && arrow_akey(ev->key_code)) {
+        atari800_key_up(U.a, arrow_akey(ev->key_code));
+        if (!(ev->modifiers & SAPP_MODIFIER_CTRL)) atari800_key_up(U.a, AKEY_CTRL);
     }
     if (ev->type == SAPP_EVENTTYPE_KEY_UP) {
         int k = atari800_host_key(ev->key_code);
@@ -2304,6 +2348,12 @@ void ui_event(const sapp_event *ev) {
         if (ev->key_code == SAPP_KEYCODE_F3) { atari800_set_console_switch(U.a, CON_SW_SELECT, true); unlock_board(); return; }
         if (ev->key_code == SAPP_KEYCODE_F4) { atari800_set_console_switch(U.a, CON_SW_OPTION, true); unlock_board(); return; }
         if (ev->key_code == SAPP_KEYCODE_F5) { atari800_set_console_switch(U.a, CON_SW_RESET, true); unlock_board(); return; }
+        if (arrow_akey(ev->key_code)) {
+            atari800_key_down(U.a, AKEY_CTRL);
+            atari800_key_down(U.a, arrow_akey(ev->key_code));
+            unlock_board();
+            return;
+        }
         int k = atari800_host_key(ev->key_code);
         if (k) atari800_key_down(U.a, k);
     }
