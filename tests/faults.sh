@@ -299,7 +299,9 @@ if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     check_contains     "$OUT/45_logic_sio_decode.txt"  "LA: command D1: READ SECTOR 1 [checksum ok]" "45_logic_sio_decode (boot sector read)"
     check_contains     "$OUT/45_logic_sio_decode.txt"  "LA: first bytes in: 41 43"                "45_logic_sio_decode (ACK, COMPLETE)"
 else
-    echo "  [SKIPPED] 28-37, 40 disk tests: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
+    # Not run is not a pass: the disk tests need a real image, and going without one fails the suite.
+    echo "  [FAIL] 28-37, 40 disk tests not run: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
+    fail_cnt=$((fail_cnt + 1))
 fi
 
 echo ""

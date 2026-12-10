@@ -352,71 +352,105 @@ static inline void tv_video(tv_t *tv, float v, float alpha) {
 }
 
 /* One radio sample at the set's own rate: coax, tuner, IF, detector, AGC. */
-/* Front end up to the IF strip's input: tuner, coax reflection, noise, sound trap, and the shift
- * that puts the middle of the IF passband at zero frequency. */
-static inline void rf_to_if(tv_t *tv, const rf_t *r, rf_iq_t z, float *out_i, float *out_q) {
+#define RF_BLOCK 256
+#define ECHO_HIST 1024      /* samples of tuner output kept for the coax reflection (longest echo is 1000) */
+
+/* The front end for one block of samples at the set's own rate: tuner, coax reflection, noise,
+ * sound trap, IF filter, detector. Each stage works across the whole block (dspk.h) and only
+ * feeds the next; the filters that remember (trap, AGC, video) run in order as before. */
+static void if_to_video(tv_t *tv, const rf_t *r, float e);
+
+static void rf_block(tv_t *tv, const rf_t *r, const float *zi, const float *zq, int n) {
+    enum { PAD = RF_BLOCK + 4 };
+    float oc[PAD], os[PAD];
     /* tuner: bring the wanted channel's picture carrier to zero frequency */
-    rf_iq_t m = { r->amp * z.i, r->amp * z.q };
+    float mi[ECHO_HIST + PAD], mq[ECHO_HIST + PAD];
+    memcpy(mi, tv->eh_i, sizeof(tv->eh_i));
+    memcpy(mq, tv->eh_q, sizeof(tv->eh_q));
+    float *ni = mi + ECHO_HIST, *nq = mq + ECHO_HIST;
     if (r->lo_c != 1.0f || r->lo_s != 0.0f) {
-        float c = tv->mix_c * r->lo_c - tv->mix_s * r->lo_s;
-        tv->mix_s = tv->mix_c * r->lo_s + tv->mix_s * r->lo_c;
-        tv->mix_c = c;
-        float i = m.i * tv->mix_c - m.q * tv->mix_s;
-        m.q = m.i * tv->mix_s + m.q * tv->mix_c;
-        m.i = i;
+        dspk_osc(oc, os, n, &tv->mix_c, &tv->mix_s, r->lo_c, r->lo_s);
+        dspk_rotate(ni, nq, zi, zq, oc, os, n);
+        for (int k = 0; k < n; k++) { ni[k] *= r->amp; nq[k] *= r->amp; }
+    } else {
+        for (int k = 0; k < n; k++) { ni[k] = r->amp * zi[k]; nq[k] = r->amp * zq[k]; }
     }
+    memcpy(tv->eh_i, mi + n, sizeof(tv->eh_i));
+    memcpy(tv->eh_q, mq + n, sizeof(tv->eh_q));
 
     /* reflection from the far end of the coax */
-    unsigned w = tv->if_pos & 2047u;
-    tv->echo_hist[w] = m;
-    int ei = (int)r->echo_d;
-    float fr = r->echo_d - (float)ei;
-    rf_iq_t e0 = tv->echo_hist[(w - (unsigned)ei) & 2047u], e1 = tv->echo_hist[(w - (unsigned)ei - 1u) & 2047u];
-    float ex = r->echo * (e0.i + (e1.i - e0.i) * fr), ey = r->echo * (e0.q + (e1.q - e0.q) * fr);
-    m.i += ex * r->echo_c - ey * r->echo_s;
-    m.q += ex * r->echo_s + ey * r->echo_c;
+    float xi[PAD], xq[PAD];
+    {
+        int ei = (int)r->echo_d;
+        float fr = r->echo_d - (float)ei;
+        const float *e0i = ni - ei, *e0q = nq - ei, *e1i = ni - ei - 1, *e1q = nq - ei - 1;
+        const float kc = r->echo * r->echo_c, ks = r->echo * r->echo_s;
+        for (int k = 0; k < n; k++) {
+            float ex = e0i[k] + (e1i[k] - e0i[k]) * fr, ey = e0q[k] + (e1q[k] - e0q[k]) * fr;
+            xi[k] = ni[k] + ex * kc - ey * ks;
+            xq[k] = nq[k] + ex * ks + ey * kc;
+        }
+    }
 
     /* front-end noise and impulse interference */
-    m.i += r->sigma * gauss(tv);
-    m.q += r->sigma * gauss(tv);
-    if (tv->impulse_left > 0) {
-        m.i += tv->impulse_amp * gauss(tv);
-        m.q += tv->impulse_amp * gauss(tv);
-        tv->impulse_left--;
-    } else if (r->impulse_p > 0 && (xs(&tv->rng) & 0xFFFFFF) < (uint32_t)(r->impulse_p * 16777216.0f)) {
-        tv->impulse_left = (int)((4 + xs(&tv->rng) % 60u) * tv->kx);
-        tv->impulse_amp = (r->amp + r->sigma * 8.0f) * (0.5f + (xs(&tv->rng) % 1000u) / 400.0f);
+    for (int k = 0; k < n; k++) {
+        xi[k] += r->sigma * gauss(tv);
+        xq[k] += r->sigma * gauss(tv);
+        if (tv->impulse_left > 0) {
+            xi[k] += tv->impulse_amp * gauss(tv);
+            xq[k] += tv->impulse_amp * gauss(tv);
+            tv->impulse_left--;
+        } else if (r->impulse_p > 0 && (xs(&tv->rng) & 0xFFFFFF) < (uint32_t)(r->impulse_p * 16777216.0f)) {
+            tv->impulse_left = (int)((4 + xs(&tv->rng) % 60u) * tv->kx);
+            tv->impulse_amp = (r->amp + r->sigma * 8.0f) * (0.5f + (xs(&tv->rng) % 1000u) / 400.0f);
+        }
     }
 
-    /* sound trap at the intercarrier frequency */
-    float ct = tv->trap_c * r->trap_c - tv->trap_s * r->trap_s;
-    float st = tv->trap_c * r->trap_s + tv->trap_s * r->trap_c;
-    tv->trap_c = ct; tv->trap_s = st;
-    float bi = m.i * ct + m.q * st, bq = m.q * ct - m.i * st;
-    tv->trap_lp.i += (bi - tv->trap_lp.i) * 0.03f;
-    tv->trap_lp.q += (bq - tv->trap_lp.q) * 0.03f;
-    m.i -= tv->trap_lp.i * ct - tv->trap_lp.q * st;
-    m.q -= tv->trap_lp.i * st + tv->trap_lp.q * ct;
-    if ((tv->if_pos & 1023u) == 0) {             /* keep the two oscillators at unit amplitude */
-        float k = 1.0f / sqrtf(ct * ct + st * st);
-        tv->trap_c *= k; tv->trap_s *= k;
-        k = 1.0f / sqrtf(tv->mix_c * tv->mix_c + tv->mix_s * tv->mix_s);
-        tv->mix_c *= k; tv->mix_s *= k;
+    /* sound trap at the intercarrier frequency: shift it to zero, follow it slowly, take it away */
+    float bi[PAD], bq[PAD];
+    dspk_osc(oc, os, n, &tv->trap_c, &tv->trap_s, r->trap_c, r->trap_s);
+    dspk_rotate_conj(bi, bq, xi, xq, oc, os, n);
+    {
+        float li = tv->trap_lp.i, lq = tv->trap_lp.q;
+        for (int k = 0; k < n; k++) {
+            li += (bi[k] - li) * 0.03f; bi[k] = li;
+            lq += (bq[k] - lq) * 0.03f; bq[k] = lq;
+        }
+        tv->trap_lp.i = li; tv->trap_lp.q = lq;
+    }
+    for (int k = 0; k < n; k++) {
+        xi[k] -= bi[k] * oc[k] - bq[k] * os[k];
+        xq[k] -= bi[k] * os[k] + bq[k] * oc[k];
     }
 
-    /* IF strip: move the middle of the passband to zero frequency; the low-pass follows in tv_rf_in */
+    /* IF strip: move the middle of the passband to zero frequency and low-pass there. The buffer
+     * holds the last IF_TAPS-1 samples of the block before, then this block. */
+    float fi[IF_TAPS - 1 + PAD], fq[IF_TAPS - 1 + PAD];
+    memcpy(fi, tv->if_i, (IF_TAPS - 1) * sizeof(float));
+    memcpy(fq, tv->if_q, (IF_TAPS - 1) * sizeof(float));
+    float *wi = fi + IF_TAPS - 1, *wq = fq + IF_TAPS - 1;
     unsigned rp = tv->if_pos;
-    unsigned ph = (rp * IF_CENTER_16THS) & 15u;
-    *out_i = m.i * rot16_c[ph] + m.q * rot16_s[ph];
-    *out_q = m.q * rot16_c[ph] - m.i * rot16_s[ph];
-    tv->if_pos = rp + 1;
+    for (int k = 0; k < n; k++) {
+        unsigned ph = ((rp + (unsigned)k) * IF_CENTER_16THS) & 15u;
+        wi[k] = xi[k] * rot16_c[ph] + xq[k] * rot16_s[ph];
+        wq[k] = xq[k] * rot16_c[ph] - xi[k] * rot16_s[ph];
+    }
+    tv->if_pos = rp + (unsigned)n;
+    wi[n] = wi[n + 1] = wi[n + 2] = wq[n] = wq[n + 1] = wq[n + 2] = 0.0f;      /* under the zero taps */
+    const float *taps = if_full[tv->standard];
+    for (int k = 0; k < n; k++) dspk_dot2(taps, fi + k, fq + k, IF_VEC, &bi[k], &bq[k]);
+    memcpy(tv->if_i, fi + n, (IF_TAPS - 1) * sizeof(float));
+    memcpy(tv->if_q, fq + n, (IF_TAPS - 1) * sizeof(float));
+
+    /* envelope detector, then AGC and the video stages */
+    dspk_magnitude(xi, bi, bq, n);
+    for (int k = 0; k < n; k++) if_to_video(tv, r, xi[k]);
 }
 
 /* What follows the IF filter: detector, AGC, and the video stages. */
-static inline void if_to_video(tv_t *tv, const rf_t *r, float oi, float oq) {
+static void if_to_video(tv_t *tv, const rf_t *r, float e) {
     /* envelope detector and AGC: measure the sync tip once a line (smoothed, so a click or
      * a burst of interference cannot pump it) and move slowly toward it */
-    float e = sqrtf(oi * oi + oq * oq);
     tv->agc_es += (e - tv->agc_es) * (0.1f / (float)tv->kx);
     if (tv->agc_es > tv->agc_line_pk) tv->agc_line_pk = tv->agc_es;
     if (++tv->agc_ctr >= (int)tv->h_free) {
@@ -440,23 +474,6 @@ static inline float cubic(float p0, float p1, float p2, float p3, float t) {
     return p1 + 0.5f * t * (p2 - p0 + t * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + t * (3.0f * (p1 - p2) + p3 - p0)));
 }
 
-#define RF_BLOCK 256
-
-/* The IF low-pass over one block, then the rest of the set. blk holds IF_TAPS-1 earlier samples
- * followed by n new ones; the last IF_TAPS-1 are kept for the next block. */
-static void rf_block(tv_t *tv, const rf_t *r, float *blk_i, float *blk_q, int n) {
-    float oi[RF_BLOCK], oq[RF_BLOCK];
-    blk_i[IF_TAPS - 1 + n] = blk_i[IF_TAPS + n] = blk_i[IF_TAPS + 1 + n] = 0.0f;    /* under the zero taps */
-    blk_q[IF_TAPS - 1 + n] = blk_q[IF_TAPS + n] = blk_q[IF_TAPS + 1 + n] = 0.0f;
-    const float *taps = if_full[tv->standard];
-    for (int k = 0; k < n; k++) dspk_dot2(taps, blk_i + k, blk_q + k, IF_VEC, &oi[k], &oq[k]);
-    for (int k = 0; k < n; k++) if_to_video(tv, r, oi[k], oq[k]);
-    memmove(blk_i, blk_i + n, (IF_TAPS - 1) * sizeof(float));
-    memmove(blk_q, blk_q + n, (IF_TAPS - 1) * sizeof(float));
-    memcpy(tv->if_i, blk_i, (IF_TAPS - 1) * sizeof(float));
-    memcpy(tv->if_q, blk_q, (IF_TAPS - 1) * sizeof(float));
-}
-
 void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz) {
     if (n < 3) return;
     rf_t r;
@@ -466,13 +483,8 @@ void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz
     r.lo_c = (float)cos(TWO_PI * lo_step); r.lo_s = (float)sin(TWO_PI * lo_step);
     if (lo_step == 0.0) { r.lo_c = 1.0f; r.lo_s = 0.0f; }
     r.trap_c = (float)cos(TWO_PI * tv->sound_hz / tv->fs); r.trap_s = (float)sin(TWO_PI * tv->sound_hz / tv->fs);
-    /* The stages run a block at a time: everything up to the IF filter, then the filter across the
-     * block, then the detector and video. Each stage only feeds the next, so the result is the same
-     * as sample by sample, and the filter never reads a value the loop has only just stored. */
-    float blk_i[IF_TAPS - 1 + RF_BLOCK + 4], blk_q[IF_TAPS - 1 + RF_BLOCK + 4];
+    float zi[RF_BLOCK], zq[RF_BLOCK];       /* the cable, resampled to the set's rate, a block at a time */
     int fill = 0;
-    memcpy(blk_i, tv->if_i, (IF_TAPS - 1) * sizeof(float));
-    memcpy(blk_q, tv->if_q, (IF_TAPS - 1) * sizeof(float));
     double p = tv->in_pos;
     #define IQ_AT(j) ((j) < 0 ? tv->in_hist[3 + (j)] : iq[(j)])
     while (p < (double)n - 2.0) {
@@ -481,11 +493,11 @@ void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz
         rf_iq_t a = IQ_AT(j - 1), b = IQ_AT(j), c = IQ_AT(j + 1), d = IQ_AT(j + 2), z;
         if (t == 0.0f) z = b;
         else { z.i = cubic(a.i, b.i, c.i, d.i, t); z.q = cubic(a.q, b.q, c.q, d.q, t); }
-        rf_to_if(tv, &r, z, &blk_i[IF_TAPS - 1 + fill], &blk_q[IF_TAPS - 1 + fill]);
-        if (++fill == RF_BLOCK) { rf_block(tv, &r, blk_i, blk_q, fill); fill = 0; }
+        zi[fill] = z.i; zq[fill] = z.q;
+        if (++fill == RF_BLOCK) { rf_block(tv, &r, zi, zq, fill); fill = 0; }
         p += step;
     }
-    if (fill) rf_block(tv, &r, blk_i, blk_q, fill);
+    if (fill) rf_block(tv, &r, zi, zq, fill);
     #undef IQ_AT
     tv->in_pos = p - (double)n;
     tv->in_hist[0] = iq[n - 3]; tv->in_hist[1] = iq[n - 2]; tv->in_hist[2] = iq[n - 1];

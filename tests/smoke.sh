@@ -2,6 +2,8 @@
 # Boot and television checks for every machine, headless and through the window's own frame loop.
 #
 #   tests/smoke.sh            run everything
+#   A800HW_DISK=/path/dos20s.atr A800HW_DISK_EXPECT='SELECT ITEM OR RETURN FOR MENU'
+#                             the real disk the 810 boots; without it the run fails rather than skips
 #   SMOKE_NO_NET=1            skip the FujiNet boots (they need the internet)
 #   SMOKE_NO_WINDOW=1         skip the window checks (they need xvfb-run)
 #   SMOKE_MIN_SPEED=90        lowest window speed, in percent of real time, that passes
@@ -55,6 +57,27 @@ done
 start "PAL 130XE on a PAL set" "$LOCKED" "" -- $BIN --xe --pal --tv pal --headless 200 --tv-shot "$OUT/tvp.png"
 start "PAL 130XE on an NTSC set has no color" "TV (" "color on" -- $BIN --xe --pal --tv ntsc --headless 200 --tv-shot "$OUT/tvx.png"
 finish
+
+# --- booting a real disk from the 810 over the SIO cable, on every machine, with the window's slices.
+# The disk is never made up: A800HW_DISK names a real image and A800HW_DISK_EXPECT text it shows.
+if [ -n "${A800HW_DISK:-}" ] && [ -f "${A800HW_DISK:-}" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
+    for m in "--800" "--xl" "--xe"; do
+        for slice in 0 1000 2000; do
+            if [ "$m" = "--800" ]; then     # no cartridge: DOS comes up in its own menu
+                start "810 boots the disk, $m, pin slice $slice" "$A800HW_DISK_EXPECT" "" -- \
+                    env A800HW_PIN_SLICE=$slice $BIN $m --headless 1400 --nobasic --text "$A800HW_DISK"
+            else                            # BASIC is built in: DOS loads under it, and DOS<RETURN> calls it up
+                start "810 boots the disk, $m, pin slice $slice" "$A800HW_DISK_EXPECT" "" -- \
+                    env A800HW_PIN_SLICE=$slice A800HW_TYPE=$'DOS\n' A800HW_TYPE_AT=1400 \
+                    $BIN $m --headless 2400 --text "$A800HW_DISK"
+            fi
+        done
+    done
+    finish
+else
+    fail=$((fail + 1))
+    echo "FAIL  disk boots not run: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
+fi
 
 # --- FujiNet over the SIO cable (needs the internet)
 if [ -z "${SMOKE_NO_NET:-}" ]; then

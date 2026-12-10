@@ -60,7 +60,7 @@ typedef struct tv_s {
     rf_iq_t in_hist[3];                 /* last input samples of the previous block */
     float cv_hist[3];
     float mix_c, mix_s, trap_c, trap_s;
-    rf_iq_t echo_hist[2048];
+    float eh_i[1024], eh_q[1024];       /* tuner output kept for the coax reflection */
     rf_iq_t trap_lp;
     float tint_c, tint_s, tint_for; bool tint_set;
     float if_i[128 + 4], if_q[128 + 4]; unsigned if_pos;   /* +4: the filter reads whole vectors */
