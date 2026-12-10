@@ -6,11 +6,13 @@ atari800-hw-sim is a working Atari 800 built out of its actual circuit boards. E
 
 **Try it in your browser at [fujibench.com](https://fujibench.com).** The start card sets up a scene in one click: boot from the internet through a FujiNet, call a live bulletin board, load a floppy, type BASIC, break the hardware or watch the video signal.
 
+![The start card: one-click scenes to try](docs/media/start.png)
+
 Nothing is faked. There is no table of "if this chip is missing, show that symptom". The machine runs because the signals travel through the same wires the real one has, so when you break something, the failure comes out of the circuit by itself.
 
 ![The simulated Atari 800 running the bundled demo](docs/media/demo.gif)
 
-![The whole bench: power supply, CPU card, ROM and RAM cards, motherboard and disk drive, with the monitor, controls and oscilloscope](docs/media/bench.gif)
+![The whole bench: toolbar, power supply, CPU card, ROM and RAM cards, motherboard, 810 drive and FujiNet boards, with the TV, chip state, controls and oscilloscope](docs/media/bench.gif)
 
 ---
 
@@ -35,6 +37,8 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 **A disk drive with its own computer inside.** The 810 runs drive firmware on its own 6507 processor, with its 6532 RIOT, 6810 RAM and the 1771 floppy controller, over a modelled spinning disk and stepper-driven head. The firmware was written for this project from the drive's wiring, and was checked command by command against an original 810 run on the same models. You can load an original 2K drive ROM instead, plug the drive in or take it off the cable, and run an empty drive to watch the computer report BOOT ERROR as the real one does. The disk view shows the diskette as the drive sees it: every sector at its real place on its track, the head moving over them, the FM pulses passing under the head, and the bytes of each sector as it is read or written.
 
 **A FujiNet on the serial cable.** The FN32ROV 1.7.1 board plugs onto the same cable as the 810, with its ESP32 and the 74LS07 buffers that drive the bus. It boots its CONFIG program, lists real TNFS disk servers on the internet, and mounts and boots their disk images and Atari programs. Its network devices N1 to N8 speak TCP, Telnet and HTTP(S) as the FujiNet firmware does, and N1 signals incoming data on the serial cable's PROCEED line, so terminal programs work: the FujiNet BBS client fetches the live list of Atari bulletin boards and dials them. In the browser the disk servers and bulletin boards are reached through two small read-only relays on the site, limited to the known FujiNet servers and to the boards on FujiNet's list.
+
+![The FujiNet's CONFIG listing disk servers, the BBS client's live list of boards, and a board answering](docs/media/fujinet.png)
 
 **Edit memory live.** Click a RAM chip, a ROM, or one of the drive's memories and open a hex editor on it. The bytes update while the machine runs, recent changes light up, and anything you type goes straight into the chip: change the screen, patch the operating system, or rewrite the drive's firmware while it spins.
 
