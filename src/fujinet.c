@@ -6,6 +6,7 @@
  * while it runs, so the computer sees it as instantaneous. */
 #include "fujinet.h"
 #include "tnfs.h"
+#include "fn_netio.h"
 #include "atari800_roms.h"
 #include <ctype.h>
 #include <dirent.h>
@@ -199,13 +200,90 @@ static void percom(const fn_media_t *m, uint8_t pc[12], int *sides) {
     if (sides) *sides = ds;
 }
 
+/* MediaType::discover_mediatype: XEX, COM and BIN files are served as an XEX disk. */
+static bool is_xex_path(const char *path) {
+    size_t l = strlen(path);
+    if (l <= 4 || path[l - 4] != '.') return false;
+    const char *e = path + l - 3;
+    return !strcasecmp(e, "xex") || !strcasecmp(e, "com") || !strcasecmp(e, "bin");
+}
+
+/* MediaTypeXEX: a 256-byte-sector disk the firmware builds around an XEX file. Sectors 1-3
+ * hold the picoboot loader (its first byte set to $00, the double-density flag), sector 360
+ * a DOS 2 VTOC, sectors 361-368 a directory with one AUTORUN entry, and the file itself
+ * starts at sector 369 in 253-byte pieces, each sector ending in a 16-bit link and a count.
+ * The firmware serves these sectors as they are read; here the disk is built at mount time
+ * as an ATR image, which reads back the same bytes. */
+#define XEX_VTOC        0x168
+#define XEX_DIR_START   0x169
+#define XEX_DIR_END     0x170
+#define XEX_FIRST       0x171
+#define XEX_DATA        253
+
+static uint8_t *xex_to_atr(const uint8_t *xex, size_t xlen, size_t *out_len) {
+    int nsec = XEX_FIRST + (int)(xlen / XEX_DATA) + (xlen % XEX_DATA ? 1 : 0);
+    if (nsec < 720) nsec = 720;
+    size_t size = 384u + (size_t)(nsec - 3) * 256u;
+    uint8_t *img = calloc(1, 16 + size);
+    if (!img) return NULL;
+    uint32_t paras = (uint32_t)(size / 16);
+    img[0] = 0x96; img[1] = 0x02;
+    img[2] = (uint8_t)paras; img[3] = (uint8_t)(paras >> 8); img[6] = (uint8_t)(paras >> 16);
+    img[4] = 0x00; img[5] = 0x01;                      /* 256-byte sectors */
+    uint8_t *d = img + 16;
+
+    memcpy(d, rom_fujinet_picoboot, rom_fujinet_picoboot_len < 384 ? rom_fujinet_picoboot_len : 384);
+    if (d[0] == 0x80) d[0] = 0x00;                    /* PicoBoot: $00 = double density */
+
+    uint16_t xsec = (uint16_t)(xlen / XEX_DATA + (xlen % XEX_DATA ? 1 : 0));
+
+    /* _fake_vtoc, byte for byte, including how it packs the bitmap and the free count. */
+    uint8_t *v = d + 384 + (size_t)(XEX_VTOC - 4) * 256u;
+    uint16_t freesec = (uint16_t)(0x2D0 - xsec);
+    v[0] = 0x02; v[1] = 0xD0; v[2] = 0x02;
+    v[3] = (uint8_t)freesec; v[4] = (uint8_t)(freesec << 8);
+    uint16_t left = xsec;
+    for (int i = 10; i < 100; i++) {
+        uint8_t b = 0;
+        for (int j = 0; j < 8; j++) {
+            if (left--) b |= 1;
+            b <<= 1;
+        }
+        v[i] = b;
+    }
+
+    /* _fake_directory_entry, on each directory sector the firmware answers. */
+    for (int sct = XEX_DIR_START; sct <= XEX_DIR_END; sct++) {
+        uint8_t *e = d + 384 + (size_t)(sct - 4) * 256u;
+        e[0] = 0x46;                                   /* in use, 16-bit links, DOS 2 */
+        e[1] = (uint8_t)xsec; e[2] = (uint8_t)(xsec >> 8);
+        e[3] = (uint8_t)XEX_FIRST; e[4] = (uint8_t)(XEX_FIRST >> 8);
+        memcpy(e + 5, "AUTORUN    ", 11);
+    }
+
+    for (int sct = XEX_FIRST; sct <= nsec; sct++) {
+        size_t off = (size_t)(sct - XEX_FIRST) * XEX_DATA;
+        if (off >= xlen) break;
+        size_t n = xlen - off < XEX_DATA ? xlen - off : XEX_DATA;
+        uint8_t *b = d + 384 + (size_t)(sct - 4) * 256u;
+        memcpy(b, xex + off, n);
+        b[255] = (uint8_t)n;
+        if (n == XEX_DATA) {
+            uint16_t next = (uint16_t)(sct + 1);
+            b[254] = (uint8_t)next;
+            b[253] = (uint8_t)(next >> 8);
+        }
+    }
+    *out_len = 16 + size;
+    return img;
+}
+
 static bool media_ext_ok(const char *path, char *why, size_t n) {
     size_t l = strlen(path);
     if (l > 4 && path[l - 4] == '.') {
         const char *e = path + l - 3;
-        if (!strcasecmp(e, "xex") || !strcasecmp(e, "com") || !strcasecmp(e, "bin") ||
-            !strcasecmp(e, "atx") || !strcasecmp(e, "cas") || !strcasecmp(e, "wav")) {
-            snprintf(why, n, "%s: only ATR images are modeled", base_name(path));
+        if (!strcasecmp(e, "atx") || !strcasecmp(e, "cas") || !strcasecmp(e, "wav")) {
+            snprintf(why, n, "%s: ATX and cassette images are not modeled", base_name(path));
             return false;
         }
     }
@@ -241,10 +319,26 @@ static bool mount_image(fujinet_t *f, int slot, uint8_t mode) {
         note(f, "loading %s from %s", full, f->hosts[h]);
         int rc = tnfs_read_file(f->tnfs[h], full, MAX_IMAGE, &data, &len);
         if (rc != TNFS_OK) { note(f, "%s: TNFS error $%02X reading %s", f->hosts[h], rc, full); return false; }
-        if (mode & 2) {
+        if ((mode & 2) && !tnfs_writable() && !is_xex_path(full)) {
+            note(f, "%s: read-only in the browser", base_name(full));
+            mode = 1;
+        }
+        if ((mode & 2) && !is_xex_path(full)) {
             fd = tnfs_open_rw(f->tnfs[h], full);
             if (fd < 0) { free(data); note(f, "%s: %s cannot be opened for writing", f->hosts[h], full); return false; }
         }
+    }
+    bool xex = is_xex_path(full);
+    if (xex) {
+        /* MediaType::write is not implemented for XEX: the disk is read-only. */
+        if (fd >= 0) { tnfs_close(f->tnfs[h], fd); fd = -1; }
+        mode = 1;
+        size_t alen = 0;
+        uint8_t *atr = xex_to_atr(data, len, &alen);
+        free(data);
+        if (!atr) { note(f, "%s: out of memory", full); return false; }
+        data = atr;
+        len = alen;
     }
     media_close(f, slot);
     fn_media_t *m = &f->media[slot];
@@ -262,8 +356,8 @@ static bool mount_image(fujinet_t *f, int slot, uint8_t mode) {
     m->host = h;
     m->tnfs_fd = fd;
     snprintf(m->path, sizeof(m->path), "%s", full);
-    note(f, "D%d: %s (%d x %d)%s", slot + 1, base_name(full), m->num_sectors, m->sec_size,
-         (mode & 2) ? " read/write" : "");
+    note(f, "D%d: %s (%s%d x %d)%s", slot + 1, base_name(full), xex ? "XEX disk, " : "",
+         m->num_sectors, m->sec_size, (mode & 2) ? " read/write" : "");
     return true;
 }
 
@@ -540,6 +634,614 @@ static void unmount_host_disks(fujinet_t *f, int h) {
         }
 }
 
+/* ------------------------------------------------------------------------ */
+/* Network devices N1-N8 (NDevice, sioNetwork, TCP, Telnet, HTTP GET)        */
+/* ------------------------------------------------------------------------ */
+
+#define CYC_PER_MS 1790u                         /* PHI2 cycles per millisecond (1.79 MHz) */
+
+static fn_net_t *unit(fujinet_t *f, int dev) { return &f->net[(dev - 0x71) & 7]; }
+
+static void net_reset_unit(fn_net_t *u, bool keep_settings) {
+    if (u->sock >= 0) netio_close(u->sock);
+    if (u->listen_sock >= 0) netio_close(u->listen_sock);
+    free(u->rx);
+    free(u->body);
+    uint8_t to = u->trans_override, tr = u->timer_rate, eol[8];
+    int el = u->eol_len;
+    memcpy(eol, u->eol, sizeof(eol));
+    char prefix[FN_PATH_LEN];
+    memcpy(prefix, u->prefix, sizeof(prefix));
+    memset(u, 0, sizeof(*u));
+    u->sock = u->listen_sock = -1;
+    u->timer_rate = 100;
+    if (keep_settings) {
+        u->trans_override = to;
+        u->timer_rate = tr;
+        u->eol_len = el;
+        memcpy(u->eol, eol, sizeof(eol));
+        memcpy(u->prefix, prefix, sizeof(prefix));
+    }
+}
+
+static void rx_append(fn_net_t *u, const uint8_t *d, int n) {
+    if (n <= 0) return;
+    if (u->rx_len + n > u->rx_cap) {
+        int cap = u->rx_cap ? u->rx_cap : 1024;
+        while (cap < u->rx_len + n) cap *= 2;
+        uint8_t *nr = realloc(u->rx, (size_t)cap);
+        if (!nr) return;
+        u->rx = nr;
+        u->rx_cap = cap;
+    }
+    memcpy(u->rx + u->rx_len, d, (size_t)n);
+    u->rx_len += n;
+}
+
+static void rx_consume(fn_net_t *u, int n) {
+    if (n >= u->rx_len) { u->rx_len = 0; return; }
+    memmove(u->rx, u->rx + n, (size_t)(u->rx_len - n));
+    u->rx_len -= n;
+}
+
+/* Protocol::translate_receive_buffer, on one freshly read chunk (modes 1-3). */
+static int translate_rx(const fn_net_t *u, const uint8_t *in, int n, uint8_t *out) {
+    int m = 0;
+    const uint8_t *eol = u->eol_len ? u->eol : (const uint8_t *)"\x9B";
+    int el = u->eol_len ? u->eol_len : 1;
+    for (int i = 0; i < n; i++) {
+        uint8_t c = in[i];
+        if (u->trans >= 1 && u->trans <= 3) {
+            if (c == 0x07) c = 0xFD;
+            else if (c == 0x08) c = 0x7E;
+            else if (c == 0x09) c = 0x7F;
+            bool fold = (u->trans == 1 && c == 0x0D) || (u->trans == 2 && c == 0x0A) ||
+                        (u->trans == 3 && c == 0x0D && i + 1 < n && in[i + 1] == 0x0A);
+            if (fold) {
+                memcpy(out + m, eol, (size_t)el);
+                m += el;
+                if (u->trans == 3) i++;
+                continue;
+            }
+        }
+        out[m++] = c;
+    }
+    return m;
+}
+
+/* Protocol::translate_transmit_buffer (modes 1-3). out must hold 2n bytes. */
+static int translate_tx(const fn_net_t *u, const uint8_t *in, int n, uint8_t *out) {
+    int m = 0;
+    uint8_t eol = u->eol_len ? u->eol[0] : 0x9B;
+    for (int i = 0; i < n; i++) {
+        uint8_t c = in[i];
+        if (u->trans >= 1 && u->trans <= 3) {
+            if (c == 0xFD) c = 0x07;
+            else if (c == 0x7E) c = 0x08;
+            else if (c == 0x7F) c = 0x09;
+            if (c == eol) {
+                if (u->trans == 1) { out[m++] = 0x0D; continue; }
+                if (u->trans == 2) { out[m++] = 0x0A; continue; }
+                out[m++] = 0x0D; out[m++] = 0x0A; continue;
+            }
+        }
+        out[m++] = c;
+    }
+    return m;
+}
+
+/* Telnet option replies (Telnet.cpp's option table through libtelnet's RFC 1143 engine). */
+enum { TN_IAC = 255, TN_DONT = 254, TN_DO = 253, TN_WONT = 252, TN_WILL = 251, TN_SB = 250, TN_SE = 240 };
+enum { OPT_ECHO = 1, OPT_TTYPE = 24, OPT_NAWS = 31, OPT_MSSP = 70, OPT_COMPRESS2 = 86 };
+
+static bool bit_get(const uint8_t *b, int o) { return (b[o >> 3] >> (o & 7)) & 1; }
+static void bit_set(uint8_t *b, int o, bool v) { if (v) b[o >> 3] |= (uint8_t)(1 << (o & 7)); else b[o >> 3] &= (uint8_t)~(1 << (o & 7)); }
+
+static void tn_send(fn_net_t *u, const uint8_t *d, int n) { if (u->sock >= 0) netio_send(u->sock, d, n); }
+
+static void tn_naws(fn_net_t *u) {
+    uint8_t m[] = { TN_IAC, TN_SB, OPT_NAWS, (uint8_t)(u->cols >> 8), (uint8_t)u->cols,
+                    (uint8_t)(u->rows >> 8), (uint8_t)u->rows, TN_IAC, TN_SE };
+    tn_send(u, m, sizeof(m));
+}
+
+static void tn_negotiate(fn_net_t *u, uint8_t cmd, uint8_t opt) {
+    uint8_t r[3] = { TN_IAC, 0, opt };
+    if (cmd == TN_WILL) {                            /* the server offers to do opt */
+        bool accept = opt == OPT_ECHO || opt == OPT_COMPRESS2 || opt == OPT_MSSP;
+        if (accept == bit_get(u->tn_him, opt) && accept) return;
+        if (!accept && !bit_get(u->tn_him, opt) && bit_get(u->tn_him, 128 + 0)) { /* unused */ }
+        bit_set(u->tn_him, opt, accept);
+        r[1] = accept ? TN_DO : TN_DONT;
+        tn_send(u, r, 3);
+    } else if (cmd == TN_WONT) {
+        if (!bit_get(u->tn_him, opt)) return;
+        bit_set(u->tn_him, opt, false);
+        r[1] = TN_DONT;
+        tn_send(u, r, 3);
+    } else if (cmd == TN_DO) {                       /* the server asks us to do opt */
+        bool accept = opt == OPT_TTYPE || (opt == OPT_NAWS && u->cols > 0 && u->rows > 0);
+        if (accept && bit_get(u->tn_us, opt)) {
+            if (opt == OPT_NAWS) tn_naws(u);
+            return;
+        }
+        bit_set(u->tn_us, opt, accept);
+        if (opt == OPT_NAWS && accept && bit_get(u->tn_us, 255)) { tn_naws(u); return; }
+        r[1] = accept ? TN_WILL : TN_WONT;
+        tn_send(u, r, 3);
+        if (opt == OPT_NAWS && accept) tn_naws(u);
+    } else if (cmd == TN_DONT) {
+        if (!bit_get(u->tn_us, opt)) return;
+        bit_set(u->tn_us, opt, false);
+        r[1] = TN_WONT;
+        tn_send(u, r, 3);
+    }
+}
+
+static void tn_subneg(fn_net_t *u) {
+    if (u->tn_sb_len >= 2 && u->tn_sb[0] == OPT_TTYPE && u->tn_sb[1] == 1) {   /* SEND */
+        uint8_t m[48];
+        int k = 0;
+        m[k++] = TN_IAC; m[k++] = TN_SB; m[k++] = OPT_TTYPE; m[k++] = 0;       /* IS */
+        for (const char *p = u->ttype; *p && k < 44; p++) m[k++] = (uint8_t)*p;
+        m[k++] = TN_IAC; m[k++] = TN_SE;
+        tn_send(u, m, k);
+    }
+}
+
+/* libtelnet _process: strip IAC sequences, answer negotiations, pass data through. */
+static int tn_process(fn_net_t *u, const uint8_t *in, int n, uint8_t *out) {
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        uint8_t c = in[i];
+        switch (u->tn_state) {
+        case 0:
+            if (c == TN_IAC) u->tn_state = 1; else out[m++] = c;
+            break;
+        case 1:                                      /* after IAC */
+            if (c == TN_IAC) { out[m++] = 0xFF; u->tn_state = 0; }
+            else if (c >= TN_WILL && c <= TN_DONT) { u->tn_cmd = c; u->tn_state = 2; }
+            else if (c == TN_SB) { u->tn_sb_len = 0; u->tn_state = 3; }
+            else u->tn_state = 0;                    /* NOP, GA, ... */
+            break;
+        case 2:
+            tn_negotiate(u, u->tn_cmd, c);
+            u->tn_state = 0;
+            break;
+        case 3:                                      /* inside SB */
+            if (c == TN_IAC) u->tn_state = 4;
+            else if (u->tn_sb_len < (int)sizeof(u->tn_sb)) u->tn_sb[u->tn_sb_len++] = c;
+            break;
+        case 4:
+            if (c == TN_SE) { tn_subneg(u); u->tn_state = 0; }
+            else { if (u->tn_sb_len < (int)sizeof(u->tn_sb)) u->tn_sb[u->tn_sb_len++] = c; u->tn_state = 3; }
+            break;
+        }
+    }
+    return m;
+}
+
+/* Read what the socket has (up to max raw bytes), strip telnet, translate, append to rx.
+ * Returns raw bytes read, 0 if none, -1 if the socket is closed. */
+static int net_pull(fn_net_t *u, int max) {
+    if (u->sock < 0) return -1;
+    uint8_t raw[4096], mid[4096], out[8192];
+    if (max > (int)sizeof(raw)) max = sizeof(raw);
+    int r = netio_recv(u->sock, raw, max);
+    if (r <= 0) return r;
+    const uint8_t *src = raw;
+    int n = r;
+    if (u->proto == FN_PROTO_TELNET) { n = tn_process(u, raw, r, mid); src = mid; }
+    int m = translate_rx(u, src, n, out);
+    rx_append(u, out, m);
+    return r;
+}
+
+static bool net_connected(fn_net_t *u) {
+    if (u->proto == FN_PROTO_HTTP) return u->body_pos < u->body_len;
+    return u->sock >= 0 && netio_connected(u->sock);
+}
+
+/* NDevice::fujicore_status. Fills avail/conn/err. */
+static void net_status(fujinet_t *f, fn_net_t *u, int *avail, int *conn, uint8_t *err) {
+    *avail = 0; *conn = 0;
+    if (u->proto == FN_PROTO_NONE) { *err = FNE_NOT_CONNECTED; return; }
+    if (u->proto == FN_PROTO_FAILED) { *err = u->err; return; }
+    if (u->proto == FN_PROTO_HTTP) {
+        size_t left = u->body_len - u->body_pos;
+        *avail = left > 65535 ? 65535 : (int)left;
+        *conn = left > 0;
+        *err = left ? FNE_SUCCESS : FNE_END_OF_FILE;
+        return;
+    }
+    if (u->server && u->sock < 0) {                  /* listening, nobody accepted yet */
+        *conn = netio_pending(u->listen_sock);
+        *err = u->err;
+        return;
+    }
+    if (u->rx_len == 0 && u->sock >= 0) {
+        int k = netio_available(u->sock);
+        if (k > 0) net_pull(u, k);
+    }
+    *avail = u->rx_len > 65535 ? 65535 : u->rx_len;
+    *conn = net_connected(u);
+    *err = (*conn || u->server) ? u->err : FNE_END_OF_FILE;
+    (void)f;
+}
+
+/* Strip "N:", "n:" or "N<digits>:". */
+static const char *strip_n_prefix(const char *s) {
+    if ((s[0] == 'N' || s[0] == 'n')) {
+        int i = 1;
+        while (s[i] >= '0' && s[i] <= '9') i++;
+        if (s[i] == ':') return s + i + 1;
+    }
+    return s;
+}
+
+static bool has_scheme(const char *s) {
+    if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z'))) return false;
+    for (const char *p = s + 1; *p; p++) {
+        if (*p == ':') return true;
+        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') ||
+              *p == '+' || *p == '.' || *p == '-')) return false;
+    }
+    return false;
+}
+
+/* The value of ?key= in a query, or 0 / "" if absent. */
+static void query_value(const char *q, const char *key, char *out, size_t n) {
+    out[0] = 0;
+    size_t kl = strlen(key);
+    for (const char *p = q; p && *p; ) {
+        if (!strncasecmp(p, key, kl) && p[kl] == '=') {
+            const char *v = p + kl + 1;
+            size_t l = strcspn(v, "&#");
+            if (l >= n) l = n - 1;
+            memcpy(out, v, l);
+            out[l] = 0;
+            return;
+        }
+        p = strchr(p, '&');
+        if (p) p++;
+    }
+}
+
+/* NDevice::fujicore_open. */
+static bool net_open(fujinet_t *f, int dev, uint8_t a1, uint8_t a2, const uint8_t *d, int n) {
+    fn_net_t *u = unit(f, dev);
+    net_reset_unit(u, true);
+    char spec[FN_PATH_LEN + 1];
+    int k = 0;
+    for (; k < n && k < FN_PATH_LEN && d[k] && d[k] != 0x9B; k++) spec[k] = (char)d[k];
+    spec[k] = 0;
+
+    /* util_devicespec_fix_for_parsing */
+    char fixed[FN_PATH_LEN * 2];
+    const char *rest = strip_n_prefix(spec);
+    if (!has_scheme(rest)) snprintf(fixed, sizeof(fixed), "%s%s", u->prefix, rest);
+    else snprintf(fixed, sizeof(fixed), "%s", rest);
+    bool is_dir = a1 == 6 || a1 == 7;
+    for (char *p = fixed; *p; p++) {
+        if ((uint8_t)*p > 0x7F || (!is_dir && *p == '*')) { *p = 0; break; }
+    }
+    size_t l = strlen(fixed);
+    while (l && fixed[l - 1] == ' ') fixed[--l] = 0;
+    if (l && fixed[l - 1] == '.') fixed[--l] = 0;
+    while (l && fixed[l - 1] == ' ') fixed[--l] = 0;
+    snprintf(u->url, sizeof(u->url), "%s", fixed);
+
+    uint8_t trans = (u->trans_override == 0xFF) ? 0 : (uint8_t)(a2 | u->trans_override);
+    u->trans = (is_dir || trans > 3) ? 0 : trans;
+    u->proto = FN_PROTO_FAILED;
+
+    char *colon = strchr(fixed, ':');
+    if (!colon || colon == fixed) { u->err = FNE_INVALID_SPEC; note(f, "N%d: bad devicespec %s", dev - 0x70, spec); return false; }
+    char scheme[16];
+    size_t sl = (size_t)(colon - fixed);
+    if (sl >= sizeof(scheme)) sl = sizeof(scheme) - 1;
+    for (size_t i = 0; i < sl; i++) scheme[i] = (char)toupper((unsigned char)fixed[i]);
+    scheme[sl] = 0;
+
+    if (!strcmp(scheme, "HTTP") || !strcmp(scheme, "HTTPS")) {
+        if (a1 != 4 && a1 != 12) {
+            u->err = FNE_NOT_IMPLEMENTED;
+            note(f, "N%d: HTTP mode %d (only GET is modeled)", dev - 0x70, a1);
+            return false;
+        }
+        note(f, "N%d: GET %s", dev - 0x70, fixed);
+        char msg[200];
+        uint8_t *body = NULL;
+        size_t blen = 0;
+        int rc = netio_http_get(fixed, &body, &blen, msg, sizeof(msg));
+        note(f, "N%d: %s", dev - 0x70, msg);
+        if (rc != FNE_SUCCESS) { u->err = (uint8_t)rc; return false; }
+        if (u->trans) {                              /* the body arrives as one chunk */
+            uint8_t *t = malloc(blen * 2 + 1);
+            int m = translate_rx(u, body, (int)blen, t);
+            free(body);
+            body = t;
+            blen = (size_t)m;
+        }
+        u->proto = FN_PROTO_HTTP;
+        u->body = body;
+        u->body_len = blen;
+        u->err = FNE_SUCCESS;
+        return true;
+    }
+
+    bool telnet = !strcmp(scheme, "TELNET");
+    if (!telnet && strcmp(scheme, "TCP")) {
+        u->err = FNE_GENERAL;
+        note(f, "N%d: %s is not modeled (TCP, TELNET, HTTP and HTTPS are)", dev - 0x70, scheme);
+        return false;
+    }
+    /* //host[:port][/path][?query] */
+    const char *p = colon + 1;
+    if (p[0] == '/' && p[1] == '/') p += 2;
+    char host[256] = "", query[256] = "";
+    int port = 0;
+    size_t hl = strcspn(p, ":/?#");
+    if (hl >= sizeof(host)) hl = sizeof(host) - 1;
+    memcpy(host, p, hl);
+    host[hl] = 0;
+    p += strcspn(p, ":/?#");
+    if (*p == ':') { port = atoi(p + 1); p += strcspn(p, "/?#"); }
+    const char *q = strchr(p, '?');
+    if (q) snprintf(query, sizeof(query), "%s", q + 1);
+    if (port < 0 || port > 65535) port = 0;
+
+    u->proto = telnet ? FN_PROTO_TELNET : FN_PROTO_TCP;
+    snprintf(u->ttype, sizeof(u->ttype), "dumb");
+    if (telnet) {
+        char v[64];
+        query_value(query, "term", v, sizeof(v));
+        if (v[0]) snprintf(u->ttype, sizeof(u->ttype), "%.31s", v);
+        query_value(query, "cols", v, sizeof(v)); u->cols = atoi(v);
+        query_value(query, "rows", v, sizeof(v)); u->rows = atoi(v);
+    }
+    if (!host[0]) {
+        if (!port) { u->proto = FN_PROTO_TCP; u->err = FNE_SUCCESS; return true; }   /* empty socket */
+        u->server = true;
+        u->listen_sock = netio_listen(port, &u->err);
+        note(f, "N%d: listening on port %d%s", dev - 0x70, port, u->listen_sock < 0 ? " failed" : "");
+        if (u->listen_sock < 0) { u->proto = FN_PROTO_FAILED; return false; }
+        return true;
+    }
+    if (!port) port = 23;
+    note(f, "N%d: connecting to %s:%d", dev - 0x70, host, port);
+    u->sock = netio_connect(host, port, &u->err);
+    if (u->sock < 0) {
+        note(f, "N%d: %s:%d: connection failed (error %d)", dev - 0x70, host, port, u->err);
+        u->proto = FN_PROTO_FAILED;
+        return false;
+    }
+    note(f, "N%d: connected to %s:%d", dev - 0x70, host, port);
+    if (telnet && u->cols > 0 && u->rows > 0) {
+        uint8_t m[3] = { TN_IAC, TN_WILL, OPT_NAWS };
+        tn_send(u, m, 3);
+        bit_set(u->tn_us, 255, true);                /* offered NAWS */
+    }
+    return true;
+}
+
+static uint8_t net_dstats(uint8_t c) {
+    switch (c) {
+    case 'C': case 'P': case 'A': case 'c': case 0xFC: case 'T': case 'Z': case 0xFB: case 'M': case 'r':
+        return 0x00;
+    case '?': case 'R': case 'S': case '0': case '&':
+        return 0x40;
+    case 'O': case 'W': case ',': case 'Q': case 0xFD: case 0xFE: case ' ': case '!': case '#':
+    case '$': case '*': case '+': case 'D': case '%': case 'L':
+        return 0x80;
+    default:
+        return 0xFF;
+    }
+}
+
+static void net_command(fujinet_t *f, int dev, uint8_t cmd, uint8_t a1, uint8_t a2) {
+    fn_net_t *u = unit(f, dev);
+    f->last_dev = (uint8_t)dev;
+    f->last_cmd = cmd;
+    f->busy_led = 200000;
+    int len = a1 | a2 << 8;
+    uint8_t buf[260];
+    memset(buf, 0, sizeof(buf));
+    switch (cmd) {
+    case 0xFF: buf[0] = net_dstats(a1); reply(f, true, buf, 1); return;
+    case '?':  buf[0] = 40; reply(f, true, buf, 1); return;
+    case 'O': case ',': case 'Q': case 0xFD: case 0xFE:
+    case ' ': case '!': case '#': case '$': case '*': case '+':
+        accept_get(f, 256);
+        return;
+    case '%': accept_get(f, 3); return;
+    case 'L':
+        if (len == 0) { reply(f, true, NULL, 0); u->eol_len = 0; return; }
+        accept_get(f, len > 255 ? 255 : len);
+        return;
+    case 'W':
+        if (len == 0) { reply(f, u->proto != FN_PROTO_NONE && u->proto != FN_PROTO_FAILED, NULL, 0); return; }
+        accept_get(f, len > 1024 ? 1024 : len);
+        return;
+    case 'C': {
+        bool ok = !u->close_failed;
+        if (u->proto != FN_PROTO_NONE) note(f, "N%d: closed", dev - 0x70);
+        net_reset_unit(u, true);
+        reply(f, ok, NULL, 0);
+        return;
+    }
+    case 'S': {
+        int avail, conn;
+        uint8_t err;
+        net_status(f, u, &avail, &conn, &err);
+        u->read_ack = f->cycles;
+        buf[0] = (uint8_t)avail; buf[1] = (uint8_t)(avail >> 8); buf[2] = (uint8_t)conn; buf[3] = err;
+        reply(f, true, buf, 4);
+        return;
+    }
+    case 'R': {
+        if (len == 0) { reply(f, false, NULL, 0); return; }
+        if (len > 1024) len = 1024;
+        uint8_t out[1024];
+        memset(out, 0, sizeof(out));
+        bool ok = false;
+        if (u->proto == FN_PROTO_HTTP) {
+            size_t left = u->body_len - u->body_pos;
+            if (left > 0) {
+                size_t k = left < (size_t)len ? left : (size_t)len;
+                memcpy(out, u->body + u->body_pos, k);
+                u->body_pos += k;
+                ok = true;
+            }
+        } else if (u->proto == FN_PROTO_TCP || u->proto == FN_PROTO_TELNET) {
+            if (u->rx_len == 0) {
+                int r = net_pull(u, len);
+                if (r <= 0) {
+                    u->err = (u->proto == FN_PROTO_TELNET && !net_connected(u)) ? FNE_NOT_CONNECTED : FNE_TIMEOUT;
+                } else ok = true;
+            } else ok = true;
+            if (ok) {
+                int k = u->rx_len < len ? u->rx_len : len;
+                memcpy(out, u->rx, (size_t)k);
+                rx_consume(u, k);
+                u->err = FNE_SUCCESS;
+            }
+        }
+        reply(f, ok, out, len);
+        return;
+    }
+    case 'T': u->trans_override = a2; reply(f, true, NULL, 0); return;
+    case 'Z': u->timer_rate = a1 ? a1 : 1; reply(f, true, NULL, 0); return;
+    case 'P': reply(f, false, NULL, 0); return;      /* no JSON or XML parser is modeled */
+    case 0xFC: reply(f, a2 <= 3, NULL, 0); return;
+    case 0xFB: reply_nak(f); return;                 /* no parser */
+    case '&': buf[0] = buf[1] = buf[2] = 0xFF; reply(f, true, buf, 3); return;
+    case '0': {
+        int k = snprintf((char *)buf, 256, "%s", u->prefix);
+        buf[k] = 0x9B;
+        reply(f, true, buf, 256);
+        return;
+    }
+    case 'A': {
+        if (u->proto != FN_PROTO_TCP && u->proto != FN_PROTO_TELNET) { reply_nak(f); return; }
+        bool ok = false;
+        if (!u->server || u->listen_sock < 0) u->err = FNE_NO_SERVER;
+        else if (u->sock >= 0) u->err = FNE_IN_PROGRESS;
+        else if (!netio_pending(u->listen_sock)) u->err = FNE_NO_CONNECTION;
+        else {
+            u->sock = netio_accept(u->listen_sock);
+            ok = u->sock >= 0;
+            u->err = ok ? FNE_SUCCESS : FNE_RESET;
+            if (ok) note(f, "N%d: accepted a caller", dev - 0x70);
+        }
+        reply(f, ok, NULL, 0);
+        return;
+    }
+    case 'c': {
+        if (u->proto != FN_PROTO_TCP && u->proto != FN_PROTO_TELNET) { reply_nak(f); return; }
+        if (!u->server || u->listen_sock < 0) { u->err = FNE_NO_SERVER; reply(f, false, NULL, 0); return; }
+        if (u->sock < 0) { u->err = FNE_NOT_CONNECTED; reply(f, true, NULL, 0); return; }
+        netio_close(u->sock);
+        u->sock = -1;
+        u->rx_len = 0;
+        reply(f, true, NULL, 0);
+        return;
+    }
+    case 'M': if (u->proto != FN_PROTO_HTTP) { reply_nak(f); return; } reply(f, true, NULL, 0); return;
+    default:
+        reply_nak(f);
+        return;
+    }
+}
+
+static void net_data(fujinet_t *f, int dev, uint8_t cmd, uint8_t a1, uint8_t a2, const uint8_t *d, int n, bool ck_ok) {
+    fn_net_t *u = unit(f, dev);
+    if (!ck_ok) {
+        q_clear(f);
+        q_byte(f, T4, 'E');
+        q_byte(f, T5, 'E');
+        q_start(f, FN_IDLE);
+        return;
+    }
+    bool ok = true;
+    switch (cmd) {
+    case 'O':
+        ok = net_open(f, dev, a1, a2, d, n);
+        break;
+    case 'W': {
+        if (u->proto != FN_PROTO_TCP && u->proto != FN_PROTO_TELNET) { ok = false; break; }
+        if (u->sock < 0 || !net_connected(u)) { u->err = FNE_NOT_CONNECTED; ok = false; break; }
+        uint8_t t[2048], esc[4096];
+        int m = translate_tx(u, d, n, t), k = 0;
+        if (u->proto == FN_PROTO_TELNET) {          /* telnet_send doubles IAC */
+            for (int i = 0; i < m; i++) { esc[k++] = t[i]; if (t[i] == 0xFF) esc[k++] = 0xFF; }
+        } else { memcpy(esc, t, (size_t)m); k = m; }
+        int sent = netio_send(u->sock, esc, k);
+        if (sent < k) { u->err = net_connected(u) ? FNE_TIMEOUT : FNE_RESET; ok = false; }
+        else u->err = FNE_SUCCESS;
+        break;
+    }
+    case ',': {                                       /* CHDIR */
+        char s[FN_PATH_LEN + 1];
+        int k = 0;
+        for (; k < n && k < FN_PATH_LEN; k++) s[k] = d[k] == 0x9B ? 0 : (char)d[k];
+        s[k] = 0;
+        const char *r = strip_n_prefix(s);
+        if (!r[0]) u->prefix[0] = 0;
+        else if (strchr(r, ':')) snprintf(u->prefix, sizeof(u->prefix), "%s", r);
+        else {
+            char tmp[FN_PATH_LEN * 2];
+            snprintf(tmp, sizeof(tmp), "%s%s", u->prefix, r);
+            snprintf(u->prefix, sizeof(u->prefix), "%s", tmp);
+        }
+        size_t l = strlen(u->prefix);
+        if (l && u->prefix[l - 1] != '/' && l + 1 < sizeof(u->prefix)) strcat(u->prefix, "/");
+        break;
+    }
+    case 'L':
+        u->eol_len = n > (int)sizeof(u->eol) ? (int)sizeof(u->eol) : n;
+        memcpy(u->eol, d, (size_t)u->eol_len);
+        break;
+    case 0xFD: case 0xFE:                             /* login / password: stored, unused here */
+        break;
+    case 'Q': case '%':
+    default:                                          /* no parser, no seek, no file system ops */
+        ok = false;
+        break;
+    }
+    finish_get(f, ok);
+}
+
+/* NDevice::poll_interrupt for N1, run in the ESP's main loop between commands. Returns the
+ * IO22 level: 0 = PROCEED asserted. */
+static uint8_t net_poll_proceed(fujinet_t *f) {
+    fn_net_t *u = &f->net[0];
+    if (u->proto == FN_PROTO_NONE || u->proto == FN_PROTO_FAILED) return 1;
+    uint64_t delta = f->cycles - u->read_ack;
+    if (delta < 5u * CYC_PER_MS) return 1;
+    uint64_t ms = delta / CYC_PER_MS;
+    if ((ms / ((uint64_t)u->timer_rate * 2u)) & 1u) return 1;
+    int avail = 0;
+    if (u->proto == FN_PROTO_HTTP) avail = (int)(u->body_len - u->body_pos);
+    else avail = u->rx_len + (u->sock >= 0 ? netio_available(u->sock) : 0);
+    if (avail > 0) return 0;
+    int a, conn;
+    uint8_t err;
+    net_status(f, u, &a, &conn, &err);
+    u->read_ack = f->cycles;
+    return (!conn || (err != FNE_SUCCESS && err != FNE_END_OF_FILE)) ? 0 : 1;
+}
+
+/* ------------------------------------------------------------------------ */
+/* App keys ($70 $DC/$DB/$DD/$DE, AppKeyMixin), stored in the SD folder      */
+/* ------------------------------------------------------------------------ */
+
+static bool appkey_path(const fujinet_t *f, char *out, size_t n) {
+    if (!f->sd_root[0] || !f->appkey_open) return false;
+    snprintf(out, n, "%s/FujiNet/%04x%02x%02x.key", f->sd_root, f->appkey_creator, f->appkey_app, f->appkey_key);
+    return true;
+}
+
 static void fuji_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
     f->last_dev = 0x70;
     f->last_cmd = cmd;
@@ -741,6 +1443,31 @@ static void fuji_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         reply(f, true, buf, 37);
         return;
     }
+    case 0xDC:                                       /* OPEN_APPKEY: 6 bytes follow */
+        accept_get(f, 6);
+        return;
+    case 0xDB:                                       /* CLOSE_APPKEY */
+        f->appkey_open = false;
+        reply(f, true, NULL, 0);
+        return;
+    case 0xDD: {                                     /* READ_APPKEY: len16 + 64 bytes, always 'C' */
+        char path[1200];
+        if (f->appkey_mode != 1 && appkey_path(f, path, sizeof(path))) {
+            FILE *fp = fopen(path, "rb");
+            if (fp) {
+                size_t k = fread(buf + 2, 1, 64, fp);
+                fclose(fp);
+                buf[0] = (uint8_t)k;
+                buf[1] = (uint8_t)(k >> 8);
+            }
+        }
+        reply(f, true, buf, 66);
+        return;
+    }
+    case 0xDE:                                       /* WRITE_APPKEY: 64 bytes, aux = length */
+        f->appkey_wlen = (a1 | a2 << 8) > 64 ? 64 : (a1 | a2 << 8);
+        accept_get(f, 64);
+        return;
     case 0x53: reply(f, true, buf, 4); return;       /* STATUS */
     case 0x3F: buf[0] = 40; reply(f, true, buf, 1); return;
     default:
@@ -853,6 +1580,29 @@ static void fuji_data(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2, uint8_t
         }
         break;
     }
+    case 0xDC:                                       /* OPEN_APPKEY */
+        f->appkey_creator = (uint16_t)(d[0] | d[1] << 8);
+        f->appkey_app = d[2];
+        f->appkey_key = d[3];
+        f->appkey_mode = d[4];
+        if (!f->sd_root[0] || f->appkey_creator == 0 || f->appkey_mode == 0xFF) { ok = false; break; }
+        f->appkey_open = true;
+        break;
+    case 0xDE: {                                     /* WRITE_APPKEY */
+        char path[1200], dir[1100];
+        if (f->appkey_mode != 1 || !appkey_path(f, path, sizeof(path))) { ok = false; break; }
+        f->appkey_open = false;                      /* each write needs a new OPEN */
+        snprintf(dir, sizeof(dir), "%s/FujiNet", f->sd_root);
+#ifdef _WIN32
+        mkdir(dir);
+#else
+        mkdir(dir, 0755);
+#endif
+        FILE *fp = fopen(path, "wb");
+        ok = fp && fwrite(d, 1, (size_t)f->appkey_wlen, fp) == (size_t)f->appkey_wlen;
+        if (fp) fclose(fp);
+        break;
+    }
     case 0xD8:                                       /* COPY_FILE */
         note(f, "COPY_FILE is not modeled");
         ok = false;
@@ -876,6 +1626,7 @@ static void command_frame(fujinet_t *f) {
     if (sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4]) { f->state = FN_IDLE; return; }  /* no reply */
     if (dev >= 0x31 && dev <= 0x38) disk_command(f, dev, cmd, a1 | a2 << 8);
     else if (dev == 0x70) fuji_command(f, cmd, a1, a2);
+    else if (dev >= 0x71 && dev <= 0x78) net_command(f, dev, cmd, a1, a2);
     else f->state = FN_IDLE;
 }
 
@@ -884,12 +1635,16 @@ static void data_frame(fujinet_t *f) {
     int n = f->rx_expected - 1;
     bool ok = sio_checksum(f->rx_buf, n) == f->rx_buf[n];
     if (dev == 0x70) fuji_data(f, cmd, a1, a2, f->rx_buf, n, ok);
+    else if (dev >= 0x71 && dev <= 0x78) net_data(f, dev, cmd, a1, a2, f->rx_buf, n, ok);
     else disk_data(f, dev, cmd, a1 | a2 << 8, f->rx_buf, n, ok);
 }
 
 bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin) {
     uint8_t prev = f->tx_level;
     int cmd = cmd_pin ? 1 : 0, rx = data_out_pin ? 1 : 0;
+    f->cycles++;
+    /* The ESP's main loop: PROCEED is re-evaluated between commands, not during one. */
+    if ((f->cycles & 1023) == 0 && f->state == FN_IDLE) f->proceed_level = net_poll_proceed(f);
     if (f->busy_led > 0) f->busy_led--;
 
     /* /COMMAND falling starts a frame; rising ends it (the ESP waits for CMD high). */
@@ -969,16 +1724,20 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin) {
 
 void fujinet_init(fujinet_t *f) {
     memset(f, 0, sizeof(*f));
+    netio_init();
     f->tx_level = 1;
     f->rx_prev = 1;
     f->cmd_prev = 1;
     f->dir_host = -1;
     for (int i = 0; i < FN_SLOTS; i++) { f->media[i].tnfs_fd = -1; f->media[i].host = -1; }
+    for (int i = 0; i < 8; i++) { f->net[i].sock = f->net[i].listen_sock = -1; f->net[i].timer_rate = 100; }
+    f->proceed_level = 1;
     const char *sd = getenv("A800HW_FUJINET_SD");
     if (sd) snprintf(f->sd_root, sizeof(f->sd_root), "%s", sd);
 }
 
 void fujinet_free(fujinet_t *f) {
+    for (int i = 0; i < 8; i++) net_reset_unit(&f->net[i], false);
     for (int i = 0; i < FN_SLOTS; i++) media_close(f, i);
     for (int h = 0; h < FN_HOSTS; h++) host_unmount_fs(f, h);
     dir_close(f);
@@ -997,6 +1756,9 @@ void fujinet_power_on(fujinet_t *f) {
         f->slots[i].mode = 1;
         f->slots[i].path[0] = 0;
     }
+    for (int i = 0; i < 8; i++) net_reset_unit(&f->net[i], false);
+    f->proceed_level = 1;
+    f->appkey_open = false;
     mount_config(f);
     f->boot_config = true;
     f->boot_mode = 0;
@@ -1004,6 +1766,34 @@ void fujinet_power_on(fujinet_t *f) {
     f->tx_level = 1;
     f->tx_bits = f->rx_bits = 0;
     snprintf(f->status, sizeof(f->status), "CONFIG on D1");
+}
+
+/* Put an image the host already fetched into a drive slot and boot from it instead of CONFIG,
+ * as CONFIG's MOUNT_ALL + CONFIG_BOOT would. Takes ownership of data. XEX files become the
+ * firmware's XEX disk. */
+bool fujinet_boot_image(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len) {
+    if (slot < 0 || slot >= FN_SLOTS) { free(data); return false; }
+    if (is_xex_path(path)) {
+        size_t alen = 0;
+        uint8_t *atr = xex_to_atr(data, len, &alen);
+        free(data);
+        if (!atr) return false;
+        data = atr;
+        len = alen;
+    }
+    media_close(f, slot);
+    fn_media_t *m = &f->media[slot];
+    m->data = data;
+    m->len = len;
+    if (!atr_geometry(m)) { media_close(f, slot); note(f, "%s is not an ATR image", path); return false; }
+    m->mode = 1;
+    m->active = true;
+    m->status_wait = 0;
+    m->host = -1;
+    snprintf(m->path, sizeof(m->path), "%s", path);
+    f->boot_config = false;
+    note(f, "D%d: %s (%d x %d), booting it", slot + 1, base_name(path), m->num_sectors, m->sec_size);
+    return true;
 }
 
 void fujinet_set_attached(fujinet_t *f, bool on) {

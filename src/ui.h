@@ -8,6 +8,7 @@
 
 void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec);
 void ui_frame(void);
+void ui_show_start(bool on);   /* the "What do you want to see?" card */
 void ui_event(const sapp_event *ev);
 void ui_save_screenshot(const char *path);
 int  ui_emulated_frame(void);

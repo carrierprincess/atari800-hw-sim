@@ -1,6 +1,7 @@
 /* tnfs.h - TNFS client over UDP (port 16384), as the FujiNet firmware's lib/TNFSlib uses it:
  * protocol 1.2 MOUNT, OPENDIRX/READDIRX listings, STAT, OPEN/READ/WRITE/LSEEK/CLOSE.
- * Calls block; each request is retried up to 8 times with a 2 s reply timeout. */
+ * Calls block; each request is retried up to 8 times with a 2 s reply timeout.
+ * The browser build has no UDP and goes through the site's read-only relay instead. */
 #ifndef TNFS_H
 #define TNFS_H
 
@@ -32,6 +33,9 @@ int tnfs_list(fn_tnfs_t *t, const char *path, const char *pattern, tnfs_entry_t 
 
 /* Read a whole file into a malloc'd buffer (at most max bytes). Returns 0 or a TNFS code. */
 int tnfs_read_file(fn_tnfs_t *t, const char *path, size_t max, uint8_t **data, size_t *len);
+
+/* False in the browser build, whose relay is read-only. */
+bool tnfs_writable(void);
 
 /* Open for read/write and keep the handle (for sector write-through). Returns fd or -1. */
 int tnfs_open_rw(fn_tnfs_t *t, const char *path);

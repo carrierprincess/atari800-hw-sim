@@ -4,6 +4,8 @@
 
 atari800-hw-sim is a working Atari 800 built out of its actual circuit boards. Every chip, resistor, connector and copper trace from the original service manual is in there, wired exactly as Atari wired it. You can boot it, play with it, and then take it apart: lift a pin, unplug a RAM card, kill a power rail, and see what happens on the screen.
 
+**Try it in your browser at [fujibench.com](https://fujibench.com).** The start card sets up a scene in one click: boot from the internet through a FujiNet, call a live bulletin board, load a floppy, type BASIC, break the hardware or watch the video signal.
+
 Nothing is faked. There is no table of "if this chip is missing, show that symptom". The machine runs because the signals travel through the same wires the real one has, so when you break something, the failure comes out of the circuit by itself.
 
 ![The simulated Atari 800 running the bundled demo](docs/media/demo.gif)
@@ -32,6 +34,8 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 **A disk drive with its own computer inside.** The 810 runs drive firmware on its own 6507 processor, with its 6532 RIOT, 6810 RAM and the 1771 floppy controller, over a modelled spinning disk and stepper-driven head. The firmware was written for this project from the drive's wiring, and was checked command by command against an original 810 run on the same models. You can load an original 2K drive ROM instead, plug the drive in or take it off the cable, and run an empty drive to watch the computer report BOOT ERROR as the real one does. The disk view shows the diskette as the drive sees it: every sector at its real place on its track, the head moving over them, the FM pulses passing under the head, and the bytes of each sector as it is read or written.
 
+**A FujiNet on the serial cable.** The FN32ROV 1.7.1 board plugs onto the same cable as the 810, with its ESP32 and the 74LS07 buffers that drive the bus. It boots its CONFIG program, lists real TNFS disk servers on the internet, and mounts and boots their disk images and Atari programs. Its network devices N1 to N8 speak TCP, Telnet and HTTP(S) as the FujiNet firmware does, and N1 signals incoming data on the serial cable's PROCEED line, so terminal programs work: the FujiNet BBS client fetches the live list of Atari bulletin boards and dials them. In the browser the disk servers and bulletin boards are reached through two small read-only relays on the site, limited to the known FujiNet servers and to the boards on FujiNet's list.
+
 **Edit memory live.** Click a RAM chip, a ROM, or one of the drive's memories and open a hex editor on it. The bytes update while the machine runs, recent changes light up, and anything you type goes straight into the chip: change the screen, patch the operating system, or rewrite the drive's firmware while it spins.
 
 **Use it to learn repair.** Classic Atari faults show up as they did on the bench decades ago, so you can practice tracking a symptom back to the part that caused it.
@@ -40,7 +44,7 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 ## What's inside
 
-All seven circuit boards of the original Atari 800, plus a plug-in BASIC cartridge and an Atari 810 floppy drive on the serial cable:
+All seven circuit boards of the original Atari 800, plus a plug-in BASIC cartridge, and an Atari 810 floppy drive and a FujiNet on the serial cable:
 
 - the main board with the sound, keyboard and joystick chips, the cartridge slots and the video output;
 - the power board with its three supply voltages, power switch and TV output;
@@ -48,9 +52,10 @@ All seven circuit boards of the original Atari 800, plus a plug-in BASIC cartrid
 - the operating system ROM card;
 - three 16K memory cards, for 48K in total;
 - a BASIC cartridge;
-- an Atari 810 disk drive, running its own firmware on its own chips.
+- an Atari 810 disk drive, running its own firmware on its own chips;
+- a FujiNet FN32ROV 1.7.1 network adapter.
 
-That adds up to 169 components, 516 electrical connections and 5,810 copper traces, every one placed from the original Atari schematics.
+That adds up to 264 components, 665 electrical connections and 6,829 copper traces, placed from the original Atari schematics and the published FujiNet board files.
 
 It runs on Linux, macOS and Windows, and in a web browser.
 
@@ -63,7 +68,7 @@ It runs on Linux, macOS and Windows, and in a web browser.
 Linux:
 
 ```sh
-sudo apt-get install build-essential libx11-dev libxi-dev libxcursor-dev libvulkan-dev libasound2-dev
+sudo apt-get install build-essential libx11-dev libxi-dev libxcursor-dev libvulkan-dev libasound2-dev libcurl4-openssl-dev
 make -j
 ```
 
@@ -83,6 +88,8 @@ python3 web/serve.py 8800
 
 then open `http://127.0.0.1:8800/`.
 
+libcurl is optional: without it the FujiNet's HTTP(S) network device reports an error, and everything else works.
+
 ### Run
 
 ```sh
@@ -99,9 +106,11 @@ then open `http://127.0.0.1:8800/`.
 ./atari800-hw-sim --simple-drive disk.atr # answer the disk protocol directly, no drive chips
 ./atari800-hw-sim --no-drive disk.atr     # leave the drive off the serial cable
 ./atari800-hw-sim --disk-view disk.atr    # open the disk view
+./atari800-hw-sim --fujinet               # boot the FujiNet's CONFIG instead of BASIC
+./atari800-hw-sim --fujinet-sd DIR        # give the FujiNet an SD card: a folder of disk images
 ```
 
-Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it, read about it, or edit its memory. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET.
+Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it, read about it, or edit its memory. The toolbar along the top powers, resets and pauses the machine, plugs devices in and out, and opens the start card again. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET, and the arrow keys are the Atari's CTRL cursor keys.
 
 ---
 
@@ -129,7 +138,11 @@ Faults can be set from the command line:
 | a plug-in card | `CARD_CPU`, `CARD_ROM`, `CARD_RAM1`, `CARD_RAM2`, `CARD_RAM3` with `:removed` |
 | a console key | `RESET`, `START`, `SELECT`, `OPTION` with `:pressed` |
 
-Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of 36 classic faults and checks each symptom.
+Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of classic faults and checks each symptom; with `A800HW_DISK` set to a DOS disk image it also boots that disk through the 810 and the FujiNet.
+
+`A800HW_FN_TRACE=1` logs every command frame the FujiNet sees.
+
+The two relays the browser build uses are in `tools/`: `tnfs-relay` (a read-only TNFS reader that runs as an AWS Lambda) and `bbs-relay` (a WebSocket-to-TCP relay for the BBS list's boards). Each has a `deploy.sh` that puts it behind the site's CloudFront distribution.
 
 ---
 
@@ -145,3 +158,4 @@ atari800-hw-sim is released under the [MIT License](LICENSE). The bundled parts 
 - Graphics, sound and windows: [sokol](https://github.com/floooh/sokol) by Andre Weissflog (zlib license) and [Nuklear](https://github.com/Immediate-Mode-UI/Nuklear) (public domain / MIT).
 - Font: **JetBrains Mono** (SIL Open Font License 1.1).
 - Hardware from the *Atari 400/800 Home Computer Field Service Manual*.
+- FujiNet: the CONFIG program and the boot loader for Atari program files are from the [FujiNet](https://fujinet.online) project ([fujinet-config](https://github.com/FujiNetWIFI/fujinet-config) and [fujinet-firmware](https://github.com/FujiNetWIFI/fujinet-firmware), GPL-3.0); the board is from [fujinet-hardware](https://github.com/FujiNetWIFI/fujinet-hardware) (CERN-OHL-S-2.0), and the device behavior follows the firmware.

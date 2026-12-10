@@ -13,19 +13,131 @@
 
 #ifdef __EMSCRIPTEN__
 
-/* The browser cannot send UDP: every TNFS host fails to mount. */
-fn_tnfs_t *tnfs_mount(const char *host, char *err, int errlen) {
-    (void)host;
-    snprintf(err, (size_t)errlen, "TNFS needs UDP, which the browser build cannot send");
-    return NULL;
+/* The browser cannot send UDP. It asks the site's read-only relay (tools/tnfs-relay) to do
+ * whole operations instead: GET /tnfs/{mount,list,read}?host=..&path=..; see tnfs_relay.py.
+ * The sim runs on a worker thread, so a synchronous request there blocks only the sim. */
+#include <emscripten.h>
+
+struct fn_tnfs { char host[256]; };
+
+/* Synchronous GET of origin + url. Returns the HTTP status (0 = network error) and a
+ * malloc'd body in *out (NUL-terminated, length in *outlen). */
+EM_JS(int, relay_get, (const char *url, uint8_t **out, int *outlen), {
+    var u = UTF8ToString(url);
+    var origin = (typeof location !== 'undefined' && location.origin && location.origin !== 'null')
+        ? location.origin : "";
+    var x = new XMLHttpRequest();
+    try {
+        x.open('GET', origin + u, false);
+        x.overrideMimeType('text/plain; charset=x-user-defined');
+        x.send(null);
+    } catch (e) {
+        return 0;
+    }
+    var t = x.responseText || "";
+    var n = t.length;
+    var p = _malloc(n + 1);
+    for (var i = 0; i < n; i++) HEAPU8[p + i] = t.charCodeAt(i) & 0xFF;
+    HEAPU8[p + n] = 0;
+    HEAP32[out >> 2] = p;
+    HEAP32[outlen >> 2] = n;
+    return x.status;
+});
+
+EM_JS(char *, relay_url, (const char *op, const char *host, const char *path, const char *pattern), {
+    var q = '/tnfs/' + UTF8ToString(op) + '?host=' + encodeURIComponent(UTF8ToString(host));
+    if (path) q += '&path=' + encodeURIComponent(UTF8ToString(path));
+    if (pattern && HEAPU8[pattern]) q += '&pattern=' + encodeURIComponent(UTF8ToString(pattern));
+    return stringToNewUTF8(q);
+});
+
+/* The relay's text replies start "rc\t<code>". */
+static int reply_rc(const uint8_t *b, int n) {
+    if (n < 4 || memcmp(b, "rc\t", 3)) return TNFS_ENET;
+    return atoi((const char *)b + 3);
 }
-void tnfs_umount(fn_tnfs_t *t) { (void)t; }
-int tnfs_list(fn_tnfs_t *t, const char *p, const char *pat, tnfs_entry_t **o) { (void)t; (void)p; (void)pat; *o = NULL; return -1; }
-int tnfs_read_file(fn_tnfs_t *t, const char *p, size_t m, uint8_t **d, size_t *l) { (void)t; (void)p; (void)m; *d = NULL; *l = 0; return TNFS_ENET; }
+
+static int relay(const char *op, const char *host, const char *path, const char *pat, uint8_t **body, int *len) {
+    char *url = relay_url(op, host, path, pat);
+    *body = NULL;
+    *len = 0;
+    int st = relay_get(url, body, len);
+    free(url);
+    return st;
+}
+
+bool tnfs_writable(void) { return false; }
+
+fn_tnfs_t *tnfs_mount(const char *host, char *err, int errlen) {
+    uint8_t *b;
+    int n;
+    int st = relay("mount", host, NULL, NULL, &b, &n);
+    int rc = b ? reply_rc(b, n) : TNFS_ENET;
+    free(b);
+    if (st != 200 || rc != TNFS_OK) {
+        if (st == 403) snprintf(err, (size_t)errlen, "%s: not reachable from the browser (only the listed FujiNet hosts are)", host);
+        else if (st == 0 || st == 404) snprintf(err, (size_t)errlen, "%s: the site has no TNFS relay", host);
+        else snprintf(err, (size_t)errlen, "%s: no TNFS reply", host);
+        return NULL;
+    }
+    fn_tnfs_t *t = calloc(1, sizeof(*t));
+    snprintf(t->host, sizeof(t->host), "%s", host);
+    return t;
+}
+
+void tnfs_umount(fn_tnfs_t *t) { free(t); }
+
+int tnfs_list(fn_tnfs_t *t, const char *path, const char *pattern, tnfs_entry_t **out) {
+    *out = NULL;
+    if (!t) return -1;
+    uint8_t *b;
+    int n;
+    int st = relay("list", t->host, path && path[0] ? path : "/", pattern ? pattern : "", &b, &n);
+    if (st != 200 || !b || reply_rc(b, n) != TNFS_OK) { free(b); return -1; }
+    int cap = 64, cnt = 0;
+    tnfs_entry_t *e = malloc(sizeof(*e) * (size_t)cap);
+    char *line = strchr((char *)b, '\n');
+    while (line && *++line) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        char *f1 = strchr(line, '\t'), *f2 = f1 ? strchr(f1 + 1, '\t') : NULL, *f3 = f2 ? strchr(f2 + 1, '\t') : NULL;
+        if (f3) {
+            if (cnt == cap) { cap *= 2; e = realloc(e, sizeof(*e) * (size_t)cap); }
+            e[cnt].is_dir = line[0] == '1';
+            e[cnt].size = (uint32_t)strtoul(f1 + 1, NULL, 10);
+            e[cnt].mtime = (uint32_t)strtoul(f2 + 1, NULL, 10);
+            snprintf(e[cnt].name, sizeof(e[cnt].name), "%s", f3 + 1);
+            cnt++;
+        }
+        line = nl;
+    }
+    free(b);
+    *out = e;
+    return cnt;
+}
+
+int tnfs_read_file(fn_tnfs_t *t, const char *path, size_t max, uint8_t **data, size_t *len) {
+    *data = NULL;
+    *len = 0;
+    if (!t) return TNFS_ENET;
+    uint8_t *b;
+    int n;
+    int st = relay("read", t->host, path, NULL, &b, &n);
+    if (st != 200) {
+        int rc = b ? reply_rc(b, n) : TNFS_ENET;
+        free(b);
+        return rc ? rc : TNFS_EIO;
+    }
+    if ((size_t)n > max) { free(b); return TNFS_EIO; }
+    *data = b;
+    *len = (size_t)n;
+    return TNFS_OK;
+}
+
 int tnfs_open_rw(fn_tnfs_t *t, const char *p) { (void)t; (void)p; return -1; }
-int tnfs_pwrite(fn_tnfs_t *t, int fd, uint32_t o, const uint8_t *b, int l) { (void)t; (void)fd; (void)o; (void)b; (void)l; return TNFS_ENET; }
+int tnfs_pwrite(fn_tnfs_t *t, int fd, uint32_t o, const uint8_t *b, int l) { (void)t; (void)fd; (void)o; (void)b; (void)l; return TNFS_EIO; }
 void tnfs_close(fn_tnfs_t *t, int fd) { (void)t; (void)fd; }
-int tnfs_create_file(fn_tnfs_t *t, const char *p, const uint8_t *b, size_t l) { (void)t; (void)p; (void)b; (void)l; return TNFS_ENET; }
+int tnfs_create_file(fn_tnfs_t *t, const char *p, const uint8_t *b, size_t l) { (void)t; (void)p; (void)b; (void)l; return TNFS_EIO; }
 
 #else
 
@@ -277,6 +389,8 @@ int tnfs_read_file(fn_tnfs_t *t, const char *path, size_t max, uint8_t **data, s
     *len = have;
     return TNFS_OK;
 }
+
+bool tnfs_writable(void) { return true; }
 
 int tnfs_open_rw(fn_tnfs_t *t, const char *path) {
     if (!t) return -1;

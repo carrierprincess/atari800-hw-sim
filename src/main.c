@@ -364,6 +364,8 @@ static void app_init(void) {
 #endif
 
     ui_init(board, autoload_xex, args.scope);
+    /* A plain start (nothing named on the command line) opens on the start card. */
+    ui_show_start(!args.file && !args.fujinet && !args.inspect && !args.browse && !args.disk_view);
     if (args.inspect)  ui_inspect(args.inspect);
     for (int i = 0; i < args.nhex; i++) ui_hex(args.hex[i]);
     if (args.disk_view) ui_disk_view();

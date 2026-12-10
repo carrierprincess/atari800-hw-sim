@@ -25,6 +25,7 @@
 #include "tv.h"
 #include "file_browser.h"
 #include "png_out.h"
+#include "tnfs.h"
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
@@ -107,6 +108,8 @@ static struct {
     bool trigger;
     char status[512];
 } U;
+
+#define TOOLBAR_H 46.0f   /* the toolbar across the top of the bench */
 
 static net_sim_t *S(void) { return &U.a->sim; }
 static const board_data_t *BD(void) { return U.a->sim.bd; }
@@ -1082,8 +1085,8 @@ static void board_tooltip(struct nk_context *ctx) {
 }
 
 static void board_window(struct nk_context *ctx, float w, float h) {
-    nk_window_set_bounds(ctx, "Board", nk_rect(0, 0, w, h));
-    if (nk_begin(ctx, "Board", nk_rect(0, 0, w, h), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
+    nk_window_set_bounds(ctx, "Board", nk_rect(0, TOOLBAR_H, w, h - TOOLBAR_H));
+    if (nk_begin(ctx, "Board", nk_rect(0, TOOLBAR_H, w, h - TOOLBAR_H), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         struct nk_rect area = nk_window_get_content_region(ctx);
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
         if (!U.fitted) fit_view(area);
@@ -1643,6 +1646,539 @@ static void legend_swatch(struct nk_context *ctx, struct nk_color c, const char 
     nk_label(ctx, txt, NK_TEXT_LEFT);
 }
 
+/* One click to the FujiNet's CONFIG: it alone on the SIO cable, no cartridges, power cycled. */
+static void boot_fujinet(atari800_t *a) {
+    U.autoload[0] = 0;                  /* a setup replaces any program still queued to load */
+    if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
+    if (atari800_left_cart_name(a)) atari800_remove_left_cart(a);
+    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
+    if (!atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, true);
+    fujinet_power_on(&a->fn);           /* the FujiNet's own reset: CONFIG back on D1 */
+    atari800_power_on(a);
+    select_scope_pin(a->scope_pin);
+    snprintf(U.status, sizeof(U.status), "Booting the FujiNet's CONFIG: pick a host, then a disk");
+}
+
+/* ------------------------------------------------------------------------ */
+/* Toolbar, start card ("What do you want to see?") and hint bar             */
+/* ------------------------------------------------------------------------ */
+
+
+enum {
+    IC_POWER, IC_RESET, IC_PAUSE, IC_PLAY, IC_FAST, IC_WIFI, IC_DRIVE, IC_CART, IC_LOAD,
+    IC_BREAK, IC_WAVE, IC_FIT, IC_GRID, IC_HELP, IC_TERM, IC_CLOSE, IC_CODE
+};
+
+/* An open arc as a polyline (nk_stroke_arc draws a closed pie slice). */
+static void arc_line(struct nk_command_buffer *cv, float cx, float cy, float r, float a0, float a1,
+                     float t, struct nk_color c) {
+    float p[2 * 25];
+    int n = 24;
+    for (int i = 0; i <= n; i++) {
+        float a = a0 + (a1 - a0) * (float)i / (float)n;
+        p[2 * i] = cx + cosf(a) * r;
+        p[2 * i + 1] = cy + sinf(a) * r;
+    }
+    nk_stroke_polyline(cv, p, n + 1, t, c);
+}
+
+/* Line icons drawn on a 24-unit grid, centered on (cx, cy), s pixels per unit. */
+static void draw_icon(struct nk_command_buffer *cv, int id, float cx, float cy, float s, struct nk_color c) {
+    float t = fmaxf(1.5f, s * 2.0f);
+#define X(v) (cx + ((v) - 12.0f) * s)
+#define Y(v) (cy + ((v) - 12.0f) * s)
+#define LN(a, b, c2, d) nk_stroke_line(cv, X(a), Y(b), X(c2), Y(d), t, c)
+    switch (id) {
+    case IC_POWER:
+        LN(12, 2, 12, 12);
+        arc_line(cv, X(12), Y(13), 8 * s, -NK_PI / 2 + 0.75f, 3 * NK_PI / 2 - 0.75f, t, c);
+        break;
+    case IC_RESET:
+        arc_line(cv, X(12), Y(12), 8.5f * s, NK_PI * 1.05f, NK_PI * 2.85f, t, c);
+        LN(3.6f, 3.5f, 3.6f, 9.5f); LN(3.6f, 9.5f, 9.6f, 9.5f);
+        break;
+    case IC_PAUSE:
+        nk_stroke_rect(cv, nk_rect(X(6), Y(5), 4 * s, 14 * s), 1, t, c);
+        nk_stroke_rect(cv, nk_rect(X(14), Y(5), 4 * s, 14 * s), 1, t, c);
+        break;
+    case IC_PLAY:
+        nk_stroke_triangle(cv, X(7), Y(4), X(7), Y(20), X(20), Y(12), t, c);
+        break;
+    case IC_FAST: {
+        float p[] = { X(13), Y(2), X(3), Y(14), X(12), Y(14), X(11), Y(22), X(21), Y(10), X(12), Y(10), X(13), Y(2) };
+        nk_stroke_polyline(cv, p, 7, t, c);
+        break;
+    }
+    case IC_WIFI:
+        arc_line(cv, X(12), Y(21), 15 * s, -NK_PI * 0.78f, -NK_PI * 0.22f, t, c);
+        arc_line(cv, X(12), Y(21), 9.5f * s, -NK_PI * 0.76f, -NK_PI * 0.24f, t, c);
+        nk_fill_circle(cv, nk_rect(X(10.4f), Y(17.6f), 3.2f * s, 3.2f * s), c);
+        break;
+    case IC_DRIVE:
+        nk_stroke_rect(cv, nk_rect(X(3), Y(4), 18 * s, 16 * s), 2 * s, t, c);
+        nk_stroke_circle(cv, nk_rect(X(9), Y(9), 6 * s, 6 * s), t, c);
+        LN(6, 17, 18, 17);
+        break;
+    case IC_CART:
+        nk_stroke_rect(cv, nk_rect(X(5), Y(3), 14 * s, 18 * s), s, t, c);
+        LN(8, 21, 8, 17); LN(8, 17, 16, 17); LN(16, 17, 16, 21);
+        LN(8, 7, 16, 7);
+        break;
+    case IC_LOAD:
+        LN(12, 3, 12, 15); LN(7, 10, 12, 15); LN(17, 10, 12, 15); LN(4, 20, 20, 20);
+        break;
+    case IC_BREAK:   /* a chip with a lightning crack through it */
+        nk_stroke_rect(cv, nk_rect(X(6), Y(4), 12 * s, 16 * s), s, t, c);
+        for (int i = 0; i < 3; i++) { LN(3, 7 + i * 5, 6, 7 + i * 5); LN(18, 7 + i * 5, 21, 7 + i * 5); }
+        LN(13, 4, 10, 11); LN(10, 11, 14, 13); LN(14, 13, 11, 20);
+        break;
+    case IC_WAVE: {
+        float p[] = { X(2), Y(12), X(6), Y(12), X(9), Y(4), X(14), Y(20), X(17), Y(12), X(22), Y(12) };
+        nk_stroke_polyline(cv, p, 6, t, c);
+        break;
+    }
+    case IC_FIT:
+        LN(3, 9, 3, 3); LN(3, 3, 9, 3); LN(15, 3, 21, 3); LN(21, 3, 21, 9);
+        LN(21, 15, 21, 21); LN(21, 21, 15, 21); LN(9, 21, 3, 21); LN(3, 21, 3, 15);
+        break;
+    case IC_GRID:
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 2; j++)
+                nk_stroke_rect(cv, nk_rect(X(4 + i * 9), Y(4 + j * 9), 7 * s, 7 * s), s, t, c);
+        break;
+    case IC_HELP:
+        nk_stroke_circle(cv, nk_rect(X(3), Y(3), 18 * s, 18 * s), t, c);
+        arc_line(cv, X(12), Y(9.5f), 3 * s, -NK_PI, NK_PI * 0.5f, t, c);
+        LN(12, 12.5f, 12, 14.5f);
+        nk_fill_circle(cv, nk_rect(X(11), Y(16.4f), 2 * s, 2 * s), c);
+        break;
+    case IC_TERM:
+        LN(4, 7, 10, 12); LN(10, 12, 4, 17); LN(12, 19, 20, 19);
+        break;
+    case IC_CLOSE:
+        LN(6, 6, 18, 18); LN(18, 6, 6, 18);
+        break;
+    case IC_CODE:
+        LN(8, 6, 2, 12); LN(2, 12, 8, 18); LN(16, 6, 22, 12); LN(22, 12, 16, 18); LN(14, 4, 10, 20);
+        break;
+    }
+#undef LN
+#undef X
+#undef Y
+}
+
+static struct {
+    bool start_open;                    /* the "What do you want to see?" card */
+    char hint[300];                     /* the hint bar along the bottom of the bench */
+    int  reset_frames;                  /* SYSTEM RESET held down for this many frames */
+    bool help_open;
+    /* The "Load a floppy" scene fetches a real disk in the background. */
+    pthread_t fetch_thread;
+    atomic_int fetch_state;             /* 0 idle, 1 fetching, 2 done, 3 failed */
+    int  fetch_kind;                    /* 0 = a floppy for the 810, 1 = the BBS client for the FujiNet */
+    char fetch_path[200];
+    uint8_t *fetch_data;
+    size_t fetch_len;
+    char fetch_err[200];
+} UX;
+
+static void set_hint(const char *msg) { snprintf(UX.hint, sizeof(UX.hint), "%s", msg); }
+
+static void open_load_file(void) {
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ if (window.a800PickFile) window.a800PickFile(); });
+#else
+    file_browser_open();
+#endif
+}
+
+/* A toolbar button: icon over a short label, tooltip on hover. Returns true when clicked. */
+static float tb_w = 62;                 /* toolbar button width, shrunk to fit narrow windows */
+
+static bool tb_button(struct nk_context *ctx, int icon, const char *label, bool on, const char *tip) {
+    struct nk_rect b;
+    nk_layout_row_push(ctx, tb_w);
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) return false;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_input *in = &ctx->input;
+    bool hover = nk_input_is_mouse_hovering_rect(in, b);
+    if (on)         nk_fill_rect(cv, b, 4, nk_rgb(64, 54, 30));
+    else if (hover) nk_fill_rect(cv, b, 4, nk_rgb(44, 48, 56));
+    struct nk_color c = on ? nk_rgb(243, 207, 126) : hover ? nk_rgb(240, 240, 235) : nk_rgb(200, 204, 200);
+    draw_icon(cv, icon, b.x + b.w / 2, b.y + 14, 0.72f, c);
+    text_centered(cv, ctx, nk_rect(b.x - 4, b.y + 26, b.w + 8, 16), label, c);
+    if (hover && tip) nk_tooltip(ctx, tip);
+    return hover && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
+}
+
+/* The one gold button: icon beside its label. */
+static bool tb_cta(struct nk_context *ctx, int icon, const char *label, const char *tip) {
+    struct nk_rect b;
+    float w = text_width(ctx, label) + 46;
+    nk_layout_row_push(ctx, w);
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) return false;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_input *in = &ctx->input;
+    bool hover = nk_input_is_mouse_hovering_rect(in, b);
+    struct nk_rect r = nk_rect(b.x, b.y + 5, b.w, b.h - 10);
+    nk_fill_rect(cv, r, 5, hover ? nk_rgb(243, 207, 126) : nk_rgb(223, 178, 86));
+    struct nk_color ink = nk_rgb(20, 22, 26);
+    draw_icon(cv, icon, r.x + 18, r.y + r.h / 2, 0.68f, ink);
+    text_at(cv, ctx, r.x + 32, r.y + r.h / 2, 0, label, ink);
+    if (hover && tip) nk_tooltip(ctx, tip);
+    return hover && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
+}
+
+static void tb_gap(struct nk_context *ctx, float w) {
+    struct nk_rect b;
+    nk_layout_row_push(ctx, w);
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) return;
+    nk_stroke_line(nk_window_get_canvas(ctx), b.x + w / 2, b.y + 8, b.x + w / 2, b.y + b.h - 8, 1, nk_rgb(58, 62, 70));
+}
+
+static void scene_fujinet(void) {
+    boot_fujinet(U.a);
+    set_hint("FujiNet: press 2 then RETURN to browse tnfs.fujinet.online. Arrow keys move, RETURN opens or picks, "
+             "then pick a drive slot and press B to boot it. Click the TV first so it gets your keys.");
+}
+
+static void scene_basic(bool for_faults) {
+    atari800_t *a = U.a;
+    U.autoload[0] = 0;
+    if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
+    if (atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, false);
+    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
+    if (!atari800_left_cart_name(a)) atari800_insert_builtin_basic(a);
+    atari800_power_on(a);
+    select_scope_pin(a->scope_pin);
+    if (for_faults)
+        set_hint("Break it: click any chip or pin on the boards to pull it, open it or short it. Try a 4116 on "
+                 "RAM 3, then type PRINT FRE(0) and RETURN. Repair All in Controls puts everything back.");
+    else
+        set_hint("BASIC: click the TV, type PRINT 2+2 and press RETURN. Every key is scanned by POKEY through the "
+                 "keyboard matrix: click POKEY to watch its pins.");
+}
+
+static void scene_video(void) {
+    atari800_clear_faults(U.a);
+    load_user_file("carts/fuji_demo.xex", true);
+    select_scope_probe("J205", "4");
+    set_hint("Video: the scope is on the monitor jack's composite video pin. Each line starts with a sync pulse; "
+             "try Luma, Chroma and RF Out under the scope.");
+}
+
+static void *fetch_disk_worker(void *arg) {
+    (void)arg;
+    char err[200] = "";
+    fn_tnfs_t *t = tnfs_mount("tnfs.fujinet.online", err, sizeof(err));
+    uint8_t *data = NULL;
+    size_t len = 0;
+    if (t) {
+        int rc = tnfs_read_file(t, UX.fetch_path, 1u << 20, &data, &len);
+        if (rc != TNFS_OK) snprintf(err, sizeof(err), "tnfs.fujinet.online: read error $%02X", rc);
+        tnfs_umount(t);
+    }
+    UX.fetch_data = data;
+    UX.fetch_len = len;
+    snprintf(UX.fetch_err, sizeof(UX.fetch_err), "%s", err);
+    atomic_store(&UX.fetch_state, data ? 2 : 3);
+    return NULL;
+}
+
+static void start_fetch(int kind, const char *path) {
+    UX.fetch_kind = kind;
+    snprintf(UX.fetch_path, sizeof(UX.fetch_path), "%s", path);
+    atomic_store(&UX.fetch_state, 1);
+    if (pthread_create(&UX.fetch_thread, NULL, fetch_disk_worker, NULL) == 0)
+        pthread_detach(UX.fetch_thread);
+    else
+        fetch_disk_worker(NULL);
+}
+
+static void scene_bbs(void) {
+    if (atomic_load(&UX.fetch_state) == 1) return;
+    atari800_t *a = U.a;
+    U.autoload[0] = 0;
+    if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
+    if (atari800_left_cart_name(a)) atari800_remove_left_cart(a);
+    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
+    if (!atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, true);
+    fujinet_power_on(&a->fn);
+    set_hint("BBS: fetching the FujiNet BBS client from tnfs.fujinet.online...");
+    start_fetch(1, "/ATARI/ataribbs.xex");
+}
+
+static void scene_floppy(void) {
+    if (atomic_load(&UX.fetch_state) == 1) return;
+    set_hint("Floppy: fetching Atari DOS 2.0S from tnfs.fujinet.online...");
+    start_fetch(0, "/ATARI/DOS/Atari DOS 2.0S.atr");
+}
+
+/* Called each frame: puts a fetched disk in the 810 and boots it. */
+static void scene_floppy_poll(void) {
+    int st = atomic_load(&UX.fetch_state);
+    if (st < 2) return;
+    atomic_store(&UX.fetch_state, 0);
+    if (st == 3) {
+        char m[300];
+        snprintf(m, sizeof(m), "Floppy: could not fetch the disk (%s). Load file in the toolbar takes your own .atr.",
+                 UX.fetch_err[0] ? UX.fetch_err : "no reply");
+        set_hint(m);
+        return;
+    }
+    if (UX.fetch_kind == 1) {
+        atari800_t *a = U.a;
+        uint8_t *d = UX.fetch_data;
+        UX.fetch_data = NULL;
+        if (!fujinet_boot_image(&a->fn, 0, UX.fetch_path, d, UX.fetch_len)) {
+            set_hint("BBS: the client did not load. Boot FujiNet and pick ataribbs.xex from /ATARI/ instead.");
+            return;
+        }
+        atari800_power_on(a);
+        select_scope_probe("J204", "9");
+        set_hint("BBS: the client fetches the live BBS list over the FujiNet. Type a board's number and RETURN to "
+                 "dial it. The scope is on SIO PROCEED: the FujiNet pulls it low when the BBS sends data.");
+        return;
+    }
+    char path[512];
+#ifdef _WIN32
+    const char *tmp = getenv("TEMP");
+#else
+    const char *tmp = getenv("TMPDIR");
+#endif
+    snprintf(path, sizeof(path), "%s/Atari DOS 2.0S.atr", tmp && tmp[0] ? tmp : "/tmp");
+    FILE *f = fopen(path, "wb");
+    bool ok = f && fwrite(UX.fetch_data, 1, UX.fetch_len, f) == UX.fetch_len;
+    if (f) fclose(f);
+    free(UX.fetch_data);
+    UX.fetch_data = NULL;
+    if (!ok) { set_hint("Floppy: could not write the disk image to a temporary file."); return; }
+    atari800_t *a = U.a;
+    U.autoload[0] = 0;
+    if (atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, false);
+    if (atari800_left_cart_name(a)) atari800_remove_left_cart(a);
+    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
+    if (!atari800_drive_attached(a)) atari800_set_drive_attached(a, true);
+    if (!load_user_file(path, true)) { set_hint(U.status); return; }
+    atari800_power_on(a);
+    select_scope_probe("J204", "3");
+    set_hint("Floppy: the 810's own 6507 is reading DOS 2.0S off the disk. The scope is on SIO DATA IN; "
+             "Disk view in Controls shows the head moving.");
+}
+
+static void toolbar_window(struct nk_context *ctx, float w) {
+    struct nk_rect r = nk_rect(0, 0, w, TOOLBAR_H);
+    nk_window_set_bounds(ctx, "Toolbar", r);
+    struct nk_style_item bg = ctx->style.window.fixed_background;
+    struct nk_vec2 pad = ctx->style.window.padding, sp = ctx->style.window.spacing;
+    ctx->style.window.fixed_background = nk_style_item_color(nk_rgb(23, 25, 30));
+    ctx->style.window.padding = nk_vec2(8, 2);
+    ctx->style.window.spacing = nk_vec2(2, 0);
+#ifdef __EMSCRIPTEN__
+    const int nbtn = 15;
+#else
+    const int nbtn = 14;
+#endif
+    /* padding, four gaps, the Boot FujiNet button, spacing: the rest is shared by the buttons */
+    float fixed = 16 + 4 * 12 + text_width(ctx, "Boot FujiNet") + 46 + (nbtn + 5) * 2 + 8;
+    tb_w = (w - fixed) / nbtn;
+    if (tb_w > 62) tb_w = 62;
+    if (tb_w < 46) tb_w = 46;
+    if (nk_begin(ctx, "Toolbar", r, NK_WINDOW_NO_SCROLLBAR)) {
+        atari800_t *a = U.a;
+        nk_layout_row_begin(ctx, NK_STATIC, TOOLBAR_H - 4, 24);
+        if (tb_button(ctx, IC_POWER, "Power", false, "Power cycle the Atari: a cold start.")) {
+            atari800_power_on(a);
+            select_scope_pin(a->scope_pin);
+        }
+        if (tb_button(ctx, IC_RESET, "Reset", false, "Press SYSTEM RESET: a warm start that keeps memory."))
+            UX.reset_frames = 6;
+        if (tb_button(ctx, U.paused ? IC_PLAY : IC_PAUSE, U.paused ? "Resume" : "Pause", U.paused,
+                      "Freeze the whole machine. Every pin keeps its level, so you can look around."))
+            U.paused = !U.paused;
+        if (tb_button(ctx, IC_FAST, "Fast", a->fast_enabled,
+                      "Fast: chips talk directly between frames. Off: every cycle runs through the netlist (slow)."))
+            a->fast_enabled = !a->fast_enabled;
+        tb_gap(ctx, 12);
+        if (tb_cta(ctx, IC_WIFI, "Boot FujiNet",
+                   "Plug a FujiNet into the SIO port and boot it: browse real online disk servers and boot a disk."))
+            scene_fujinet();
+        if (tb_button(ctx, IC_TERM, "BBS", false,
+                      "Call a BBS: the FujiNet boots its BBS client, which lists live boards to dial."))
+            scene_bbs();
+        tb_gap(ctx, 12);
+        bool drive = atari800_drive_attached(a);
+        if (tb_button(ctx, IC_DRIVE, "810 drive", drive,
+                      drive ? "Unplug the Atari 810 disk drive from the SIO cable."
+                            : "Plug in the Atari 810 disk drive, chips and all."))
+            atari800_set_drive_attached(a, !drive);
+        bool fn = atari800_fujinet_attached(a);
+        if (tb_button(ctx, IC_WIFI, "FujiNet", fn,
+                      fn ? "Unplug the FujiNet from the SIO port." : "Plug in a FujiNet without rebooting."))
+            atari800_set_fujinet_attached(a, !fn);
+        bool cart = atari800_left_cart_name(a) != NULL;
+        if (tb_button(ctx, IC_CART, cart ? "Cart out" : "BASIC", cart,
+                      cart ? "Pull the cartridge out of the left slot."
+                           : "Plug the Atari BASIC cartridge into the left slot.")) {
+            if (cart) atari800_remove_left_cart(a);
+            else atari800_insert_builtin_basic(a);
+            select_scope_pin(a->scope_pin);
+        }
+        if (tb_button(ctx, IC_LOAD, "Load file", false,
+                      "Run your own disk (.atr), program (.xex) or cartridge (.rom, .car). You can also drop one on the page."))
+            open_load_file();
+        tb_gap(ctx, 12);
+        if (tb_button(ctx, IC_BREAK, "Break it", false,
+                      "Click any chip or pin on the boards to pull it, open it or short it. This shows you how."))
+            scene_basic(true);
+        if (tb_button(ctx, IC_WAVE, "Video", false, "Run the demo with the scope on the composite video signal."))
+            scene_video();
+        if (tb_button(ctx, IC_FIT, "Fit view", false, "Zoom the bench so every board fits. Scroll to zoom, drag to pan."))
+            U.fitted = false;
+        tb_gap(ctx, 12);
+        if (tb_button(ctx, IC_GRID, "Start", UX.start_open, "Show the start card: one-click setups to try."))
+            UX.start_open = !UX.start_open;
+        if (tb_button(ctx, IC_HELP, "Help", UX.help_open, "How to drive the bench: mouse, keys and panels."))
+            UX.help_open = !UX.help_open;
+#ifdef __EMSCRIPTEN__
+        if (tb_button(ctx, IC_CODE, "Source", false, "The simulator's source code on GitHub."))
+            EM_ASM({ window.open('https://github.com/carrierprincess/atari800-hw-sim', '_blank', 'noopener'); });
+#endif
+        nk_layout_row_end(ctx);
+    }
+    nk_end(ctx);
+    ctx->style.window.fixed_background = bg;
+    ctx->style.window.padding = pad;
+    ctx->style.window.spacing = sp;
+}
+
+/* One tile of the start card. Returns true when clicked. */
+static bool start_tile(struct nk_context *ctx, int icon, const char *title, const char *line1, const char *line2, bool main) {
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) return false;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_input *in = &ctx->input;
+    bool hover = nk_input_is_mouse_hovering_rect(in, b);
+    nk_fill_rect(cv, b, 8, hover ? nk_rgb(52, 46, 32) : main ? nk_rgb(42, 38, 32) : nk_rgb(34, 37, 44));
+    nk_stroke_rect(cv, b, 8, 1.2f, hover || main ? nk_rgb(223, 178, 86) : nk_rgb(58, 51, 32));
+    draw_icon(cv, icon, b.x + 30, b.y + 32, 1.15f, nk_rgb(223, 178, 86));
+    text_at(cv, ctx, b.x + 58, b.y + 22, 0, title, nk_rgb(240, 240, 235));
+    text_at(cv, ctx, b.x + 58, b.y + 42, 0, line1, nk_rgb(160, 160, 160));
+    text_at(cv, ctx, b.x + 58, b.y + 58, 0, line2, nk_rgb(160, 160, 160));
+    return hover && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
+}
+
+static void start_window(struct nk_context *ctx, float bw, float h) {
+    if (!UX.start_open) return;
+    float w = fminf(1040.0f, bw - 40), ch = 262;
+    struct nk_rect r = nk_rect((bw - w) / 2, TOOLBAR_H + fmaxf(20.0f, (h - TOOLBAR_H - ch) / 3), w, ch);
+    struct nk_command_buffer *ov = nk_window_get_canvas(ctx);
+    (void)ov;
+    nk_window_set_bounds(ctx, "Start", r);
+    struct nk_style_item bg = ctx->style.window.fixed_background;
+    struct nk_color border = ctx->style.window.border_color;
+    ctx->style.window.fixed_background = nk_style_item_color(nk_rgba(23, 25, 30, 246));
+    ctx->style.window.border_color = nk_rgb(223, 178, 86);
+    if (nk_begin(ctx, "Start", r, NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
+        nk_window_set_focus(ctx, "Start");
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_layout_row_dynamic(ctx, 26, 1);
+        struct nk_rect t;
+        if (nk_widget(&t, ctx) != NK_WIDGET_INVALID)
+            text_at(cv, ctx, t.x + 4, t.y + 13, 0, "Every chip, every pin. What do you want to see?", nk_rgb(243, 207, 126));
+        nk_layout_row_dynamic(ctx, 20, 1);
+        nk_label_colored(ctx, "Each one sets up the bench for you. You can change anything afterwards.",
+                         NK_TEXT_LEFT, nk_rgb(160, 160, 160));
+        nk_layout_row_dynamic(ctx, 76, 4);
+        bool pick = false;
+        if (start_tile(ctx, IC_WIFI, "Boot from the internet", "Browse real disk servers,",
+                       "boot a game or a DOS.", true)) { scene_fujinet(); pick = true; }
+        if (start_tile(ctx, IC_TERM, "Call a BBS", "Dial a live bulletin board", "through the FujiNet.", true))
+            { scene_bbs(); pick = true; }
+        if (start_tile(ctx, IC_DRIVE, "Load a floppy", "The 810's own 6507 reads", "DOS 2.0S off the disk.", false))
+            { scene_floppy(); pick = true; }
+        if (start_tile(ctx, IC_CART, "Type BASIC", "The READY prompt; watch", "the keyboard scan.", false))
+            { scene_basic(false); pick = true; }
+        nk_layout_row_dynamic(ctx, 76, 4);
+        if (start_tile(ctx, IC_BREAK, "Break the hardware", "Pull a chip, cut a trace,", "see what happens.", false))
+            { scene_basic(true); pick = true; }
+        if (start_tile(ctx, IC_WAVE, "Watch the video", "The scope on composite", "video while the demo plays.", false))
+            { scene_video(); pick = true; }
+        if (start_tile(ctx, IC_LOAD, "Run my own file", "An ATR, XEX or cartridge.", "Or drop it on the page.", false))
+            { open_load_file(); pick = true; }
+        if (start_tile(ctx, IC_HELP, "How does it work?", "Mouse, keys and panels,", "in one short list.", false))
+            { UX.help_open = true; pick = true; }
+        nk_layout_row_dynamic(ctx, 30, 1);
+        struct nk_rect sk;
+        if (nk_widget(&sk, ctx) != NK_WIDGET_INVALID) {
+            bool hov = nk_input_is_mouse_hovering_rect(&ctx->input, sk);
+            text_at(cv, ctx, sk.x + 4, sk.y + 18, 0, "Just let me explore  >", hov ? nk_rgb(243, 207, 126) : nk_rgb(140, 140, 140));
+            if (hov && nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) pick = true;
+        }
+        if (pick) {
+            UX.start_open = false;
+#ifdef __EMSCRIPTEN__
+            EM_ASM({ try { localStorage.setItem('fujibench-start-seen', '1'); } catch (e) {} });
+#endif
+        }
+    }
+    nk_end(ctx);
+    ctx->style.window.fixed_background = bg;
+    ctx->style.window.border_color = border;
+}
+
+static void help_window(struct nk_context *ctx, float bw) {
+    if (!UX.help_open) return;
+    struct nk_rect r = nk_rect(bw - 470, TOOLBAR_H + 6, 460, 300);
+    if (nk_begin(ctx, "Help", r, NK_WINDOW_BORDER | NK_WINDOW_TITLE | NK_WINDOW_CLOSABLE | NK_WINDOW_MOVABLE)) {
+        static const char *lines[] = {
+            "Bench:  drag to pan, scroll to zoom, Fit view to see everything.",
+            "Chips:  hover for a name, click to inspect it or break it.",
+            "Pins:   click a pin to put the scope on it.",
+            "TV:     click it, then type: your keyboard is the Atari's.",
+            "Keys:   arrows = CTRL + - = + *, ` = ATARI, F1 = BREAK,",
+            "        F2 START, F3 SELECT, F4 OPTION, F5 RESET.",
+            "Disks:  Load file, or drop an .atr / .xex / .rom on the page.",
+            "FujiNet: Boot FujiNet, then 2 + RETURN to browse a server.",
+            "Panels: Chip State shows registers; Controls has every setting.",
+        };
+        nk_layout_row_dynamic(ctx, 22, 1);
+        for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++)
+            nk_label(ctx, lines[i], NK_TEXT_LEFT);
+    } else {
+        UX.help_open = false;
+    }
+    nk_end(ctx);
+}
+
+static void hint_window(struct nk_context *ctx, float bw, float h) {
+    if (!UX.hint[0] || UX.start_open) return;
+    float tw = text_width(ctx, UX.hint);
+    float w = fminf(bw - 20, tw + 60);
+    bool two = tw + 60 > bw - 20;
+    float rh = two ? 52.0f : 32.0f;
+    struct nk_rect r = nk_rect(10, h - rh - 8, w, rh);
+    nk_window_set_bounds(ctx, "Hint", r);
+    struct nk_style_item bg = ctx->style.window.fixed_background;
+    ctx->style.window.fixed_background = nk_style_item_color(nk_rgba(23, 25, 30, 235));
+    if (nk_begin(ctx, "Hint", r, NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_layout_row_begin(ctx, NK_STATIC, rh - 10, 2);
+        nk_layout_row_push(ctx, w - 50);
+        nk_label_colored_wrap(ctx, UX.hint, nk_rgb(225, 225, 220));
+        nk_layout_row_push(ctx, 22);
+        struct nk_rect x;
+        if (nk_widget(&x, ctx) != NK_WIDGET_INVALID) {
+            bool hov = nk_input_is_mouse_hovering_rect(&ctx->input, x);
+            draw_icon(cv, IC_CLOSE, x.x + 11, x.y + 11, 0.55f, hov ? nk_rgb(243, 207, 126) : nk_rgb(150, 150, 150));
+            if (hov && nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) UX.hint[0] = 0;
+        }
+        nk_layout_row_end(ctx);
+    }
+    nk_end(ctx);
+    ctx->style.window.fixed_background = bg;
+}
+
 static void controls_window(struct nk_context *ctx, float x, float y, float rw, float h) {
     struct nk_rect r = nk_rect(x, y, rw, h);
     nk_window_set_bounds(ctx, "Atari 800 Controls", r);
@@ -1691,7 +2227,7 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
         nk_button_push_behavior(ctx, NK_BUTTON_REPEATER);
         for (int sw = 0; sw < CON_SW_COUNT; sw++) {
             bool down = nk_button_label(ctx, sw_labels[sw]);
-            atari800_set_console_switch(a, sw, down || U.hold_sw[sw]);
+            atari800_set_console_switch(a, sw, down || U.hold_sw[sw] || (sw == CON_SW_RESET && UX.reset_frames > 0));
         }
         nk_button_pop_behavior(ctx);
 
@@ -1999,6 +2535,15 @@ static void wasm_drop_cb(const sapp_html5_fetch_response *resp) {
     unlock_board();
 }
 
+/* The page's "Boot FujiNet" button and the ?fujinet link. */
+EMSCRIPTEN_KEEPALIVE
+void wasm_boot_fujinet(void) {
+    lock_board();
+    UX.start_open = false;
+    scene_fujinet();
+    unlock_board();
+}
+
 EMSCRIPTEN_KEEPALIVE
 void wasm_load_uploaded_file(const char *filename, const uint8_t *data, int len, int run) {
     if (!filename || !data || len <= 0) return;
@@ -2039,6 +2584,18 @@ static void audio_stream_cb(float *buffer, int num_frames, int num_channels, voi
             buffer[i * num_channels + c] = s;
     }
     __atomic_store_n(&a->audio_rd, rd, __ATOMIC_RELEASE);
+}
+
+void ui_show_start(bool on) {
+    UX.start_open = on;
+#ifdef __EMSCRIPTEN__
+    if (on && EM_ASM_INT({
+            try {
+                return (new URLSearchParams(location.search).has('fujinet') ||
+                        localStorage.getItem('fujibench-start-seen')) ? 1 : 0;
+            } catch (e) { return 0; }
+        })) UX.start_open = false;
+#endif
 }
 
 void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
@@ -2230,6 +2787,9 @@ void ui_frame(void) {
     }
 
     board_window(ctx, bw, H);
+    toolbar_window(ctx, bw);
+    scene_floppy_poll();
+    if (UX.reset_frames > 0) UX.reset_frames--;
     float mon_total_h = monitor_window(ctx, bw, 0, right_w, H * 0.34f);
     float scope_h = fminf((float)SCOPE_H, fmaxf(140.0f, H * 0.24f));
     float state_h = fminf(330.0f, fmaxf(190.0f, H * 0.26f));
@@ -2259,6 +2819,9 @@ void ui_frame(void) {
             file_browser_error(U.status);
     }
 
+    help_window(ctx, bw);
+    hint_window(ctx, bw, H);
+    start_window(ctx, bw, H);
     fault_menu(ctx);
     unlock_board();
 

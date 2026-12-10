@@ -4,8 +4,9 @@
  * module is this behavioral model of the FujiNet firmware's Atari SIO side, following
  * FujiNetWIFI/fujinet-firmware (lib/bus/sio, lib/device/sio, lib/device/fujiDevice): the Fuji
  * device ($70), the eight disk slots ($31-$38) and the CONFIG boot disk. Hosts are TNFS servers
- * reached over UDP, or a local folder for the host named "SD". Network devices N1-N8, the clock,
- * printer and modem are not modeled and stay silent. */
+ * reached over UDP, or a local folder for the host named "SD". The network devices N1-N8
+ * (lib/device/NDevice) speak TCP, TELNET and HTTP(S) GET through the host's sockets, and N1
+ * drives PROCEED. The clock, printer and modem are not modeled and stay silent. */
 #ifndef FUJINET_H
 #define FUJINET_H
 
@@ -49,6 +50,37 @@ typedef struct {
 
 struct fn_tnfs;
 
+enum { FN_PROTO_NONE, FN_PROTO_TCP, FN_PROTO_TELNET, FN_PROTO_HTTP, FN_PROTO_FAILED };
+
+/* One network unit (NDevice + its protocol). */
+typedef struct {
+    int      proto;                  /* FN_PROTO_*; FAILED = the error parser after a bad OPEN */
+    uint8_t  err;                    /* protocol error, sticky until a good read or write */
+    uint8_t  trans;                  /* translation of the open channel (0-3) */
+    uint8_t  trans_override;         /* 'T': ORed into the next OPEN */
+    uint8_t  timer_rate;             /* 'Z': PROCEED window, ms */
+    uint8_t  eol[8];                 /* 'L': native EOL for translation */
+    int      eol_len;
+    bool     close_failed;
+    int      sock, listen_sock;      /* fn_netio handles, -1 if none */
+    bool     server;
+    uint8_t *rx;                     /* receiveBuffer: translated bytes not yet read */
+    int      rx_len, rx_cap;
+    uint8_t *body;                   /* HTTP: the whole response body */
+    size_t   body_len, body_pos;
+    /* Telnet */
+    char     ttype[32];
+    int      cols, rows;
+    int      tn_state;
+    uint8_t  tn_cmd, tn_opt;
+    uint8_t  tn_sb[64];
+    int      tn_sb_len;
+    uint8_t  tn_him[256 / 8], tn_us[256 / 8];   /* options agreed on, each way */
+    uint64_t read_ack;               /* cycle of the last STATUS (PROCEED timing) */
+    char     prefix[FN_PATH_LEN];
+    char     url[FN_PATH_LEN];
+} fn_net_t;
+
 typedef struct {
     bool     attached;               /* on the SIO cable (the J204 <-> FN_J1 harness is made) */
 
@@ -85,6 +117,17 @@ typedef struct {
     int          dir_count, dir_pos;
     bool         dir_open;
 
+    /* Network devices N1-N8 */
+    fn_net_t    net[8];
+    uint64_t    cycles;              /* PHI2 cycles since power-on (the ESP's clock) */
+    uint8_t     proceed_level;       /* IO22: 0 = PROCEED asserted */
+
+    /* App key opened with $DC (AppKeyMixin) */
+    bool        appkey_open;
+    uint16_t    appkey_creator;
+    uint8_t     appkey_app, appkey_key, appkey_mode;
+    int         appkey_wlen;
+
     /* Telemetry for the UI */
     uint8_t  last_dev, last_cmd;
     int      busy_led;
@@ -98,6 +141,8 @@ void fujinet_free(fujinet_t *f);
 void fujinet_power_on(fujinet_t *f);
 /* Plug onto the SIO bus or take it off. */
 void fujinet_set_attached(fujinet_t *f, bool on);
+/* Boot a fetched image (ATR or XEX) from a slot instead of CONFIG; takes ownership of data. */
+bool fujinet_boot_image(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len);
 /* Advance one PHI2 cycle from the module's COMMAND and DATA OUT inputs; true when tx_level changes. */
 bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin);
 

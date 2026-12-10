@@ -48,13 +48,6 @@
     #status-text {
       margin-top: 10px; font-size: 11px; color: #95a59a;
     }
-    #source-link {
-      position: fixed; left: 10px; top: 8px; z-index: 30;
-      font-size: 11px; letter-spacing: .06em; color: #dfb256; text-decoration: none;
-      background: rgba(20, 22, 26, .82); border: 1px solid #3a3320; border-radius: 3px;
-      padding: 3px 8px; user-select: none; -webkit-user-select: none;
-    }
-    #source-link:hover { color: #f3cf7e; border-color: #dfb256; }
   </style>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2314161a'/%3E%3Crect x='7' y='9' width='50' height='40' rx='9' fill='%232a2620' stroke='%23d9a441' stroke-width='3'/%3E%3CclipPath id='s'%3E%3Crect x='13' y='15' width='38' height='28' rx='5'/%3E%3C/clipPath%3E%3Cg clip-path='url(%23s)'%3E%3Crect x='13' y='15' width='38' height='28' fill='%23000'/%3E%3Crect x='13' y='18' width='38' height='5' fill='%237d7cff'/%3E%3Crect x='13' y='23' width='38' height='4' fill='%23e8d44d'/%3E%3Crect x='13' y='29' width='38' height='5' fill='%234fd65a'/%3E%3Crect x='13' y='36' width='38' height='4' fill='%23ff5fb0'/%3E%3C/g%3E%3Crect x='22' y='51' width='20' height='5' rx='2' fill='%23d9a441'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAMAAAAKE/YAAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAABgUExURQAAABYYGhQWGicjHldGKIpsMqN9NreLOismIMeXPdmlQXJaLX1jL9KfQBESFTExZU9MhX18/21r1js4UJuTsujUTSxOKShjK0/WWjCBNoAxWbJCe4k/YP9gs/9fsNxVmIagpksAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAlwSFlzAAADhAAAA4QAdAKJdwAAAAd0SU1FB+oMCRIEDLGLzv4AAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTItMDlUMTg6MDQ6MDgrMDA6MDBPzdMdAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEyLTA5VDE4OjA0OjA4KzAwOjAwPpBroQAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMi0wOVQxODowNDoxMiswMDowMAFfFa4AAAXESURBVHja7Z1ve5ssFMZjAMFi0nV71m7tsn3/b/loUuWPIChwkF7cL7ZIov5ydgTMPDen04qapjln0XDi0x7l4pXJNxLnBp7By0P2xz4Usid2bkSTSgvzQ01pYX6oRGYr9UFTY1JTILOZOjeTWyUyL6lz8+yhPnxCP9QUGGg11LlZ9lAXkhyjmgIDLUJdUKBFqH0/j5JqW6g9Ao0wJm1Lk6ptCcYe6I1XoBkmtHsCUUcJZl6hdiATCgM8iRLmhm7WkYFirMR7HbtZh0Y8A/Idm6N1aPu7GDgxZFG8mh/W93KFeQr2CrQ1O/pLTuanp0tvzw8bNNG/OW1JUrWLfpWgjdAq89B9YpZcwwimXkXEBm3JZwWZM4bSM99PwhVsS16boXGnIG8gRo5t9/4ydof9oZm0H9mWF6HQgzARXQBl3tCt1PFsDBRa3/aT1Nm2vtB4N3MkaJka+0Ej6mIep78+7a5te7ugpsgLWvQcxBrPuNBs2S66XO4DLQLd2pH3QNv3M6VRuxLqJfSc0R02Hx4GWvS62AO6NSWHOKh+a6e3LLeX+9g+x+Quck6Q1g3Npm9IlUBboWNpEfx5YtwxJzQ3XoWfB0XnaxKdTWlDrJfiAprMGY106FTID+xFms9ZTVzQc99BFxdfOuIJWwOfUZADek5pokMnZh6kZzaxJbUOjafJCtc6q/TMI7WSH9PldcEuaFNKAzHriT0ntQuaz9DqVQECfbVAc09omoNZp6ae0L0JGrFnIKkdyATd74Fm316A9I3FgkbsOxT0dyXUQdA/oJhfXn5EgkboGQ76OQr0MLgisJQekjpaelToCl2hK3SFPjj0f2AaoVEU6P4nmPpoka7QFbpCV+gKXaGjQ/PL5dINukhSt8VrU/vUJN6yff7C49zYQv1k+tCZxYKGY75eS4QuMtLxoBP+B1E66Nc3ML1GgR6x336B6S1aP12hK3SFzg/NKnSF/mLQ9UKskV6L9Otvs8Zp2e+4ijXLYwzwJuAqP/JWoVNDT88BFgYdmNPjIQDvEWP9hMDQ+weY3qP9wvTndrv9NeimtW/dNrT/iQf9F0xxoEfuCl2hvxr0Oxx0nC5vhMZw0DgaNPt3C8fx0r9oT0Ay9nG7TQPAzVMThu/nH/t8KKcNgkb4HUh411O9RT4/bXlSHWiepxZgeD+pjs3QQFNqZob2LWR4UrMLJkG0cqiJxVl9YaxzAaLWa7i861yMFUV36OTUi8Iz74oiqXZLh06LfV5Uy/nXbokquZ4tBVolNw0ZHlVyoh5xiTxFPH4xogl6Qz2iqPzkaA16ev249Y3Rrmn+J/eo/BT5QZ01tnLdZmi7fh7hiMI9oIWngKWaWT1JrNe6RDUz84CW6sZt9fkA0BLE2QdahLqzmzcohX9x2pXk6FYCbfRCEN/SRo0sJw5rNzEbLT5M0Gi/60Qcya4TyBNa9iTpSDjDVkmGVWZXErOTCpecgYaeD8T75SHEZPeni9n/xeJZI/vsdC0G8qwZkVvZI8jitGOBRoo7UEf5/YpMMoRLgwzmqq2RzdPIZnglXYyf3C3peUL1SyOm1mYwZnXpQrp7FLiI1RRtxQ/tsN5ia9CHdXFbhc5j8XcP87rNn8NMUe2BoJBbvE7ltK0Ex3Yie0APScLhuLuWO902vaBHbswJpbRLqOHwhLv9QTdA35V4JPe2kN0EbREeBjPS33V3GPz8+/5nP4lMG8Ow6kzZ5NA7esXO5baaGlqfovip3ZAKCaD5HmarTSIMNNo50NOwUIdBs50deBeW1WE233mgmwoNBh2U1HmgA/328/QeoYb7OfrpJhQ6x4jYBK/HgPbMPQKHlgiLSLCtv3AET5eKW0ViXkciN8Y2lbxgR1GhLnsRmoJCXeIiReUvYVVIqEtc4qzExeS+ylKDR6e2rfuZm2tNJ6tyk+1hPmyKuNbfzc1n0smpwwW7wNWZy1sHe/OS49nBd6/ufszl6P8HMyQwT54iOkMAAAAASUVORK5CYII=">
@@ -69,7 +62,6 @@
   </div>
 
   <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
-  <a id="source-link" href="https://github.com/carrierprincess/atari800-hw-sim" target="_blank" rel="noopener">Source on GitHub</a>
   <input id="file-picker" type="file" accept=".atr,.rom,.car,.bin,.xex,.com,.obx,.exe" style="display:none">
 
   <script>
@@ -126,9 +118,14 @@
       },
       onRuntimeInitialized: function() {
         barEl.style.width = '100%';
+        const bootFujinet = () => {
+          Module._wasm_boot_fujinet();
+          document.getElementById('canvas').focus();
+        };
         setTimeout(() => {
           loaderEl.classList.add('hidden');
           document.getElementById('canvas').focus();
+          if (new URLSearchParams(location.search).has('fujinet')) setTimeout(bootFujinet, 500);
         }, 120);
       }
     };

@@ -526,7 +526,7 @@ static const ic_type_t IC_ATARI810 = {
 static void fujinet_esp_eval(net_sim_t *s, sim_part_t *p) {
     atari800_t *a = p->user;
     pin_out(s, p, 33, a->fn.tx_level ? DRV_HI : DRV_LO);
-    pin_out(s, p, 36, DRV_HI);
+    pin_out(s, p, 36, a->fn.proceed_level ? DRV_HI : DRV_LO);   /* IO22: PROCEED, low = asserted */
     pin_out(s, p, 11, DRV_HI);
     pin_out(s, p, 12, DRV_HI);
     pin_out(s, p, 9, DRV_PULLUP);
@@ -1352,7 +1352,9 @@ static void run_fast(atari800_t *a, int cycles) {
 
         /* PHI2: CPU reads from ANTIC, PIA and memory are decoded here */
         int cb2 = pia6520_cb2_out(&a->pia), ca2 = pia6520_ca2_out(&a->pia);
-        pia6520_edges(&a->pia, 1, ca2 < 0 ? 1 : ca2, 1, cb2 < 0 ? 1 : cb2);
+        /* CA1 is SIO PROCEED: only the FujiNet's N1 drives it (open collector, pulled up). */
+        int proceed = (a->fn.attached && !a->fn.proceed_level) ? 0 : 1;
+        pia6520_edges(&a->pia, proceed, ca2 < 0 ? 1 : ca2, 1, cb2 < 0 ? 1 : cb2);
         int rd_val = -1;
         if (cpu_rd) {
             switch (addr & 0xFF00u) {
@@ -1650,7 +1652,9 @@ static void run_pin(atari800_t *a, int cycles) {
         /* Step the FujiNet's ESP32 from its own pins (U3 1Y = COMMAND, U4 4Y = DATA OUT). */
         if (a->fn.attached && a->p_fn_esp >= 0 && !s->parts[a->p_fn_esp].dead) {
             sim_part_t *pe = &s->parts[a->p_fn_esp];
-            if (fujinet_phi2_tick(&a->fn, pin_in(s, pe, 5) != 0, pin_in(s, pe, 9) != 0))
+            uint8_t proc = a->fn.proceed_level;
+            if (fujinet_phi2_tick(&a->fn, pin_in(s, pe, 5) != 0, pin_in(s, pe, 9) != 0) ||
+                a->fn.proceed_level != proc)
                 net_sim_mark_dirty(s, a->p_fn_esp);
         }
 
