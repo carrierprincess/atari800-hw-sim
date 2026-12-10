@@ -17,6 +17,7 @@
 #include "cartridge.h"
 #include "sio_disk.h"
 #include "fujinet.h"
+#include "logic.h"
 #include "drive810_board.h"
 #include "chips_common.h"
 #include "m6502.h"
@@ -204,6 +205,9 @@ typedef struct atari800 {
     int net_gnd, net_vcc, net_kr2;
     int net_kbr[8], net_kbc[8];
     int net_con[CON_SW_COUNT];
+
+    /* Logic analyzer (logic.h) */
+    logic_t  la;
 
     /* Oscilloscope & logic probe statistics */
     int      scope_pin;

@@ -1425,6 +1425,24 @@ static void run_fast(atari800_t *a, int cycles) {
         if (cpu_rd && rd_val >= 0) M6502_SET_DATA(a->cpu_pins, (uint8_t)rd_val);
         a->fast_cpu_clock = !dma;
 
+        if (logic_recording(&a->la)) {
+            la_bus_t b;
+            b.addr = dma ? an->dma_addr : addr;
+            b.data = dma ? fast_mem(a, an->dma_addr) : M6502_GET_DATA(a->cpu_pins);
+            b.flags = (uint8_t)(((dma || cpu_rd) ? LB_READ : 0) | (dma ? LB_DMA : 0) |
+                                /* a stalled fetch keeps its pins until the cycle it completes on */
+                                ((!dma && (a->cpu_pins & M6502_SYNC)) ? LB_SYNC : 0) |
+                                ((pokey_irq_asserted(&a->pokey) || pia6520_irqa(&a->pia) || pia6520_irqb(&a->pia)) ? LB_IRQ : 0) |
+                                (an->nmi_pulse ? LB_NMI : 0));
+            int c2 = pia6520_cb2_out(&a->pia);
+            logic_fast_t fs = {
+                .sio_in = (uint8_t)sid, .sio_out = a->pokey.sod_level, .sio_cmd = (uint8_t)(c2 < 0 ? 1 : c2),
+                .sio_proceed = (uint8_t)proceed, .sio_motor = (uint8_t)(ca2 < 0 ? 1 : ca2),
+                .pa = fast_pia_pa(a), .pb = fast_pia_pb(a),
+            };
+            logic_sample(a, b, &fs, true);
+        }
+
         antic_end_cycle(an);
         a->sync_watchdog++;
         fast_audio(a);
@@ -1679,6 +1697,19 @@ static void run_pin(atari800_t *a, int cycles) {
         }
 
         sample_step(a);
+
+        if (logic_recording(&a->la)) {
+            la_bus_t b;
+            b.addr = (uint16_t)ic_read_bus(s, p_an, antic_addr_pins, 16);
+            b.data = (uint8_t)ic_read_bus(s, p_an, antic_data_pins, 8);
+            /* while ANTIC has the bus the 6502's SYNC and R/W pins still show its stalled cycle */
+            bool dma = a->antic.halt_active;
+            b.flags = (uint8_t)((dma ? LB_READ | LB_DMA : (pin_in(s, p_cpu, 34) ? LB_READ : 0) |
+                                                         (pin_in(s, p_cpu, 7) ? LB_SYNC : 0)) |
+                                (!pin_in(s, p_cpu, 4) ? LB_IRQ : 0) | (!pin_in(s, p_cpu, 6) ? LB_NMI : 0));
+            logic_fast_t fs = { 0 };
+            logic_sample(a, b, &fs, false);
+        }
 
         antic_trace_cycle(a);
         if (!p_an->dead && pin_in(s, p_an, 36) && antic_end_cycle(&a->antic))
@@ -2270,6 +2301,7 @@ atari800_t *atari800_create(bool with_basic) {
 
 void atari800_destroy(atari800_t *a) {
     if (!a) return;
+    logic_free(&a->la);
     sio_disk_free(&a->disk1);
     fujinet_free(&a->fn);
     net_sim_free(&a->sim);
@@ -3144,4 +3176,54 @@ void atari800_mem_write(atari800_t *a, const atari800_mem_t *m, uint32_t off, ui
     case MEM_D810_RIOT: if (d) d->riot.ram[off] = v; break;
     default: break;
     }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Logic analyzer: which chip model drives a probed net on the fast path     */
+/* ------------------------------------------------------------------------ */
+
+static int root_of(const net_sim_t *s, int part, int number) {
+    if (part < 0) return -2;
+    int pin = part_pin(&s->parts[part], number);
+    return pin >= 0 ? s->pins[pin].root : -2;
+}
+
+int logic_source(const atari800_t *a, int pin) {
+    const net_sim_t *s = &a->sim;
+    if (pin < 0 || pin >= s->npins) return LS_NONE;
+    int r = s->pins[pin].root;
+    if (r < 0) return LS_NONE;
+    if (s->nets[r].rail) {
+        const char *n = s->nets[r].name ? s->nets[r].name : "";
+        return strstr(n, "GND") ? LS_GND : strstr(n, "+5V") ? LS_VCC : LS_NONE;
+    }
+    for (int k = 0; k < 16; k++)
+        if (r == root_of(s, a->p_cpu, cpu6502_addr_pins[k]) || r == root_of(s, a->p_antic, antic_addr_pins[k]))
+            return LS_A0 + k;
+    for (int k = 0; k < 8; k++)
+        if (r == root_of(s, a->p_cpu, cpu6502_data_pins[k]) || r == root_of(s, a->p_antic, antic_data_pins[k]))
+            return LS_D0 + k;
+    if (r == root_of(s, a->p_cpu, 34)) return LS_RW;
+    if (r == root_of(s, a->p_cpu, 7))  return LS_SYNC;
+    if (r == root_of(s, a->p_cpu, 4))  return LS_IRQ;
+    if (r == root_of(s, a->p_cpu, 6))  return LS_NMI;
+    for (int k = 0; k < 8; k++) {
+        if (r == root_of(s, a->p_pia, 2 + k))  return LS_PA0 + k;
+        if (r == root_of(s, a->p_pia, 10 + k)) return LS_PB0 + k;
+    }
+    int j = net_sim_find_part((net_sim_t *)s, "J204");
+    if (j >= 0) {
+        if (r == root_of(s, j, 3)) return LS_SIO_IN;
+        if (r == root_of(s, j, 5)) return LS_SIO_OUT;
+        if (r == root_of(s, j, 7)) return LS_SIO_CMD;
+        if (r == root_of(s, j, 8)) return LS_SIO_MOTOR;
+        if (r == root_of(s, j, 9)) return LS_SIO_PROCEED;
+    }
+    for (int i = 0; i < s->nnets; i++)
+        if (s->nets[i].root == r && s->nets[i].name) {
+            const char *n = strrchr(s->nets[i].name, '$');
+            n = n ? n + 1 : s->nets[i].name;
+            if (!strcmp(n, "/HALT")) return LS_HALT;
+        }
+    return LS_NONE;
 }

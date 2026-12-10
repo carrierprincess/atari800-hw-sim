@@ -26,6 +26,7 @@
 #include "file_browser.h"
 #include "png_out.h"
 #include "tnfs.h"
+#include "ui_logic.h"
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
@@ -983,7 +984,7 @@ static void fault_menu(struct nk_context *ctx) {
     }
 
     float w = fmaxf(270, fmaxf(text_width(ctx, title), text_width(ctx, info)) + 32);
-    float h = 48 + (float)rows * 24 + (U.menu_pin >= 0 ? 22 : 0);
+    float h = 48 + (float)rows * 24 + (U.menu_pin >= 0 ? 22 + 28 : 0);
     float dpi_m = sapp_dpi_scale();
     if (dpi_m < 1.0f) dpi_m = 1.0f;
     float x = fminf(U.menu_x, sapp_widthf() / dpi_m - w - 4);
@@ -998,6 +999,15 @@ static void fault_menu(struct nk_context *ctx) {
             char net[96];
             snprintf(net, sizeof(net), "net %s", pin_net_name(U.a, pin));
             nk_label_colored(ctx, net, NK_TEXT_LEFT, COL_DIMTEXT);
+            nk_layout_row_dynamic(ctx, 24, 1);
+            int lc = la_channel_of(U.a, pin);
+            char lab[64];
+            if (lc >= 0) snprintf(lab, sizeof(lab), "Remove probe L%d from the logic analyzer", lc + 1);
+            else snprintf(lab, sizeof(lab), "Probe on the logic analyzer");
+            if (nk_button_label(ctx, lab)) {
+                la_toggle_pin(U.a, pin);
+                U.menu_open = false;
+            }
             nk_layout_row_dynamic(ctx, 22, 1);
             if (!faultable) {
                 nk_label_colored(ctx, info, NK_TEXT_LEFT, COL_DIMTEXT);
@@ -1193,6 +1203,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                 if ((s->parts[i].kind == PART_IC) == (pass == 1) && !part_absent(i))
                     draw_part(cv, ctx, area, i);
         draw_pins(cv, ctx, area);
+        la_draw_probes(cv, ctx, U.a, area, U.ox, U.oy, U.zoom);
         draw_pinned_cards(cv, ctx, area);
         if (U.hover_part >= 0) {
             const box_t *b = &U.box[U.hover_part];
@@ -1668,7 +1679,7 @@ static void boot_fujinet(atari800_t *a) {
 
 enum {
     IC_POWER, IC_RESET, IC_PAUSE, IC_PLAY, IC_FAST, IC_WIFI, IC_DRIVE, IC_CART, IC_LOAD,
-    IC_BREAK, IC_WAVE, IC_FIT, IC_GRID, IC_HELP, IC_TERM, IC_CLOSE, IC_CODE, IC_STICK
+    IC_BREAK, IC_WAVE, IC_FIT, IC_GRID, IC_HELP, IC_TERM, IC_CLOSE, IC_CODE, IC_STICK, IC_LOGIC
 };
 
 /* An open arc as a polyline (nk_stroke_arc draws a closed pie slice). */
@@ -1737,6 +1748,13 @@ static void draw_icon(struct nk_command_buffer *cv, int id, float cx, float cy, 
     case IC_WAVE: {
         float p[] = { X(2), Y(12), X(6), Y(12), X(9), Y(4), X(14), Y(20), X(17), Y(12), X(22), Y(12) };
         nk_stroke_polyline(cv, p, 6, t, c);
+        break;
+    }
+    case IC_LOGIC: {                                 /* two logic traces */
+        float p1[] = { X(2), Y(10), X(6), Y(10), X(6), Y(4), X(12), Y(4), X(12), Y(10), X(16), Y(10), X(16), Y(4), X(22), Y(4) };
+        float p2[] = { X(2), Y(20), X(9), Y(20), X(9), Y(14), X(19), Y(14), X(19), Y(20), X(22), Y(20) };
+        nk_stroke_polyline(cv, p1, 8, t, c);
+        nk_stroke_polyline(cv, p2, 6, t, c);
         break;
     }
     case IC_FIT:
@@ -1993,9 +2011,9 @@ static void toolbar_window(struct nk_context *ctx, float w) {
     ctx->style.window.padding = nk_vec2(8, 2);
     ctx->style.window.spacing = nk_vec2(2, 0);
 #ifdef __EMSCRIPTEN__
-    const int nbtn = 16;
+    const int nbtn = 17;
 #else
-    const int nbtn = 15;
+    const int nbtn = 16;
 #endif
     /* padding, four gaps, the Boot FujiNet button, spacing: the rest is shared by the buttons */
     float fixed = 16 + 4 * 12 + text_width(ctx, "Boot FujiNet") + 46 + (nbtn + 5) * 2 + 8;
@@ -2064,6 +2082,17 @@ static void toolbar_window(struct nk_context *ctx, float w) {
             scene_basic(true);
         if (tb_button(ctx, IC_WAVE, "Video", false, "Run the demo with the scope on the composite video signal."))
             scene_video();
+        if (tb_button(ctx, IC_LOGIC, "Logic", la_dock_open(),
+                      "Logic analyzer: record probed pins every cycle, decode the SIO bus, list the CPU's bus cycles.")) {
+            bool on = !la_dock_open();
+            la_dock_set_open(on);
+            if (on && U.a->la.nch == 0) {
+                la_preset(U.a, LA_PRESET_SIO);
+                set_hint("Logic: probes on the SIO cable (flags L1-L5 on the boards), armed on COMMAND falling. "
+                         "Boot a disk or the FujiNet to catch a command; click a pin, then Probe, to add your own.");
+            }
+            U.fitted = false;
+        }
         if (tb_button(ctx, IC_FIT, "Fit view", false, "Zoom the bench so every board fits. Scroll to zoom, drag to pan."))
             U.fitted = false;
         tb_gap(ctx, 12);
@@ -2860,15 +2889,18 @@ void ui_frame(void) {
     float right_w = RIGHT_W;
     if (right_w > W * 0.42f) right_w = fmaxf(320.0f, W * 0.42f);
     float bw = fmaxf(300.0f, W - right_w);
+    float dock_h = la_dock_height(H);
+    float board_h = H - dock_h;
 
     static float last_bw, last_bh;
-    if (fabsf(bw - last_bw) > 1.0f || fabsf(H - last_bh) > 1.0f) {
+    if (fabsf(bw - last_bw) > 1.0f || fabsf(board_h - last_bh) > 1.0f) {
         if (last_bw > 0) U.fitted = false; /* auto-refit board when window is resized. */
         last_bw = bw;
-        last_bh = H;
+        last_bh = board_h;
     }
 
-    board_window(ctx, bw, H);
+    board_window(ctx, bw, board_h);
+    la_window(ctx, U.a, nk_rect(0, board_h, bw, dock_h));
     toolbar_window(ctx, bw);
     scene_floppy_poll();
     if (UX.reset_frames > 0) UX.reset_frames--;
@@ -2902,8 +2934,8 @@ void ui_frame(void) {
     }
 
     help_window(ctx, bw);
-    hint_window(ctx, bw, H);
-    start_window(ctx, bw, H);
+    hint_window(ctx, bw, board_h);
+    start_window(ctx, bw, board_h);
     fault_menu(ctx);
     unlock_board();
 

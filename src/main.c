@@ -91,6 +91,68 @@ static void report_contentions(void) {
     if (!count) printf("contentions: none\n");
 }
 
+/* A800HW_LA="J204.7,J204.5,J204.3": probe those pins on the logic analyzer, trigger on the first
+ * one falling, and print what the record decodes to at the end (SIO command frames on the
+ * second channel, byte count on the third). */
+static void la_headless_setup(const char *spec) {
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s", spec);
+    for (char *t = strtok(buf, ","); t; t = strtok(NULL, ",")) {
+        char *dot = strchr(t, '.');
+        if (!dot) continue;
+        *dot = 0;
+        int part = net_sim_find_part(&board->sim, t);
+        int pin = part >= 0 ? part_pin(&board->sim.parts[part], atoi(dot + 1)) : -1;
+        if (pin < 0 || logic_add_pin(board, pin) < 0) fprintf(stderr, "LA: no pin %s.%s\n", t, dot + 1);
+    }
+    board->la.trig_kind = LT_FALL;
+    board->la.trig_ch = 0;
+    logic_start(&board->la, LA_ARMED, board->sim.cycle);
+}
+
+static void la_headless_report(void) {
+    logic_t *la = &board->la;
+    static const char *st[] = { "off", "running", "armed", "triggered", "done" };
+    printf("LA: %s, %llu samples, sources", st[la->state], (unsigned long long)la->wr);
+    for (int c = 0; c < la->nch; c++) printf(" %d", la->src[c]);
+    printf("\n");
+    if (la->state < LA_TRIGGERED || la->nch < 3) return;
+    static logic_byte_t out[4096], in[4096];
+    uint64_t first = logic_first(la);
+    int nout = logic_uart(la, 1, first, la->wr, 94.0, out, 4096);
+    int nin = logic_uart(la, 2, first, la->wr, 94.0, in, 4096);
+    printf("LA: trigger at +%llu, %d bytes out, %d bytes in\n",
+           (unsigned long long)(la->trig_at - first), nout, nin);
+    for (int i = 0; i + 4 < nout; ) {
+        uint32_t ci = logic_ix(out[i].start);
+        if ((la->lev[ci] & 1) || (la->unk[ci] & 1)) { i++; continue; }   /* not under COMMAND low */
+        uint8_t f[5];
+        for (int k = 0; k < 5; k++) f[k] = out[i + k].value;
+        unsigned ck = 0;
+        for (int k = 0; k < 4; k++) { ck += f[k]; ck = (ck & 0xFF) + (ck >> 8); }
+        char name[96];
+        logic_sio_frame_name(f, name, sizeof(name));
+        printf("LA: command %s [%s]\n", name, ck == f[4] ? "checksum ok" : "BAD checksum");
+        i += 5;
+    }
+    unsigned nsync = 0, ndma = 0, nwr = 0, nfast = 0;
+    for (uint64_t i = first; i < la->wr; i++) {
+        la_bus_t b = la->bus[logic_ix(i)];
+        nsync += !!(b.flags & LB_SYNC); ndma += !!(b.flags & LB_DMA);
+        nwr += !(b.flags & LB_READ); nfast += !!(b.flags & LB_FAST);
+    }
+    printf("LA: bus cycles: %u opcode fetches, %u DMA, %u writes, %u on the fast path\n", nsync, ndma, nwr, nfast);
+    int dump = getenv("A800HW_LA_DUMP") ? atoi(getenv("A800HW_LA_DUMP")) : 0;
+    for (int i = 0; i < dump && first + (uint64_t)i < la->wr; i++) {
+        la_bus_t b = la->bus[logic_ix(first + (uint64_t)i)];
+        printf("LA: %6d %04X %02X %c%s%s\n", i, b.addr, b.data, (b.flags & LB_READ) ? 'R' : 'W',
+               (b.flags & LB_DMA) ? " DMA" : "", (b.flags & LB_SYNC) ? " SYNC" : "");
+    }
+    printf("LA: first bytes in:");
+    for (int i = 0; i < nin && i < 6; i++) printf(" %02X%s", in[i].value, in[i].framing_ok ? "" : "!");
+    printf("\n");
+}
+
 static int run_headless(void) {
     char msg[256];
     const char *autoload_xex = NULL;
@@ -119,6 +181,7 @@ static int run_headless(void) {
         if (port < 0 || port > 3 || j[1] != ':') fprintf(stderr, "bad A800HW_JOY: %s\n", j);
         else atari800_set_joystick(board, port, bits);
     }
+    if (getenv("A800HW_LA")) la_headless_setup(getenv("A800HW_LA"));
 
     clock_t t0 = clock();
     const char *type_str = getenv("A800HW_TYPE");
@@ -194,6 +257,7 @@ static int run_headless(void) {
             board->audio_rd = wr;
         }
     }
+    if (getenv("A800HW_LA")) la_headless_report();
     if (wav) {
         uint32_t data = wav_n * 2, rate = 44100, brate = 88200, fmt = 16, riff = 36 + data;
         uint16_t pcm = 1, ch = 1, align = 2, bits = 16;

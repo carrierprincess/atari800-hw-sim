@@ -28,6 +28,10 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 **Probe it like a technician.** Click any pin and put it on the oscilloscope. One click shows the video signal, color, sound or the TV output.
 
+**Record it on a logic analyzer.** The Logic button opens an analyzer under the bench that records every machine cycle: the address and data bus, reads, writes, ANTIC's DMA cycles and the CPU's opcode fetches, plus up to 16 probed pins, each marked with a flag on the board. It decodes the serial cable as it goes (command frames such as `D1: READ SECTOR 1` with their checksums, the device's ACK and COMPLETE, and data frames) and lists the bus cycle by cycle with the instructions read from the captured bytes. Trigger on a pin changing or on a bus address, then zoom from a third of a second down to single cycles and measure between two cursors. On the fast path each probe is read from the chip that drives it; a pin no chip model covers shows as unknown rather than a guess.
+
+![The logic analyzer caught on a disk boot: the command frame, the drive's ACK, and the bus listing](docs/media/logic.png)
+
 **Break it on purpose.** Lift a chip leg, short a pin to ground, pull a chip out of its socket, unplug one of the plug-in cards, or open the power switch. Then see what a real Atari 800 owner would have seen: lost colors, a snowy picture, less memory, a dead screen. Repair everything with one click.
 
 ![Two faults: the color op-amp pulled leaves a black-and-white picture; a lifted monitor ground gives snow](docs/media/faults.png)
@@ -36,7 +40,7 @@ Nothing is faked. There is no table of "if this chip is missing, show that sympt
 
 **A disk drive with its own computer inside.** The 810 runs drive firmware on its own 6507 processor, with its 6532 RIOT, 6810 RAM and the 1771 floppy controller, over a modelled spinning disk and stepper-driven head. The firmware was written for this project from the drive's wiring, and was checked command by command against an original 810 run on the same models. You can load an original 2K drive ROM instead, plug the drive in or take it off the cable, and run an empty drive to watch the computer report BOOT ERROR as the real one does. The disk view shows the diskette as the drive sees it: every sector at its real place on its track, the head moving over them, the FM pulses passing under the head, and the bytes of each sector as it is read or written.
 
-**A FujiNet on the serial cable.** The FN32ROV 1.7.1 board plugs onto the same cable as the 810, with its ESP32 and the 74LS07 buffers that drive the bus. It boots its CONFIG program, lists real TNFS disk servers on the internet, and mounts and boots their disk images and Atari programs. Its network devices N1 to N8 speak TCP, Telnet and HTTP(S) as the FujiNet firmware does, and N1 signals incoming data on the serial cable's PROCEED line, so terminal programs work: the FujiNet BBS client fetches the live list of Atari bulletin boards and dials them. In the browser the disk servers and bulletin boards are reached through two small read-only relays on the site, limited to the known FujiNet servers and to the boards on FujiNet's list.
+**A FujiNet on the serial cable.** The FN32ROV 1.7.1 board plugs onto the same cable as the 810, with its ESP32 and the 74LS07 buffers that drive the bus. It boots its CONFIG program, lists real TNFS disk servers on the internet, and mounts and boots their disk images and Atari programs. Its network devices N1 to N8 speak TCP, Telnet and HTTP(S) as the FujiNet firmware does, and N1 signals incoming data on the serial cable's PROCEED line, so terminal programs work: the FujiNet BBS client fetches the live list of Atari bulletin boards and dials them. The computer keeps running while the FujiNet waits on the network, as with the real device. In the browser the disk servers and bulletin boards are reached through two small read-only relays on the site, limited to the known FujiNet servers and to the boards on FujiNet's list.
 
 ![The FujiNet's CONFIG listing disk servers, the BBS client's live list of boards, and a board answering](docs/media/fujinet.png)
 
@@ -127,6 +131,7 @@ A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 195 --text --shot basic.png
 ```
 
 `A800HW_JOY=1:UF` holds a joystick during a headless run (port 1-4, then U D L R F).
+`A800HW_LA=J204.7,J204.5,J204.3` probes those pins on the logic analyzer during a headless run, triggers on the first one falling, and prints the decoded SIO frames at the end.
 
 Faults can be set from the command line:
 

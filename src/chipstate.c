@@ -124,6 +124,30 @@ static const char *hw_name(uint16_t ad) {
     }
 }
 
+/* Operand text for an instruction at pc with operand bytes b1, b2. */
+static void format_arg(int mode, uint16_t pc, uint8_t b1, uint8_t b2, char *arg, size_t n) {
+    uint16_t w = (uint16_t)(b1 | (b2 << 8));
+    const char *hw = hw_name(w);
+    char tgt[16];
+    if (hw) snprintf(tgt, sizeof(tgt), "%s", hw); else snprintf(tgt, sizeof(tgt), "$%04X", w);
+    arg[0] = 0;
+    switch (mode) {
+    case M_ACC: snprintf(arg, n, "A"); break;
+    case M_IMM: snprintf(arg, n, "#$%02X", b1); break;
+    case M_ZP:  snprintf(arg, n, "$%02X", b1); break;
+    case M_ZPX: snprintf(arg, n, "$%02X,X", b1); break;
+    case M_ZPY: snprintf(arg, n, "$%02X,Y", b1); break;
+    case M_IZX: snprintf(arg, n, "($%02X,X)", b1); break;
+    case M_IZY: snprintf(arg, n, "($%02X),Y", b1); break;
+    case M_ABS: snprintf(arg, n, "%s", tgt); break;
+    case M_ABX: snprintf(arg, n, "%s,X", tgt); break;
+    case M_ABY: snprintf(arg, n, "%s,Y", tgt); break;
+    case M_IND: snprintf(arg, n, "($%04X)", w); break;
+    case M_REL: snprintf(arg, n, "$%04X", (uint16_t)(pc + 2 + (int8_t)b1)); break;
+    default: break;
+    }
+}
+
 int chipstate_disasm(const atari800_t *a, uint16_t pc, char *out, int outlen) {
     bool ok, ok1, ok2;
     uint8_t op = peek(a, pc, &ok);
@@ -131,31 +155,21 @@ int chipstate_disasm(const atari800_t *a, uint16_t pc, char *out, int outlen) {
     int mode = op6502[op].mode;
     int len = mode_len[mode];
     uint8_t b1 = peek(a, (uint16_t)(pc + 1), &ok1), b2 = peek(a, (uint16_t)(pc + 2), &ok2);
-    uint16_t w = (uint16_t)(b1 | (b2 << 8));
-    char bytes[12], arg[32] = "";
+    char bytes[12], arg[32];
     if (len == 1)      snprintf(bytes, sizeof(bytes), "%02X      ", op);
     else if (len == 2) snprintf(bytes, sizeof(bytes), "%02X %02X   ", op, b1);
     else               snprintf(bytes, sizeof(bytes), "%02X %02X %02X", op, b1, b2);
-    const char *hw = hw_name(w);
-    char tgt[16];
-    if (hw) snprintf(tgt, sizeof(tgt), "%s", hw); else snprintf(tgt, sizeof(tgt), "$%04X", w);
-    switch (mode) {
-    case M_ACC: snprintf(arg, sizeof(arg), "A"); break;
-    case M_IMM: snprintf(arg, sizeof(arg), "#$%02X", b1); break;
-    case M_ZP:  snprintf(arg, sizeof(arg), "$%02X", b1); break;
-    case M_ZPX: snprintf(arg, sizeof(arg), "$%02X,X", b1); break;
-    case M_ZPY: snprintf(arg, sizeof(arg), "$%02X,Y", b1); break;
-    case M_IZX: snprintf(arg, sizeof(arg), "($%02X,X)", b1); break;
-    case M_IZY: snprintf(arg, sizeof(arg), "($%02X),Y", b1); break;
-    case M_ABS: snprintf(arg, sizeof(arg), "%s", tgt); break;
-    case M_ABX: snprintf(arg, sizeof(arg), "%s,X", tgt); break;
-    case M_ABY: snprintf(arg, sizeof(arg), "%s,Y", tgt); break;
-    case M_IND: snprintf(arg, sizeof(arg), "($%04X)", w); break;
-    case M_REL: snprintf(arg, sizeof(arg), "$%04X", (uint16_t)(pc + 2 + (int8_t)b1)); break;
-    default: break;
-    }
+    format_arg(mode, pc, b1, b2, arg, sizeof(arg));
     snprintf(out, (size_t)outlen, "$%04X  %s  %s %s", pc, bytes, op6502[op].mn, arg);
     return len;
+}
+
+int chipstate_disasm_bytes(uint16_t pc, uint8_t op, uint8_t b1, uint8_t b2, char *out, int outlen) {
+    int mode = op6502[op].mode;
+    char arg[32];
+    format_arg(mode, pc, b1, b2, arg, sizeof(arg));
+    snprintf(out, (size_t)outlen, "%s %s", op6502[op].mn, arg);
+    return mode_len[mode];
 }
 
 /* ------------------------------------------------------------------------ */

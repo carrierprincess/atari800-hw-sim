@@ -188,6 +188,11 @@ if [ -n "$DISK" ] && [ -f "$DISK" ]; then
     "$BIN" --headless 1400 --nobasic --regs --text --shot "$OUT/28_sio_disk_boot.png" \
         "$DISK" > "$OUT/28_sio_disk_boot.txt" 2>&1 &
 
+    # - Logic analyzer on the SIO cable at pin level, triggered on COMMAND falling: it decodes the
+    #   boot's first command frames from DATA OUT and the drive's ACK/COMPLETE from DATA IN.
+    A800HW_LA=J204.7,J204.5,J204.3 "$BIN" --headless 200 --nobasic --no-fast \
+        "$DISK" > "$OUT/45_logic_sio_decode.txt" 2>&1 &
+
     # - Lifting J204 pin 3 (SIO DATA IN) breaks disk boot over SIO -> the disk never loads.
     "$BIN" --headless 1400 --nobasic --regs --text --shot "$OUT/29_sio_datain_open.png" \
         --fault J204.3:open "$DISK" > "$OUT/29_sio_datain_open.txt" 2>&1 &
@@ -290,6 +295,9 @@ if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     check_contains     "$OUT/36_drive_code_d2_dir.txt" "FREE SECTORS"                "36_drive_code_d2_dir (answers as D2:)"
     check_contains     "$OUT/37_drive_mixed_slice.txt" "$EXP"                        "37_drive_mixed_slice (UI's mixed mode)"
     check_contains     "$OUT/40_fujinet_and_810.txt"   "$EXP"                        "40_fujinet_and_810 (real D1: wins)"
+    check_contains     "$OUT/45_logic_sio_decode.txt"  "LA: command D1: STATUS [checksum ok]"      "45_logic_sio_decode (command frame)"
+    check_contains     "$OUT/45_logic_sio_decode.txt"  "LA: command D1: READ SECTOR 1 [checksum ok]" "45_logic_sio_decode (boot sector read)"
+    check_contains     "$OUT/45_logic_sio_decode.txt"  "LA: first bytes in: 41 43"                "45_logic_sio_decode (ACK, COMPLETE)"
 else
     echo "  [SKIPPED] 28-37, 40 disk tests: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
 fi

@@ -11,9 +11,9 @@ CFLAGS  := $(OPT) -g -Wall -Wextra -Wno-unused-parameter -Isrc -Ichips -Iroms -I
 SIM_SRC = src/net_sim.c src/ic_models.c src/atari800.c src/atari800_board_data.c \
           src/antic.c src/gtia.c src/pokey.c src/pia6520.c \
           src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c src/png_out.c src/chips_impl.c \
-          src/fujinet.c src/tnfs.c src/fn_netio.c \
+          src/fujinet.c src/tnfs.c src/fn_netio.c src/logic.c \
           roms/altirraos_800.c roms/altirra_basic.c roms/drive810_fw.c roms/fujinet_autorun.c
-APP_SRC = src/main.c src/ui.c src/inspector.c src/hexedit.c src/diskview.c src/file_browser.c src/chipstate.c src/tv.c
+APP_SRC = src/main.c src/ui.c src/ui_logic.c src/inspector.c src/hexedit.c src/diskview.c src/file_browser.c src/chipstate.c src/tv.c
 
 EXE =
 ifeq ($(OS),Windows_NT)
