@@ -31,6 +31,7 @@ typedef struct {
     /* Video scan tracking synchronized to AN0..AN2 sync commands */
     int     scan_y;
     int     color_clk;      /* 0..227 color clocks across the line (2 per machine cycle) */
+    bool    pal;            /* the PAL chip (CO14889): reads $01 at $D014 and encodes PAL color */
     bool    hblank;
     bool    vblank;
     bool    hires_line;

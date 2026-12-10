@@ -100,8 +100,16 @@ void antic_init(antic_t *a) {
     antic_reset(a);
 }
 
+void antic_set_pal(antic_t *a, bool pal) {
+    a->lines = pal ? 312 : 262;
+    a->vsync_y = pal ? 275 : 251;
+    if (a->scan_y >= a->lines) a->scan_y = 0;
+}
+
 void antic_reset(antic_t *a) {
+    bool pal = a->lines == 312;     /* which chip is in the socket survives a reset */
     memset(a, 0, sizeof(*a));
+    antic_set_pal(a, pal);
     a->rnmi_prev = 1;
     a->lp_prev = 1;
     a->nmist = 0x1F;
@@ -124,7 +132,7 @@ static void compute_an_outputs(antic_t *a) {
     int cx = a->cycle_x;
     int mode = a->ir & 0x0F;
     bool vblank = (y < 8 || y >= 248);
-    bool vsync  = (y >= 251 && y <= 253);
+    bool vsync  = (y >= a->vsync_y && y <= a->vsync_y + 2);
     bool hires  = !vblank && mode_is_hires(mode) && (a->dmactl & 0x03) != 0;
 
     if (vsync) {
@@ -248,9 +256,9 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
      *     (unless pre-empted by Playfield/Character DMA, just like real ANTIC.). */
     bool active_y = (y >= 8 && y < 248);
 
-    if (active_y && cx == 0 && (a->dmactl & 0x0C)) {
-        if (a->dmactl & 0x04) { /* Missile DMA */
-            bool single_line = (a->dmactl & 0x10) != 0;
+    if (active_y && cx == 0 && (a->dmactl_dma & 0x0C)) {
+        if (a->dmactl_dma & 0x04) { /* Missile DMA */
+            bool single_line = (a->dmactl_dma & 0x10) != 0;
             uint16_t base = single_line ? ((uint16_t)(a->pmbase & 0xF8) << 8) + 0x0300u + (uint16_t)y
                                         : ((uint16_t)(a->pmbase & 0xFC) << 8) + 0x0180u + (uint16_t)(y >> 1);
             a->dma_kind = ANTIC_DMA_MISSILE;
@@ -260,9 +268,9 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
         a->dma_kind = ANTIC_DMA_DLIST;
         a->dma_addr = a->dlist;
         a->dlist = (a->dlist & 0xFC00u) | ((a->dlist + 1) & 0x03FFu);
-    } else if (active_y && cx >= 2 && cx <= 5 && (a->dmactl & 0x08)) {
+    } else if (active_y && cx >= 2 && cx <= 5 && (a->dmactl_dma & 0x08)) {
         int p = cx - 2;
-        bool single_line = (a->dmactl & 0x10) != 0;
+        bool single_line = (a->dmactl_dma & 0x10) != 0;
         uint16_t base = single_line ? ((uint16_t)(a->pmbase & 0xF8) << 8) + 0x0400u + (uint16_t)(p * 256) + (uint16_t)y
                                     : ((uint16_t)(a->pmbase & 0xFC) << 8) + 0x0200u + (uint16_t)(p * 128) + (uint16_t)(y >> 1);
         a->dma_kind = ANTIC_DMA_PLAYER0 + p;
@@ -328,7 +336,7 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
         }
     }
 
-    if (active_y && cx == 6 && (a->dmactl & 0x0C)) {
+    if (active_y && cx == 6 && (a->dmactl_dma & 0x0C)) {
         a->pm_valid = true;
     }
 
@@ -412,6 +420,8 @@ void antic_complete_dma(antic_t *a, uint8_t data) {
 }
 
 bool antic_end_cycle(antic_t *a) {
+    /* a DMACTL write at the end of cycle N schedules P/M DMA from cycle N+2 on */
+    if (a->dmactl_wait && --a->dmactl_wait == 0) a->dmactl_dma = a->dmactl;
     if (++a->cycle_x < 114) return false;
     a->cycle_x = 0;
 
@@ -422,7 +432,7 @@ bool antic_end_cycle(antic_t *a) {
         }
     }
 
-    if (++a->scan_y >= 262) {
+    if (++a->scan_y >= a->lines) {
         a->scan_y = 0;
         return true;
     }
@@ -441,7 +451,7 @@ uint8_t antic_read(const antic_t *a, uint8_t addr) {
 
 void antic_write(antic_t *a, uint8_t addr, uint8_t data) {
     switch (addr & 0x0F) {
-    case 0x00: a->dmactl = data; break;
+    case 0x00: a->dmactl = data; a->dmactl_wait = 2; break;
     case 0x01: a->chactl = data; break;
     case 0x02: a->dlist = (a->dlist & 0xFF00u) | data; break;
     case 0x03: a->dlist = ((uint16_t)data << 8) | (a->dlist & 0x00FFu); break;

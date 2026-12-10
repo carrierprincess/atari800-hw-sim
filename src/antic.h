@@ -36,6 +36,9 @@ enum {
 typedef struct {
     /* Registers ($D400-$D40F) */
     uint8_t dmactl;
+    /* P/M DMA is scheduled a cycle ahead (ANTIC has /HALT down before the cycle it takes), so a
+     * DMACTL write reaches it one cycle later than the rest. */
+    uint8_t dmactl_dma, dmactl_wait;
     uint8_t chactl;
     uint16_t dlist;
     uint8_t hscrol;
@@ -46,8 +49,11 @@ typedef struct {
     uint8_t nmist;
     uint8_t penh, penv;
 
-    /* Beam & scanline state (NTSC: 262 lines/frame, 114 cycles/line) */
-    int     scan_y;         /* 0..261 */
+    /* Beam & scanline state (114 cycles/line; 262 lines/frame on the NTSC chip CO12296,
+     * 312 on the PAL chip CO14887) */
+    int     scan_y;         /* 0..lines-1 */
+    int     lines;          /* 262 or 312 */
+    int     vsync_y;        /* first of the three vertical sync lines: 251 or 275 */
     int     cycle_x;        /* 0..113 */
     bool    wsync_halt;     /* holds RDY low until cycle 105 */
 
@@ -114,5 +120,8 @@ bool    antic_end_cycle(antic_t *a);
 
 uint8_t antic_read(const antic_t *a, uint8_t addr);
 void    antic_write(antic_t *a, uint8_t addr, uint8_t data);
+
+/* Make this the PAL chip (CO14887) or the NTSC chip (CO12296). */
+void antic_set_pal(antic_t *a, bool pal);
 
 #endif

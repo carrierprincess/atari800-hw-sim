@@ -35,13 +35,15 @@ static const part_meta_t *xe_parts(int *n);
 /* U8 6502C (SALLY)                                                          */
 /* ------------------------------------------------------------------------ */
 
-/* SALLY is an NMOS 6502 with the 800's halt logic built in: while /HALT (pin 35) is low the
- * address bus and data bus are released and R/W reads high, and the core does not advance.
+/* SALLY is an NMOS 6502 with the 800's halt logic built in: /HALT (pin 35) is taken in at the end
+ * of a cycle, and for the whole of the next one the address bus and data bus are released, R/W
+ * reads high and the core does not advance. ANTIC pulls the pin low during PHI2 of the cycle
+ * before the one it takes.
  * PHI2 out (pin 39) and PHI1 out (pin 3) follow the PHI0 input (pin 37). */
 static void sally_eval(net_sim_t *s, sim_part_t *p) {
     atari800_t *a = p->user;
     uint64_t pins = a->cpu_pins;
-    bool run = pin_in(s, p, 35) != 0;
+    bool run = a->xl_halt_latch != 0;
     int phi0 = pin_in(s, p, 37);
     bool write = (pins & M6502_RW) == 0;
     pin_out(s, p, 39, DRV_BIT(phi0));
@@ -382,7 +384,7 @@ static void xl_rebuild_joins(atari800_t *a) {
     /* Links: inductors and beads, the power switch, the jumpers, series resistors. */
     for (int i = 0; i < s->nparts; i++) {
         const sim_part_t *p = &s->parts[i];
-        if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "FN_", 3)) continue;
+        if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "FN_", 3) || !strncmp(p->ref, "VB_", 3)) continue;
         if (a->xe && !strcmp(p->ref, "W2")) continue;   /* PAL color jumper: open on NTSC boards */
         if (!strcmp(p->ref, "S1") || !strcmp(p->ref, "SW1")) {
             /* Power switch, ON: the common pin 1 (J7 +5 V) closes to pin 2 (+5V). */
@@ -454,6 +456,9 @@ joysticks:
             net_sim_join(s, s->pins[p0 + pin].net, s->pins[p0 + 7].net);
         }
     }
+#ifdef HAVE_VBXE
+    if (a->xe) vbxe_board_joins(a);
+#endif
 }
 
 static void xl_setup_passives(atari800_t *a) {
@@ -557,9 +562,12 @@ static void xl_run_pin(atari800_t *a, int cycles) {
             antic_begin_cycle(&a->antic, pin_in(s, p_an, 6), pin_in(s, p_an, 4));
             net_sim_mark_dirty(s, a->p_antic);
         }
-        /* ANTIC's /HALT goes straight to SALLY pin 35 (and GTIA pin 26). */
-        if (!p_an->dead)
-            pin_out(s, p_an, 9, DRV_BIT(!a->antic.halt_active));
+        /* /HALT has been on the wire since PHI2 of the last cycle (antic_announce_halt); SALLY
+         * takes it in here, as that PHI2 ends. */
+        if (!p_an->dead && pin_in(s, p_an, 36) && a->halt_told != (uint8_t)a->antic.halt_active)
+            a->halt_late++;
+        a->xl_halt_latch = (uint8_t)(p_cpu->dead || pin_in(s, p_cpu, 35));
+        net_sim_mark_dirty(s, a->p_cpu);
 
         /* ---- STEP 0: PHI1 first half ---- */
         step_osc_half(a, 1, 0, a->antic.an_phi1);
@@ -590,7 +598,7 @@ static void xl_run_pin(atari800_t *a, int cycles) {
 
         /* ---- STEP 2: PHI2 first half ---- */
         step_osc_half(a, 1, 1, a->antic.an_phi2);
-        a->xl_halted = !p_cpu->dead && !pin_in(s, p_cpu, 35);
+        a->xl_halted = !p_cpu->dead && !a->xl_halt_latch;
 
         if (!p_an->dead && pin_in(s, p_an, 29) && pin_in(s, p_an, 14) && !a->antic.halt_active) {
             uint16_t bus_a = (uint16_t)ic_read_bus(s, p_an, antic_addr_pins, 16);
@@ -636,6 +644,9 @@ static void xl_run_pin(atari800_t *a, int cycles) {
         sample_step(a);
 
         /* ---- STEP 3: PHI2 second half ---- */
+        /* /HALT for the next cycle changes in the second half of PHI2, after the color clock's
+         * rising edge in the middle of the cycle. */
+        antic_announce_halt(a, p_an);
         step_osc_half(a, 0, 1, a->antic.an_phi2);
 
         if (!p_an->dead && pin_in(s, p_an, 29) && !pin_in(s, p_an, 14)) {
@@ -808,6 +819,8 @@ static atari800_t *xl_create_board(bool with_basic, bool xe) {
             a->p_xe_ram[8 + b] = net_sim_find_part(s, ref);
         }
         a->p_xe_freddie = net_sim_find_part(s, "U6");
+        a->p_xe_ya1 = net_sim_find_part(s, "YA1");
+        a->p_pal_y2 = net_sim_find_part(s, "Y2");
         a->p_xe_emmu    = net_sim_find_part(s, "U34");
         a->p_xe_c200    = net_sim_find_part(s, "C200");
         a->p_xe_r200    = net_sim_find_part(s, "R200");
@@ -865,6 +878,9 @@ static atari800_t *xl_create_board(bool with_basic, bool xe) {
     }
 
     periph_bind(a, "J1");
+#ifdef HAVE_VBXE
+    if (xe) vbxe_board_bind(a);
+#endif
     sio_disk_init(&a->disk1);
     fujinet_init(&a->fn);
     fujinet_power_on(&a->fn);

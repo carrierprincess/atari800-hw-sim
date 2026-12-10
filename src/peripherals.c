@@ -13,6 +13,8 @@
 #define BENCH_D810_Y       40.0f
 #define BENCH_FUJINET_X  (-182.0f)
 #define BENCH_FUJINET_Y   304.0f
+#define BENCH_VBXE_X     (-182.0f)
+#define BENCH_VBXE_Y      400.0f
 
 enum { JACK_HOST, JACK_D1_IN, JACK_D1_CHAIN, JACK_FN_PLUG, JACK_FN_RCPT, JACK_COUNT };
 
@@ -64,8 +66,15 @@ static const board_data_t *bench_load(atari800_t *a, const board_data_t *machine
         { machine, 0.0f, 0.0f },
         { &bd_d810, BENCH_D810_X, BENCH_D810_Y },
         { &bd_fujinet, BENCH_FUJINET_X, BENCH_FUJINET_Y },
+#ifdef HAVE_VBXE
+        { &bd_vbxe, BENCH_VBXE_X, BENCH_VBXE_Y },
+#endif
     };
-    a->bench_bd = bench_compose(pl, 3);
+    int n = 3;
+#ifdef HAVE_VBXE
+    if (machine == &bd_atari130xe) n = 4;       /* the VBXE 2.1 lies beside the 130XE */
+#endif
+    a->bench_bd = bench_compose(pl, n);
     if (!a->bench_bd) {
         fprintf(stderr, "bench: the devices cannot share this board; running the machine alone\n");
         return machine;

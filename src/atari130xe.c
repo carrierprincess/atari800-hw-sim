@@ -9,7 +9,7 @@
  *   - U9-U16 hold the main 64K on /CASlow, U26-U33 the extended 64K on /CAShigh.
  *   - U19 (NE555) is the power-on and RESET-key reset: C200 couples the R39/R40 node into its
  *     trigger and threshold, so a reset comes at power-on and when the RESET key is released.
- * The board is bd_atari130xe (tools/gen_atari130xe_board.py). */
+ * The board is bd_atari130xe (hardware/atari130xe/atari130xe.kicad_pcb). */
 
 /* ------------------------------------------------------------------------ */
 /* U6 FREDDIE (C061991)                                                      */
@@ -25,7 +25,7 @@
  * Row address RA0-RA7 = A0-A7; column RA0 = A14, RA1-RA6 = A8-A13, RA7 = A15 (pins 23 and 24
  * take FA14 and FA15 from the EMMU on this board). /EXTSEL (pin 3) holds /CAS high at once;
  * /CASINH (pin 4) is latched with R/W. OSC (pin 37) is the 3.58 MHz color clock to GTIA. */
-typedef struct { uint8_t hist, lrw, lsel; } freddie_state_t;
+typedef struct { uint8_t hist, lrw, lsel, clkin; } freddie_state_t;
 static const int fr_row[8] = { 8, 9, 10, 11, 12, 13, 14, 15 };
 static const int fr_col[8] = { 23, 16, 17, 18, 19, 21, 22, 24 };
 static const int fr_ra[8]  = { 32, 31, 30, 29, 28, 27, 26, 25 };
@@ -47,7 +47,12 @@ static void freddie_eval(net_sim_t *s, sim_part_t *p) {
     pin_out(s, p, 35, DRV_BIT(!cas_lo));
     pin_out(s, p, 34, DRV_BIT(st->lrw));
     for (int i = 0; i < 8; i++) pin_out(s, p, fr_ra[i], DRV_BIT(pin_in(s, p, d2 ? fr_col[i] : fr_row[i])));
-    pin_out(s, p, 37, DRV_BIT(a->osc_level));
+    /* The color clock is the 14 MHz of Q4/Q5 and the crystal YA1 divided by four. With the crystal
+     * out it runs only while something else clocks pin 2. */
+    int clk = pin_in(s, p, 2);
+    if (clk != st->clkin) { st->clkin = (uint8_t)clk; a->xe_clkin_at = s->cycle; }
+    bool xtal = a->p_xe_ya1 < 0 || !s->parts[a->p_xe_ya1].removed;
+    if (xtal || s->cycle - a->xe_clkin_at < 2) pin_out(s, p, 37, DRV_BIT(a->osc_level));
 }
 static void freddie_commit(net_sim_t *s, sim_part_t *p) {
     freddie_state_t *st = p->state;

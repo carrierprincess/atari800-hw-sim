@@ -23,6 +23,7 @@
 #include "diskview.h"
 #include "chipstate.h"
 #include "tv.h"
+#include "vidout.h"
 #include "file_browser.h"
 #include "png_out.h"
 #include "tnfs.h"
@@ -38,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 #endif
@@ -64,7 +66,7 @@ static struct {
     atari800_t *a;
     int cs_tab;                         /* open tab in the Chip State window */
     tv_t tv;                            /* the TV set on the bench */
-    uint32_t tv_rd;                     /* read position in the board's video tap */
+    vidlink_t tv_link;                  /* the computer's video jacks and the cable to the set */
     int tv_idle;                        /* UI frames with no video coming from the board */
     bool tv_panel;                      /* TV adjustment panel open */
     bool tv_off;                        /* TV mode off: show GTIA's colors directly */
@@ -1321,32 +1323,62 @@ static void board_window(struct nk_context *ctx, float w, float h) {
 /* ------------------------------------------------------------------------ */
 
 /* Feed the TV everything the board has sent since the last frame. */
-static void tv_update(void) {
-    uint32_t wr = __atomic_load_n(&U.a->vtap_wr, __ATOMIC_ACQUIRE);
-    uint32_t avail = wr - U.tv_rd;
-    /* When the display falls behind, drop whole fields so the set's vertical timing never sees a
-     * cut in the middle of a field (a partial skip would make the picture roll). */
-    const uint32_t field = 262u * 228u;
-    if (avail > 4u * field) {
-        uint32_t skip = (avail - 2u * field) / field * field;
-        U.tv_rd += skip;
-        avail -= skip;
+/* The television runs on its own thread: it takes what the computer put on the cable (the video tap,
+ * a ring the machine thread writes) and works through its tuner, sync and color circuits without
+ * holding up the machine or the window. tv_mx guards the set, its link and which machine it is on. */
+#ifndef __EMSCRIPTEN__
+static pthread_mutex_t tv_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t tv_thread;
+static atomic_bool tv_quit, tv_threaded;
+static void tv_lock(void)   { if (atomic_load(&tv_threaded)) pthread_mutex_lock(&tv_mx); }
+static void tv_unlock(void) { if (atomic_load(&tv_threaded)) pthread_mutex_unlock(&tv_mx); }
+#else
+static void tv_lock(void) {}
+static void tv_unlock(void) {}
+#endif
+
+/* One helping of the cable for the set. Returns the tap records taken. */
+static uint32_t tv_feed(void) {
+    if (U.tv_off) {                              /* TV switched off: nothing to decode */
+        U.tv_link.rd = __atomic_load_n(&U.a->vtap_wr, __ATOMIC_ACQUIRE);
+        return 0;
     }
-    if (U.tv_off) { U.tv_rd = wr; return; }      /* TV switched off: nothing to decode */
-    if (avail == 0) {
-        /* Board not clocking (off, dead crystal) and not just paused: the set keeps scanning noise. */
-        if (!U.paused && ++U.tv_idle > 8) tv_run_dead(&U.tv, 59659);
+    return vidlink_run(&U.tv_link, U.a, &U.tv, 4);
+}
+
+#ifndef __EMSCRIPTEN__
+static void *tv_worker(void *arg) {
+    (void)arg;
+    double last_signal = stm_sec(stm_now());
+    while (!atomic_load(&tv_quit)) {
+        pthread_mutex_lock(&tv_mx);
+        U.tv_link.budget = 8192;                /* short turns, so the window never waits long for the set */
+        uint32_t sent = tv_feed();
+        double now = stm_sec(stm_now());
+        bool dead = false;
+        if (sent) last_signal = now;
+        else if (!U.tv_off && !U.paused && now - last_signal > 0.13) {
+            /* Board not clocking (off, dead crystal) and not just paused: the set keeps scanning noise. */
+            tv_run_dead(&U.tv, 1.0 / 60.0);
+            dead = true;
+        }
+        pthread_mutex_unlock(&tv_mx);
+        if (dead) usleep(16000);
+        else if (!sent) usleep(1500);
+    }
+    return NULL;
+}
+#endif
+
+static void tv_update(void) {
+#ifndef __EMSCRIPTEN__
+    if (atomic_load(&tv_threaded)) return;
+#endif
+    if (tv_feed() == 0) {
+        if (!U.tv_off && !U.paused && ++U.tv_idle > 8) tv_run_dead(&U.tv, 1.0 / 60.0);
         return;
     }
     U.tv_idle = 0;
-    while (avail) {
-        uint32_t idx = U.tv_rd & (VTAP_SIZE - 1);
-        uint32_t chunk = VTAP_SIZE - idx;
-        if (chunk > avail) chunk = avail;
-        tv_run(&U.tv, U.a->vtap + idx, chunk);
-        U.tv_rd += chunk;
-        avail -= chunk;
-    }
 }
 
 static void tv_row(struct nk_context *ctx, const char *label, float *v, float lo, float hi, float step, const char *fmt) {
@@ -1471,7 +1503,7 @@ static void cable_panel_window(struct nk_context *ctx, float right_edge) {
 
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "On the wire", NK_TEXT_LEFT, COL_GOLD);
-        double tau = cb->a_rise[SIO_DATA_IN] < 1.0f ? -1e6 / ATARI_CPU_HZ / log(1.0 - cb->a_rise[SIO_DATA_IN]) : 0.0;
+        double tau = cb->a_rise[SIO_DATA_IN] < 1.0f ? -1e6 / atari800_cpu_hz(U.a) / log(1.0 - cb->a_rise[SIO_DATA_IN]) : 0.0;
         snprintf(line, sizeof(line), "DATA IN pull-up %.0f ohm, %.0f pF at the ends",
                  cb->r_pull[SIO_DATA_IN], cb->c_ends[SIO_DATA_IN] * 1e12f);
         nk_label(ctx, line, NK_TEXT_LEFT);
@@ -1531,7 +1563,8 @@ static float monitor_window(struct nk_context *ctx, float x, float y, float rw, 
         nk_layout_row_push(ctx, fmaxf(0.0f, (avail_w - w) / 2.0f));
         nk_spacing(ctx, 1);
         nk_layout_row_push(ctx, w);
-        nk_image(ctx, nk_image_handle(snk_nkhandle(U.tv_off ? U.snk_img : U.tv_snk)));
+        if (U.tv_off) nk_image(ctx, nk_image_handle(snk_nkhandle(U.snk_img)));
+        else nk_image(ctx, nk_subimage_handle(snk_nkhandle(U.tv_snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)U.tv.rows)));
         nk_layout_row_end(ctx);
         const tv_t *tv = &U.tv;
         char st[96];
@@ -1561,7 +1594,7 @@ static const int timebase_cycles[] = { 16, 64, 140, 256, 1024, 4096, 16384 };
 
 static const char *timebase_name(int i) {
     static char names[NTIMEBASES][24];
-    double us = timebase_cycles[i] * 1e6 / ATARI_CPU_HZ / 10.0;
+    double us = timebase_cycles[i] * 1e6 / atari800_cpu_hz(U.a) / 10.0;
     if (us >= 200.0)
         snprintf(names[i], sizeof(names[i]), "%.2f ms/div", us / 1000.0);
     else
@@ -1727,7 +1760,7 @@ static void draw_scope(struct nk_command_buffer *cv, struct nk_context *ctx, str
     }
 
     /* Live CRT scope telemetry overlay (frequency, analog Vpp / duty cycle, trigger state, and sample counter) */
-    double win_sec = (double)span / (ATARI_CPU_HZ * ATARI_STEPS_PER_CYCLE);
+    double win_sec = (double)span / (atari800_cpu_hz(U.a) * ATARI_STEPS_PER_CYCLE);
     double hz = win_sec > 0 ? (double)edges / win_sec : 0.0;
     char tele[128];
     const char *tstate = !U.trigger ? "FREE-RUN" : (trig_locked ? "TRIG'D" : "AUTO");
@@ -2185,9 +2218,9 @@ static void toolbar_window(struct nk_context *ctx, float w) {
     ctx->style.window.padding = nk_vec2(8, 2);
     ctx->style.window.spacing = nk_vec2(2, 0);
 #ifdef __EMSCRIPTEN__
-    const int nbtn = 18;
+    const int nbtn = 21;
 #else
-    const int nbtn = 17;
+    const int nbtn = 20;
 #endif
     /* padding, four gaps, the Boot FujiNet button, spacing: the rest is shared by the buttons */
     float fixed = 16 + 4 * 12 + text_width(ctx, "Boot FujiNet") + 46 + (nbtn + 5) * 2 + 8;
@@ -2196,7 +2229,7 @@ static void toolbar_window(struct nk_context *ctx, float w) {
     if (tb_w < 46) tb_w = 46;
     if (nk_begin(ctx, "Toolbar", r, NK_WINDOW_NO_SCROLLBAR)) {
         atari800_t *a = U.a;
-        nk_layout_row_begin(ctx, NK_STATIC, TOOLBAR_H - 4, 25);
+        nk_layout_row_begin(ctx, NK_STATIC, TOOLBAR_H - 4, 28);
         static const char *const labels[3] = { "800", "800XL", "130XE" };
         static const char *const tips[3] = {
             "This is the Atari 800. Click to go to the Atari 800XL on the next bench.",
@@ -2206,6 +2239,40 @@ static void toolbar_window(struct nk_context *ctx, float w) {
         if (tb_button(ctx, IC_MACHINE, labels[machine_index(a)], false, tips[machine_index(a)])) {
             ui_switch_machine();
             a = U.a;
+        }
+        /* What is fitted. A board or a chip set goes in with the power off, so the machine cold starts. */
+        bool vb_can = atari800_vbxe_available(a), vb_in = atari800_vbxe_fitted(a);
+        if (tb_button(ctx, IC_MACHINE, "VBXE", vb_in,
+                      !vb_can ? "The VBXE plugs into the 130XE's ANTIC socket. Switch to the 130XE to fit one."
+                      : vb_in ? "Pull the VBXE board out of the 130XE."
+                              : "Fit the VBXE board in the 130XE's ANTIC socket.")) {
+            if (vb_can) {
+                atari800_set_vbxe_fitted(a, !vb_in);
+                atari800_power_on(a);
+                select_scope_pin(a->scope_pin);
+                U.fitted = false;
+            } else {
+                set_hint("The VBXE plugs into the 130XE's ANTIC socket. Click the machine button to go to the 130XE.");
+            }
+        }
+        bool pal_parts = atari800_pal_fitted(a);
+        if (tb_button(ctx, IC_MACHINE, pal_parts ? "PAL" : "NTSC", pal_parts,
+                      pal_parts ? "PAL chips are fitted (ANTIC CO14887, GTIA CO14889, PAL crystal). Click for the NTSC set."
+                                : "NTSC chips are fitted. Click to fit the PAL ANTIC, GTIA and crystal.")) {
+            atari800_set_pal_fitted(a, !pal_parts);
+            atari800_power_on(a);
+            select_scope_pin(a->scope_pin);
+            U.tv.channel_hz = vidlink_carrier_hz(!pal_parts);   /* retune the set to the computer's channel */
+            U.tv_link.ready = false;
+        }
+        bool pal_tv = U.tv.standard == TV_STD_PAL;
+        if (tb_button(ctx, IC_WAVE, pal_tv ? "PAL TV" : "NTSC TV", pal_tv,
+                      pal_tv ? "A PAL television is on the RF cable. Click to swap it for an NTSC set."
+                             : "An NTSC television is on the RF cable. Click to swap it for a PAL set.")) {
+            double channel = U.tv.channel_hz;
+            tv_init(&U.tv, pal_tv ? TV_STD_NTSC : TV_STD_PAL);
+            U.tv.channel_hz = channel;
+            U.tv_link.ready = false;
         }
         tb_gap(ctx, 12);
         if (tb_button(ctx, IC_POWER, "Power", false, "Power cycle the Atari: a cold start.")) {
@@ -2313,6 +2380,28 @@ static bool start_tile(struct nk_context *ctx, int icon, const char *title, cons
     return hover && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
 }
 
+#ifndef __EMSCRIPTEN__
+/* Where "Don't show this again" on the start card is remembered: $XDG_CONFIG_HOME/fujibench/no-start-card. */
+static bool start_never_path(char *out, size_t n) {
+    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+    if (x && x[0]) snprintf(out, n, "%s/fujibench/no-start-card", x);
+    else if (h && h[0]) snprintf(out, n, "%s/.config/fujibench/no-start-card", h);
+    else return false;
+    return true;
+}
+
+static void start_never_save(void) {
+    char path[600];
+    if (!start_never_path(path, sizeof(path))) return;
+    char *slash = strrchr(path, '/');
+    *slash = 0;
+    mkdir(path, 0755);
+    *slash = '/';
+    FILE *f = fopen(path, "w");
+    if (f) fclose(f);
+}
+#endif
+
 static void start_window(struct nk_context *ctx, float bw, float h) {
     if (!UX.start_open) return;
     float w = fminf(1040.0f, bw - 40), ch = 262;
@@ -2358,7 +2447,15 @@ static void start_window(struct nk_context *ctx, float bw, float h) {
         if (nk_widget(&sk, ctx) != NK_WIDGET_INVALID) {
             bool hov = nk_input_is_mouse_hovering_rect(&ctx->input, sk);
             text_at(cv, ctx, sk.x + 4, sk.y + 18, 0, "Just let me explore  >", hov ? nk_rgb(243, 207, 126) : nk_rgb(140, 140, 140));
-            if (hov && nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) pick = true;
+            if (hov && nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT) &&
+                ctx->input.mouse.pos.x < sk.x + sk.w - 230) pick = true;
+#ifndef __EMSCRIPTEN__
+            /* Native: a marker file keeps the card away on later starts. The Start button still opens it. */
+            struct nk_rect nv = nk_rect(sk.x + sk.w - 220, sk.y, 220, sk.h);
+            bool nh = nk_input_is_mouse_hovering_rect(&ctx->input, nv);
+            text_at(cv, ctx, nv.x + 4, nv.y + 18, 0, "Don't show this again", nh ? nk_rgb(243, 207, 126) : nk_rgb(140, 140, 140));
+            if (nh && nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) { start_never_save(); pick = true; }
+#endif
         }
         if (pick) {
             UX.start_open = false;
@@ -2513,7 +2610,7 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
         const char *gfx_api = "OpenGL";
         #endif
         snprintf(stats, sizeof(stats), "%s %.0f FPS   sim %.0f%%   time %.2f s   6502B: %s",
-                 gfx_api, U.ui_fps, U.speed * 100.0, (double)s->cycle / ATARI_CPU_HZ, atari800_cpu_status(a));
+                 gfx_api, U.ui_fps, U.speed * 100.0, (double)s->cycle / atari800_cpu_hz(U.a), atari800_cpu_status(a));
         nk_layout_row_dynamic(ctx, 19, 1);
         nk_label(ctx, stats, NK_TEXT_LEFT);
 
@@ -2785,7 +2882,7 @@ static void *sim_worker(void *arg) {
 
         double now = stm_sec(stm_now());
         if (!running) { usleep(10000); ref_time = now; ref_cycle = cycle; continue; }
-        double ahead = (double)(cycle - ref_cycle) / ATARI_CPU_HZ - (now - ref_time);
+        double ahead = (double)(cycle - ref_cycle) / atari800_cpu_hz(U.a) - (now - ref_time);
         if (warp || cycle < ref_cycle || ahead < -0.05) {
             ref_time = now;
             ref_cycle = cycle;
@@ -2888,6 +2985,10 @@ static void audio_stream_cb(float *buffer, int num_frames, int num_channels, voi
 
 void ui_show_start(bool on) {
     UX.start_open = on;
+#ifndef __EMSCRIPTEN__
+    char path[600];
+    if (on && start_never_path(path, sizeof(path)) && access(path, F_OK) == 0) UX.start_open = false;
+#endif
 #ifdef __EMSCRIPTEN__
     if (on && EM_ASM_INT({
             try {
@@ -2938,8 +3039,8 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
     U.view = sg_make_view(&(sg_view_desc){ .texture.image = U.img });
     U.snk_img = snk_make_image(&(snk_image_desc_t){ .texture_view = U.view, .sampler = U.smp });
 
-    tv_init(&U.tv, gtia_ntsc_palette_tbl);
-    U.tv_rd = a->vtap_wr;
+    tv_init(&U.tv, atari800_pal_fitted(a) ? TV_STD_PAL : TV_STD_NTSC);
+    U.tv.channel_hz = vidlink_carrier_hz(atari800_pal_fitted(a));
     if (getenv("A800HW_TV_PANEL")) U.tv_panel = true;
     if (getenv("A800HW_TV_OFF")) U.tv_off = true;
     sg_sampler tv_smp = sg_make_sampler(&(sg_sampler_desc){
@@ -2979,6 +3080,15 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
 
 #ifndef __EMSCRIPTEN__
     U.use_thread = (pthread_create(&sim_thread, NULL, sim_worker, NULL) == 0);
+    {   /* the window may take the set's lock again inside a handler that already holds it */
+        pthread_mutexattr_t at;
+        pthread_mutexattr_init(&at);
+        pthread_mutexattr_settype(&at, PTHREAD_MUTEX_RECURSIVE);
+        pthread_mutex_init(&tv_mx, &at);
+        pthread_mutexattr_destroy(&at);
+    }
+    if (!getenv("A800HW_TV_INLINE"))
+        atomic_store(&tv_threaded, pthread_create(&tv_thread, NULL, tv_worker, NULL) == 0);
 #else
     U.target_fps = 0; /* browser requestAnimationFrame paces present at 60/120 Hz. */
     U.ui_fps = 60.0;
@@ -2992,6 +3102,15 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
 }
 
 void ui_shutdown(void) {
+    if (getenv("A800HW_STATS"))
+        fprintf(stderr, "sim %.0f%% of real time, window %.0f FPS\n", U.speed * 100.0, U.ui_fps);
+#ifndef __EMSCRIPTEN__
+    if (atomic_load(&tv_threaded)) {
+        atomic_store(&tv_quit, true);
+        pthread_join(tv_thread, NULL);
+        atomic_store(&tv_threaded, false);
+    }
+#endif
     if (U.use_thread) {
         atomic_store(&sim_quit, true);
         pthread_join(sim_thread, NULL);
@@ -3009,6 +3128,7 @@ void ui_shutdown(void) {
 /* Go to the other machine. The UI state that names parts or pins of a board starts over. */
 void ui_switch_machine(void) {
     lock_board();
+    tv_lock();
     int to = (machine_index(U.a) + 1) % 3;
     if (!machines[to]) {
         machines[to] = to == 2 ? atari800_create_xe(true) : to == 1 ? atari800_create_xl(true) : atari800_create(true);
@@ -3019,6 +3139,7 @@ void ui_switch_machine(void) {
     /* The devices are not part of either computer: the same 810 and FujiNet go with you. */
     if (!atari800_move_devices(U.a, machines[to])) {
         snprintf(U.status, sizeof(U.status), "FujiNet is busy on the network; switch again in a moment");
+        tv_unlock();
         unlock_board();
         return;
     }
@@ -3037,9 +3158,10 @@ void ui_switch_machine(void) {
     U.dragging = U.drag_moved = U.mid_dragging = false;
     U.fitted = false;
     U.view_set = false;
-    U.tv_rd = U.a->vtap_wr;
+    U.tv_link.ready = false;
     U.tv_idle = 0;
     snprintf(U.status, sizeof(U.status), "%s", machine_names[machine_index(U.a)]);
+    tv_unlock();
     unlock_board();
 }
 
@@ -3065,8 +3187,8 @@ void ui_frame(void) {
          * run in 1,500-cycle slices capped to ~10 ms of wall time so UI panning/zooming stays 60+ FPS. */
         static double cyc_accum = 0.0;
         double step_dt = (dt > 0.0 && dt < 0.035) ? dt : (1.0 / 60.0);
-        int target = U.warp ? (ATARI_CYCLES_PER_FRAME * 2) : (int)(cyc_accum + step_dt * ATARI_CPU_HZ);
-        if (target > ATARI_CYCLES_PER_FRAME) target = ATARI_CYCLES_PER_FRAME;
+        int target = U.warp ? (atari800_frame_cycles(U.a) * 2) : (int)(cyc_accum + step_dt * atari800_cpu_hz(U.a));
+        if (target > atari800_frame_cycles(U.a)) target = atari800_frame_cycles(U.a);
         double deadline = now + (U.warp ? 0.013 : 0.010);
         int ran = 0;
         while (ran < target) {
@@ -3076,12 +3198,12 @@ void ui_frame(void) {
             ran += chunk;
             if (stm_sec(stm_now()) >= deadline) break;
         }
-        cyc_accum = U.warp ? 0.0 : fmax(0.0, fmin((double)(target - ran), (double)ATARI_CYCLES_PER_FRAME * 0.5));
+        cyc_accum = U.warp ? 0.0 : fmax(0.0, fmin((double)(target - ran), (double)atari800_frame_cycles(U.a) * 0.5));
     }
 
     uint64_t cycle = U.a->sim.cycle;
     if (dt > 0 && cycle >= last_cycle) {
-        double sp = U.paused ? 0 : (double)(cycle - last_cycle) / (dt * ATARI_CPU_HZ);
+        double sp = U.paused ? 0 : (double)(cycle - last_cycle) / (dt * atari800_cpu_hz(U.a));
         U.speed = U.speed * 0.9 + sp * 0.1;
         double inst_fps = 1.0 / dt;
         if (inst_fps > 0.5 && inst_fps < 1000.0)
@@ -3100,7 +3222,7 @@ void ui_frame(void) {
     /* Reset statistics only once per NTSC emulated frame (~60 Hz) so running
      * the Vulkan UI at 120/240 FPS never flickers logic-probe colors. */
     static uint64_t last_stats_frame;
-    uint64_t emu_f = cycle / ATARI_CYCLES_PER_FRAME;
+    uint64_t emu_f = cycle / atari800_frame_cycles(U.a);
     if (emu_f != last_stats_frame) {
         last_stats_frame = emu_f;
         for (int i = 0; i < S()->nnets; i++)
@@ -3140,17 +3262,23 @@ void ui_frame(void) {
 
     board_window(ctx, bw, board_h);
     la_window(ctx, U.a, nk_rect(0, board_h, bw, dock_h));
+    tv_lock();
     toolbar_window(ctx, bw);
+    tv_unlock();
     scene_floppy_poll();
     if (UX.reset_frames > 0) UX.reset_frames--;
+    tv_lock();
     float mon_total_h = monitor_window(ctx, bw, 0, right_w, H * 0.34f);
+    tv_unlock();
     float scope_h = fminf((float)SCOPE_H, fmaxf(140.0f, H * 0.24f));
     float state_h = fminf(330.0f, fmaxf(190.0f, H * 0.26f));
     float ctrl_h = fmaxf(160.0f, H - mon_total_h - state_h - scope_h);
     chipstate_window(ctx, U.a, nk_rect(bw, mon_total_h, right_w, state_h), &U.cs_tab);
     controls_window(ctx, bw, mon_total_h + state_h, right_w, ctrl_h);
     scope_window(ctx, bw, mon_total_h + state_h + ctrl_h, right_w, scope_h);
+    tv_lock();
     tv_panel_window(ctx, bw);
+    tv_unlock();
     cable_panel_window(ctx, bw);
 
     int clicked = inspector_window(ctx, U.a, U.net_state, nk_rect(0, 0, bw, H));
@@ -3451,7 +3579,7 @@ void ui_view(float cx, float cy, float zoom) {
 
 int ui_emulated_frame(void) {
     /* No lock: this runs on every page frame, and the sim may hold the board for seconds. */
-    return (int)(__atomic_load_n(&U.a->sim.cycle, __ATOMIC_RELAXED) / ATARI_CYCLES_PER_FRAME);
+    return (int)(__atomic_load_n(&U.a->sim.cycle, __ATOMIC_RELAXED) / atari800_frame_cycles(U.a));
 }
 
 void ui_apply_fault(const char *spec) {

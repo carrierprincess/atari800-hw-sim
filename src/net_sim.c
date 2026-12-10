@@ -107,7 +107,7 @@ void net_sim_init(net_sim_t *s, const board_data_t *bd, const net_sim_desc_t *de
         p->kind = desc->kind_of(bc->ref);
         p->first_pin = bc->first_pad;
         p->npins = bc->npads;
-        for (int i = 0; i < 64; i++) p->pinmap[i] = -1;
+        for (int i = 0; i < SIM_PINMAP; i++) p->pinmap[i] = -1;
         for (int i = 0; i < bc->npads; i++) {
             int pi = bc->first_pad + i;
             sim_pin_t *pin = &s->pins[pi];
@@ -116,7 +116,7 @@ void net_sim_init(net_sim_t *s, const board_data_t *bd, const net_sim_desc_t *de
             pin->root = pin->net;
             char *endp = NULL;
             long num = strtol(bd->pads[pi].name, &endp, 10);
-            if (endp && *endp == '\0' && num > 0 && num < 64) {
+            if (endp && *endp == '\0' && num > 0 && num < SIM_PINMAP) {
                 pin->number = (int16_t)num;
                 p->pinmap[num] = pi;
             }
@@ -124,7 +124,7 @@ void net_sim_init(net_sim_t *s, const board_data_t *bd, const net_sim_desc_t *de
         /* Parts whose pads are all named, not numbered (a transistor's B C E, a diode's A K):
          * their models number the pins in pad order. */
         bool any_num = false;
-        for (int i = 1; i < 64; i++) if (p->pinmap[i] >= 0) any_num = true;
+        for (int i = 1; i < SIM_PINMAP; i++) if (p->pinmap[i] >= 0) any_num = true;
         if (!any_num)
             for (int i = 0; i < bc->npads && i + 1 < 64; i++) {
                 p->pinmap[i + 1] = bc->first_pad + i;
@@ -222,7 +222,7 @@ int net_sim_read_open(net_sim_t *s, int pin) {
     for (int d = -1; d <= 1; d += 2) {
         int nb = num + d;
         if (num <= 0 || nb < 1 || nb > part->npins || (num <= half) != (nb <= half)) continue;
-        int pi = nb < 64 ? part->pinmap[nb] : -1;
+        int pi = nb < SIM_PINMAP ? part->pinmap[nb] : -1;
         if (pi < 0 || (s->pins[pi].flags & PIN_POWER) || s->pins[pi].root < 0) continue;
         v += K_CROSSTALK * ((s->nread[s->pins[pi].root] & 1) ? V_HIGH / 2.0 : -V_HIGH / 2.0);
     }
@@ -234,6 +234,8 @@ void net_sim_wake_erratic(net_sim_t *s) {
         sim_net_t *n = &s->nets[i];
         if (n->root != i || n->strength != S_Z || s->cycle < n->hold_until) continue;
         s->nread[i] |= 4;
+        if (n->watch)
+            for (int g = 0; g < 3; g++) s->watch_gen[g] += (n->watch >> g) & 1;
         s->bus_erratic |= n->busbits;
         for (int k = 0; k < n->nreaders; k++) net_sim_mark_dirty(s, n->readers[k]);
     }
@@ -301,6 +303,8 @@ static void resolve_net(net_sim_t *s, int root, int cause_part) {
     n->level = (uint8_t)level;
     n->strength = (uint8_t)st;
     s->changes++;
+    if (n->watch)
+        for (int g = 0; g < 3; g++) s->watch_gen[g] += (n->watch >> g) & 1;
     int floating = st == S_Z;
     s->nread[root] = (uint8_t)(level | (floating << 1));
     if (n->busbits) {
@@ -432,6 +436,7 @@ void net_sim_set_pin_fault(net_sim_t *s, int pin, int fault) {
         s->open_since[pin] = s->cycle;
     }
     p->fault = (uint8_t)fault;
+    for (int g = 0; g < 3; g++) s->watch_gen[g]++;
 }
 
 drive_t net_sim_drive_except(net_sim_t *s, int pin_on_net, int except_pin) {

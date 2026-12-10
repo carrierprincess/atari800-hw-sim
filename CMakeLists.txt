@@ -28,7 +28,7 @@ set(SIM_SRC
   roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/drive810_fw.c roms/fujinet_autorun.c)
 set(APP_SRC
   src/main.c src/ui.c src/ui_logic.c src/inspector.c src/hexedit.c src/diskview.c
-  src/file_browser.c src/chipstate.c src/tv.c)
+  src/file_browser.c src/chipstate.c src/tv.c src/vidout.c)
 
 add_executable(fujibench ${SIM_SRC} ${APP_SRC} src/sokol_impl.c)
 target_include_directories(fujibench PRIVATE src chips roms third_party)
@@ -80,6 +80,35 @@ else()
     else()
       target_link_libraries(fujibench PRIVATE X11 Xi Xcursor GL asound dl pthread m)
     endif()
+  endif()
+
+  # VBXE: the Verilog core in vbxe/, run through Verilator. Left out when Verilator is missing
+  # or with -DVBXE=OFF.
+  option(VBXE "Build the VBXE core (needs Verilator)" ON)
+  set(VBXE_CORE_DIR "${CMAKE_SOURCE_DIR}/vbxe" CACHE PATH "VBXE core source")
+  if(VBXE)
+    find_program(VERILATOR_BIN verilator)
+    if(VERILATOR_BIN)
+      enable_language(CXX)
+      find_package(verilator QUIET HINTS $ENV{VERILATOR_ROOT})
+    endif()
+  endif()
+  if(VBXE AND verilator_FOUND)
+    add_library(vbxecore STATIC ${VBXE_CORE_DIR}/capi/vbxe_fpga.cpp)
+    target_include_directories(vbxecore PUBLIC ${VBXE_CORE_DIR}/capi)
+    target_compile_options(vbxecore PRIVATE -O3)
+    verilate(vbxecore PREFIX Vvbxe_top TOP_MODULE vbxe_top
+      SOURCES ${VBXE_CORE_DIR}/capi/vbxe_fpga.vlt ${VBXE_CORE_DIR}/rtl/vbxe_top.v
+      INCLUDE_DIRS ${VBXE_CORE_DIR}/rtl
+      VERILATOR_ARGS -O3 --x-assign fast --x-initial fast --noassert --pins-inout-enables -Wno-fatal
+                     -Wno-PROCASSINIT -Wno-UNUSEDSIGNAL +define+VBXE_EXTERNAL_PALETTE
+                     -y ${VBXE_CORE_DIR}/rtl)
+    target_compile_definitions(fujibench PRIVATE HAVE_VBXE VBXE_PAL_DIR="${VBXE_CORE_DIR}/rtl")
+    target_sources(fujibench PRIVATE src/vbxe_board_data.c)
+    target_link_libraries(fujibench PRIVATE vbxecore)
+    set_target_properties(fujibench PROPERTIES LINKER_LANGUAGE CXX)
+  elseif(VBXE)
+    message(STATUS "Verilator not found: building without the VBXE core")
   endif()
 
   # libcurl gives the FujiNet's N: devices HTTP and HTTPS; without it those opens fail.

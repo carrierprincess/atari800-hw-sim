@@ -1,0 +1,13 @@
+// Signals the C interface reads inside the Verilated FPGA (everything else stays private, which
+// lets Verilator optimize it).
+`verilator_config
+public_flat_rd -module "vbxe_core" -var "ph"
+public_flat_rd -module "vbxe_core" -var "g_line"
+public_flat_rd -module "vbxe_core" -var "g_hpos"
+public_flat_rd -module "vbxe_core" -var "extsel"
+public_flat_rd -module "vbxe_core" -var "irq"
+public_flat_rw -module "vbxe_palette" -var "pr"
+public_flat_rw -module "vbxe_palette" -var "pg"
+public_flat_rw -module "vbxe_palette" -var "pb"
+public_flat_rd -module "vbxe_top" -var "irq"
+public_flat_rd -module "vbxe_top" -var "extsel"

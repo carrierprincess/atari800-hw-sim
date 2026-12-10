@@ -78,6 +78,7 @@ typedef struct {
     uint64_t float_since;
     uint64_t hold_until;
     uint8_t ttl_loaded;
+    uint8_t watch;          /* groups (bits) whose change counters this net bumps; see watch_gen */
     int root;
     int busbit;
     int *pins, npins;
@@ -93,7 +94,8 @@ typedef struct {
 } pin_group_t;
 
 #define MAX_PIN_GROUPS 4
-#define SIM_MAX_PARTS  512
+#define SIM_MAX_PARTS  640
+#define SIM_PINMAP     160      /* highest pad number a part's pins are found by, plus one */
 #define SIM_QUEUE_SIZE 1024
 
 struct sim_part {
@@ -101,7 +103,7 @@ struct sim_part {
     const char *name;
     int kind;
     int first_pin, npins;
-    int pinmap[64];
+    int pinmap[SIM_PINMAP];
     bool removed;
     bool no_supply;
     uint8_t tech;
@@ -130,6 +132,7 @@ struct net_sim {
     sim_pin_t *pins; int npins;
     const char **pin_names;
     sim_net_t *nets; int nnets;
+    uint32_t watch_gen[3];  /* bumped when a net marked with that watch bit changes what a pin reads */
     uint8_t *nread;
     uint64_t bus_level, bus_float, bus_erratic;
     uint32_t epoch;
@@ -184,7 +187,7 @@ void net_sim_set_pin_fault(net_sim_t *s, int pin, int fault);
 drive_t net_sim_drive_except(net_sim_t *s, int pin_on_net, int except_pin);
 
 static inline int part_pin(const sim_part_t *p, int number) {
-    return (number >= 0 && number < 64) ? p->pinmap[number] : -1;
+    return (number >= 0 && number < SIM_PINMAP) ? p->pinmap[number] : -1;
 }
 static inline void pin_out(net_sim_t *s, sim_part_t *p, int number, drive_t d) {
     net_sim_drive(s, part_pin(p, number), d);

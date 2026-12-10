@@ -965,6 +965,9 @@ static void antic_trace_frame_end(void) {
     }
 }
 
+#define XEX_TRAP 13     /* offset of the copy routine's idle loop */
+static void xex_stage_next(atari800_t *a);
+
 static void step_cpu_core(atari800_t *a) {
     net_sim_t *s = &a->sim;
     sim_part_t *p = &s->parts[a->p_cpu];
@@ -995,6 +998,9 @@ static void step_cpu_core(atari800_t *a) {
     if (!pin_in(s, p, 4)) pins |= M6502_IRQ;    /* /IRQ pin 4 active low */
     if (!pin_in(s, p, 6)) pins |= M6502_NMI;    /* /NMI pin 6 active low */
     if (!pin_in(s, p, 2)) pins |= M6502_RDY;    /* RDY  pin 2 low -> halt on read */
+    if (a->xex_active && !a->pending_jump && (pins & M6502_SYNC) &&
+        M6502_GET_ADDR(pins) == (uint16_t)(a->xex_base + XEX_TRAP))
+        xex_stage_next(a);
     if (a->pending_jump && (pins & M6502_SYNC)) {
         /* At a SYNC boundary right BEFORE m6502_tick(), `pins` normally holds
          * the opcode just fetched on the bus; substitute the opcode at `jump_addr`
@@ -1012,6 +1018,24 @@ static void step_cpu_core(atari800_t *a) {
         a->instr_count++;
     }
     net_sim_mark_dirty(s, a->p_cpu);
+}
+
+#ifdef HAVE_VBXE
+#include "vbxe_board.c"
+#endif
+
+/* Halfway through PHI2 ANTIC puts on /HALT (pin 9) whether it takes the next cycle, as the chip does: the
+ * CPU side takes the level in when this cycle ends. What ANTIC will do is found by running a copy
+ * of it to the start of that cycle; nothing written to ANTIC in this cycle can change it. */
+static void antic_announce_halt(atari800_t *a, sim_part_t *p_an) {
+    net_sim_t *s = &a->sim;
+    if (p_an->dead || !pin_in(s, p_an, 36)) return;
+    antic_t nx = a->antic;
+    if (nx.halt_active) antic_complete_dma(&nx, (uint8_t)ic_read_bus(s, p_an, antic_data_pins, 8));
+    antic_end_cycle(&nx);
+    antic_begin_cycle(&nx, pin_in(s, p_an, 6), pin_in(s, p_an, 4));
+    a->halt_told = (uint8_t)nx.halt_active;
+    pin_out(s, p_an, 9, DRV_BIT(!nx.halt_active));
 }
 
 static void step_osc_half(atari800_t *a, int osc_lvl, int antic_phi0, uint8_t antic_an) {
@@ -1053,6 +1077,21 @@ static void step_osc_half(atari800_t *a, int osc_lvl, int antic_phi0, uint8_t an
         int cphi0 = pin_in(s, &s->parts[a->p_cpu], 37);
         a->seen_phi0 |= (uint8_t)(1u << (cphi0 & 1));
     }
+
+#ifdef HAVE_VBXE
+    /* The VBXE's own clock: two periods in this half of the color clock. */
+    if (a->vb.fitted) {
+        int step = antic_phi0 * 2 + !osc_lvl;
+        vbxe_board_clock(a, a->antic.cycle_x * 8 + step * 2, a->antic.scan_y);
+    }
+#endif
+}
+
+/* The PAL GTIA makes chroma from a 4.43 MHz clock on its PAL pin. That clock comes from
+ * the board's own crystal oscillator; a board without one gives a PAL GTIA nothing to work with. */
+static bool pal_subcarrier_ok(const atari800_t *a) {
+    const net_sim_t *s = &a->sim;
+    return a->xe && a->p_pal_y2 >= 0 && !s->parts[a->p_pal_y2].removed && !s->parts[a->p_pal_y2].dead;
 }
 
 static void render_physical_video_clock(atari800_t *a, uint16_t cols, int scan_y, int cclk) {
@@ -1118,7 +1157,10 @@ static void render_physical_video_clock(atari800_t *a, uint16_t cols, int scan_y
         int raw_sync = (a->pin_vid_sync >= 0) ? net_sim_read(s, a->pin_vid_sync) : 1;
         uint32_t rec = (uint32_t)c0 | ((uint32_t)c1 << 8);
         if (!raw_sync) rec |= VTAP_SYNC;
-        if (col_ok && raw_sync && cclk >= 20 && cclk < 28) rec |= VTAP_BURST;
+        bool sc_ok = !a->pal || pal_subcarrier_ok(a);
+        if (col_ok && sc_ok && raw_sync && cclk >= 20 && cclk < 28) rec |= VTAP_BURST;
+        if (a->pal && (scan_y & 1)) rec |= VTAP_PAL_ODD;
+        if (!sc_ok) rec |= VTAP_NO_SC;
         if (mon_vid_ok) rec |= VTAP_MON_OK;
         if (rf_ok) rec |= VTAP_RF_OK;
         uint32_t w = a->vtap_wr;
@@ -1199,7 +1241,7 @@ static void push_audio_sample(atari800_t *a, float sample) {
     a->audio_y_cur = y;
 
     /* Resample 63,920 Hz to 44,100 Hz: emit every output that falls between the two newest. */
-    const double step = (ATARI_CPU_HZ / 28.0) / 44100.0;
+    const double step = (a->cpu_hz / 28.0) / 44100.0;
     while (a->audio_rs_phase < 1.0) {
         float out = a->audio_y_prev + (float)a->audio_rs_phase * (a->audio_y_cur - a->audio_y_prev);
         a->audio_rs_phase += step;
@@ -1249,7 +1291,8 @@ static bool board_is_healthy(const atari800_t *a) {
         /* Parts on the left cartridge PCB are fitted to match the cartridge, not faults. */
         bool cart_fitting = i == a->p_left_cart || i == a->p_right_cart || i == a->p_lc_edge ||
                             !strncmp(p->ref, "LC_", 3);
-        if (!cart_fitting) return false;
+        bool vbxe_fitting = a->vb.fitted && i == a->p_xe_ya1;    /* the crystal comes out for VBXE */
+        if (!cart_fitting && !vbxe_fitting) return false;
     }
     for (int c = 0; c < CARD_COUNT; c++)
         if (a->card_removed[c]) return false;
@@ -1290,6 +1333,17 @@ static void fast_leave(atari800_t *a) {
         for (uint32_t ad = 0; ad < 0xC000u; ad++) dram_poke_chips(a, (uint16_t)ad, a->fram[ad]);
     a->seen_phi0 = a->fast_cpu_clock ? 0x03 : 0;
     atari800_rebuild(a);     /* re-drive every net from the chips' current state */
+    /* ANTIC puts /HALT out a cycle ahead. The fast path has no pin for that, so tell the CPU side now
+     * whether ANTIC takes the first pin-level cycle; otherwise both would drive the bus in it. */
+    net_sim_t *s = &a->sim;
+    sim_part_t *p_an = &s->parts[a->p_antic];
+    if (!p_an->dead && pin_in(s, p_an, 36)) {
+        antic_t nx = a->antic;      /* the fast path left ANTIC at the end of its last cycle */
+        antic_begin_cycle(&nx, pin_in(s, p_an, 6), pin_in(s, p_an, 4));
+        a->halt_told = (uint8_t)nx.halt_active;
+        pin_out(s, p_an, 9, DRV_BIT(!nx.halt_active));
+        net_sim_settle(s);
+    }
 }
 
 /* The 800XL's PORTB as the MMU sees it: outputs where DDRB says so, else the pull-ups. */
@@ -1375,7 +1429,9 @@ static void fast_video(atari800_t *a, uint16_t cols, int scan_y, int cclk) {
     if (a->vtap) {
         uint32_t rec = (uint32_t)c0 | ((uint32_t)c1 << 8) | VTAP_MON_OK | VTAP_RF_OK;
         if (sync) rec |= VTAP_SYNC;
-        else if (cclk >= 20 && cclk < 28) rec |= VTAP_BURST;
+        else if (cclk >= 20 && cclk < 28 && (!a->pal || pal_subcarrier_ok(a))) rec |= VTAP_BURST;
+        if (a->pal && (scan_y & 1)) rec |= VTAP_PAL_ODD;
+        if (a->pal && !pal_subcarrier_ok(a)) rec |= VTAP_NO_SC;
         uint32_t w = a->vtap_wr;
         a->vtap[w & (VTAP_SIZE - 1)] = rec;
         __atomic_store_n(&a->vtap_wr, w + 1, __ATOMIC_RELEASE);
@@ -1410,6 +1466,9 @@ static void run_fast(atari800_t *a, int cycles) {
                 pins |= M6502_IRQ;
             if (an->nmi_pulse) pins |= M6502_NMI;
             if (an->wsync_halt) pins |= M6502_RDY;
+            if (a->xex_active && !a->pending_jump && (pins & M6502_SYNC) &&
+                M6502_GET_ADDR(pins) == (uint16_t)(a->xex_base + XEX_TRAP))
+                xex_stage_next(a);
             if (a->pending_jump && (pins & M6502_SYNC)) {
                 a->pending_jump = false;
                 a->cpu.PC = a->jump_addr;
@@ -1556,16 +1615,26 @@ void atari800_run(atari800_t *a, int cycles) {
     if (!a->fn.attached) fujinet_poll(&a->fn);
     if (a->disk1.chip) d810_board_health(&a->d810b, &a->sim, a->disk1.chip);
     bool can_fast = a->fast_enabled && a->cpu_running && !a->cpu_in_reset && board_is_healthy(a) &&
+                    !a->vb.fitted &&            /* the VBXE board only exists on the nets */
                     (!a->xl || (!a->console_sw[CON_SW_RESET] && a->xl_rc_hi)) &&
                     (!a->xe || fabs(a->xl_rc_v - 5.0) < 0.2);   /* 130XE: C200 recharged after a RESET press */
     a->fast_ok = can_fast;
     if (!can_fast || a->pin_slice <= 0) { run_mode(a, can_fast, cycles); return; }
     /* The first pin_slice cycles of every frame run at pin level, the rest fast. */
-    int slice = a->pin_slice < ATARI_CYCLES_PER_FRAME ? a->pin_slice : ATARI_CYCLES_PER_FRAME;
+    const int frame = a->frame_cycles;
+    int slice = a->pin_slice < frame ? a->pin_slice : frame;
     while (cycles > 0) {
-        int phase = (int)(a->sim.cycle % ATARI_CYCLES_PER_FRAME);
+        int phase = (int)(a->sim.cycle % (uint64_t)frame);
         bool fast = phase >= slice;
-        int n = fast ? ATARI_CYCLES_PER_FRAME - phase : slice - phase;
+        int n = fast ? frame - phase : slice - phase;
+        /* Change over only on a cycle the CPU owns. The two paths hold a stolen or waiting cycle in
+         * different places (the 130XE's /HALT is pipelined a cycle ahead at pin level), so a change
+         * in the middle of one loses it. */
+        if (fast != a->fast_active && (a->antic.halt_active || a->antic.wsync_halt || a->halt_told)) {
+            run_mode(a, a->fast_active, 1);
+            cycles -= 1;
+            continue;
+        }
         if (n > cycles) n = cycles;
         run_mode(a, fast, n);
         cycles -= n;
@@ -1600,13 +1669,10 @@ static void run_pin(atari800_t *a, int cycles) {
             net_sim_mark_dirty(s, a->p_antic);
         }
 
-        /*Note on /HALT timing:
-         * On real hardware, ANTIC sets /HALT (pin 9) during PHI2 of cycle N-1 so
-         * Z302 FF1 latches `D1 = /HALT` on the rising edge of FPHI0 at Step 0.
-         * Driving pin 9 of ANTIC right before Step 0's FPHI0 rising edge ensures
-         * Z302 FF1 latches `/HALT` on Step 0's commit. */
-        if (!p_an->dead)
-            pin_out(s, p_an, 9, DRV_BIT(!a->antic.halt_active));
+        /* /HALT (pin 9) has been down or up since PHI2 of the last cycle (antic_announce_halt);
+         * Z302 FF1 latches it on the rising edge of FPHI0 at step 0. */
+        if (!p_an->dead && pin_in(s, p_an, 36) && a->halt_told != (uint8_t)a->antic.halt_active)
+            a->halt_late++;
 
         /* ---- STEP 0: PHI1 first half (OSC=1, ANTIC_PHI0=0, AN_PHI1) ---- */
         if (!p_cpu->dead)
@@ -1712,6 +1778,9 @@ static void run_pin(atari800_t *a, int cycles) {
         sample_step(a);
 
         /* ---- STEP 3: PHI2 second half (OSC=0, /WRITIME -> DRAM late write, bus latch.) ---- */
+        /* /HALT for the next cycle changes in the second half of PHI2, after the color clock's
+         * rising edge in the middle of the cycle. */
+        antic_announce_halt(a, p_an);
         step_osc_half(a, 0, 1, a->antic.an_phi2);
 
         /* Commit LSI register WRITES at end of PHI2 (while PHI2 is still high.) */
@@ -2450,12 +2519,15 @@ void atari800_power_on(atari800_t *a) {
     a->cpu_running = false;
     a->seen_phi0 = 0;
     a->xl_halted = false;
+    a->xl_halt_latch = 1;
+    a->halt_told = 0;
     a->xl_rc_v = 0;
     a->xl_rc_hi = 0;
     a->xl_osc_sig = 0;
 
     antic_init(&a->antic);
     gtia_init(&a->gtia);
+    atari800_set_pal_fitted(a, a->pal);
     pokey_init(&a->pokey);
     pia6520_reset(&a->pia);
     sio_disk_power_on(&a->disk1);
@@ -2573,6 +2645,71 @@ static bool load_xex_into_dram(atari800_t *a, const char *path, bool run, char *
         return false;
     }
 
+    if (run) {
+        /* Have the 6502 load the file itself, the way a DOS would: every byte
+         * is written over the bus (so it lands wherever the address decodes to
+         * at that moment), and a segment that sets INITAD ($02E2) has its
+         * routine called before the next segment loads. */
+        int segs = 0;
+        uint16_t first = 0;
+        bool used[256] = { false };
+        size_t q = 2;
+        while (q + 4 <= (size_t)sz) {
+            uint16_t s = (uint16_t)(buf[q] | (buf[q + 1] << 8));
+            if (s == 0xFFFFu) { q += 2; continue; }
+            uint16_t e = (uint16_t)(buf[q + 2] | (buf[q + 3] << 8));
+            q += 4;
+            if (e < s || q + (size_t)(e - s + 1) > (size_t)sz) break;
+            if (!segs) first = s;
+            for (unsigned pg = s >> 8; pg <= (unsigned)(e >> 8); pg++) used[pg] = true;
+            q += (size_t)(e - s + 1);
+            segs++;
+        }
+        if (!segs) {
+            free(buf);
+            snprintf(msg, (size_t)msglen, "no valid segments in %s", path);
+            return false;
+        }
+        static const uint16_t homes[] = { 0x0100, 0x0400, 0x0500, 0x0600 };
+        uint16_t base = 0;
+        for (size_t i = 0; i < sizeof(homes) / sizeof(homes[0]); i++)
+            if (!used[homes[i] >> 8]) { base = homes[i]; break; }
+        if (!base) {
+            free(buf);
+            snprintf(msg, (size_t)msglen, "no free page for the loader in %s", path);
+            return false;
+        }
+        const uint16_t trap = (uint16_t)(base + XEX_TRAP), thunk = (uint16_t)(base + 22);
+        const uint16_t chunk = (uint16_t)(base + 0x20);
+        const uint8_t stub[25] = {
+            0xA0, 0x00,                                         /*  0 LDY #0        */
+            0xB9, (uint8_t)chunk, (uint8_t)(chunk >> 8),        /*  2 LDA chunk,Y   */
+            0x99, 0x00, 0x00,                                   /*  5 STA dest,Y    */
+            0xC8,                                               /*  8 INY           */
+            0xC0, 0x00,                                         /*  9 CPY #count    */
+            0xD0, 0xF5,                                         /* 11 BNE 2         */
+            0x4C, (uint8_t)trap, (uint8_t)(trap >> 8),          /* 13 JMP self      */
+            0x20, (uint8_t)thunk, (uint8_t)(thunk >> 8),        /* 16 JSR thunk     */
+            0x4C, (uint8_t)trap, (uint8_t)(trap >> 8),          /* 19 JMP 13        */
+            0x6C, 0xE2, 0x02,                                   /* 22 JMP ($02E2)   */
+        };
+        for (unsigned i = 0; i < sizeof(stub); i++)
+            atari800_dram_poke(a, (uint16_t)(base + i), stub[i]);
+        free(a->xex_buf);
+        a->xex_buf = buf;
+        a->xex_len = (size_t)sz;
+        a->xex_pos = 2;
+        a->xex_base = base;
+        a->xex_seg_open = a->xex_init = a->xex_have_run = false;
+        a->xex_first = first;
+        a->xex_have_first = true;
+        a->xex_active = true;
+        a->pending_jump = true;
+        a->jump_addr = trap;
+        snprintf(msg, (size_t)msglen, "Loading %d segment(s) through the CPU", segs);
+        return true;
+    }
+
     size_t pos = 2;
     uint16_t first_start = 0, run_addr = 0;
     bool have_run = false, have_first = false;
@@ -2616,6 +2753,59 @@ static bool load_xex_into_dram(atari800_t *a, const char *path, bool run, char *
     snprintf(msg, (size_t)msglen, "Loaded %d segment(s) into DRAM%s ($%04X)",
              segs, run ? ", jumping to" : "", entry);
     return true;
+}
+
+/* Called when the 6502 reaches the copy routine's idle loop: hand it the next
+ * piece of the file, an INIT call, or the final jump. */
+static void xex_stage_next(atari800_t *a) {
+    const uint16_t base = a->xex_base;
+    if (!a->xex_seg_open) {
+        if (a->xex_init) {
+            a->xex_init = false;
+            a->pending_jump = true;
+            a->jump_addr = (uint16_t)(base + 16);
+            return;
+        }
+        bool ok = false;
+        while (a->xex_pos + 4 <= a->xex_len) {
+            const uint8_t *b = a->xex_buf + a->xex_pos;
+            uint16_t s = (uint16_t)(b[0] | (b[1] << 8));
+            if (s == 0xFFFFu) { a->xex_pos += 2; continue; }
+            uint16_t e = (uint16_t)(b[2] | (b[3] << 8));
+            a->xex_pos += 4;
+            if (e < s || a->xex_pos + (size_t)(e - s + 1) > a->xex_len) break;
+            a->xex_seg_at = s;
+            a->xex_seg_end = e;
+            ok = true;
+            break;
+        }
+        if (!ok) {
+            free(a->xex_buf);
+            a->xex_buf = NULL;
+            a->xex_active = false;
+            a->pending_jump = true;
+            a->jump_addr = a->xex_have_run ? a->xex_run : a->xex_first;
+            return;
+        }
+        a->xex_seg_open = true;
+    }
+    uint32_t n = a->xex_seg_end - a->xex_seg_at + 1;
+    if (n > 0x60) n = 0x60;
+    for (uint32_t i = 0; i < n; i++) {
+        uint8_t v = a->xex_buf[a->xex_pos++];
+        uint32_t ad = a->xex_seg_at + i;
+        if (ad == 0x02E0u) { a->xex_run = (uint16_t)((a->xex_run & 0xFF00u) | v); a->xex_have_run = true; }
+        if (ad == 0x02E1u) { a->xex_run = (uint16_t)((a->xex_run & 0x00FFu) | (v << 8)); a->xex_have_run = true; }
+        if (ad == 0x02E2u || ad == 0x02E3u) a->xex_init = true;
+        atari800_dram_poke(a, (uint16_t)(base + 0x20 + i), v);
+    }
+    atari800_dram_poke(a, (uint16_t)(base + 6), (uint8_t)a->xex_seg_at);
+    atari800_dram_poke(a, (uint16_t)(base + 7), (uint8_t)(a->xex_seg_at >> 8));
+    atari800_dram_poke(a, (uint16_t)(base + 10), (uint8_t)n);
+    a->xex_seg_at += n;
+    if (a->xex_seg_at > a->xex_seg_end) a->xex_seg_open = false;
+    a->pending_jump = true;
+    a->jump_addr = base;
 }
 
 bool atari800_load_file(atari800_t *a, const char *path, bool run, char *msg, int msglen) {
@@ -2665,6 +2855,38 @@ void atari800_set_drive_attached(atari800_t *a, bool on) {
 bool atari800_fujinet_attached(const atari800_t *a) {
     return a->fn.attached;
 }
+void atari800_set_pal_fitted(atari800_t *a, bool on) {
+    a->pal = on;
+    a->cpu_hz = on ? ATARI_PAL_CPU_HZ : ATARI_CPU_HZ;
+    antic_set_pal(&a->antic, on);
+    a->gtia.pal = on;
+    a->frame_cycles = a->antic.lines * 114;
+}
+bool atari800_pal_fitted(const atari800_t *a) { return a->pal; }
+double atari800_cpu_hz(const atari800_t *a) { return a->cpu_hz; }
+int atari800_frame_cycles(const atari800_t *a) { return a->frame_cycles; }
+double atari800_color_clock_hz(const atari800_t *a) { return 2.0 * a->cpu_hz; }
+double atari800_subcarrier_hz(const atari800_t *a) { return a->pal ? ATARI_PAL_SUBCARRIER_HZ : 2.0 * a->cpu_hz; }
+
+bool atari800_set_vbxe_fitted(atari800_t *a, bool on) {
+#ifdef HAVE_VBXE
+    if (!a->xe || !a->vb.ok) return false;
+    a->vb.fitted = on;
+    if (!on) vbxe_board_release(a);
+    if (a->p_xe_ya1 >= 0) a->sim.parts[a->p_xe_ya1].removed = on;
+    atari800_rebuild(a);
+    return true;
+#else
+    (void)a; (void)on;
+    return false;
+#endif
+}
+
+bool atari800_vbxe_fitted(const atari800_t *a) { return a->vb.fitted; }
+bool atari800_vbxe_available(const atari800_t *a) { return a->xe && a->vb.ok; }
+
+const uint32_t *atari800_vbxe_frame(const atari800_t *a) { return a->vb.fitted ? a->vb.frame : NULL; }
+
 void atari800_set_fujinet_attached(atari800_t *a, bool on) {
     fujinet_set_attached(&a->fn, on);
     atari800_rebuild(a);
@@ -3143,6 +3365,21 @@ void atari800_monitor(const atari800_t *a, uint32_t *out) {
         }
         return;
     }
+#ifdef HAVE_VBXE
+    /* With VBXE fitted the monitor is on its RGB output (sync still comes from the computer). The
+     * board makes four pixels per color clock and this screen has two, so pairs are averaged. */
+    if (a->vb.fitted && a->vb.frame) {
+        for (int y = 0; y < GTIA_SCREEN_H; y++) {
+            const uint32_t *sp = a->vb.frame + (y + 8) * VB_FRAME_W + 34 * 4 + VB_FRAME_DELAY;
+            uint32_t *d = out + y * GTIA_SCREEN_W;
+            for (int x = 0; x < GTIA_SCREEN_W; x++) {
+                uint32_t p = sp[x * 2], q = sp[x * 2 + 1];
+                d[x] = 0xFF000000u | (((p & 0xFEFEFEu) >> 1) + ((q & 0xFEFEFEu) >> 1) + (p & q & 0x010101u));
+            }
+        }
+        return;
+    }
+#endif
     memcpy(out, a->screen, GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t));
 }
 

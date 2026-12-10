@@ -32,6 +32,8 @@
 #include "atari800.h"
 #include "cartridge.h"
 #include "png_out.h"
+#include "tv.h"
+#include "vidout.h"
 #include "ui.h"
 #include <math.h>
 #include <stdio.h>
@@ -49,6 +51,12 @@ static struct {
     const char *shot;
     const char *screenshot;
     int  headless_frames;
+    bool vbxe;
+    const char *vbxe_shot;
+    bool pal;
+    const char *tv_shot;        /* PNG of what the TV set shows at the end of a headless run */
+    int  tv_std;                /* -1: the set that matches the machine */
+    bool tv_monitor;            /* use the monitor jack, not RF */
     int  ui_frames;
     const char *faults[64];
     int  nfaults;
@@ -73,7 +81,7 @@ static struct {
     float vx, vy, vzoom;
     bool browse;
     bool text, nets, regs;
-} args = { .ui_frames = 60, .fast = -1, .drive = -1 };
+} args = { .ui_frames = 60, .fast = -1, .drive = -1, .tv_std = -1 };
 
 static atari800_t *board;
 
@@ -200,7 +208,22 @@ static int run_headless(void) {
     if (wav) { uint8_t hdr[44] = {0}; fwrite(hdr, 1, 44, wav); }
     int type_from = getenv("A800HW_TYPE_AT") ? atoi(getenv("A800HW_TYPE_AT")) : ready_frame + 5;
 
+    tv_t *hl_tv = NULL;
+    vidlink_t *hl_link = NULL;
+    if (args.tv_shot) {
+        bool pal = atari800_pal_fitted(board);
+        hl_tv = calloc(1, sizeof(*hl_tv));
+        hl_link = calloc(1, sizeof(*hl_link));
+        tv_init(hl_tv, args.tv_std >= 0 ? args.tv_std : (pal ? TV_STD_PAL : TV_STD_NTSC));
+        hl_tv->channel_hz = vidlink_carrier_hz(pal);    /* the set is tuned to the computer's channel */
+        if (args.tv_monitor) hl_tv->input = TV_IN_MONITOR;
+    }
+    int vbxe_pull_at = getenv("A800HW_VBXE_PULL_AT") ? atoi(getenv("A800HW_VBXE_PULL_AT")) : -1;
     for (int f = 0; f < args.headless_frames; f++) {
+        if (f == vbxe_pull_at) {            /* pull the VBXE with the power off, as the toolbar button does */
+            atari800_set_vbxe_fitted(board, false);
+            atari800_power_on(board);
+        }
         if (args.fault_after && f == args.fault_after)
             apply_initial_faults();
 
@@ -250,7 +273,8 @@ static int run_headless(void) {
             }
         }
 
-        atari800_run(board, ATARI_CYCLES_PER_FRAME);
+        atari800_run(board, atari800_frame_cycles(board));
+        if (hl_tv) vidlink_run(hl_link, board, hl_tv, 0);
         if (wav) {
             uint32_t wr = board->audio_wr;
             for (uint32_t rd = board->audio_rd; rd != wr; rd++, wav_n++) {
@@ -309,6 +333,22 @@ static int run_headless(void) {
     if (getenv("A800HW_DUMP_RAM") && board->fram) {
         FILE *fp = fopen(getenv("A800HW_DUMP_RAM"), "wb");
         if (fp) { fwrite(board->fram, 1, 0xC000, fp); fclose(fp); }
+    }
+    if (hl_tv) {
+        printf("TV (%s set, %s): horizontal %s %.3f kHz, vertical %s %.2f Hz, color %s, burst %.1f IRE\n",
+               hl_tv->standard == TV_STD_PAL ? "PAL" : "NTSC", hl_tv->input == TV_IN_RF ? "RF" : "monitor",
+               hl_tv->h_locked ? "locked" : "NOT locked", hl_tv->h_freq / 1000.0f,
+               hl_tv->v_locked ? "locked" : "ROLLING", hl_tv->v_freq, hl_tv->color_on ? "on" : "killed", hl_tv->burst_ire);
+        if (!png_write_rgba(args.tv_shot, tv_image(hl_tv), TV_W, hl_tv->rows))
+            fprintf(stderr, "failed writing %s\n", args.tv_shot);
+    }
+    if (args.vbxe_shot && atari800_vbxe_frame(board)) {
+        const uint32_t *src = atari800_vbxe_frame(board);
+        uint32_t *px = malloc(ATARI800_VBXE_W * ATARI800_VBXE_H * sizeof(uint32_t));
+        memcpy(px, src, ATARI800_VBXE_W * ATARI800_VBXE_H * sizeof(uint32_t));
+        if (!png_write_rgba(args.vbxe_shot, px, ATARI800_VBXE_W, ATARI800_VBXE_H))
+            fprintf(stderr, "failed writing %s\n", args.vbxe_shot);
+        free(px);
     }
     if (args.shot) {
         uint32_t *px = malloc(GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t));
@@ -544,6 +584,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--drive")) args.drive = 1;
         else if (!strcmp(a, "--no-drive")) args.drive = 0;
         else if (!strcmp(a, "--fujinet")) args.fujinet = true;
+        else if (!strcmp(a, "--vbxe")) args.vbxe = true;
+        else if (!strcmp(a, "--pal")) args.pal = true;
+        else if (!strcmp(a, "--tv-shot") && i + 1 < argc) args.tv_shot = argv[++i];
+        else if (!strcmp(a, "--tv") && i + 1 < argc) args.tv_std = !strcasecmp(argv[++i], "pal") ? TV_STD_PAL : TV_STD_NTSC;
+        else if (!strcmp(a, "--tv-monitor")) args.tv_monitor = true;
+        else if (!strcmp(a, "--vbxe-shot") && i + 1 < argc) { args.vbxe = true; args.vbxe_shot = argv[++i]; }
         else if (!strcmp(a, "--fujinet-sd") && i + 1 < argc) args.fujinet_sd = argv[++i];
         else if (!strcmp(a, "--save-disk") && i + 1 < argc) args.save_disk = argv[++i];
         else if (!strcmp(a, "--pin") && i + 1 < argc) { if (args.npin < 6) args.pin[args.npin++] = argv[i + 1]; i++; }
@@ -594,6 +640,9 @@ int main(int argc, char **argv) {
         if (args.fujinet_sd) snprintf(board->fn.sd_root, sizeof(board->fn.sd_root), "%s", args.fujinet_sd);
         if (args.fujinet) atari800_set_fujinet_attached(board, true);
     }
+    if (args.pal) { atari800_set_pal_fitted(board, true); atari800_power_on(board); }
+    if (args.vbxe && !atari800_set_vbxe_fitted(board, true))
+        fprintf(stderr, "VBXE needs the 130XE (--xe) and a build with the VBXE core (Verilator)\n");
     /* Headless runs go faster than real time, so a network wait would stretch into an SIO timeout:
      * there the FujiNet answers in line (and the run stays repeatable). */
     if (args.headless_frames > 0) {

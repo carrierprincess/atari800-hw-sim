@@ -40,7 +40,9 @@ void gtia_init(gtia_t *g) {
 
 void gtia_reset(gtia_t *g) {
     build_ntsc_palette();
+    bool pal = g->pal;              /* which chip is in the socket survives a reset */
     memset(g, 0, sizeof(*g));
+    g->pal = pal;
     g->consol_out = 0x0F;
     for (int i = 0; i < 4; i++) g->trig_latch[i] = 1;
 }
@@ -58,7 +60,7 @@ uint8_t gtia_read(const gtia_t *g, uint8_t addr, uint8_t trig_pins, uint8_t cons
         return (g->gractl & 0x04) ? (g->trig_latch[t] & (uint8_t)pin) : (uint8_t)pin;
     }
     case 0x14: /* PAL/NTSC flag: 0x0F = NTSC, 0x01 = PAL */
-        return 0x0F;
+        return g->pal ? 0x01 : 0x0F;
     case 0x1F: /* CONSOL (bits 0..3 read physical S0..S3 pins.) */
         return consol_pins & 0x0F;
     default:

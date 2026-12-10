@@ -87,6 +87,8 @@ enum {
 
 #define ATARI_CPU_HZ            1789773.0
 #define ATARI_CYCLES_PER_FRAME  (262 * 114)     /* 29,868 cycles (~59.92 Hz NTSC) */
+#define ATARI_PAL_CPU_HZ        1773447.0       /* 3.546894 MHz / 2 */
+#define ATARI_PAL_SUBCARRIER_HZ 4433618.75
 #define ATARI_STEPS_PER_CYCLE   4               /* 4 half-oscillator steps per 1.79 MHz cycle */
 #define ATARI_READY_CYCLES      2750000ULL      /* ~92 frames (~1.53 s) to Memo Pad / BASIC Ready */
 
@@ -97,6 +99,23 @@ enum {
 #define VTAP_BURST   (1u << 17)   /* color burst is being sent */
 #define VTAP_MON_OK  (1u << 18)   /* video reaches the monitor jack */
 #define VTAP_RF_OK   (1u << 19)   /* the RF modulator is putting out a carrier */
+#define VTAP_PAL_ODD (1u << 20)   /* PAL GTIA: this line uses the alternate delay taps */
+#define VTAP_NO_SC   (1u << 21)   /* PAL GTIA: no subcarrier is reaching its PAL pin */
+
+/* The VBXE 2.1 board on the bench: part and pin indices, the FPGA model and the SRAM's contents. */
+typedef struct {
+    bool ok, fitted, driving;
+    int fpga, sram, mcu, j5;
+    int f_a[16], f_d[8], f_an[3], f_ra[19], f_rd[8], f_rgb[3][7];
+    int f_clk, f_rw, f_phi0, f_phi2, f_rdy, f_halt, f_ref, f_rst, f_csd, f_cfgdis, f_casinh;
+    int f_irq, f_extsel, f_roe, f_rwe, f_rcs, f_led;
+    int m_ra[19], m_rd[8], m_oe, m_we, m_cs, c_out;
+    struct vbxe_fpga *chip;
+    uint8_t *mem;
+    uint32_t *frame;                /* what the RGB output showed, two pixels per color clock half */
+    int step;                       /* which half of the color clock within the machine cycle */
+    void *seen;                     /* what the chips last read and drove (vbxe_board.c) */
+} vbxe_board_t;
 
 typedef struct atari800 {
     net_sim_t   sim;
@@ -131,6 +150,13 @@ typedef struct atari800 {
     uint64_t    instr_count;    /* instructions started since power-on */
     bool        pending_jump;
     uint16_t    jump_addr;
+    /* Program file being loaded by the 6502 itself (see xex_stage_next). */
+    uint8_t    *xex_buf;
+    size_t      xex_len, xex_pos;
+    uint16_t    xex_base;           /* where the copy routine sits */
+    uint32_t    xex_seg_at, xex_seg_end;
+    uint16_t    xex_run, xex_first;
+    bool        xex_active, xex_seg_open, xex_init, xex_have_run, xex_have_first;
     uint8_t     seen_phi0;          /* bitmask of PHI0 levels seen this cycle */
 
     antic_t     antic;
@@ -165,6 +191,16 @@ typedef struct atari800 {
     uint8_t os_rom[0x2800];         /* OS ROM contents (A402, A403, A401 read this copy) */
     sio_disk_t disk1;
     fujinet_t fn;                   /* FujiNet on the SIO bus */
+    vbxe_board_t vb;                /* VBXE 2.1 board (vbxe_board.c) */
+    int p_xe_ya1;                   /* 130XE: the crystal */
+    int p_pal_y2;                   /* the 4.43 MHz PAL color crystal, where the board has one */
+    bool pal;                       /* PAL parts fitted: ANTIC CO14887, GTIA CO14889, PAL crystal */
+    double cpu_hz;                  /* machine cycle rate set by the master crystal */
+    int frame_cycles;               /* machine cycles in one frame: 114 times ANTIC's line count */
+    uint8_t xl_halt_latch;          /* XL/XE: /HALT as SALLY took it in for this cycle (1 = run) */
+    uint8_t halt_told;              /* what ANTIC last put on /HALT (1 = it takes the next cycle) */
+    uint32_t halt_late;             /* self-check: cycles ANTIC took or left against what it had put on /HALT */
+    uint64_t xe_clkin_at;           /* 130XE: cycle of the last edge on FREDDIE's clock input */
     int p_ram[3][8];                /* [slot 0..2][bit 0..7] -> 4116 part index */
     int p_ram_mux[3][2];            /* [slot 0..2][0=Z503, 1=Z504] -> 74LS158 part index */
     int p_ram_z501[3];              /* [slot 0..2] -> 74LS10 part index */
@@ -314,6 +350,16 @@ void        atari800_set_drive_attached(atari800_t *a, bool on);
 /* FujiNet on the SIO cable (it keeps its own USB power and state while unplugged). */
 bool        atari800_fujinet_attached(const atari800_t *a);
 void        atari800_set_fujinet_attached(atari800_t *a, bool on);
+/* VBXE 2.1 (130XE, builds with the FPGA model): fit the board as its install guide says, or take
+ * it out again. False when this build or this machine cannot take it. */
+bool        atari800_set_vbxe_fitted(atari800_t *a, bool on);
+bool        atari800_vbxe_fitted(const atari800_t *a);
+bool        atari800_vbxe_available(const atari800_t *a);   /* this machine can take one */
+/* What the board's RGB output showed: ATARI800_VBXE_W x ATARI800_VBXE_H, 0xAABBGGRR, four pixels
+ * per color clock over the whole line. NULL when it is not fitted. */
+#define ATARI800_VBXE_W 912
+#define ATARI800_VBXE_H 312
+const uint32_t *atari800_vbxe_frame(const atari800_t *a);
 
 /* Metadata, logic probe, diagnostics & screen text reader */
 bool        atari800_part_simulated(const atari800_t *a, int part);
@@ -363,5 +409,14 @@ void atari800_sio_cable_changed(atari800_t *a, int index);
 /* Carry the 810 and the FujiNet, with their cables, over to another machine's bench. False while
  * the FujiNet is busy on the network; try again a moment later. */
 bool atari800_move_devices(atari800_t *from, atari800_t *to);
+
+/* Fit the PAL parts (ANTIC CO14887, GTIA CO14889, the PAL master crystal) or the NTSC ones.
+ * Color also needs the board's 4.43 MHz oscillator, which only the 130XE board carries. */
+void atari800_set_pal_fitted(atari800_t *a, bool on);
+bool atari800_pal_fitted(const atari800_t *a);
+double atari800_cpu_hz(const atari800_t *a);
+int atari800_frame_cycles(const atari800_t *a);
+double atari800_color_clock_hz(const atari800_t *a);    /* two per machine cycle */
+double atari800_subcarrier_hz(const atari800_t *a);     /* what GTIA makes chroma from */
 
 #endif
