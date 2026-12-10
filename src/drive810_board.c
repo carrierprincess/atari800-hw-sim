@@ -248,6 +248,7 @@ static void phase1(d810_board_t *b, net_sim_t *s, drive810_t *d) {
             d->pins = m6502_tick(&d->cpu, d->pins);
             d->pins &= ~M6502_RES;
             d->bus_pending = true;
+            d->bus_fdc_written = false;
         }
         uint16_t addr = M6502_GET_ADDR(d->pins);
         bool rd = (d->pins & M6502_RW) != 0;
@@ -260,6 +261,7 @@ static void phase1(d810_board_t *b, net_sim_t *s, drive810_t *d) {
     if (alive(s, b->fdc) && !in(s, b->fdc, 3) && !in(s, b->fdc, 2)) {
         int reg = in(s, b->fdc, 5) | (in(s, b->fdc, 6) << 1);
         fd1771_write(&d->fdc, reg, (uint8_t)~read_bus(s, b->fdc, fdc_data, 8));
+        d->bus_fdc_written = true;
         drive_fdc_outputs(s, b, &d->fdc);
         net_sim_settle(s);
     }
@@ -301,21 +303,32 @@ static void phase2(d810_board_t *b, net_sim_t *s, drive810_t *d) {
     if (alive(s, b->cpu) && (d->pins & M6502_RW))
         M6502_SET_DATA(d->pins, (uint8_t)read_bus(s, b->cpu, cpu_data, 8));
     d->bus_pending = false;
+    d->bus_fdc_written = false;
 }
 
 /* ------------------------------------------------------------------------ */
 /* One drive clock                                                           */
 /* ------------------------------------------------------------------------ */
 
+/* Taking over from the fast drive, which finished its last cycle's access and moved the chips
+ * on without the nets: pick up the clock edges and put the chips' outputs back (stepper coils,
+ * motor, TX into Q105, the 1771's lines). Call it as the pin path starts, before anything reads
+ * the drive's nets; it does nothing while the board-level drive is the one running. */
+void d810_board_takeover(d810_board_t *b, net_sim_t *s, drive810_t *d) {
+    if (!b->ok || d->cycles == b->last_cycles) return;
+    b->phi0_prev = (uint8_t)in(s, b->cpu, 27);
+    b->fdc_clk_prev = (uint8_t)in(s, b->fdc, 24);
+    b->res_prev = 1;
+    b->skip_phi2 = !b->phi0_prev;
+    if (alive(s, b->riot)) drive_riot_ports(s, b, &d->riot);
+    if (alive(s, b->fdc)) drive_fdc_outputs(s, b, &d->fdc);
+    net_sim_settle(s);
+    b->last_cycles = d->cycles;
+}
+
 void d810_board_clock(d810_board_t *b, net_sim_t *s, drive810_t *d) {
     if (!b->ok) return;
-    if (d->cycles != b->last_cycles) {
-        /* Taking over from the fast drive, which finished its last cycle's access. */
-        b->phi0_prev = (uint8_t)in(s, b->cpu, 27);
-        b->fdc_clk_prev = (uint8_t)in(s, b->fdc, 24);
-        b->res_prev = 1;
-        b->skip_phi2 = !b->phi0_prev;
-    }
+    d810_board_takeover(b, s, d);
 
     /* Write-protect sensor: light through the jacket notch turns the phototransistor on. */
     bool lit = !(d->media_in && d->write_protect);
@@ -353,6 +366,9 @@ void d810_board_clock(d810_board_t *b, net_sim_t *s, drive810_t *d) {
             if (held(s, b->j102, 4 - k, S_STRONG) == 0) coils |= (uint8_t)(1u << k);
     bool motor = held(s, b->j103, 1, S_STRONG) == 1;
     drive810_mech_tick(d, motor, coils);
-    d->sio_data_in = 1;
+    /* What the drive is sending, so the fast drive starts from it if it takes over before its
+     * next clock (Q105 itself is driven from the nets above). */
+    uint8_t tx = (uint8_t)(riot6532_pb_out(&d->riot) & 1);
+    d->sio_data_in = d->tx_inverted ? (uint8_t)!tx : tx;
     b->last_cycles = d->cycles;
 }

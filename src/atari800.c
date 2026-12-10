@@ -1750,6 +1750,8 @@ static void run_pin(atari800_t *a, int cycles) {
         }
 
         /* The SIO cables carry each line from one jack to the other. */
+        if (a->disk1.chip_active && a->d810b.ok && sio_disk_present(&a->disk1))
+            d810_board_takeover(&a->d810b, s, a->disk1.chip);
         sio_cables_pin_step(a);
 
         /* Step external Atari 810 Floppy Disk Drive D1: from its physical SIO pins. */
@@ -1761,7 +1763,7 @@ static void run_pin(atari800_t *a, int cycles) {
                 drive810_t *dc = dk->chip;
                 for (int n = drive810_clocks_due(dc); n > 0; n--)
                     d810_board_clock(&a->d810b, s, dc);
-                dk->tx_level = 1;
+                dk->tx_level = dc->sio_data_in;   /* the drive's TX, for a fast takeover */
                 dk->busy_led = dc->motor_on ? 1 : 0;
                 if (dc->fdc.active_sector)
                     dk->last_sector = dc->fdc.active_track * D810_SPT + dc->fdc.active_sector;

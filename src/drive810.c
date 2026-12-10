@@ -285,8 +285,14 @@ void drive810_clock(drive810_t *d, int cmd, int data_out) {
 
     if (d->rom_loaded) {
         /* Finish a cycle the board-level drive started before handing over. */
-        if (d->bus_pending) drive810_bus(d, pa, pb);
+        if (d->bus_pending) {
+            /* The 1771 takes a write in PHI1, so the board already gave it this one. */
+            uint16_t ad = M6502_GET_ADDR(d->pins) & 0x1FFF;
+            bool fdc_w = !(d->pins & M6502_RW) && !(ad & 0x0980);
+            if (!(fdc_w && d->bus_fdc_written)) drive810_bus(d, pa, pb);
+        }
         d->bus_pending = false;
+        d->bus_fdc_written = false;
         d->pins = m6502_tick(&d->cpu, d->pins);
         drive810_bus(d, pa, pb);
     }

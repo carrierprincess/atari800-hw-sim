@@ -51,6 +51,7 @@ typedef struct {
     bool        motor_on;
     bool        read_ok, write_ok;    /* head read and write channels working (board level) */
     bool        bus_pending;          /* the board-level 6507 put out an address not yet answered */
+    bool        bus_fdc_written;      /* ...and the 1771 already took its write in PHI1 */
 
     /* board options */
     uint8_t     drive_code;           /* 0-3, set by the two rear switches */

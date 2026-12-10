@@ -44,6 +44,7 @@ void d810_board_bind(d810_board_t *b, net_sim_t *s);
 void d810_board_health(const d810_board_t *b, net_sim_t *s, drive810_t *d);
 /* One drive clock (2 us): two oscillator periods, one 6507 bus cycle, the mechanism. */
 void d810_board_clock(d810_board_t *b, net_sim_t *s, drive810_t *d);
+void d810_board_takeover(d810_board_t *b, net_sim_t *s, drive810_t *d);
 /* Take the drive's outputs off the nets (drive detached or running on the fast path). */
 void d810_board_release(d810_board_t *b, net_sim_t *s);
 
