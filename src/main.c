@@ -43,6 +43,7 @@
 static struct {
     const char *file;
     bool nobasic;
+    bool m800;
     bool xl;
     bool xe;
     const char *shot;
@@ -192,6 +193,7 @@ static int run_headless(void) {
     bool held_ctrl = false;
     bool held_shift = false;
     int ready_frame = (int)(ATARI_READY_CYCLES / ATARI_CYCLES_PER_FRAME);
+    if (board->xl) ready_frame = board->xe ? 210 : 280;   /* the XL OS reaches Ready later: ~200 (130XE), ~270 (800XL) */
     if (getenv("A800HW_PIN_SLICE")) board->pin_slice = atoi(getenv("A800HW_PIN_SLICE"));
     FILE *wav = getenv("A800HW_WAV") ? fopen(getenv("A800HW_WAV"), "wb") : NULL;
     uint32_t wav_n = 0;
@@ -488,8 +490,9 @@ static void usage(const char *prog) {
     printf("Usage: %s [options] [cart.rom | cart.car | prog.xex]\n"
            "  --headless FRAMES     run without a window for FRAMES NTSC video frames\n"
            "  --nobasic             boot with Left Cartridge slot empty (Atari Memo Pad)\n"
-           "  --xl                  bench the Atari 800XL board instead of the 800\n"
-           "  --xe                  bench the Atari 130XE board (128K) instead of the 800\n"
+           "  --800                 bench the Atari 800 board instead of the 800XL\n"
+           "  --xl                  bench the Atari 800XL board (the default)\n"
+           "  --xe                  bench the Atari 130XE board (128K) instead of the 800XL\n"
            "  --text                print 40x24 screen text read optically from GTIA pixels\n"
            "  --shot FILE.png       save 384x240 NTSC monitor output to PNG\n"
            "  --regs                print 6502B status, registers, and simulation speed\n"
@@ -519,6 +522,7 @@ int main(int argc, char **argv) {
         const char *a = argv[i];
         if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return 0; }
         else if (!strcmp(a, "--nobasic")) args.nobasic = true;
+        else if (!strcmp(a, "--800"))     args.m800 = true;
         else if (!strcmp(a, "--xl"))      args.xl = true;
         else if (!strcmp(a, "--xe"))      args.xe = true;
         else if (!strcmp(a, "--text"))    args.text = true;
@@ -573,7 +577,7 @@ int main(int argc, char **argv) {
             with_basic = false;     /* Boot full 48K RAM without BASIC cart for .xex binaries */
     }
     board = args.xe ? atari800_create_xe(with_basic) :
-            args.xl ? atari800_create_xl(with_basic) : atari800_create(with_basic);
+            args.m800 && !args.xl ? atari800_create(with_basic) : atari800_create_xl(with_basic);
 
     if (args.nets) board->full_net_stats = true;
     if (args.fast >= 0) board->fast_enabled = args.fast;

@@ -2428,8 +2428,8 @@ static void hint_window(struct nk_context *ctx, float bw, float h) {
 
 static void controls_window(struct nk_context *ctx, float x, float y, float rw, float h) {
     struct nk_rect r = nk_rect(x, y, rw, h);
-    nk_window_set_bounds(ctx, "Atari 800 Controls", r);
-    if (nk_begin(ctx, "Atari 800 Controls", r, NK_WINDOW_TITLE | NK_WINDOW_BORDER)) {
+    nk_window_set_bounds(ctx, "Controls", r);
+    if (nk_begin(ctx, "Controls", r, NK_WINDOW_TITLE | NK_WINDOW_BORDER)) {
         atari800_t *a = U.a;
         net_sim_t *s = &a->sim;
 

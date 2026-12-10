@@ -112,10 +112,10 @@ libcurl is optional: without it the FujiNet's HTTP(S) network device reports an 
 ### Run
 
 ```sh
-./fujibench                         # Atari 800 with BASIC
-./fujibench --xl                    # Atari 800XL with BASIC built in
+./fujibench                         # Atari 800XL with BASIC built in
+./fujibench --800                   # Atari 800 with the BASIC cartridge
 ./fujibench --xe                    # Atari 130XE, 128K
-./fujibench --nobasic               # no cartridge: the Memo Pad
+./fujibench --800 --nobasic         # 800 with no cartridge: the Memo Pad
 ./fujibench carts/fuji_demo.xex     # run the demo
 ./fujibench disk.atr                # boot a disk image
 ./fujibench game.rom                # your own cartridge (.rom or .car)
@@ -140,7 +140,7 @@ Drag to move around the hardware, scroll to zoom, click a pin to probe or break 
 The simulator also runs without a window, so you can script it. It types into BASIC through the real keyboard circuit and saves the screen:
 
 ```sh
-A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 195 --text --shot basic.png
+A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 400 --text --shot basic.png
 ```
 
 `A800HW_JOY=1:UF` holds a joystick during a headless run (port 1-4, then U D L R F).
@@ -149,12 +149,12 @@ A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 195 --text --shot basic.png
 Faults can be set from the command line, using the part names printed on each board:
 
 ```sh
-./fujibench --fault CARD_RAM3:removed     # 800: pull the third memory card
-./fujibench --fault A402:removed          # 800: pull a ROM chip
-./fujibench --fault A301.20:open          # 800: lift one leg of the GTIA
-./fujibench --xl --fault U4:removed       # 800XL: pull the BASIC ROM
-./fujibench --xl --fault U9:removed       # 800XL: pull one of the 4164 RAM chips
-./fujibench --xl --fault U17.20:open      # 800XL: lift one leg of the GTIA
+./fujibench --fault U4:removed            # 800XL: pull the BASIC ROM
+./fujibench --fault U9:removed            # 800XL: pull one of the 4164 RAM chips
+./fujibench --fault U17.20:open           # 800XL: lift one leg of the GTIA
+./fujibench --800 --fault CARD_RAM3:removed   # 800: pull the third memory card
+./fujibench --800 --fault A402:removed        # 800: pull a ROM chip
+./fujibench --800 --fault A301.20:open        # 800: lift one leg of the GTIA
 ./fujibench --xe --fault U34:removed      # 130XE: pull the extended-memory chip
 ```
 
@@ -166,14 +166,14 @@ Faults can be set from the command line, using the part names printed on each bo
 | a plug-in card (800) | `CARD_CPU`, `CARD_ROM`, `CARD_RAM1`, `CARD_RAM2`, `CARD_RAM3` with `:removed` |
 | a console key | `RESET`, `START`, `SELECT`, `OPTION` with `:pressed` |
 
-Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of classic faults and checks each symptom; with `A800HW_DISK` set to a DOS disk image it also boots that disk through the 810 and the FujiNet.
+Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of classic 800 faults and checks each symptom; with `A800HW_DISK` set to a DOS disk image it also boots that disk through the 810 and the FujiNet.
 
 `A800HW_FN_TRACE=1` logs every command frame the FujiNet sees.
 
 The SIO cables can be set from the command line too: `CABLE0` is the 810's cable and `CABLE1` the FujiNet's plug. `--regs` prints each cable's ends, its DATA IN time constant and how many levels noise flipped.
 
 ```sh
-./fujibench --xl --fujinet --fault CABLE1:length=30,noise=150,impulses=200 --headless 700 --text --regs
+./fujibench --fujinet --fault CABLE1:length=30,noise=150,impulses=200 --headless 700 --text --regs
 ./fujibench --drive --fujinet --fault DRIVE_CODE:1        # the 810 as D2, the FujiNet behind it
 ```
 
