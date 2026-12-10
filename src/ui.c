@@ -2085,7 +2085,7 @@ static void toolbar_window(struct nk_context *ctx, float w) {
         if (tb_button(ctx, IC_LOGIC, "Logic", la_dock_open(),
                       "Logic analyzer: record probed pins every cycle, decode the SIO bus, list the CPU's bus cycles.")) {
             bool on = !la_dock_open();
-            la_dock_set_open(on);
+            la_dock_set_open(U.a, on);
             if (on && U.a->la.nch == 0) {
                 la_preset(U.a, LA_PRESET_SIO);
                 set_hint("Logic: probes on the SIO cable (flags L1-L5 on the boards), armed on COMMAND falling. "

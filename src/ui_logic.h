@@ -6,7 +6,8 @@
 #include "ui_common.h"
 
 bool  la_dock_open(void);
-void  la_dock_set_open(bool on);
+/* Closing stops the recording and hides the flags; the channels are kept for next time. */
+void  la_dock_set_open(atari800_t *a, bool on);
 float la_dock_height(float H);
 void  la_window(struct nk_context *ctx, atari800_t *a, struct nk_rect r);
 /* Probe flags at the probed pins; area/ox/oy/zoom are the board view's transform. */

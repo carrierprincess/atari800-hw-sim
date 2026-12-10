@@ -45,7 +45,12 @@ static struct {
 } L = { .cpp = 64, .follow = true, .addr = "D301", .addr_len = 4 };
 
 bool la_dock_open(void) { return L.open; }
-void la_dock_set_open(bool on) { L.open = on; }
+static void restart(atari800_t *a);
+void la_dock_set_open(atari800_t *a, bool on) {
+    L.open = on;
+    if (!on) logic_stop(&a->la);
+    else if (a->la.nch > 0 && !logic_recording(&a->la)) restart(a);
+}
 float la_dock_height(float H) {
     if (!L.open) return 0;
     return fminf(440.0f, fmaxf(250.0f, H * 0.38f));
@@ -627,7 +632,10 @@ void la_window(struct nk_context *ctx, atari800_t *a, struct nk_rect r) {
 void la_draw_probes(struct nk_command_buffer *cv, struct nk_context *ctx, atari800_t *a,
                     struct nk_rect area, float ox, float oy, float zoom) {
     const logic_t *la = &a->la;
+    if (!L.open) return;
+    struct nk_rect placed[LA_CH];
     for (int c = 0; c < la->nch; c++) {
+        placed[c] = nk_rect(-1e6f, -1e6f, 0, 0);
         const bd_pad_t *bp = &a->sim.bd->pads[la->pin[c]];
         float x = area.x + ox + bp->x * zoom, y = area.y + oy + bp->y * zoom;
         if (x < area.x - 40 || x > area.x + area.w + 40 || y < area.y - 40 || y > area.y + area.h + 40) continue;
@@ -635,8 +643,20 @@ void la_draw_probes(struct nk_command_buffer *cv, struct nk_context *ctx, atari8
         char t[8];
         snprintf(t, sizeof(t), "L%d", c + 1);
         float tw = text_width(ctx, t) + 8, th = ctx->style.font->height + 4;
-        /* pins on one connector sit close together: give each flag its own row */
-        float fx = x + 16, fy = y - th - 4 - (float)(c % 6) * (th + 3);
+        /* pins on one connector sit close together: lift a flag until it clears the ones placed */
+        float fx = x + 16, fy = y - th - 4;
+        for (int tries = 0; tries < LA_CH; tries++) {
+            bool hit = false;
+            for (int k = 0; k < c; k++) {
+                struct nk_rect q = placed[k];
+                if (fx < q.x + q.w + 2 && fx + tw + 2 > q.x && fy < q.y + q.h + 2 && fy + th + 2 > q.y) {
+                    fy = q.y - th - 3;
+                    hit = true;
+                }
+            }
+            if (!hit) break;
+        }
+        placed[c] = nk_rect(fx, fy, tw, th);
         nk_stroke_line(cv, x, y, fx, fy + th / 2, 2, col);
         nk_fill_circle(cv, nk_rect(x - 3.5f, y - 3.5f, 7, 7), col);
         nk_fill_rect(cv, nk_rect(fx, fy, tw, th), 3, col);
