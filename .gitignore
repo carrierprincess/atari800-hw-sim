@@ -1,7 +1,7 @@
 build/
 web/dist/
-atari800-hw-sim
-atari800-hw-sim.exe
+fujibench
+fujibench.exe
 *.png
 !docs/media/*.png
 *.vcd

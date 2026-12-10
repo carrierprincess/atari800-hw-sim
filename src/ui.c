@@ -1,4 +1,4 @@
-/* ui.c - graphical hardware repair workbench for atari800-hw-sim.
+/* ui.c - graphical hardware repair workbench for fujibench.
  *
  * Left pane:
  *   The modular Atari 800 bench with its 6 distinct green PCBs (CPU Card
@@ -2073,7 +2073,7 @@ static void toolbar_window(struct nk_context *ctx, float w) {
             UX.help_open = !UX.help_open;
 #ifdef __EMSCRIPTEN__
         if (tb_button(ctx, IC_CODE, "Source", false, "The simulator's source code on GitHub."))
-            EM_ASM({ window.open('https://github.com/carrierprincess/atari800-hw-sim', '_blank', 'noopener'); });
+            EM_ASM({ window.open('https://github.com/carrierprincess/fujibench', '_blank', 'noopener'); });
 #endif
         nk_layout_row_end(ctx);
     }

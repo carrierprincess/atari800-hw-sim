@@ -1,6 +1,6 @@
-# atari800-hw-sim - pin-level simulator of the modular Atari 800 computer.
+# fujibench - pin-level simulator of the modular Atari 800 computer.
 #
-#   make            build ./atari800-hw-sim
+#   make            build ./fujibench
 #   make clean
 
 CC      ?= cc
@@ -44,7 +44,7 @@ ifneq ($(CURL_LIBS),)
   LIBS += $(CURL_LIBS)
 endif
 
-all: atari800-hw-sim$(EXE)
+all: fujibench$(EXE)
 
 build/sokol_impl.o: src/sokol_impl.c third_party/sokol/*.h third_party/nuklear/*.h
 	@mkdir -p build
@@ -63,7 +63,7 @@ SIM_OBJS = $(patsubst src/%.c,build/%.o,$(filter src/%.c,$(SIM_SRC))) \
 APP_OBJS = $(patsubst src/%.c,build/%.o,$(APP_SRC))
 OBJS = $(SIM_OBJS) $(APP_OBJS) build/sokol_impl.o
 
-atari800-hw-sim$(EXE): $(OBJS)
+fujibench$(EXE): $(OBJS)
 	$(CC) $(CFLAGS) $(OBJS) -o $@ $(LIBS)
 
 EMCC       ?= emcc
@@ -95,6 +95,6 @@ $(WEB_DIR)/_headers: web/_headers
 	cp $< $@
 
 clean:
-	rm -rf build $(WEB_DIR) atari800-hw-sim$(EXE)
+	rm -rf build $(WEB_DIR) fujibench$(EXE)
 
 .PHONY: all web clean

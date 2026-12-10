@@ -1,8 +1,8 @@
-# atari800-hw-sim
+# fujibench
 
 **Open up a 1979 Atari 800. Pull a chip. Watch it break the way the real one does.**
 
-atari800-hw-sim is a working Atari 800 built out of its actual circuit boards. Every chip, resistor, connector and copper trace from the original service manual is in there, wired exactly as Atari wired it. You can boot it, play with it, and then take it apart: lift a pin, unplug a RAM card, kill a power rail, and see what happens on the screen.
+fujibench is a working Atari 800 built out of its actual circuit boards. Every chip, resistor, connector and copper trace from the original service manual is in there, wired exactly as Atari wired it. You can boot it, play with it, and then take it apart: lift a pin, unplug a RAM card, kill a power rail, and see what happens on the screen.
 
 **Try it in your browser at [fujibench.com](https://fujibench.com).** The start card sets up a scene in one click: boot from the internet through a FujiNet, call a live bulletin board, load a floppy, type BASIC, break the hardware or watch the video signal.
 
@@ -97,21 +97,21 @@ libcurl is optional: without it the FujiNet's HTTP(S) network device reports an 
 ### Run
 
 ```sh
-./atari800-hw-sim                         # Atari 800 with BASIC
-./atari800-hw-sim --nobasic               # no cartridge: the Memo Pad
-./atari800-hw-sim carts/fuji_demo.xex     # run the demo
-./atari800-hw-sim disk.atr                # boot a disk image
-./atari800-hw-sim game.rom                # your own cartridge (.rom or .car)
-./atari800-hw-sim program.xex             # your own Atari program
-./atari800-hw-sim --pin A303 --pin A302    # pin live state cards to the 6502 and ANTIC
-./atari800-hw-sim --no-fast               # run every cycle through the wiring
-./atari800-hw-sim --hex A401 --hex 810ROM  # open hex editors on the OS ROM and the drive firmware
-./atari800-hw-sim --810-rom 810.rom disk.atr   # run the drive on an original 2K ROM instead
-./atari800-hw-sim --simple-drive disk.atr # answer the disk protocol directly, no drive chips
-./atari800-hw-sim --no-drive disk.atr     # leave the drive off the serial cable
-./atari800-hw-sim --disk-view disk.atr    # open the disk view
-./atari800-hw-sim --fujinet               # boot the FujiNet's CONFIG instead of BASIC
-./atari800-hw-sim --fujinet-sd DIR        # give the FujiNet an SD card: a folder of disk images
+./fujibench                         # Atari 800 with BASIC
+./fujibench --nobasic               # no cartridge: the Memo Pad
+./fujibench carts/fuji_demo.xex     # run the demo
+./fujibench disk.atr                # boot a disk image
+./fujibench game.rom                # your own cartridge (.rom or .car)
+./fujibench program.xex             # your own Atari program
+./fujibench --pin A303 --pin A302    # pin live state cards to the 6502 and ANTIC
+./fujibench --no-fast               # run every cycle through the wiring
+./fujibench --hex A401 --hex 810ROM  # open hex editors on the OS ROM and the drive firmware
+./fujibench --810-rom 810.rom disk.atr   # run the drive on an original 2K ROM instead
+./fujibench --simple-drive disk.atr # answer the disk protocol directly, no drive chips
+./fujibench --no-drive disk.atr     # leave the drive off the serial cable
+./fujibench --disk-view disk.atr    # open the disk view
+./fujibench --fujinet               # boot the FujiNet's CONFIG instead of BASIC
+./fujibench --fujinet-sd DIR        # give the FujiNet an SD card: a folder of disk images
 ```
 
 Drag to move around the hardware, scroll to zoom, click a pin to probe or break it, and click a chip to pull it, read about it, or edit its memory. The toolbar along the top powers, resets and pauses the machine, plugs devices in and out, and opens the start card again. The console keys are F2 START, F3 SELECT, F4 OPTION and F5 RESET, and the arrow keys are the Atari's CTRL cursor keys. The numpad is a joystick in port 1 (1-9 to move, 0 or 5 to fire); the Stick button turns the arrow keys into it as well, with Right Ctrl or Alt as fire. Gamepads plug into ports 1-4 in the browser and on Linux.
@@ -123,7 +123,7 @@ Drag to move around the hardware, scroll to zoom, click a pin to probe or break 
 The simulator also runs without a window, so you can script it. It types into BASIC through the real keyboard circuit and saves the screen:
 
 ```sh
-A800HW_TYPE=$'PRINT 6*7\n' ./atari800-hw-sim --headless 195 --text --shot basic.png
+A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 195 --text --shot basic.png
 ```
 
 `A800HW_JOY=1:UF` holds a joystick during a headless run (port 1-4, then U D L R F).
@@ -131,9 +131,9 @@ A800HW_TYPE=$'PRINT 6*7\n' ./atari800-hw-sim --headless 195 --text --shot basic.
 Faults can be set from the command line:
 
 ```sh
-./atari800-hw-sim --fault CARD_RAM3:removed     # pull the third memory card
-./atari800-hw-sim --fault A402:removed          # pull a ROM chip
-./atari800-hw-sim --fault A301.20:open          # lift one leg of the GTIA
+./fujibench --fault CARD_RAM3:removed     # pull the third memory card
+./fujibench --fault A402:removed          # pull a ROM chip
+./fujibench --fault A301.20:open          # lift one leg of the GTIA
 ```
 
 | Break | How |
@@ -154,7 +154,7 @@ The two relays the browser build uses are in `tools/`: `tnfs-relay` (a read-only
 
 ## License
 
-atari800-hw-sim is released under the [MIT License](LICENSE). The bundled parts listed below keep their own licenses.
+fujibench is released under the [MIT License](LICENSE). The bundled parts listed below keep their own licenses.
 
 ## Credits
 

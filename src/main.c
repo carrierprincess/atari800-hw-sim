@@ -1,9 +1,9 @@
-/* main.c - atari800-hw-sim entry point (graphical workbench & headless test runner).
+/* main.c - fujibench entry point (graphical workbench & headless test runner).
  *
  * Usage:
- *   ./atari800-hw-sim [cart.rom | cart.car | prog.xex] [--nobasic] [--fault SPEC]...
+ *   ./fujibench [cart.rom | cart.car | prog.xex] [--nobasic] [--fault SPEC]...
  *
- *   ./atari800-hw-sim --headless FRAMES [--shot out.png] [--text] [--nets]
+ *   ./fujibench --headless FRAMES [--shot out.png] [--text] [--nets]
  *                     [--nobasic] [--fault SPEC]... [--at FRAME:SPEC]... [file]
  *
  * Environment:
@@ -540,7 +540,7 @@ int main(int argc, char **argv) {
         .disable_vsync = true,
 #endif
         .enable_clipboard = true,
-        .window_title = "atari800-hw-sim - Modular Atari 800 Hardware Simulator",
+        .window_title = "fujibench - Modular Atari 800 Hardware Simulator",
         .icon.images = {
             { .width = 16,  .height = 16,  .pixels = SAPP_RANGE(app_icon_16) },
             { .width = 32,  .height = 32,  .pixels = SAPP_RANGE(app_icon_32) },

@@ -9,7 +9,7 @@
 set -eu
 
 OUT=${1:-/tmp/atari800-hw-faults}
-BIN=${BIN:-./atari800-hw-sim}
+BIN=${BIN:-./fujibench}
 mkdir -p "$OUT"
 
 pass_cnt=0

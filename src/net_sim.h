@@ -1,4 +1,4 @@
-/* net_sim.h - pin-level digital electrical network solver for atari800-hw-sim.
+/* net_sim.h - pin-level digital electrical network solver for fujibench.
  *
  * Models physical parts, IC pins, copper nets, drive strengths, bus contention,
  * floating MOS capacitance drift + pin crosstalk, TTL open-input pull-high,

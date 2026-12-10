@@ -1,4 +1,4 @@
-/* ui_common.h - shared palette and drawing utilities for atari800-hw-sim. */
+/* ui_common.h - shared palette and drawing utilities for fujibench. */
 #ifndef UI_COMMON_H
 #define UI_COMMON_H
 
