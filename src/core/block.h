@@ -1,0 +1,150 @@
+/* block.h - the bench is a graph of blocks joined by links.
+ *
+ * A block is one thing on the bench: a computer, a disk drive, a network adapter, a video
+ * board, a cartridge, a television. It owns its board, its nets, its chips and all of its state,
+ * and knows nothing about what it is plugged into: the outside reaches it only through its
+ * ports, and it reaches the outside only through them. What is inside is the block's business;
+ * any processor, any logic family, or no digital parts at all.
+ *
+ * A port is a typed opening in a block:
+ *   PORT_WIRES   a connector's pins. Each pin is driven from both sides at once, with a level
+ *                and a strength, so buses, open-collector lines and supplies all work.
+ *   PORT_SIGNAL  a sampled signal going one way: composite video, RF on a cable, audio.
+ *   PORT_MEDIA   something put into a slot: a disk, a tape, a cartridge image.
+ * Ports join only when they are of the same kind and the same family ("atari-sio",
+ * "composite-ntsc"), and of opposite direction when the kind has one.
+ *
+ * A link joins two ports and is the only path between two blocks. A plain link passes what
+ * each end drives straight to the other. A link may have a model of its own (a cable's
+ * resistance, capacitance and delay; a modulator; a tuner) by giving a transfer function.
+ *
+ * The graph holds the blocks and the links and moves time forward. It holds no block's state.
+ *
+ * Time is in picoseconds, the same for every block, so machines with different clocks sit on
+ * one bench. Each block advances by its own step (one machine cycle, one sample, ...).
+ */
+#ifndef CORE_BLOCK_H
+#define CORE_BLOCK_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "wire.h"
+
+typedef struct block block_t;
+typedef struct port port_t;
+typedef struct link link_t;
+typedef struct graph graph_t;
+typedef uint64_t ps_t;                  /* picoseconds since the bench was switched on */
+
+typedef enum { PORT_WIRES, PORT_SIGNAL, PORT_MEDIA } port_kind_t;
+typedef enum { PORT_BOTH, PORT_OUT, PORT_IN } port_dir_t;
+
+/* A run of samples on a signal port. The writer owns the buffer; wr counts every sample ever
+ * written, so a reader that keeps its own count sees exactly what it missed. */
+typedef struct {
+    float   *buf;
+    uint32_t size;                      /* a power of two */
+    uint64_t wr;
+    double   rate;                      /* samples per second */
+} signal_t;
+
+struct port {
+    const char *name;                   /* as on the block: "SIO", "J3", "MONITOR" */
+    const char *family;                 /* what fits what: "atari-sio", "composite-ntsc" */
+    port_kind_t kind;
+    port_dir_t  dir;
+    block_t    *owner;
+    link_t     *link;                   /* NULL while nothing is plugged in */
+
+    /* PORT_WIRES: pins are numbered from 1; entry 0 is unused. */
+    int      npins;
+    drive_t *out;                       /* what this block puts on each pin */
+    drive_t *in;                        /* what the link presents to this block on each pin */
+
+    /* PORT_SIGNAL */
+    signal_t *sig;                      /* PORT_OUT: the block's own; PORT_IN: the link's, or NULL */
+
+    /* PORT_MEDIA */
+    void *media;
+};
+
+/* What every kind of block can be asked. A hook a block has no use for is NULL. */
+typedef struct block_class {
+    const char *type;                   /* "atari800xl", "fujinet", "tv-ntsc" */
+    const char *title;                  /* as shown on the bench */
+    block_t *(*create)(void);
+    void     (*destroy)(block_t *b);
+    /* Its own supply: the wall plug, the power switch, the USB lead. */
+    void     (*power)(block_t *b, bool on);
+    /* Moves the block forward by one of its own steps and returns the time it has reached. The
+     * block reads its ports' inputs as they stand and leaves its outputs as they end up. */
+    ps_t     (*step)(block_t *b);
+    /* Works out what the block drives now that its ports' inputs have changed, with no time
+     * passing. Needed by a block that sits on a bus through a tight link. */
+    void     (*settle)(block_t *b);
+    /* A link was plugged into, or pulled out of, one of its ports. */
+    void     (*plugged)(block_t *b, port_t *p);
+    /* For the bench window and the instruments; NULL for a block with no board to show. */
+    const struct board_data *(*board)(block_t *b);
+    struct net_sim          *(*sim)(block_t *b);
+} block_class_t;
+
+struct block {
+    const block_class_t *cls;
+    char    name[24];                   /* this one: "D1", "FujiNet", "TV 2" */
+    port_t *ports;
+    int     nports;
+    ps_t    now;                        /* how far this block has run */
+    void   *self;                       /* the block's own state; nobody else looks */
+};
+
+/* A link's own model: called with both ends' out[] current, it fills both ends' in[]. dt is the
+ * time since it was last called. */
+typedef void (*link_transfer_fn)(link_t *l, ps_t dt);
+
+struct link {
+    port_t *a, *b;
+    bool    tight;                      /* no delay: both blocks are settled together (a bus, a socket) */
+    link_transfer_fn transfer;          /* NULL: each end sees what the other drives */
+    void   *model;                      /* the transfer function's state */
+    ps_t    at;                         /* when it last carried */
+};
+
+#define GRAPH_MAX_BLOCKS 32
+#define GRAPH_MAX_LINKS  64
+
+struct graph {
+    block_t *blocks[GRAPH_MAX_BLOCKS];
+    int      nblocks;
+    link_t   links[GRAPH_MAX_LINKS];
+    int      nlinks;
+    ps_t     now;                       /* every block has reached at least this */
+};
+
+void     graph_init(graph_t *g);
+/* Puts a block on the bench. The graph does not own it. */
+bool     graph_add(graph_t *g, block_t *b);
+/* Takes a block off the bench, pulling every link out of it first. */
+void     graph_remove(graph_t *g, block_t *b);
+
+port_t  *block_port(block_t *b, const char *name);
+/* Why two ports cannot be joined, or NULL if they can. */
+const char *link_refusal(const port_t *a, const port_t *b);
+link_t  *graph_link(graph_t *g, port_t *a, port_t *b);
+void     graph_unlink(graph_t *g, port_t *p);
+
+/* Carries every link once: each port's in[] is brought up to date from the other end's out[]. */
+void     graph_carry(graph_t *g);
+/* Runs the bench until every block has reached `until`. The block furthest behind steps next,
+ * and the links carry between steps. */
+void     graph_run(graph_t *g, ps_t until);
+
+/* For a block's own use: set up `n` wire ports' pin arrays, or a signal output's buffer. */
+bool     port_init_wires(port_t *p, block_t *owner, const char *name, const char *family, int npins);
+bool     port_init_signal(port_t *p, block_t *owner, const char *name, const char *family, port_dir_t dir,
+                          double rate, uint32_t size);
+void     port_free(port_t *p);
+
+#endif

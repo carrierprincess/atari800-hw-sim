@@ -10,17 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "board_data.h"
-
-enum { S_Z = 0, S_PULL = 1, S_RES = 2, S_STRONG = 3, S_SUPPLY = 4 };
-
-typedef uint8_t drive_t;
-#define DRIVE(strength, level) ((drive_t)(((strength) << 1) | ((level) & 1)))
-#define DRV_Z       DRIVE(S_Z, 0)
-#define DRV_LO      DRIVE(S_STRONG, 0)
-#define DRV_HI      DRIVE(S_STRONG, 1)
-#define DRV_PULLUP  DRIVE(S_PULL, 1)
-#define DRV_PULLDN  DRIVE(S_PULL, 0)
-#define DRV_BIT(v)  ((v) ? DRV_HI : DRV_LO)
+#include "core/wire.h"
 
 /* Interactive pin fault modes. */
 enum { PF_OK = 0, PF_OPEN, PF_GND, PF_VCC };

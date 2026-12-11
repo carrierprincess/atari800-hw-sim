@@ -803,7 +803,7 @@ int main(int argc, char **argv) {
 #endif
         .enable_clipboard = true,
         .clipboard_size = 1 << 18,
-        .window_title = "fujibench - Modular Atari 800 Hardware Simulator",
+        .window_title = "fujibench - Modular Hardware Simulator",
         .icon.images = {
             { .width = 16,  .height = 16,  .pixels = SAPP_RANGE(app_icon_16) },
             { .width = 32,  .height = 32,  .pixels = SAPP_RANGE(app_icon_32) },

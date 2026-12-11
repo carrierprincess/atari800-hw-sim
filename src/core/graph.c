@@ -1,0 +1,165 @@
+/* graph.c - blocks, ports and links: see block.h. */
+#include "block.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+void graph_init(graph_t *g) { memset(g, 0, sizeof *g); }
+
+bool graph_add(graph_t *g, block_t *b) {
+    if (g->nblocks >= GRAPH_MAX_BLOCKS) return false;
+    for (int i = 0; i < g->nblocks; i++)
+        if (g->blocks[i] == b) return true;
+    if (b->now < g->now) b->now = g->now;       /* it was not on the bench until now */
+    g->blocks[g->nblocks++] = b;
+    return true;
+}
+
+void graph_remove(graph_t *g, block_t *b) {
+    for (int i = 0; i < b->nports; i++) graph_unlink(g, &b->ports[i]);
+    for (int i = 0; i < g->nblocks; i++) {
+        if (g->blocks[i] != b) continue;
+        memmove(&g->blocks[i], &g->blocks[i + 1], (size_t)(g->nblocks - i - 1) * sizeof g->blocks[0]);
+        g->nblocks--;
+        return;
+    }
+}
+
+port_t *block_port(block_t *b, const char *name) {
+    for (int i = 0; i < b->nports; i++)
+        if (!strcmp(b->ports[i].name, name)) return &b->ports[i];
+    return NULL;
+}
+
+const char *link_refusal(const port_t *a, const port_t *b) {
+    if (!a || !b) return "no such port";
+    if (a == b) return "a port cannot be joined to itself";
+    if (a->link || b->link) return "something is already plugged in there";
+    if (a->kind != b->kind) return "the two ports are different kinds of connector";
+    if (strcmp(a->family, b->family)) return "the plug does not fit that socket";
+    if (a->kind == PORT_WIRES && a->npins != b->npins) return "the connectors have different pin counts";
+    if (a->kind == PORT_SIGNAL && !((a->dir == PORT_OUT && b->dir == PORT_IN) || (a->dir == PORT_IN && b->dir == PORT_OUT)))
+        return "a signal goes from an output to an input";
+    return NULL;
+}
+
+static void port_let_go(port_t *p) {
+    p->link = NULL;
+    if (p->kind == PORT_WIRES && p->in)
+        for (int i = 0; i <= p->npins; i++) p->in[i] = DRV_Z;
+    if (p->kind == PORT_SIGNAL && p->dir == PORT_IN) p->sig = NULL;
+    if (p->owner && p->owner->cls->plugged) p->owner->cls->plugged(p->owner, p);
+}
+
+link_t *graph_link(graph_t *g, port_t *a, port_t *b) {
+    if (link_refusal(a, b) || g->nlinks >= GRAPH_MAX_LINKS) return NULL;
+    link_t *l = &g->links[g->nlinks++];
+    memset(l, 0, sizeof *l);
+    l->a = a; l->b = b; l->at = g->now;
+    a->link = b->link = l;
+    if (a->kind == PORT_SIGNAL) {
+        port_t *src = a->dir == PORT_OUT ? a : b, *dst = src == a ? b : a;
+        dst->sig = src->sig;
+    }
+    if (a->owner->cls->plugged) a->owner->cls->plugged(a->owner, a);
+    if (b->owner->cls->plugged) b->owner->cls->plugged(b->owner, b);
+    return l;
+}
+
+void graph_unlink(graph_t *g, port_t *p) {
+    link_t *l = p->link;
+    if (!l) return;
+    port_t *a = l->a, *b = l->b;
+    int at = (int)(l - g->links);
+    /* the links are kept packed: the last one takes the freed place */
+    g->links[at] = g->links[--g->nlinks];
+    if (at < g->nlinks) g->links[at].a->link = g->links[at].b->link = &g->links[at];
+    port_let_go(a);
+    port_let_go(b);
+}
+
+static bool carry_one(link_t *l, ps_t now) {
+    port_t *a = l->a, *b = l->b;
+    if (a->kind != PORT_WIRES) return false;    /* a signal's reader shares the writer's buffer */
+    if (l->transfer) {
+        l->transfer(l, now - l->at);
+        l->at = now;
+        return false;
+    }
+    bool changed = false;
+    for (int i = 1; i <= a->npins; i++) {
+        if (b->in[i] != a->out[i]) { b->in[i] = a->out[i]; changed = true; }
+        if (a->in[i] != b->out[i]) { a->in[i] = b->out[i]; changed = true; }
+    }
+    l->at = now;
+    return changed;
+}
+
+void graph_carry(graph_t *g) {
+    for (int i = 0; i < g->nlinks; i++) carry_one(&g->links[i], g->now);
+}
+
+/* Blocks joined by tight links share wires with no delay between them: after one has stepped,
+ * the ones it is tied to work out their outputs again until nothing on the links changes. */
+static void settle_tight(graph_t *g, block_t *stepped) {
+    for (int round = 0; round < 8; round++) {
+        bool changed = false;
+        for (int i = 0; i < g->nlinks; i++) {
+            link_t *l = &g->links[i];
+            if (!l->tight || (l->a->owner != stepped && l->b->owner != stepped)) continue;
+            if (!carry_one(l, stepped->now)) continue;
+            changed = true;
+            if (l->a->owner->cls->settle) l->a->owner->cls->settle(l->a->owner);
+            if (l->b->owner->cls->settle) l->b->owner->cls->settle(l->b->owner);
+        }
+        if (!changed) return;
+    }
+}
+
+void graph_run(graph_t *g, ps_t until) {
+    for (;;) {
+        block_t *next = NULL;
+        for (int i = 0; i < g->nblocks; i++) {
+            block_t *b = g->blocks[i];
+            if (!b->cls->step || b->now >= until) continue;
+            if (!next || b->now < next->now) next = b;
+        }
+        if (!next) break;
+        g->now = next->now;
+        for (int i = 0; i < g->nlinks; i++) {           /* what its neighbors drive, as of now */
+            link_t *l = &g->links[i];
+            if (!l->tight && (l->a->owner == next || l->b->owner == next)) carry_one(l, g->now);
+        }
+        ps_t reached = next->cls->step(next);
+        next->now = reached > next->now ? reached : next->now + 1;     /* time always moves */
+        settle_tight(g, next);
+    }
+    g->now = until;
+}
+
+bool port_init_wires(port_t *p, block_t *owner, const char *name, const char *family, int npins) {
+    memset(p, 0, sizeof *p);
+    p->name = name; p->family = family; p->kind = PORT_WIRES; p->dir = PORT_BOTH;
+    p->owner = owner; p->npins = npins;
+    p->out = calloc((size_t)npins + 1, sizeof *p->out);
+    p->in = calloc((size_t)npins + 1, sizeof *p->in);
+    return p->out && p->in;
+}
+
+bool port_init_signal(port_t *p, block_t *owner, const char *name, const char *family, port_dir_t dir,
+                      double rate, uint32_t size) {
+    memset(p, 0, sizeof *p);
+    p->name = name; p->family = family; p->kind = PORT_SIGNAL; p->dir = dir; p->owner = owner;
+    if (dir != PORT_OUT) return true;           /* an input reads the buffer of what is plugged in */
+    p->sig = calloc(1, sizeof *p->sig);
+    if (!p->sig) return false;
+    p->sig->buf = calloc(size, sizeof *p->sig->buf);
+    p->sig->size = size; p->sig->rate = rate;
+    return p->sig->buf != NULL;
+}
+
+void port_free(port_t *p) {
+    free(p->out); free(p->in);
+    if (p->kind == PORT_SIGNAL && p->dir == PORT_OUT && p->sig) { free(p->sig->buf); free(p->sig); }
+    memset(p, 0, sizeof *p);
+}
