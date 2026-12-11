@@ -383,6 +383,16 @@ WC_EXPORT int wc_tv_rows(int id) {
     block_t *m = tv_at(id);
     return m ? monitor_rows(m) : 0;
 }
+/* Where the set's beam is: the fields it has drawn, plus the fraction of the current field's rows
+ * it has painted. Read without the set's lock, as the screen is: a reading, for measuring how the
+ * picture reaches the page. -1 when there is no such set. */
+WC_EXPORT double wc_tv_beam(int id) {
+    block_t *m = tv_at(id);
+    if (!m) return -1;
+    const tv_t *t = monitor_tv_const(m);
+    int rows = t->rows > 0 ? t->rows : 1, row = t->row < 0 ? 0 : t->row >= rows ? rows - 1 : t->row;
+    return (double)t->field + (double)row / rows;
+}
 
 /* ---- the cartridge ---- */
 
