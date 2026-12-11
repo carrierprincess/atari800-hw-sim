@@ -7,12 +7,15 @@ built with is generated from it.
 | Board | File | Source |
 | --- | --- | --- |
 | Atari 130XE main board (C070067) | `atari130xe/atari130xe.kicad_pcb` | KiCad reproduction by jimbro1000 (github.com/jimbro1000/Atari65_130XE_C070067), with net names from the XE Field Service Manual schematic; checked against the EMMU reconstruction by Christopher Lang and an independent KiCad netlist |
+| Apple II main board (Rev 0) | `apple2/apple2.kicad_pcb` | KiCad reproduction by reifsnyderb (github.com/reifsnyderb/Apple-II-R0), reworked from Mike Willegal's Gerbers, schematic from the BitPreserve project |
 | VideoBoard XE 2.1 | `vbxe21/vbxe21.kicad_pcb` | Pads measured from the board print and nets from the schematic in VBXE2.1.pdf (Electron/Candle'O'Sin, Lotharek FHU, 2013); routed with Freerouting |
 
 Regenerate a table after editing a board:
 
     python3 tools/gen_board_from_kicad.py hardware/atari130xe/atari130xe.kicad_pcb bd_atari130xe \
         --title "ATARI 130XE MAIN BOARD (C070067)" --y0 40 --top-margin 14 > src/atari130xe_board_data.c
+    python3 tools/gen_board_from_kicad.py hardware/apple2/apple2.kicad_pcb bd_apple2 \
+        --title "APPLE II MAIN BOARD (REV 0)" > src/apple2_board_data.c
     python3 tools/gen_board_from_kicad.py hardware/vbxe21/vbxe21.kicad_pcb bd_vbxe \
         --title "VIDEOBOARD XE 2.1" --ref-prefix VB_ > src/vbxe_board_data.c
 

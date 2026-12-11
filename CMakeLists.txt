@@ -17,7 +17,7 @@ include(CheckIPOSupported)
 check_ipo_supported(RESULT HAVE_LTO OUTPUT LTO_ERR LANGUAGES C)
 
 set(SIM_SRC
-  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/analog.c src/atari800.c
+  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/analog.c src/atari800.c
   src/atari800_board_data.c src/atari800xl_board_data.c
     src/atari130xe_board_data.c src/d810_board_data.c src/fujinet_board_data.c
   src/bench.c src/sio_cable.c
@@ -25,7 +25,7 @@ set(SIM_SRC
   src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c
   src/png_out.c src/chips_impl.c
   src/fujinet.c src/tnfs.c src/fn_netio.c src/logic.c
-  roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/drive810_fw.c roms/fujinet_autorun.c)
+  roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/drive810_fw.c roms/fujinet_autorun.c roms/apple2_roms.c)
 set(APP_SRC
   src/main.c src/ui.c src/ui_logic.c src/inspector.c src/hexedit.c src/diskview.c
   src/file_browser.c src/chipstate.c src/tv.c src/vidout.c)

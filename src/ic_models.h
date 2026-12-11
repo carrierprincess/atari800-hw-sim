@@ -38,6 +38,10 @@ extern const ic_type_t IC_REG_7805, IC_REG_78M12, IC_REG_NEG5;
 extern const ic_type_t IC_CA1458, IC_RF_MOD, IC_VID_MIX;
 extern const ic_type_t IC_CD4011, IC_CD4013, IC_CD4069, IC_CD4077, IC_NPN, IC_PNP, IC_CA3086;
 extern const ic_type_t IC_74LS07, IC_XC6220, IC_NFET, IC_PFET;
+/* Apple II parts (ic_models_a2.c) */
+extern const ic_type_t IC_74LS04, IC_74LS11, IC_74LS20, IC_74LS86, IC_74LS139, IC_74LS151, IC_74LS153,
+                       IC_74LS251, IC_74LS257, IC_74LS283, IC_8T97, IC_74LS161, IC_74LS166, IC_74LS174,
+                       IC_74LS175, IC_74LS194, IC_74LS195, IC_74LS259;
 /* 800XL parts (ic_models_xl.c) */
 extern const ic_type_t IC_74LS08, IC_74LS14, IC_74LS51, IC_74LS375, IC_DELAY_C060472;
 extern const ic_type_t IC_MMU_C061618, IC_4164, IC_ROM_16K, IC_ROM_8K;
