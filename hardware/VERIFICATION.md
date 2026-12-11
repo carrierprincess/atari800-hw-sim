@@ -86,8 +86,8 @@ The board file is the reproduction by jimbro1000 (board revision 1.1, title bloc
 with the nets renamed from the manual. Its pad connectivity is identical to the upstream board
 file: 315 of 315 nets, 1466 pads, compared by machine for this audit. The simulator's table
 `src/atari130xe_board_data.c` (347 parts, 1453 pads, 276 nets) is electrically identical to the
-board file as the generator read it at commit `84fe7a8`. It can no longer be regenerated; see
-"Known defects".
+board file and is regenerated from it byte for byte; `tests/board_tables.sh` checks this for
+every board that has a table.
 
 | Block | Our file | Drawn from | Checks passed so far | State |
 | --- | --- | --- | --- | --- |
@@ -207,11 +207,10 @@ Atari 800 on the bench (`tools/gen_atari800_board.py`):
 
 Atari 130XE:
 
-- The simulator's table cannot be regenerated from the board file with the command in
-  `hardware/README.md`. Since commit `879c6c1` the generator disconnects every part flagged as not
-  fitted, and the upstream board flags 31 parts that way, among them U8 (CPU), U3-U7, U17, U22,
-  U23, U34, U35 and connectors J1 and J5-J8. A regenerated table has 514 unconnected pads where
-  the compiled one has 50. The compiled table matches the generator as it was at commit `84fe7a8`.
+- Fixed: the upstream board marks 31 parts as not fitted (the chips and connectors a builder
+  supplies, among them U8, U3-U7, U17, U22, U23, U34, U35, J1 and J5-J8), and the generator
+  disconnects such parts, so the table could not be regenerated. On the bench these parts are
+  fitted; the marks are removed from our board file and the table now regenerates identically.
 - The check against "an independent netlist" claimed in `hardware/README.md` and
   `data/atari130xe_board.json` has no recorded method or result.
 

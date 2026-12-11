@@ -7447,7 +7447,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/3c59b501-d348-4789-bcb7-ab98da15f85c")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.25 -1.754338)
@@ -8809,7 +8809,7 @@
 		(path "/1e7cd239-b8a0-424f-867a-da8e8d5075e4/b00c1157-1b1c-4abb-8fb3-e08aa853cad9")
 		(sheetname "/power/")
 		(sheetfile "power.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 10 -11)
@@ -22803,7 +22803,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/ff7ef23e-5812-471a-90ed-08bb1cb7cca8")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 32.3088 13.0048)
@@ -25646,7 +25646,7 @@
 		(path "/b7d808df-19e5-4aa0-9bbc-13280b3bf9c1/d19e2c66-113e-4617-91dd-2dfff7d08608")
 		(sheetname "/MMU+ROM/")
 		(sheetfile "rom.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -28892,7 +28892,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/39acaa42-f036-43e3-9adc-fd5ecc71c31a")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.381 -0.92)
@@ -30181,7 +30181,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/2c828f5d-58db-46c1-9fcf-9c46d9bb00e6")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -32166,7 +32166,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/3395dd3c-fcf0-4265-ad9b-d2fd5c02e9ee")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.25 -1.754338)
@@ -36342,7 +36342,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/ff31264e-929b-4fac-aadb-9918e4ca6adb")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 2.667 0.9398)
@@ -36513,7 +36513,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/225e706a-a277-4b14-b486-af9b7e9a4798")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -37764,7 +37764,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/e12b48d6-2b5b-4491-a3be-6fd06fbf8e69")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start -30.5816 -1.82)
@@ -39682,7 +39682,7 @@
 		(path "/79b7fc1a-e1af-46b4-bad7-4b1e519c1eac/4c63c8e5-22bd-4684-ae9c-e59788c13562")
 		(sheetname "/clocks+ram/")
 		(sheetfile "clocks.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -40351,7 +40351,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/69f1e86f-ca2c-42cb-b596-8995dba1c592")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.381 -0.92)
@@ -44463,7 +44463,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/5c230752-581d-4f7c-8a74-cbd241ce462f")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.381 -0.92)
@@ -45923,7 +45923,7 @@
 		(path "/5b3bb91c-1f03-48fd-8718-b2198d3027db/b1b813ce-28a4-4c67-b6c6-fc9498ac1cea")
 		(sheetname "/video/")
 		(sheetfile "video.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -49019,7 +49019,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/15e0b5ff-bab9-4104-8638-377110b37349")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 1.04 0)
@@ -55401,7 +55401,7 @@
 		(path "/79b7fc1a-e1af-46b4-bad7-4b1e519c1eac/51ddaf00-6323-48af-bf6b-0829515855d4")
 		(sheetname "/clocks+ram/")
 		(sheetfile "clocks.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 11.66 0)
@@ -66142,7 +66142,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/6e1ab898-507f-4ad9-bbee-dafe4fd75dfd")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 2.667 0.9398)
@@ -67417,7 +67417,7 @@
 		(path "/79b7fc1a-e1af-46b4-bad7-4b1e519c1eac/bc64132d-8a6f-4782-a1a8-46ae75e83864")
 		(sheetname "/clocks+ram/")
 		(sheetfile "clocks.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 18.07 1.89)
@@ -69421,7 +69421,7 @@
 		(path "/b7d808df-19e5-4aa0-9bbc-13280b3bf9c1/6aaaf673-f9db-433c-a488-e4b9c1664aab")
 		(sheetname "/MMU+ROM/")
 		(sheetfile "rom.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 6.46 -1.33)
@@ -71615,7 +71615,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/3e45b3ec-7298-4504-801d-e15df7703642")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 2.667 0.9398)
@@ -71785,7 +71785,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/4daac753-4cd8-4920-a02a-9f111829721a")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.381 -0.92)
@@ -73648,7 +73648,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/a4851117-d67b-4e23-8be2-25be82da9c4d")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.381 -0.92)
@@ -73816,7 +73816,7 @@
 		(path "/d6c43dfe-8ded-469b-beda-f4cab36b17a5")
 		(sheetname "/")
 		(sheetfile "Atari65XEC070067RevB.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start -8.82 -3.74)
@@ -76003,7 +76003,7 @@
 		(path "/b7d808df-19e5-4aa0-9bbc-13280b3bf9c1/0704bf8c-f43a-478b-982f-47144874d54d")
 		(sheetname "/MMU+ROM/")
 		(sheetfile "rom.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -80418,7 +80418,7 @@
 		(path "/5b3bb91c-1f03-48fd-8718-b2198d3027db/343c84c2-9c4d-4202-9eda-d11cc4418f87")
 		(sheetname "/video/")
 		(sheetfile "video.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -84395,7 +84395,7 @@
 		(path "/26a9e29d-c1b6-417e-bb0f-faf365901615")
 		(sheetname "/")
 		(sheetfile "Atari65XEC070067RevB.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start -18.98 -3.74)
@@ -90794,7 +90794,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/5d2c6d62-82f1-4794-bad6-f6cbf313e73b")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 2.667 0.9398)
@@ -94204,7 +94204,7 @@
 		(path "/79b7fc1a-e1af-46b4-bad7-4b1e519c1eac/691220c8-006a-4f31-a204-579790cf5106")
 		(sheetname "/clocks+ram/")
 		(sheetfile "clocks.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 6.46 -1.33)
@@ -98319,7 +98319,7 @@
 		(path "/478b9c74-6204-461a-8c82-0ca5941a3be9/563a2080-cd5e-46fb-8953-14d4bff97201")
 		(sheetname "/IO/")
 		(sheetfile "IO.kicad_sch")
-		(attr through_hole exclude_from_bom dnp)
+		(attr through_hole exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 0.381 -0.92)
@@ -101099,7 +101099,7 @@
 		(path "/720909f5-18e5-4a01-bce1-262e1d04f864")
 		(sheetname "/")
 		(sheetfile "Atari65XEC070067RevB.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 14.079999 -1.33)
@@ -108595,7 +108595,7 @@
 		(path "/79b7fc1a-e1af-46b4-bad7-4b1e519c1eac/ea4aa9c2-8235-4d38-87ac-22ff3464030c")
 		(sheetname "/clocks+ram/")
 		(sheetfile "clocks.kicad_sch")
-		(attr through_hole dnp)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start 6.46 -1.33)
