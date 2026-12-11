@@ -17,7 +17,7 @@ then echo "PASS  w25q16   ($(tail -1 "$OUT/w25q16.log"))"
 else echo "FAIL  w25q16   (see $OUT/w25q16.log)"; fail=$((fail + 1)); fi
 
 RP_SRC="src/blocks/rp2350/rp2350.c src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c
-  src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/fn2600/fw_fn2600.c
+  src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/fn2600/fw_fn2600.c src/blocks/rp2350/kim1card/fw_kim1card.c
   src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/blocks/w25q16/w25q16.c src/qspi_link.c
   src/graph/graph.c src/chips/chip_record.c"
 mkdir -p "$OUT/chips"

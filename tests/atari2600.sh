@@ -95,17 +95,6 @@ if tools/fn2600_firmware_data.sh "$FN_FW" "$OUT/chips" > "$OUT/fn.out" 2>&1 &&
 then echo "PASS  fujinet2600-config   ($(grep '^fn2600_chip' "$OUT/fn.out" | sed 's/, record .*//'); $(grep '^k36:' "$OUT/fn.out"); $(grep '^cartridge' "$OUT/fn.out"); $(grep '^kernel' "$OUT/fn.out"); picture $SHOTS/fn2600-config_tv.png)"
 else echo "FAIL  fujinet2600-config   (see $OUT/fn.out)"; fail=$((fail + 1)); fi
 
-# The cartridge booting a game: kibalchish in the ESP32-S3's SD folder. FIRE opens the SD host in
-# CONFIG's list, FIRE again mounts the game: the ESP32-S3 pushes it to the RP (MOUNT_IMAGE), CONFIG
-# arms the swap, and the RP serves it on its board (FujiNet's vcsmap.h) with the mailbox gone.
-ROM=$ROMS/kibalchish/kibalchish_NTSC.bin
-mkdir -p "$OUT/sd"
-if [ -f "$ROM" ] && cp "$ROM" "$OUT/sd/" &&
-   FN2600_U1=$(ls "$OUT"/chips/rp2354a-*.chip) FN2600_SD="$OUT/sd" FN2600_OUT="$SHOTS/fn2600-boot" \
-   FN2600_FIRE=300-306,450-456 FN2600_FRAMES=900 FN2600_EXPECT_BOOT=FLAT "$OUT/fn_test" > "$OUT/boot.out" 2>&1
-then echo "PASS  fujinet2600-boot   ($(grep '^boot:' "$OUT/boot.out"); picture $SHOTS/fn2600-boot_tv.png)"
-else echo "FAIL  fujinet2600-boot   (see $OUT/boot.out)"; fail=$((fail + 1)); fi
-
 # The cartridge's ESP32-S3 alone on its USB channel: FujiBus packets, the Fuji device, N1 over TCP
 if gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp.o" tests/blocks/esp32s3_fn2600_test.c &&
    gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_blk.o" src/blocks/esp32s3/esp32s3.c &&

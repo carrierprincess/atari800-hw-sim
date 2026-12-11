@@ -1,4 +1,4 @@
-/* rp2350.c - the RP2350A / RP2354A chip: see rp2350.h. */
+/* rp2350.c - the RP2350A / RP2354A / RP2350B / RP2354B chip: see rp2350.h. */
 #include "rp2350.h"
 
 #include <stdio.h>
@@ -10,29 +10,62 @@
 #include "links/qspi.h"
 #include "fn2600/fw_fn2600.h"
 #include "coleco/fw_fujicoleco.h"
+#include "kim1card/fw_kim1card.h"
 
 #define BOOT_STEP_PS 10000000ull        /* the boot ROM's reads: looked at every 10 us */
 #define CHUNK        4096               /* bytes per Read Data transaction */
 #define HEADER       4096               /* what is read first: the layout's table */
 
-static const rp2350_fw_t *const firmwares[] = { &FW_FN2600, &FW_FUJICOLECO };
+static const rp2350_fw_t *const firmwares[] = { &FW_FN2600, &FW_FUJICOLECO, &FW_KIM1CARD };
 
-static const uint8_t gpio_pads[RP2350_NGPIO] = {
+static const uint8_t gpio_pads[RP2350A_NGPIO] = {
     2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19,    /* GPIO0-15 */
     27, 28, 29, 31, 32, 33, 34, 35, 36, 37,                     /* GPIO16-25 */
     40, 41, 42, 43,                                             /* GPIO26-29 */
 };
 
-int rp2350_gpio_pad(int n) { return n >= 0 && n < RP2350_NGPIO ? gpio_pads[n] : 0; }
+/* QFN-80 (the RP2350 datasheet's RP2350B pinout) */
+static const uint8_t gpio_pads_b[RP2350B_NGPIO] = {
+    77, 78, 79, 80, 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14,     /* GPIO0-15 */
+    16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28,             /* GPIO16-27 */
+    36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 47, 48,             /* GPIO28-39 */
+    49, 52, 53, 54, 55, 56, 57, 58,                             /* GPIO40-47 */
+};
+
+/* the packages' pads for a board's ic_bind_type, from the RP2350 datasheet pinouts */
+const char RP2350_QFN60_PIN_LIST[] =
+    "IOVDD:M GPIO0:X GPIO1:X GPIO2:X GPIO3:X DVDD:P GPIO4:X GPIO5:X GPIO6:X GPIO7:X IOVDD:M "
+    "GPIO8:X GPIO9:X GPIO10:X GPIO11:X GPIO12:X GPIO13:X GPIO14:X GPIO15:X IOVDD:M XIN:- XOUT:- "
+    "DVDD:P SWCLK:- SWDIO:- RUN:M GPIO16:X GPIO17:X GPIO18:X IOVDD:M GPIO19:X GPIO20:X GPIO21:X "
+    "GPIO22:X GPIO23:X GPIO24:X GPIO25:X IOVDD:M DVDD:P GPIO26:X GPIO27:X GPIO28:X GPIO29:X "
+    "ADC_AVDD:P IOVDD:M VREG_AVDD:P VREG_PGND:P VREG_LX:- VREG_VIN:P VREG_FB:- USB_DM:- USB_DP:- "
+    "USB_OTP_VDD:P QSPI_IOVDD:P QSPI_SD3:- QSPI_SCLK:- QSPI_SD0:- QSPI_SD2:- QSPI_SD1:- "
+    "QSPI_SS:- GND:P";
+
+const char RP2350_QFN80_PIN_LIST[] =
+    "GPIO4:X GPIO5:X GPIO6:X GPIO7:X IOVDD:M GPIO8:X GPIO9:X GPIO10:X GPIO11:X DVDD:P GPIO12:X "
+    "GPIO13:X GPIO14:X GPIO15:X IOVDD:M GPIO16:X GPIO17:X GPIO18:X GPIO19:X GPIO20:X GPIO21:X "
+    "GPIO22:X GPIO23:X IOVDD:M GPIO24:X GPIO25:X GPIO26:X GPIO27:X IOVDD:M XIN:- XOUT:- DVDD:P "
+    "SWCLK:- SWDIO:- RUN:M GPIO28:X GPIO29:X GPIO30:X GPIO31:X GPIO32:X IOVDD:M GPIO33:X "
+    "GPIO34:X GPIO35:X GPIO36:X GPIO37:X GPIO38:X GPIO39:X GPIO40:X IOVDD:M DVDD:P GPIO41:X "
+    "GPIO42:X GPIO43:X GPIO44:X GPIO45:X GPIO46:X GPIO47:X ADC_AVDD:P IOVDD:M VREG_AVDD:P "
+    "VREG_PGND:P VREG_LX:- VREG_VIN:P VREG_FB:- USB_DM:- USB_DP:- USB_OTP_VDD:P QSPI_IOVDD:P "
+    "QSPI_SD3:- QSPI_SCLK:- QSPI_SD0:- QSPI_SD2:- QSPI_SD1:- QSPI_SS:- IOVDD:M GPIO0:X GPIO1:X "
+    "GPIO2:X GPIO3:X GND:P";
+
+int rp2350_gpio_pad(int n) { return n >= 0 && n < RP2350A_NGPIO ? gpio_pads[n] : 0; }
+int rp2350b_gpio_pad(int n) { return n >= 0 && n < RP2350B_NGPIO ? gpio_pads_b[n] : 0; }
 
 enum { ST_OFF, ST_BOOT_HEAD, ST_BOOT_BODY, ST_RUN, ST_DEAD };
 
 typedef struct {
     block_t  blk;
-    port_t   ports[3];                  /* PINS, USB, QSPI */
+    port_t   ports[4];                  /* PINS, USB, QSPI, and EMMC on the QFN-80 parts */
     usb_cdc_end_t usb;
     qspi_end_t qspi;
-    bool     stacked;                   /* an RP2354A */
+    emmc_end_t emmc;
+    bool     stacked;                   /* an RP2354A or B */
+    bool     qfn80;                     /* an RP2350B or RP2354B */
     uint8_t *flash;                     /* the RP2354A's stacked flash; NULL on an RP2350A */
     uint8_t *image;                     /* what was read at boot (RP2350A): the firmware's flash */
     size_t   image_len, want;
@@ -49,6 +82,10 @@ static rp_t *self(const block_t *b) { return b->self; }
 #define PINS(r) (&(r)->ports[0])
 #define USBP(r) (&(r)->ports[1])
 #define QSPIP(r) (&(r)->ports[2])
+#define EMMCP(r) (&(r)->ports[3])
+
+static int ngpio(const rp_t *r) { return r->qfn80 ? RP2350B_NGPIO : RP2350A_NGPIO; }
+static int gpio_pad(const rp_t *r, int n) { return r->qfn80 ? gpio_pads_b[n] : gpio_pads[n]; }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -74,6 +111,8 @@ static void stop(rp_t *r, int state) {
     r->state = state;
     r->usb.attached = false;
     r->qspi.attached = false;
+    r->emmc.attached = false;
+    r->emmc.clock_hz = 0;
     r->rd_out = false;
 }
 
@@ -88,6 +127,7 @@ static void start_fw(rp_t *r, const rp2350_fw_t *fw, const uint8_t *flash, size_
     r->state = ST_RUN;
     r->usb.attached = true;
     usb_cdc_flush(&r->usb);
+    if (fw->emmc) fw->emmc(r->fw_state, r->qfn80 ? &r->emmc : NULL);
     fw->start(r->fw_state, r->blk.now, &r->usb);
     r->next_run = r->blk.now;
 }
@@ -153,16 +193,17 @@ static void rp_settle(block_t *b) {
     chip_release(p);
     USBP(r)->out[USB_VBUS] = DRV_Z;
     USBP(r)->out[USB_GND] = DRV_LO;
-    drive_t run = p->in[RP2350_RUN];
-    bool on = chip_powered(p, RP2350_IOVDD, RP2350_GND) &&
+    drive_t run = p->in[r->qfn80 ? RP2350B_RUN : RP2350_RUN];
+    bool on = chip_powered(p, r->qfn80 ? RP2350B_IOVDD : RP2350_IOVDD, r->qfn80 ? RP2350B_GND : RP2350_GND) &&
               !(DRV_STRENGTH(run) >= S_RES && !DRV_LEVEL(run));     /* RUN pulled up inside */
     if (!on) { if (r->state != ST_OFF) stop(r, ST_OFF); return; }
     if (r->state == ST_OFF) boot(r);
     if (r->state != ST_RUN) return;
     drive_t in[RP2350_NGPIO], out[RP2350_NGPIO];
-    for (int i = 0; i < RP2350_NGPIO; i++) { in[i] = p->in[gpio_pads[i]]; out[i] = DRV_Z; }
+    int n = ngpio(r);
+    for (int i = 0; i < RP2350_NGPIO; i++) { in[i] = i < n ? p->in[gpio_pad(r, i)] : DRV_Z; out[i] = DRV_Z; }
     r->fw->pins(r->fw_state, b->now, &r->usb, in, out);
-    for (int i = 0; i < RP2350_NGPIO; i++) p->out[gpio_pads[i]] = out[i];
+    for (int i = 0; i < n; i++) p->out[gpio_pad(r, i)] = out[i];
 }
 
 static ps_t rp_step(block_t *b) {
@@ -184,8 +225,8 @@ static ps_t rp_step(block_t *b) {
 /* Writing the stacked flash as a debug probe does over SWD. */
 const char *rp2350_program(block_t *b, const uint8_t *data, size_t n) {
     rp_t *r = self(b);
-    if (!r->stacked) return "an RP2350A has no flash of its own: its flash is a chip on the board";
-    if (n > RP2350_FLASH_SIZE) return "more than the RP2354A's 2 MB of flash";
+    if (!r->stacked) return "an RP2350A or RP2350B has no flash of its own: its flash is a chip on the board";
+    if (n > RP2350_FLASH_SIZE) return "more than the stacked 2 MB of flash";
     memset(r->flash, 0xFF, RP2350_FLASH_SIZE);
     if (n) memcpy(r->flash, data, n);
     stop(r, ST_OFF);                    /* a probe's write halts the chip; it boots again */
@@ -197,14 +238,16 @@ const uint8_t *rp2350_flash(const block_t *b) { return self(b)->flash; }
 uint8_t *rp2350_record(block_t *b, const char *label, const char *origin_json, size_t *len) {
     rp_t *r = self(b);
     if (!r->stacked) return NULL;
-    return chip_record_make(NULL, "RP2354A", label, origin_json, r->flash, RP2350_FLASH_SIZE, NULL, 0, 0, false, len);
+    return chip_record_make(NULL, r->qfn80 ? "RP2354B" : "RP2354A", label, origin_json, r->flash, RP2350_FLASH_SIZE, NULL, 0, 0,
+                            false, len);
 }
 
 const char *rp2350_seat_record(block_t *b, const uint8_t *rec, size_t len) {
     chip_record_t c;
     if (!chip_record_parse(rec, len, &c)) return "not a chip record, or its contents do not match its hash";
-    if (strcmp(c.part, "RP2354A")) return "the record is not an RP2354A";
-    if (!self(b)->stacked) return "this chip is an RP2350A";
+    const char *part = self(b)->qfn80 ? "RP2354B" : "RP2354A";
+    if (strcmp(c.part, part)) return self(b)->qfn80 ? "the record is not an RP2354B" : "the record is not an RP2354A";
+    if (!self(b)->stacked) return self(b)->qfn80 ? "this chip is an RP2350B" : "this chip is an RP2350A";
     return rp2350_program(b, c.contents, c.size);
 }
 
@@ -236,12 +279,24 @@ static const char *seat_file(block_t *b, const char *path) {
 }
 
 static const char *set_part(rp_t *r, const char *value) {
-    bool stacked;
-    if (!strcmp(value, "RP2354A")) stacked = true;
-    else if (!strcmp(value, "RP2350A")) stacked = false;
-    else return "RP2350A or RP2354A";
-    if (stacked == r->stacked) return NULL;
+    bool stacked, qfn80;
+    if (!strcmp(value, "RP2354A")) stacked = true, qfn80 = false;
+    else if (!strcmp(value, "RP2350A")) stacked = false, qfn80 = false;
+    else if (!strcmp(value, "RP2354B")) stacked = true, qfn80 = true;
+    else if (!strcmp(value, "RP2350B")) stacked = false, qfn80 = true;
+    else return "RP2350A, RP2354A, RP2350B or RP2354B";
+    if (stacked == r->stacked && qfn80 == r->qfn80) return NULL;
     stop(r, ST_OFF);
+    if (qfn80 != r->qfn80) {            /* another package: other pads */
+        port_free(PINS(r));
+        if (!port_init_wires(PINS(r), &r->blk, "PINS", qfn80 ? "pins-qfn80-rp2350b" : "pins-qfn60-rp2350",
+                             qfn80 ? RP2350B_PADS : RP2350_PADS))
+            return "out of memory";
+        r->qfn80 = qfn80;
+        r->blk.nports = qfn80 ? 4 : 3;
+    }
+    snprintf(r->blk.name, sizeof r->blk.name, "%s", value);
+    if (stacked == r->stacked) return NULL;
     r->stacked = stacked;
     free(r->flash);
     r->flash = NULL;
@@ -265,7 +320,7 @@ static void rp_destroy(block_t *b) {
     if (r->fw && r->fw_state) r->fw->destroy(r->fw_state);
     free(r->flash);
     free(r->image);
-    for (int i = 0; i < 3; i++) port_free(&r->ports[i]);
+    for (int i = 0; i < 4; i++) port_free(&r->ports[i]);
     free(r);
 }
 
@@ -279,9 +334,12 @@ block_t *rp2350_create(void) {
     snprintf(r->blk.name, sizeof r->blk.name, "RP2350A");
     if (!port_init_wires(PINS(r), &r->blk, "PINS", "pins-qfn60-rp2350", RP2350_PADS) ||
         !port_init_wires(USBP(r), &r->blk, "USB", USB_CDC_FAMILY, USB_PINS) ||
-        !port_init_wires(QSPIP(r), &r->blk, "QSPI", QSPI_FAMILY, QSPI_PINS)) { rp_destroy(&r->blk); return NULL; }
+        !port_init_wires(QSPIP(r), &r->blk, "QSPI", QSPI_FAMILY, QSPI_PINS) ||
+        !port_init_wires(EMMCP(r), &r->blk, "EMMC", EMMC_FAMILY, EMMC_PINS)) { rp_destroy(&r->blk); return NULL; }
     USBP(r)->media = &r->usb;
     QSPIP(r)->media = &r->qspi;
+    EMMCP(r)->media = &r->emmc;
+    r->emmc.host = true;
     r->blk.ports = r->ports;
     r->blk.nports = 3;
     return &r->blk;
@@ -293,7 +351,13 @@ block_t *rp2354a_create(void) {
     return b;
 }
 
+block_t *rp2354b_create(void) {
+    block_t *b = rp2350_create();
+    if (b && set_part(self(b), "RP2354B")) { rp_destroy(b); return NULL; }
+    return b;
+}
+
 const block_class_t RP2350_BLOCK = {
-    .type = "rp2350", .title = "RP2350A / RP2354A",
+    .type = "rp2350", .title = "RP2350A / RP2354A / RP2350B / RP2354B",
     .create = rp2350_create, .destroy = rp_destroy, .settle = rp_settle, .step = rp_step, .set = rp_set,
 };
