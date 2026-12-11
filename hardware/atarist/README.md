@@ -20,3 +20,7 @@ rest to `tools/gen_board_from_kicad.py`.
   U31 pin 2 (XTL1) and R127 (10K to ground) on pin 1 (XTL0). The conversion had the two pads'
   nets the other way round; they are swapped back on U31's pads. The tracks to those pads were
   not redrawn.
+- The keyboard and MIDI ACIAs' interrupt: Atari's 520ST schematic (C070231 sheet 1) has R3,
+  1K from +5 V to the MFP's I4 (pin 26), the open-drain /IRQ line of both 6850s. The conversion
+  had no R3, which left the line floating. R3 is added near R4, on a spot where its pads clear
+  the copper; it is not routed.
