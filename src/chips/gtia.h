@@ -11,6 +11,9 @@
 
 #define GTIA_SCREEN_W 384
 #define GTIA_SCREEN_H 240
+/* gtia_cycle() returns the colors (and sets cur_csync, cur_lum, cur_hue) for the color clock before
+ * the one it is given: place its output at cclk - GTIA_PIPE. */
+#define GTIA_PIPE 1
 
 typedef struct {
     /* Write registers ($D000-$D01F) */
@@ -35,8 +38,13 @@ typedef struct {
     bool    hblank;
     bool    vblank;
     bool    hires_line;
-    uint8_t prev_an;        /* previous cycle's AN0..2 for 2-cycle GTIA modes 9/10/11 */
-    bool    second_nibble;
+    uint8_t prev_an;        /* the first half (AN1..0) of the current GTIA mode 9/10/11 pixel */
+    uint8_t mode10_c;       /* mode 10: the last whole pixel, shown again on the next even clock */
+    /* GTIA's output stage: what leaves the chip on a color clock was decided on the one before
+     * (GTIA_PIPE). A 16-color/luminance pixel takes its two halves from two color clocks, so it can
+     * only be shown on both once the second has arrived. */
+    uint16_t held_cols;
+    bool    held_sync;
 
     /* Current pixel outputs (for driving physical LUM0..3, COL, CSYNC pins.) */
     uint8_t cur_lum;        /* 4-bit luminance 0..15 */

@@ -170,9 +170,6 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
         }
     }
 
-    if (cycle_x == 0) {
-        g->second_nibble = false;
-    }
 
     /* Update GTIA horizontal/vertical sync & hires state purely from AN0..AN2. */
     bool is_blank_cmd = false;
@@ -186,7 +183,7 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
         is_blank_cmd = true;
     }
 
-    g->cur_csync = (an == 1) || (is_blank_cmd && cycle_x < 10);
+    bool sync_now = (an == 1) || (is_blank_cmd && cycle_x < 10);
 
     uint8_t gtia_mode = (g->prior >> 6) & 3;
 
@@ -218,19 +215,17 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
      * Let's support being called per color-clock (`cycle_x` here is `color_clk` 0..227). */
     int cclk = cycle_x;
     uint8_t col_lo = 0, col_hi = 0;
+    bool whole_pixel = false;     /* modes 9 and 11: this clock completes a pixel begun on the last */
 
     if (is_blank_cmd) {
         col_lo = col_hi = 0x00;
-        g->second_nibble = false;
     } else if (gtia_mode != 0) {
-        /* GTIA 16-shade / 9-color / 16-hue modes: two 2-bit symbols form one 4-bit pixel */
+        /* GTIA 16-shade / 9-color / 16-hue modes: the 2-bit symbols of an even and the following odd
+         * color clock form one 4-bit pixel, shown on both clocks (AHRM ch. 6). The 9-color mode
+         * shows it a color clock later, on the odd clock and the even one after. */
         uint8_t two = (an & 4) ? (an & 3) : 0;
-        if (!g->second_nibble) {
-            g->prev_an = two;
-            g->second_nibble = true;
-        } else {
-            g->second_nibble = false;
-        }
+        bool first = (cclk & 1) == 0;
+        if (first) g->prev_an = two;
         uint8_t nib = (uint8_t)((g->prev_an << 2) | two);
         uint8_t c = g->colbk;
         if (gtia_mode == 1) {       /* Mode 9: 16 luminances of COLBK hue */
@@ -241,6 +236,12 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
             c = (idx < 4) ? g->colpm[idx] : (idx < 8) ? g->colpf[idx - 4] : g->colbk;
         } else {                    /* Mode 11: 16 hues at COLBK luminance */
             c = nib == 0 ? (g->colbk & 0xF0) : (uint8_t)((nib << 4) | (g->colbk & 0x0F));
+        }
+        if (gtia_mode == 2) {
+            if (first) c = g->mode10_c;
+            else g->mode10_c = c;
+        } else if (!first) {
+            whole_pixel = true;
         }
         col_lo = col_hi = c;
     } else {
@@ -335,9 +336,17 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
         }
     }
 
-    /* Update physical pin outputs LUM0..3 and COL from the rendered pixel. */
-    g->cur_lum = (col_lo >> 0) & 0x0F;
-    g->cur_hue = (col_lo >> 4) & 0x0F;
+    /* The output stage: send the clock before this one, which a whole 16-color/luminance pixel
+     * finished now takes over as well, and hold this one. */
+    uint16_t now = (uint16_t)col_lo | ((uint16_t)col_hi << 8);
+    uint16_t out = whole_pixel ? now : g->held_cols;
+    g->cur_csync = g->held_sync;
+    g->held_cols = now;
+    g->held_sync = sync_now;
 
-    return (uint16_t)col_lo | ((uint16_t)col_hi << 8);
+    /* Update physical pin outputs LUM0..3 and COL from the pixel leaving the chip. */
+    g->cur_lum = (uint8_t)(out & 0x0F);
+    g->cur_hue = (uint8_t)((out >> 4) & 0x0F);
+
+    return out;
 }

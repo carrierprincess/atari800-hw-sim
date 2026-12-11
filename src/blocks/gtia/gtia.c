@@ -67,11 +67,12 @@ void gtia_clock(block_t *b, uint8_t an) {
     uint8_t m = (c->pm_got & 0x10) ? c->pm_m : c->g.grafm;
     if (valid) c->pm_got = 0;
     uint16_t cols = gtia_cycle(&c->g, an, c->line, c->cclk, p, m, valid);
+    /* gtia_cycle's colors and cur_csync are the clock before (GTIA_PIPE); burst follows them */
     c->vid_cols = cols;
     c->vid_sync = c->g.cur_csync;
-    c->vid_burst = !c->g.cur_csync && c->cclk >= 20 && c->cclk < 28;
-    if (c->line < GTIA_FRAME_H) {
-        uint8_t *row = c->frame[c->shown ^ 1] + c->line * GTIA_FRAME_W + c->cclk * 2;
+    c->vid_burst = !c->g.cur_csync && c->cclk >= 20 + GTIA_PIPE && c->cclk < 28 + GTIA_PIPE;
+    if (c->line < GTIA_FRAME_H && c->cclk >= GTIA_PIPE) {
+        uint8_t *row = c->frame[c->shown ^ 1] + c->line * GTIA_FRAME_W + (c->cclk - GTIA_PIPE) * 2;
         row[0] = (uint8_t)cols;
         row[1] = (uint8_t)(cols >> 8);
     }
@@ -213,5 +214,5 @@ static const char *chip_load(block_t *b, state_in_t *in) {
 const block_class_t GTIA_BLOCK = {
     .type = "gtia", .title = "GTIA",
     .create = gtia_chip_create, .destroy = chip_destroy, .power = chip_power, .settle = chip_settle,
-    .state_version = 1, .save = chip_save, .load = chip_load,
+    .state_version = 2, .save = chip_save, .load = chip_load,
 };

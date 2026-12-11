@@ -22,6 +22,7 @@ run cart tests/blocks/cart_test.c src/blocks/cart/cart.c src/graph/graph.c firmw
 run srambo tests/blocks/srambo_test.c src/blocks/srambo/srambo.c src/chips/as6c4008.c src/graph/graph.c
 run u1mb tests/blocks/u1mb_test.c src/blocks/u1mb/u1mb.c src/chips/sst39sf040.c src/chips/as6c4008.c src/graph/graph.c
 run antic-vscroll tests/blocks/antic_vscroll_test.c src/chips/antic.c
+run gtia-pipe tests/blocks/gtia_pipe_test.c src/chips/gtia.c -lm
 # A test that needs a whole computer. The test itself is held to -Werror like the others; the
 # simulator's sources (SIM_SRC in CMakeLists.txt, plus the cartridge block the computers use)
 # are compiled with warnings off, since they are not written to -Werror.

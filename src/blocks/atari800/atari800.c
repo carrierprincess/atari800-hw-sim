@@ -1526,7 +1526,7 @@ static void render_physical_video_clock(atari800_t *a, uint16_t cols, int scan_y
         uint32_t rec = (uint32_t)c0 | ((uint32_t)c1 << 8);
         if (!raw_sync) rec |= VTAP_SYNC;
         bool sc_ok = !a->pal || pal_subcarrier_ok(a);
-        if (col_ok && sc_ok && raw_sync && cclk >= 20 && cclk < 28) rec |= VTAP_BURST;
+        if (col_ok && sc_ok && raw_sync && cclk - GTIA_PIPE >= 20 && cclk - GTIA_PIPE < 28) rec |= VTAP_BURST;
         if (a->pal && (scan_y & 1)) rec |= VTAP_PAL_ODD;
         if (!sc_ok) rec |= VTAP_NO_SC;
         if (mon_vid_ok) rec |= VTAP_MON_OK;
@@ -1537,7 +1537,7 @@ static void render_physical_video_clock(atari800_t *a, uint16_t cols, int scan_y
     }
 
     int out_y = scan_y - 8;
-    int out_x = (cclk - 34) * 2;
+    int out_x = (cclk - GTIA_PIPE - 34) * 2;     /* GTIA sends the clock before */
     if (out_y < 0 || out_y >= GTIA_SCREEN_H || out_x < 0 || out_x + 1 >= GTIA_SCREEN_W)
         return;
 
@@ -1804,14 +1804,14 @@ static void fast_video(atari800_t *a, uint16_t cols, int scan_y, int cclk) {
     if (a->vtap) {
         uint32_t rec = (uint32_t)c0 | ((uint32_t)c1 << 8) | VTAP_MON_OK | VTAP_RF_OK;
         if (sync) rec |= VTAP_SYNC;
-        else if (cclk >= 20 && cclk < 28 && (!a->pal || pal_subcarrier_ok(a))) rec |= VTAP_BURST;
+        else if (cclk - GTIA_PIPE >= 20 && cclk - GTIA_PIPE < 28 && (!a->pal || pal_subcarrier_ok(a))) rec |= VTAP_BURST;
         if (a->pal && (scan_y & 1)) rec |= VTAP_PAL_ODD;
         if (a->pal && !pal_subcarrier_ok(a)) rec |= VTAP_NO_SC;
         uint32_t w = a->vtap_wr;
         a->vtap[w & (VTAP_SIZE - 1)] = rec;
         __atomic_store_n(&a->vtap_wr, w + 1, __ATOMIC_RELEASE);
     }
-    int out_y = scan_y - 8, out_x = (cclk - 34) * 2;
+    int out_y = scan_y - 8, out_x = (cclk - GTIA_PIPE - 34) * 2;  /* GTIA sends the clock before */
     if (out_y < 0 || out_y >= GTIA_SCREEN_H || out_x < 0 || out_x + 1 >= GTIA_SCREEN_W) return;
     uint32_t *row = a->screen + out_y * GTIA_SCREEN_W + out_x;
     row[0] = (a->pal ? gtia_pal_palette_tbl : gtia_ntsc_palette_tbl)[c0];
