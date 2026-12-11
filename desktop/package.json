@@ -1,0 +1,19 @@
+{
+  "name": "fujibench-desktop",
+  "productName": "fujibench",
+  "version": "0.1.0",
+  "description": "fujibench desktop application",
+  "private": true,
+  "main": "main.js",
+  "author": "fujibench",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "desktopName": "fujibench.desktop"
+}
