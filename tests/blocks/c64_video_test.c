@@ -8,8 +8,8 @@
  * PAL set whose knobs are set as colodore's were; the set's colors, put through pepto's CRT-to-
  * sRGB gamma step, must be colodore's within COLOR_TOLERANCE. VICE's screenshot comes as color
  * numbers in C64_VICE_DOTS, made by tests/c64.sh with tools/vice_shot_to_dots.py from a PNG
- * taken with VICE's colodore palette and no video filter. The set's picture, the VIC-II's dots
- * and the differences are written as PNGs to C64_SHOTS (default: the current directory).
+ * taken with VICE's colodore palette and no video filter. The set's picture (with colodore's knob
+ * settings, through pepto's gamma step), the VIC-II's dots and the differences are written as PNGs to C64_SHOTS (default: the current directory).
  *
  * The ROM images are read from C64_ROMS (default /usr/share/vice/C64). */
 #include <stdio.h>
@@ -89,6 +89,31 @@ static void poke(block_t *v, int reg, int val) {
  * colodore palette applies it */
 static double crt_to_srgb(double c) { return 255.0 * pow(c / 255.0, 2.8 / 2.2); }
 
+/* The set's knobs, turned to where VICE's colodore palette (colodore.vpl) was made: pepto's
+ * model gives that palette within 2 of 255 at brightness 47, contrast 101 and saturation 70
+ * (his compose(): Y and U/V times contrast/100 + 0.2, brightness - 50 added to Y, saturation
+ * times 0.8 on a 256 scale). On this set: contrast 256/255 x 1.21, brightness -3 x 1.21/255,
+ * and color such that the signal's 40/256 chroma, after the set levels its 21.4 IRE burst to
+ * 20, reads 0.8 x 70 x 1.21/255. */
+static void set_colodore_knobs(tv_t *t) {
+    const double k = 1.01 + 0.2;
+    t->contrast = (float)(256.0 / 255.0 * k);
+    t->brightness = (float)(-3.0 * k / 255.0);
+    t->color = (float)((0.8 * 70.0 * k / 255.0) / (40.0 / 256.0 * t->contrast * (20.0 / (150.0 / 700.0 * 100.0))));
+}
+
+/* The set's screen as a computer screen shows it: pepto's gamma step on each channel. */
+static void write_srgb(const char *path, const uint32_t *img, int w, int h) {
+    uint32_t *o = malloc((size_t)w * h * 4);
+    for (int i = 0; i < w * h; i++) {
+        uint32_t px = img[i], q = 0xFF000000u;
+        for (int c = 0; c < 3; c++) q |= (uint32_t)lround(crt_to_srgb(px >> (8 * c) & 255)) << (8 * c);
+        o[i] = q;
+    }
+    png_write_rgba(path, o, w, h);
+    free(o);
+}
+
 static void check_colors(const char *shots) {
     block_t *v = mos656x_create(VIC_6569);
     port_t *p = &v->ports[0];
@@ -112,16 +137,7 @@ static void check_colors(const char *shots) {
     CHECK(graph_link(&g, &out, block_port(tv, "VIDEO IN")) != NULL);
     tv_t *t = monitor_tv(tv);
     t->input = TV_IN_MONITOR;
-    /* The set's knobs, turned to where VICE's colodore palette (colodore.vpl) was made: pepto's
-     * model gives that palette within one step of 255 at brightness 47, contrast 101 and
-     * saturation 70 (his compose(): Y and U/V times contrast/100 + 0.2, brightness - 50 added
-     * to Y, saturation times 0.8 on a 256 scale). On this set: contrast 256/255 x 1.21,
-     * brightness -3 x 1.21/255, and color such that the signal's 15.6 % chroma, after the set
-     * levels its 21.4 IRE burst to 20, reads 0.8 x 70 x 1.21/255. */
-    const double k = 1.01 + 0.2;
-    t->contrast = (float)(256.0 / 255.0 * k);
-    t->brightness = (float)(-3.0 * k / 255.0);
-    t->color = (float)((0.8 * 70.0 * k / 255.0) / (40.0 / 256.0 * t->contrast * (20.0 / (150.0 / 700.0 * 100.0))));
+    set_colodore_knobs(t);
     poke(v, 0x11, 0x00);                    /* display off: the border fills the screen */
     const int frame_dots = 63 * 8 * 312;
     int worst = 0;
@@ -181,6 +197,7 @@ int main(void) {
     graph_add(&g, tv);
     CHECK(graph_link(&g, c64_av_port(c), block_port(tv, "VIDEO IN")) != NULL);
     monitor_tv(tv)->input = TV_IN_MONITOR;
+    set_colodore_knobs(monitor_tv(tv));
 
     /* about three seconds: reset, the KERNAL's start and the cursor blinking at READY */
     const int frame = 63 * 312;
@@ -194,7 +211,7 @@ int main(void) {
            t->h_freq, t->v_freq, t->burst_ire);
     CHECK(t->h_locked && t->v_locked && t->color_on);
     snprintf(path, sizeof path, "%s/c64_boot_tv.png", shots);
-    png_write_rgba(path, monitor_image(tv), TV_W, monitor_rows(tv));
+    write_srgb(path, monitor_image(tv), TV_W, monitor_rows(tv));
 
     /* the VIC-II's dots against VICE's screenshot */
     uint32_t frames;
