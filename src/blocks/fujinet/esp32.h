@@ -144,6 +144,7 @@ typedef struct {
      * 850handler.bin, Altirra's code as FujiNet ships it); flash_dir is that flash. */
     char     flash_dir[512];
     bool     modem_enabled;  /* the modem_enabled setting (on by default) */
+    bool     config_enabled; /* the config_enabled setting: off, D1 has no CONFIG disk (on by default) */
     a850_t   a850;           /* the 850 protocol (src/a850.c) with FujiNet's quirks; R1: is the modem */
     bool     auto_answer;
 

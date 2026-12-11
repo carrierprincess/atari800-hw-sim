@@ -3181,6 +3181,7 @@ void fujinet_init(fujinet_t *f) {
     f->apetime = true;                               /* enable_apetime defaults on */
     f->modem_enabled = true;                         /* modem_enabled defaults on */
     a850_init(&f->a850, A850_Q_FUJINET, &FN850_BACKEND, f);
+    f->config_enabled = true;                        /* config_enabled defaults on */
     f->mdm.client = f->mdm.listen_h = -1;
     uart_baud(f, SIO_STANDARD_BAUD);
     hsio_set_index(f, -1);
@@ -3235,8 +3236,15 @@ static void power_on_now(fujinet_t *f) {
     ns_disable(f);
     f->proceed_level = 1;
     f->appkey_open = false;
-    mount_config(f);
-    f->boot_config = true;
+    /* fujiDevice::setup: CONFIG goes on D1 only when config_enabled is on; off, D1 is
+     * empty and the computer boots from its cartridge or another drive */
+    if (f->config_enabled) {
+        mount_config(f);
+        f->boot_config = true;
+    } else {
+        media_close(f, 0);
+        f->boot_config = false;
+    }
     f->boot_mode = 0;
     f->state = FN_IDLE;
     f->tx_level = 1;

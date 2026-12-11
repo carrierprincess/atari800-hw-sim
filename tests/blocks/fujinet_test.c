@@ -370,6 +370,22 @@ int main(void) {
     int again = status_d1(st);
     CHECK(again == tries);
 
+    /* config_enabled=0 saved: after the next boot D1: is empty and stays silent, so the
+     * computer starts its cartridge; set back to 1, CONFIG is on D1: again */
+    CHECK(FUJINET_BLOCK.set(fn, "config", "0") == NULL);
+    CHECK(FUJINET_BLOCK.set(fn, "config", "2") != NULL);
+    jack_rest(false);
+    run(2000);
+    jack_rest(true);
+    run(2000);
+    CHECK(status_d1(st) == 0);
+    CHECK(FUJINET_BLOCK.set(fn, "config", "1") == NULL);
+    jack_rest(false);
+    run(2000);
+    jack_rest(true);
+    run(2000);
+    CHECK(status_d1(st) == tries);
+
     /* hsioindex=8 saved: after the next boot $3F answers 8, and the drive then talks at
      * 58,529 baud (SIO_ATARI_PAL_FREQUENCY * 10 / 303), with a millisecond before a data frame */
     CHECK(FUJINET_BLOCK.set(fn, "hsioindex", "8") == NULL);
