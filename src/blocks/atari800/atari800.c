@@ -695,7 +695,9 @@ static const state_keep_t save_keep[] = {
     STATE_KEEP(atari800_t, la.unk), STATE_KEEP(atari800_t, st_hi), STATE_KEEP(atari800_t, st_lo),
     STATE_KEEP(atari800_t, st_float), STATE_KEEP(atari800_t, st_fight), STATE_KEEP(atari800_t, pst_hi),
     STATE_KEEP(atari800_t, pst_lo), STATE_KEEP(atari800_t, pst_off), STATE_KEEP(atari800_t, pst_weak),
-    STATE_KEEP(atari800_t, pin_func), STATE_KEEP(atari800_t, conn_strings), STATE_KEEP(atari800_t, xe_ext) };
+    STATE_KEEP(atari800_t, pin_func), STATE_KEEP(atari800_t, conn_strings), STATE_KEEP(atari800_t, xe_ext),
+    /* the 130XE's sockets: what they hold is the graph's, and their tables point at its ports */
+    STATE_KEEP_FROM_TO(atari800_t, xs, xc) };
 #define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
 
 static void computer_save(block_t *b, state_out_t *o) {
