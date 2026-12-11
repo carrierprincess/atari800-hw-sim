@@ -41,4 +41,21 @@ static inline void chip_release(port_t *p) {
     for (int i = 1; i <= p->npins; i++) p->out[i] = DRV_Z;
 }
 
+/* An analog output: pin k puts out the n voltages v (rate samples a second, from time at) beside
+ * its level, until the next call. Needs port_init_runs. */
+static inline void pin_drive_samples(port_t *p, int k, const float *v, int n, double rate, uint64_t at) {
+    if (!p->run || k < 1 || k > p->npins) return;
+    pin_run_t *r = &p->run[k];
+    if (n > PIN_RUN_MAX) n = PIN_RUN_MAX;
+    for (int i = 0; i < n; i++) r->v[i] = v[i];
+    r->n = (uint16_t)(n < 0 ? 0 : n);
+    r->rate = rate;
+    r->at = at;
+    r->seq++;
+}
+/* No analog signal on pin k (an unpowered chip, a channel switched off). */
+static inline void pin_drive_no_samples(port_t *p, int k) {
+    if (p->run && k >= 1 && k <= p->npins) p->run[k].n = 0;
+}
+
 #endif

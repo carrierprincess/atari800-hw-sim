@@ -30,5 +30,6 @@ check apple2 src/blocks/apple2/board_data.c hardware/apple2/apple2.kicad_pcb bd_
     --title "APPLE II MAIN BOARD (REV 0)"
 check c64 src/blocks/c64/board_data.c hardware/c64/c64.kicad_pcb bd_c64 \
     --title "COMMODORE 64 MAIN BOARD (250469)" --ref-prefix C64_ --net-prefix 'C64$'
+python3 tools/gen_atarist_board.py > "$OUT/atarist.c" 2> "$OUT/atarist.log" && cmp -s "$OUT/atarist.c" src/blocks/atarist/board_data.c && echo "PASS  board-table atarist" || { echo "FAIL  board-table atarist   (src/blocks/atarist/board_data.c differs from hardware/atarist/atarist.kicad_pcb)"; fail=$((fail + 1)); }
 [ $fail = 0 ] && echo "Summary: all board tables match their board files" || echo "Summary: $fail board table(s) differ"
 exit $fail

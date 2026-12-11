@@ -152,6 +152,7 @@ void net_sim_free(net_sim_t *s) {
     free(s->commit_list);
     free(s->join_a);
     free(s->join_b);
+    free(s->run_src);
     memset(s, 0, sizeof(*s));
 }
 
@@ -672,4 +673,61 @@ void net_sim_line_parts(const net_sim_t *s, int jack_part, int pin, float *r_pul
         double r = part_value(s->bd->comps[i].value, false);
         if (r > 0 && r <= 1000) *r_series = (float)r;
     }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Analog runs on nets                                                       */
+/* ------------------------------------------------------------------------ */
+
+void net_sim_pin_run(net_sim_t *s, int pin, const pin_run_t *run) {
+    if (pin < 0 || pin >= s->npins) return;
+    if (!s->run_src) {
+        if (!run) return;
+        s->run_src = calloc((size_t)s->npins, sizeof *s->run_src);
+        if (!s->run_src) return;
+    }
+    s->run_src[pin] = run;
+}
+
+const pin_run_t *net_sim_net_run(const net_sim_t *s, int net, pin_run_t *sum) {
+    if (!s->run_src || net < 0 || net >= s->nnets) return NULL;
+    int root = s->nets[net].root;
+    if (root < 0) return NULL;
+    const sim_net_t *n = &s->nets[root];
+    if (n->rail || n->contention) return NULL;
+    const pin_run_t *one = NULL;
+    int live = 0, from = -1;
+    bool all_sum = true;
+    for (int i = 0; i < n->npins; i++) {
+        int pi = n->pins[i];
+        const sim_pin_t *p = &s->pins[pi];
+        if (p->fault == PF_GND || p->fault == PF_VCC) return NULL;     /* held to a rail */
+        const pin_run_t *r = s->run_src[pi];
+        if (!r || !r->n) continue;
+        const sim_part_t *part = &s->parts[p->part];
+        if (p->fault != PF_OK || p->locked || part->removed || part->power == PWR_OFF) continue;
+        if (!r->sum) all_sum = false;
+        if (!live++) { one = r; from = pi; }
+    }
+    if (!live) return NULL;
+    if (live > 1 && (!all_sum || !sum)) return NULL;                   /* runs that fight */
+    for (int i = 0; i < n->npins; i++) {                               /* another driver overrides them */
+        int pi = n->pins[i];
+        const pin_run_t *r = s->run_src[pi];
+        if (s->pins[pi].fault == PF_OPEN || (r && r->n)) continue;
+        if (DRV_STRENGTH(effective_pin_drive(s, &s->pins[pi])) >= S_STRONG) return NULL;
+    }
+    if (live == 1) return one;
+    *sum = *one;
+    sum->seq = 0;
+    for (int i = 0; i < n->npins; i++) {
+        int pi = n->pins[i];
+        const sim_pin_t *p = &s->pins[pi];
+        const pin_run_t *r = s->run_src[pi];
+        const sim_part_t *part = &s->parts[p->part];
+        if (pi == from || !r || !r->n || p->fault != PF_OK || p->locked || part->removed || part->power == PWR_OFF) continue;
+        if (r->n != sum->n || r->rate != sum->rate) return NULL;
+        for (int k = 0; k < sum->n; k++) sum->v[k] += r->v[k];
+    }
+    return sum;
 }

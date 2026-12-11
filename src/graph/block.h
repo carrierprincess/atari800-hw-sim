@@ -65,6 +65,9 @@ struct port {
     int      npins;
     drive_t *out;                       /* what this block puts on each pin */
     drive_t *in;                        /* what the link presents to this block on each pin */
+    /* The analog run each pin puts out beside its level (graph/wire.h), from port_init_runs;
+     * NULL for a port with no analog pins. Entry 0 is unused. */
+    pin_run_t *run;
     /* The electrical parts on the connector's lines, read off the block's board, of the type the
      * family's header in links/ gives; NULL when the family has none. A cable's model reads them. */
     const void *parts;
@@ -188,6 +191,8 @@ bool     port_init_signal(port_t *p, block_t *owner, const char *name, const cha
                           double rate, uint32_t size);
 /* A signal output with a source in place of a sample buffer (see port.src). */
 bool     port_init_source(port_t *p, block_t *owner, const char *name, const char *family, void *src);
+/* Gives a wire port's pins their analog runs (port.run), each empty. */
+bool     port_init_runs(port_t *p);
 void     port_free(port_t *p);
 
 #endif

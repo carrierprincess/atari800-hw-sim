@@ -283,8 +283,14 @@ bool port_init_source(port_t *p, block_t *owner, const char *name, const char *f
     return src != NULL;
 }
 
+bool port_init_runs(port_t *p) {
+    if (p->kind != PORT_WIRES) return false;
+    if (!p->run) p->run = calloc((size_t)p->npins + 1, sizeof *p->run);
+    return p->run != NULL;
+}
+
 void port_free(port_t *p) {
-    free(p->out); free(p->in);
+    free(p->out); free(p->in); free(p->run);
     if (p->kind == PORT_SIGNAL && p->dir == PORT_OUT && p->sig) { free(p->sig->buf); free(p->sig); }
     memset(p, 0, sizeof *p);
 }

@@ -139,6 +139,7 @@ struct net_sim {
     uint64_t *open_since;
     int *noisy, nnoisy;
     int *join_a, *join_b, njoin, join_cap;
+    const pin_run_t **run_src;  /* per pin: the analog run it puts out, or NULL (net_sim_pin_run) */
 };
 
 void net_sim_init(net_sim_t *s, const board_data_t *bd, const net_sim_desc_t *desc);
@@ -150,6 +151,16 @@ void net_sim_discharge(net_sim_t *s);
 void net_sim_seed(net_sim_t *s, uint64_t seed);
 void net_sim_wake_erratic(net_sim_t *s);
 void net_sim_set_bus_bit(net_sim_t *s, int net, int bit);
+/* Says where a pin's analog run lives (a chip block's port.run[k]); NULL for none. The run is
+ * read through it each time, so the driver only rewrites it. */
+void net_sim_pin_run(net_sim_t *s, int pin, const pin_run_t *run);
+/* The analog run on a net (any of its joined nets): that of the one pin on it that puts out a
+ * run, or NULL when no pin does, more than one does, that pin is out of circuit (its pad open
+ * or faulted, its part removed or unpowered), the net is a rail, a fault holds it to a rail, it
+ * is in contention, or another pin drives it strongly. Pull-ups and resistive loads leave it.
+ * Runs all marked `sum`, of one length and rate, are added into *sum (when sum is not NULL) and
+ * that is returned; a pin out of circuit then only leaves its run out of the sum. */
+const pin_run_t *net_sim_net_run(const net_sim_t *s, int net, pin_run_t *sum);
 
 void net_sim_drive_changed(net_sim_t *s, sim_pin_t *p);
 static inline void net_sim_drive(net_sim_t *s, int pin, drive_t d) {

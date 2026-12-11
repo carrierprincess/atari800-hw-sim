@@ -27,4 +27,21 @@ static inline drive_t drive_join(drive_t a, drive_t b) {
     return DRIVE(DRV_STRENGTH(a), DRV_LEVEL(a) & DRV_LEVEL(b));
 }
 
+/* An analog signal on a wire, beside its level: a short run of voltages a driver puts out, the
+ * samples `rate` apart from time `at` (picoseconds on the bench's clock). A chip whose pin is an
+ * analog output (a video level, a chroma waveform, an audio DAC) writes one run per step; `seq`
+ * counts the runs written. A run with n == 0 is no signal. Inside a board the net carries the run
+ * of the one pin that drives it (net_sim_net_run); a fault or a fight on the net drops it. A run
+ * marked `sum` is a current output (an open-drain DAC, as the TIA's audio pins): such runs on one
+ * net add, sample by sample, as the currents do in the load. */
+#define PIN_RUN_MAX 32
+typedef struct {
+    float    v[PIN_RUN_MAX];
+    uint16_t n;
+    double   rate;
+    uint64_t at;
+    uint32_t seq;
+    uint8_t  sum;
+} pin_run_t;
+
 #endif
