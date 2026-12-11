@@ -566,7 +566,9 @@ void net_sim_update_part_power(net_sim_t *s, int part) {
         int pi = p->first_pin + i;
         if (!(s->pins[pi].flags & PIN_POWER)) continue;
         const char *name = s->pin_names[pi];
-        bool is_gnd = name && (strstr(name, "GND") || !strcmp(name, "VSS") || !strcmp(name, "VEE"));
+        /* the low side: ground, and a negative supply (VEE, or a DRAM's VBB substrate bias) */
+        bool is_gnd = name && (strstr(name, "GND") || !strcmp(name, "VSS") || !strcmp(name, "VEE") ||
+                               !strcmp(name, "VBB"));
         if (s->pins[pi].fault == PF_OPEN || s->pins[pi].root < 0) {
             if (is_gnd) no_gnd = true;
             else        no_vcc = true;
