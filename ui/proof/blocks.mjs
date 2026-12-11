@@ -160,6 +160,65 @@ await sleep(12000);
 await shot(`01-fujios-${process.env.FUJIOS_RECIPE || "800xl-fujios-tv-ntsc"}`);
 report.fujiosText = (await text()).trim().split("\n").slice(0, 4);
 
+// ---- the Apple II Plus with a Disk II, from its recipe ----
+await page.locator('[data-act="recipes"]').click();
+await loadRow("apple2plus-disk2-monitor-ntsc");
+await sleep(4000);
+const a2 = {};
+a2.blocks = (await bench()).blocks.map((b) => `${b.name} (${b.type})`);
+a2.links = (await bench()).links.map((l) => `${l.a.block} ${l.a.port} - ${l.b.block} ${l.b.port}`);
+a2.audit = await audit();
+a2.title = (await untilText(/APPLE/, 8000)).ok;
+const driveId = await page.locator(".react-flow__node-disk2").getAttribute("data-id");
+a2.driveLit = await page.locator(`.react-flow__node[data-id="${driveId}"] .fb-led[data-on="true"]`).count();
+await shot("03-apple-disk2-spinning");
+// the card's edge pulled out of slot 6, switched off and on: no disk to look for, Applesoft's prompt
+const slotEdge = page.locator(".react-flow__edge.fb-cable-link").filter({ has: page.locator("path") }).first();
+const cardEdge = await page.evaluate(() => [...document.querySelectorAll(".react-flow__edge.fb-cable-link")].map((e) => e.getAttribute("data-id")));
+a2.linkEdges = cardEdge.length;
+const slotLink = (await bench()).links.find((l) => /SLOT \d/.test(l.a.port + l.b.port));
+const mid2 = await page.evaluate((ids) => {
+  for (const id of ids) {
+    const p = document.querySelector(`.react-flow__edge[data-id="${id}"] path.react-flow__edge-path`);
+    const src = document.querySelector(`.react-flow__edge[data-id="${id}"]`);
+    if (!p) continue;
+    const pt = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM();
+    return { id, x: pt.x * m.a + pt.y * m.c + m.e, y: pt.x * m.b + pt.y * m.d + m.f };
+  }
+  return null;
+}, cardEdge.filter((id) => true));
+// pull the one into the slot: find it by trying each link edge until the slot link is gone
+for (const id of cardEdge) {
+  const pt = await page.evaluate((id) => {
+    const p = document.querySelector(`.react-flow__edge[data-id="${id}"] path.react-flow__edge-path`);
+    const pt = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM();
+    return { x: pt.x * m.a + pt.y * m.c + m.e, y: pt.x * m.b + pt.y * m.d + m.f };
+  }, id);
+  const edgeData = await page.evaluate((id) => document.querySelector(`.react-flow__edge[data-id="${id}"]`)?.getAttribute("data-testid"), id);
+  void edgeData;
+  await page.mouse.click(pt.x, pt.y);
+  await sleep(200);
+  const before = (await bench()).links.length;
+  await page.keyboard.press("Delete");
+  await sleep(500);
+  const now = (await bench()).links;
+  if (!now.some((l) => /SLOT \d/.test(l.a.port + l.b.port))) break;
+  if (now.length < before) { a2.pulledWrong = true; }
+}
+void slotEdge; void mid2; void slotLink;
+a2.linksAfterPull = (await bench()).links.map((l) => `${l.a.block} ${l.a.port} - ${l.b.block} ${l.b.port}`);
+await page.locator('[data-act="power"]').click(); await sleep(500);
+await page.locator('[data-act="power"]').click();
+a2.prompt = (await untilText(/^\]/m, 15000)).ok;
+await page.locator(".fb-tv .fb-picture").first().click();
+await page.keyboard.type("PRINT 6*7", { delay: 60 });
+await page.keyboard.press("Enter");
+a2.printed = (await untilText(/^42/m, 5000)).ok;
+a2.screen = (await text()).split("\n").filter((l) => l.trim()).slice(-4);
+a2.audit2 = await audit();
+await shot("03-apple-applesoft");
+report.apple = a2;
+
 report.errors = errors;
 fs.writeFileSync(`${out}/01-report.json`, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));

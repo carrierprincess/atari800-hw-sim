@@ -44,6 +44,7 @@ src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c 
 src/chips_impl.c src/logic.c
 src/tv.c src/vidout.c src/core/graph.c src/blocks/cart/cart.c firmware/cart/mapper.c
 src/bench_cart.c src/blocks/monitor/monitor.c src/blocks/joystick/joystick.c src/bench_joystick.c
+src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/blocks/disk2_drive/disk2_drive.c roms/apple2_roms.c
 roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c
 ${WEBCORE_EXTRA_SRC:-}
 "

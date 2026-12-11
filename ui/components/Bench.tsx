@@ -11,7 +11,7 @@ import {
   type Connection, type Edge, type Node, type OnSelectionChangeParams,
 } from "@xyflow/react";
 import {
-  Activity, BookOpen, CircleHelp, Cpu, Disc, Gamepad2, Gauge, Keyboard, Maximize, MemoryStick, Pause, Play, Power,
+  Activity, BookOpen, CircleHelp, CircuitBoard, Cpu, Disc, Gamepad2, Gauge, HardDrive, Keyboard, Maximize, MemoryStick, Pause, Play, Power,
   RotateCcw, Tv, Wifi,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -27,7 +27,8 @@ import { RecipePanel, recipesOpenAtStart, toRow, type RecipeRow } from "./Recipe
 
 type CableData = { kind: "video"; tv: number; jack: 0 | 1; input: 0 | 1; live?: boolean; why?: string }
   | { kind: "cart" } | { kind: "scope"; target: number } | { kind: "sio" }
-  | { kind: "ctrl"; stick: string; computer: string; jack: string; live?: boolean; why?: string };
+  | { kind: "ctrl"; stick: string; computer: string; jack: string; live?: boolean; why?: string }
+  | { kind: "link"; a: string; pa: string; b: string; pb: string; live?: boolean; why?: string };
 type End = { type: string; node: Node; handle: string };
 
 /** The recipes that come with the page, each checked as a file from outside would be. */
@@ -43,7 +44,12 @@ const BUILT_IN: { rows: RecipeRow[]; problems: string[] } = (() => {
 
 const CART_WHICH: Record<string, number> = { basic: 1, "fuji-basic": 2 };
 /** The block type of each computer model, as the web build names them. */
-const COMPUTER_TYPE: Record<string, string> = { "800": "atari800", "800XL": "atari800xl", "130XE": "atari130xe" };
+const COMPUTER_TYPE: Record<string, string> = { "800": "atari800", "800XL": "atari800xl", "130XE": "atari130xe", "Apple II Plus": "apple2plus" };
+/** The port each handle stands for on blocks cabled by name (the Apple, the Disk II card and drive). */
+const PORT_NAME: Record<string, string> = { slot: "SLOT", drive1: "DRIVE 1", drive2: "DRIVE 2", cable: "CABLE" };
+const portName = (handle: string) => PORT_NAME[handle] ?? (/^slot\d$/.test(handle) ? `SLOT ${handle.slice(4)}` : handle);
+/** Keys of the host keyboard the Apple II Plus has as characters (it has no others). */
+const APPLE_KEYS: Record<string, number> = { Enter: 13, Backspace: 8, ArrowLeft: 8, ArrowRight: 21, Escape: 27, Tab: 9 };
 const STICK_KEYS: Record<string, number> = {
   ArrowUp: STICK.up, ArrowDown: STICK.down, ArrowLeft: STICK.left, ArrowRight: STICK.right, Space: STICK.fire,
 };
@@ -63,6 +69,10 @@ function classify(a: End, b: End): CableData | null {
     return { kind: "ctrl", stick: p[1].node.data.name as string, computer: (p[0].node.data.name as string) || (p[0].node.data.model as string) || "800XL", jack: `CTRL ${p[0].handle.slice(3)}` };
   p = pair("computer", "scope");
   if (p && (p[0].handle === "monitor" || p[0].handle === "rf")) return { kind: "scope", target: p[0].handle === "monitor" ? 1 : 2 };
+  // blocks cabled by name: the bench itself says whether the plug fits
+  const named = (e: End) => (e.type === "computer" && /^slot\d$/.test(e.handle)) || e.type === "disk2card" || e.type === "disk2";
+  if (named(a) && named(b) && a.node.id !== b.node.id)
+    return { kind: "link", a: a.node.data.name as string, pa: portName(a.handle), b: b.node.data.name as string, pb: portName(b.handle) };
   return null;
 }
 
@@ -73,6 +83,8 @@ const PALETTE = [
   { kind: "drive", label: "Atari 810 drive", icon: Disc, fam: "storage", live: true },
   { kind: "fujinet", label: "FujiNet", icon: Wifi, fam: "network", live: false },
   { kind: "joystick", label: "Joystick", icon: Gamepad2, fam: "control", live: true },
+  { kind: "disk2card", label: "Disk II card (Apple)", icon: CircuitBoard, fam: "storage", live: true },
+  { kind: "disk2", label: "Disk II drive (Apple)", icon: HardDrive, fam: "storage", live: true },
   { kind: "scope", label: "Oscilloscope", icon: Activity, fam: "instrument", live: true },
   { kind: "inspector", label: "Chip state", icon: Cpu, fam: "instrument", live: true },
 ] as const;
@@ -101,6 +113,7 @@ function Desk() {
   const typing = useRef(false);          // keys go to the Atari
   const selectedTv = useRef<number | null>(null);
   const selectedStick = useRef<{ id: string; name: string } | null>(null);
+  const appleOnDesk = useRef(false);
   const held = useRef(new Map<string, KeyStroke>());
   const serial = useRef(1);
 
@@ -153,6 +166,10 @@ function Desk() {
       setPower(true);
     } else if (data.kind === "scope") {
       await core.scope(data.target);
+    } else if (data.kind === "link") {
+      const why = await core.link(data.a, data.pa, data.b, data.pb);
+      if (why) say(`${data.a} ${data.pa} to ${data.b} ${data.pb}: ${why}`);
+      setEdges((es) => es.map((x) => (x.id === id ? { ...x, data: { ...data, live: why === "", why } } : x)));
     } else if (data.kind === "ctrl") {
       const why = await core.link(data.stick, "PLUG", data.computer, data.jack);
       if (why) say(`${data.stick} to ${data.jack}: ${why}`);
@@ -180,6 +197,7 @@ function Desk() {
       if (d?.kind === "video" && d.live) core.unplug(d.tv, d.input);
       else if (d?.kind === "cart") { core.cartRemove(); setPower(true); }
       else if (d?.kind === "scope") core.scope(0);
+      else if (d?.kind === "link") { if (d.live) core.unlink(d.a, d.pa); }
       else if (d?.kind === "ctrl") {
         if (d.live) core.unlink(d.stick, "PLUG");
         setNodes((ns) => ns.map((n) => (n.type === "joystick" && n.data.name === d.stick ? { ...n, data: { ...n.data, cabled: false } } : n)));
@@ -199,7 +217,7 @@ function Desk() {
     setNodes((ns) => ns.filter((x) => x.id !== id));
     if (n.type === "tv") core.tvRemove(n.data.tv as number);
     if (n.type === "drive") core.diskEject();
-    if (n.type === "joystick" || n.type === "computer") core.blockRemove(n.data.name as string);
+    if (n.type === "joystick" || n.type === "computer" || n.type === "disk2card" || n.type === "disk2") core.blockRemove(n.data.name as string);
     if (n.type === "computer") setPower(false);
   }, [core, flow, setEdges, setNodes, unplug]);
 
@@ -219,6 +237,14 @@ function Desk() {
     if (why) { say(`${f.name}: ${why}`); return; }
     setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, disk: f.name } } : n)));
   }, [core, say, setNodes]);
+
+  const insertDisk2 = useCallback(async (id: string, f: File) => {
+    const n = flow.getNode(id);
+    if (!core || !n) return;
+    const why = await core.disk2Insert(n.data.name as string, f.name, await f.arrayBuffer());
+    if (why) { say(`${f.name}: ${why}`); return; }
+    setNodes((ns) => ns.map((x) => (x.id === id ? { ...x, data: { ...x.data, disk: f.name } } : x)));
+  }, [core, flow, say, setNodes]);
 
   // ---- palette ----
   const onDrop = useCallback(async (ev: DragEvent) => {
@@ -248,6 +274,10 @@ function Desk() {
       core.power(false);
       setPower(false);
       setNodes((ns) => [...ns, { id: `computer-${serial.current++}`, type: "computer", position, data: { name, model: "800XL", standard: "NTSC" }, deletable: false }]);
+    } else if (kind === "disk2card" || kind === "disk2") {
+      const { name, why } = await core.blockAdd(kind === "disk2" ? "disk2-drive" : "disk2-card");
+      if (!name) { say(`Nothing put down: ${why}`); return; }
+      setNodes((ns) => [...ns, { id: `${kind}-${serial.current++}`, type: kind, position, data: { name }, deletable: false }]);
     } else if (kind === "joystick") {
       const { name, why } = await core.blockAdd("joystick");
       if (!name) { say(`No joystick put down: ${why}`); return; }
@@ -288,6 +318,15 @@ function Desk() {
       if (!(typing.current || fill !== null)) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) return;
+      if (appleOnDesk.current) {                    // the Apple II Plus: it takes characters
+        const ch = e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key.toUpperCase().charCodeAt(0)
+          : e.ctrlKey && e.key.length === 1 ? e.key.toUpperCase().charCodeAt(0) - 64 : APPLE_KEYS[e.key];
+        if (ch === undefined || ch < 0 || ch > 127) return;
+        e.preventDefault();
+        e.stopPropagation();
+        core.typeChar(ch);
+        return;
+      }
       if (e.code in CONSOLE_KEYS) { e.preventDefault(); if (!e.repeat) core.consoleKey(CONSOLE_KEYS[e.code], true); return; }
       const stroke = strokeFor(e, core.chars);
       if (!stroke) return;
@@ -348,7 +387,7 @@ function Desk() {
     const cs = comp.settings as { model: string; standard: Standard };
     const pc = await core.blockAdd(COMPUTER_TYPE[cs.model]);
     if (!pc.name) { setProblems([`${r.name}: the bench refused the ${cs.model}: ${pc.why}`]); setLoading(false); setShowRecipes(true); return false; }
-    if (cs.standard === "PAL") await core.blockSet(pc.name, "standard", "PAL");
+    if (cs.standard === "PAL" && cs.model !== "Apple II Plus") await core.blockSet(pc.name, "standard", "PAL");
     core.power(false);               // cabled with the switch off, switched on at the end
     const made: Node[] = [];
     let firstTv = -1;
@@ -363,6 +402,9 @@ function Desk() {
         if (!on) core.tvPower(tv, false);
         core.tvInput(tv, input as 0 | 1);
         made.push({ id: b.id, type: "tv", position, width: b.w ?? 448, height: b.h ?? 392, data: { tv, on, input, standard: s.standard, extra: tv !== firstTv }, deletable: false });
+      } else if (b.kind === "disk2card" || b.kind === "disk2") {
+        const { name } = await core.blockAdd(b.kind === "disk2" ? "disk2-drive" : "disk2-card");
+        made.push({ id: b.id, type: b.kind, position, data: { name }, deletable: false });
       } else if (b.kind === "joystick") {
         const { name } = await core.blockAdd("joystick");
         made.push({ id: b.id, type: "joystick", position, data: { name, held: 0 }, deletable: false });
@@ -482,19 +524,20 @@ function Desk() {
       name = r.name;
       core.power(false);
     }
-    const why = await core.blockSet(name, "standard", standard);
+    const why = model === "Apple II Plus" ? "" : await core.blockSet(name, "standard", standard);
     if (why) say(`${name}: ${why}`);
     setNodes((ns) => ns.map((x) => (x.id === id ? { ...x, data: { ...x.data, name, model, standard: why ? x.data.standard : standard } } : x)));
   }, [core, flow, setEdges, setNodes, unplug, say]);
 
-  const ctx: BenchContext = useMemo(() => ({ core, status, scopeTarget, setFill, removeNode, setCart, insertDisk, setComputer }),
-    [core, status, scopeTarget, removeNode, setCart, insertDisk, setComputer]);
+  const ctx: BenchContext = useMemo(() => ({ core, status, scopeTarget, setFill, removeNode, setCart, insertDisk, setComputer, insertDisk2 }),
+    [core, status, scopeTarget, removeNode, setCart, insertDisk, setComputer, insertDisk2]);
   const empty = nodes.length === 0;
   const recipesOpen = showRecipes || (empty && !recipesShut);
   const closeRecipes = () => { setShowRecipes(false); setRecipesShut(true); };
   const rows = useMemo(() => [...extraRows, ...BUILT_IN.rows], [extraRows]);
 
   const st = status?.status;
+  appleOnDesk.current = st?.machine === "Apple II Plus";
   return (
     <BenchCtx.Provider value={ctx}>
       <div className="fb-desk" onDrop={onDrop} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }}>

@@ -16,9 +16,10 @@ export type BenchContext = {
   setCart: (id: string, image: string) => void;
   insertDisk: (id: string, f: File) => void;
   setComputer: (id: string, model: string, standard: string) => void;
+  insertDisk2: (id: string, f: File) => void;
 };
 export const BenchCtx = createContext<BenchContext>({ core: null, status: null, scopeTarget: 0, setFill: () => {}, removeNode: () => {},
-  setCart: () => {}, insertDisk: () => {}, setComputer: () => {} });
+  setCart: () => {}, insertDisk: () => {}, setComputer: () => {}, insertDisk2: () => {} });
 
 type Side = "left" | "right" | "top" | "bottom";
 const POS: Record<Side, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
@@ -70,7 +71,7 @@ const CONSOLE = [["RESET", 0], ["OPTION", 3], ["SELECT", 2], ["START", 1]] as co
 
 const INSIDE = ["Board", "Schematic", "Manual", "Parts"] as const;
 
-const MODELS = ["800", "800XL", "130XE"];
+const MODELS = ["800", "800XL", "130XE", "Apple II Plus"];
 
 function ComputerNode({ id, data, selected }: NodeProps) {
   const { core, status, setComputer } = useContext(BenchCtx);
@@ -79,6 +80,7 @@ function ComputerNode({ id, data, selected }: NodeProps) {
   const on = status?.status?.power ?? false;
   const open = !!data.open;
   const model = (data.model as string) || "800XL", std = (data.standard as string) || "NTSC";
+  const apple = model === "Apple II Plus";
   const consoleKeys = (
     <div className="fb-console">
       {CONSOLE.map(([name, sw]) => (
@@ -89,7 +91,7 @@ function ComputerNode({ id, data, selected }: NodeProps) {
     </div>
   );
   return (
-    <Box id={id} title={`Atari ${model}`} sub={std} live={on} selected={selected} extra className="fb-computer"
+    <Box id={id} title={apple ? model : `Atari ${model}`} sub={std} live={on} selected={selected} extra className="fb-computer"
       open={open} onOpen={(o) => flow.updateNodeData(id, { open: o })}>
       {open ? (
         <div className="fb-inside">
@@ -108,23 +110,37 @@ function ComputerNode({ id, data, selected }: NodeProps) {
               onChange={(e) => setComputer(id, e.target.value, std)}>
               {MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
-            <select className="fb-cart-label" data-act="computer-standard" value={std} disabled={on}
+            <select className="fb-cart-label" data-act="computer-standard" value={std} disabled={on || apple}
+              title={apple ? "The II Plus here is the NTSC board" : undefined}
               onChange={(e) => setComputer(id, model, e.target.value)}>
-              {["NTSC", "PAL"].map((s) => <option key={s} value={s}>{s}</option>)}
+              {(apple ? ["NTSC"] : ["NTSC", "PAL"]).map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
-          {consoleKeys}
+          {!apple && consoleKeys}
           <div className="fb-keys" aria-hidden />
         </div>
       )}
-      <Port id="cart" side="top" at={104} label="Cartridge" fam="media" />
-      <Port id="monitor" side="right" at={72} label="Monitor" fam="display" />
-      <Port id="rf" side="right" at={104} label="RF" fam="display" />
-      <Port id="sio" side="left" at={72} label="SIO" fam="storage" />
-      <Port id="power" side="left" at={104} label="Power" fam="power" />
-      {(model === "800" ? [56, 120, 184, 248] : [72, 200]).map((at, i) => (
-        <Port key={i} id={`joy${i + 1}`} side="bottom" at={at} label={`Ctrl ${i + 1}`} fam="control" />
-      ))}
+      {apple ? (
+        <>
+          {/* the slots along the back of the main board, 0 (the language card's) to 7 */}
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((n) => (
+            <Port key={n} id={`slot${n}`} side="top" at={32 + n * 36} label={`${n}`} fam="storage" />
+          ))}
+          <Port id="monitor" side="right" at={72} label="Video out" fam="display" />
+          <Port id="power" side="left" at={104} label="Power" fam="power" />
+        </>
+      ) : (
+        <>
+          <Port id="cart" side="top" at={104} label="Cartridge" fam="media" />
+          <Port id="monitor" side="right" at={72} label="Monitor" fam="display" />
+          <Port id="rf" side="right" at={104} label="RF" fam="display" />
+          <Port id="sio" side="left" at={72} label="SIO" fam="storage" />
+          <Port id="power" side="left" at={104} label="Power" fam="power" />
+          {(model === "800" ? [56, 120, 184, 248] : [72, 200]).map((at, i) => (
+            <Port key={i} id={`joy${i + 1}`} side="bottom" at={at} label={`Ctrl ${i + 1}`} fam="control" />
+          ))}
+        </>
+      )}
     </Box>
   );
 }
@@ -225,6 +241,57 @@ function DriveNode({ id, data, selected }: NodeProps) {
       </div>
       <Port id="sio" side="right" at={136} label="SIO" fam="storage" />
       <Port id="chain" side="left" at={136} label="Chain" fam="storage" />
+    </Box>
+  );
+}
+
+// ---- the Disk II ----
+
+/** The Disk II interface card: its edge goes in one of the Apple's slots, and it has two drive
+ * connectors. */
+function Disk2CardNode({ id, data, selected }: NodeProps) {
+  return (
+    <Box id={id} title="Disk II card" sub={data.name as string} live={!!data.cabled} selected={selected} extra className="fb-disk2-card">
+      <div className="fb-card-face"><span>P5 boot PROM</span><span>P6 sequencer PROM</span></div>
+      <Port id="slot" side="bottom" at={88} label="Slot" fam="storage" />
+      <Port id="drive1" side="top" at={48} label="Drive 1" fam="storage" />
+      <Port id="drive2" side="top" at={128} label="Drive 2" fam="storage" />
+    </Box>
+  );
+}
+
+/** A Disk II drive: its door takes a .dsk, .do, .po or .woz image; the light shows the spindle
+ * turning. */
+function Disk2DriveNode({ id, data, selected }: NodeProps) {
+  const { core, insertDisk2 } = useContext(BenchCtx);
+  const file = useRef<HTMLInputElement>(null);
+  const name = data.name as string, disk = (data.disk as string | null) ?? null;
+  const [face, setFace] = useState<{ spinning?: boolean; halftrack?: number }>({});
+  useEffect(() => {
+    if (!core) return;
+    const t = setInterval(() => { core.disk2Face(name).then(setFace); }, 250);
+    return () => clearInterval(t);
+  }, [core, name]);
+  return (
+    <Box id={id} title="Disk II" sub={disk ?? name} live={!!face.spinning} selected={selected} extra className="fb-drive">
+      <div className="fb-drive-face">
+        <button className="nodrag fb-slot" data-act="disk2-slot" data-disk={disk ?? ""} title={disk ? disk : "The drive door: click or drop a .dsk, .do, .po or .woz disk image"}
+          onClick={() => file.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer.files?.[0]; if (f) insertDisk2(id, f); }}>
+          <span className="fb-slot-mouth" />
+          {disk && <span className="fb-slot-label">{disk}</span>}
+        </button>
+        <div className="fb-drive-row">
+          <i className="fb-led" data-on={!!face.spinning} title="in use" />
+          <span className="fb-slot-label" style={{ position: "static" }}>track {face.halftrack !== undefined ? (face.halftrack / 2).toFixed(1) : "-"}</span>
+          <span className="fb-grow" />
+          {disk && <button className="nodrag fb-text" data-act="disk2-eject" title="Take the diskette out" onClick={() => core?.disk2Eject(name)}>Eject</button>}
+        </div>
+        <input ref={file} type="file" accept=".dsk,.do,.po,.woz,.DSK,.DO,.PO,.WOZ" hidden data-act="disk2-file"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) insertDisk2(id, f); e.target.value = ""; }} />
+      </div>
+      <Port id="cable" side="right" at={136} label="Cable" fam="storage" />
     </Box>
   );
 }
@@ -345,4 +412,4 @@ function InspectorNode({ id, data, selected }: NodeProps) {
   );
 }
 
-export const nodeTypes: NodeTypes = { computer: ComputerNode, tv: TvNode, cart: CartNode, drive: DriveNode, joystick: JoystickNode, scope: ScopeNode, inspector: InspectorNode };
+export const nodeTypes: NodeTypes = { computer: ComputerNode, tv: TvNode, cart: CartNode, drive: DriveNode, joystick: JoystickNode, disk2card: Disk2CardNode, disk2: Disk2DriveNode, scope: ScopeNode, inspector: InspectorNode };

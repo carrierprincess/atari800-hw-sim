@@ -106,7 +106,7 @@ function postStatus(now) {
 
 let hasMachine = false;
 let machineName = "";                     // the computer's name on the bench
-const COMPUTERS = new Set(["atari800", "atari800xl", "atari130xe"]);
+const COMPUTERS = new Set(["atari800", "atari800xl", "atari130xe", "apple2plus"]);
 
 /** Runs the computer for `cycles` of its clock. */
 function runCycles(cycles) {
@@ -319,6 +319,23 @@ const handlers = {
   },
   unlink(m) { const b = cstr(m.block), p = cstr(m.port); M._wc_unlink(b, p); M._free(b); M._free(p); postBench(); },
   joystick(m) { const p = cstr(m.name); M._wc_joystick_set(p, m.bits); M._free(p); },
+  typeChar(m) { M._wc_type_char(m.ch); },
+  disk2Insert(m) {
+    const bytes = new Uint8Array(m.buf);
+    const p = M._malloc(bytes.length);
+    M.HEAPU8.set(bytes, p);
+    const d = cstr(m.drive), n = cstr(m.name);
+    const why = str(M._wc_disk2_insert(d, p, bytes.length, n));
+    M._free(d); M._free(n); M._free(p);
+    postMessage({ t: "reply", rid: m.rid, why });
+  },
+  disk2Eject(m) { const d = cstr(m.drive); M._wc_disk2_eject(d); M._free(d); },
+  disk2Face(m) {
+    const d = cstr(m.drive);
+    const face = JSON.parse(str(M._wc_disk2_json(d)));
+    M._free(d);
+    postMessage({ t: "reply", rid: m.rid, ...face });
+  },
   audit(m) { postMessage({ t: "reply", rid: m.rid, why: str(M._wc_audit()) }); },
   threads(m) { postMessage({ t: "reply", rid: m.rid, threads: M._wc_tv_threads() }); },
   text(m) { postMessage({ t: "reply", rid: m.rid, text: str(M._wc_screen_text()) }); },

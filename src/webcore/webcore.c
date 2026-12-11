@@ -30,13 +30,24 @@
 #include "vidout.h"
 #include "blocks/monitor/monitor.h"
 #include "blocks/joystick/joystick.h"
+#include "blocks/apple2/apple2.h"
+#include "blocks/disk2_card/disk2_card.h"
+#include "blocks/disk2_drive/disk2_drive.h"
 #include "paste.h"
 
 #define WC_MAX_TVS 4
 #define WC_EXPORT EMSCRIPTEN_KEEPALIVE
 
-static atari800_t *board;
+static atari800_t *board;               /* the computer on the bench when it is an Atari */
+static block_t    *apple;               /* the computer on the bench when it is an Apple II Plus */
 static bool        board_on;            /* the computer's supply; off = its clock does not run */
+/* What the page pasted into the Apple's keyboard, typed a key at a time as the Apple takes them.
+ * STOPGAP: the Atari's paste lives in paste.c; one keyboard path for every computer is to come. */
+static char        apple_paste[8192];
+static size_t      apple_paste_at, apple_paste_len;
+
+double wc_cpu_hz(void);
+int    wc_frame_cycles(void);
 static block_t    *tvs[WC_MAX_TVS];     /* by id, 0..WC_MAX_TVS-1; NULL = no such set */
 /* Each set's thread, and the lock that guards the set and its cable. */
 static struct {
@@ -78,9 +89,9 @@ WC_EXPORT int wc_init(void) {
     return 1;
 }
 
-/* Takes everything the page keeps for the computer off it, before the computer leaves the bench. */
-static void computer_leaving(void) {
-    paste_cancel(&paste, board);
+/* Pulls the cables out of every set, each under its set's lock, before the computer they come
+ * from leaves the bench. */
+static void tvs_unplug(void) {
     for (int i = 0; i < WC_MAX_TVS; i++) {
         if (!tvs[i]) continue;
         pthread_mutex_lock(&tvt[i].mx);
@@ -88,6 +99,12 @@ static void computer_leaving(void) {
         graph_unlink(bench_graph(), &tvs[i]->ports[MONITOR_PORT_ANTENNA]);
         pthread_mutex_unlock(&tvt[i].mx);
     }
+}
+
+/* Takes everything the page keeps for the computer off it, before the computer leaves the bench. */
+static void computer_leaving(void) {
+    paste_cancel(&paste, board);
+    tvs_unplug();
     if (bench_cart_in(board)) bench_cart_pull(board);
     board->scope_pin = -1;
     board->pin_slice = 0;
@@ -98,6 +115,7 @@ static void computer_leaving(void) {
 
 /* What the computer on the bench is: "800", "800XL", "130XE", or "" when there is none. */
 WC_EXPORT const char *wc_machine_name(void) {
+    if (apple) return "Apple II Plus";
     return !board ? "" : board->xe ? "130XE" : board->xl ? "800XL" : "800";
 }
 WC_EXPORT int wc_machine_pal(void) { return board && atari800_pal_fitted(board); }
@@ -130,6 +148,12 @@ static void *tv_worker(void *arg) {
 /* The computer's power switch. Switching on is a cold start. Switched off, its clock stops and
  * its jacks carry nothing new, so a set cabled to it scans what a set with a dead input scans. */
 WC_EXPORT void wc_power(int on) {
+    if (apple) {
+        if (on && !board_on) apple2_power_on(apple);
+        if (!on) apple_paste_len = apple_paste_at = 0;
+        board_on = on != 0;
+        return;
+    }
     if (!board) return;
     if (on && !board_on) atari800_power_on(board);
     if (!on) paste_cancel(&paste, board);
@@ -139,6 +163,7 @@ WC_EXPORT int wc_powered(void) { return board_on; }
 
 /* A cold start: the supply off and on again. */
 WC_EXPORT void wc_power_cycle(void) {
+    if (apple) { apple_paste_len = apple_paste_at = 0; apple2_power_on(apple); board_on = true; return; }
     if (!board) return;
     paste_cancel(&paste, board);
     atari800_power_on(board);
@@ -174,21 +199,51 @@ WC_EXPORT int wc_char_key(int ch) {
     return ak | (sh ? 256 : 0);
 }
 
+/* A character typed on the Apple II Plus keyboard (the II Plus has keys for upper case only,
+ * RETURN as 13, the arrows as 8 and 21). Returns 0 when its keyboard has no such key. */
+WC_EXPORT int wc_type_char(int ch) {
+    return apple && board_on ? apple2_type_char(apple, ch) : 0;
+}
+
 /* Types text on the keyboard, each key waiting for the computer to take the one before. */
 WC_EXPORT void wc_paste(const char *text) {
+    if (apple && board_on && text) {
+        apple_paste_len = strlen(text) < sizeof apple_paste ? strlen(text) : sizeof apple_paste - 1;
+        memcpy(apple_paste, text, apple_paste_len);
+        apple_paste_at = 0;
+        return;
+    }
     if (board && board_on) paste_begin(&paste, board, text);
 }
-WC_EXPORT int wc_paste_left(void) { return (int)paste_left(&paste); }
+WC_EXPORT int wc_paste_left(void) { return apple ? (int)(apple_paste_len - apple_paste_at) : (int)paste_left(&paste); }
+
+/* Runs the Apple for `cycles` of its clock, typing the next pasted key whenever it has taken the
+ * last one. */
+static void apple_run(int cycles) {
+    while (cycles > 0) {
+        if (apple_paste_at < apple_paste_len && apple2_keys_idle(apple)) {
+            int ch = (unsigned char)apple_paste[apple_paste_at++];
+            if (ch == '\n') ch = 13;
+            if (ch >= 'a' && ch <= 'z') ch -= 32;
+            apple2_type_char(apple, ch);
+        }
+        int n = cycles < APPLE2_FRAME_CYCLES / 8 ? cycles : APPLE2_FRAME_CYCLES / 8;
+        apple2_run(apple, n);
+        cycles -= n;
+    }
+}
 
 /* Runs the bench for n video frames of the computer and returns how many it ran. Each set then
  * takes what arrived on its selected input; a set with nothing arriving runs on noise. */
 WC_EXPORT int wc_run(int n) {
-    if (!board) return 0;
+    if (!board && !apple) return 0;
     double t0 = emscripten_get_now();
-    int cyc = atari800_frame_cycles(board);
-    double frame_s = (double)cyc / atari800_cpu_hz(board);
+    int cyc = wc_frame_cycles();
+    double frame_s = (double)cyc / wc_cpu_hz();
     for (int f = 0; f < n; f++) {
-        if (board_on) {
+        if (apple) {
+            if (board_on) apple_run(cyc);
+        } else if (board_on) {
             if (paste_busy(&paste)) {
                 for (int part = 0; part < 8; part++) {
                     paste_step(&paste, board);
@@ -216,29 +271,29 @@ WC_EXPORT int wc_run(int n) {
  * wherever in the frame the calls fall. Returns how many frames were completed. */
 static int run_part;    /* cycles wc_run_cycles has run of the computer's current frame */
 WC_EXPORT int wc_run_cycles(int cycles) {
-    if (!board || cycles <= 0) return 0;
+    if ((!board && !apple) || cycles <= 0) return 0;
     double t0 = emscripten_get_now();
-    int cyc = atari800_frame_cycles(board);
-    double hz = atari800_cpu_hz(board);
+    int cyc = wc_frame_cycles();
+    double hz = wc_cpu_hz();
     int done = 0, left = cycles;
     while (left > 0) {
         if (run_part >= cyc) run_part = 0;
         int n = cyc - run_part;
-        if (board_on && paste_busy(&paste)) {        /* the paste is stepped eight times a frame */
+        if (board && board_on && paste_busy(&paste)) {   /* the paste is stepped eight times a frame */
             int eighth = cyc / 8, to = (run_part / eighth + 1) * eighth;
             if (to > cyc) to = cyc;
             n = to - run_part;
             if (run_part % eighth == 0) paste_step(&paste, board);
         }
         if (n > left) n = left;
-        if (board_on) atari800_run(board, n);
+        if (board_on) { if (apple) apple_run(n); else atari800_run(board, n); }
         for (int i = 0; i < WC_MAX_TVS; i++)
             if (tvs[i] && !atomic_load(&tvt[i].threaded) && !monitor_run(tvs[i], 0, 0))
                 monitor_run_dead(tvs[i], n / hz);
         run_part += n;
         left -= n;
         if (run_part >= cyc) {
-            if (board_on && reset_hold > 0 && --reset_hold == 0) atari800_set_console_switch(board, CON_SW_RESET, false);
+            if (board && board_on && reset_hold > 0 && --reset_hold == 0) atari800_set_console_switch(board, CON_SW_RESET, false);
             frames_run++;
             done++;
         }
@@ -249,11 +304,12 @@ WC_EXPORT int wc_run_cycles(int cycles) {
 }
 
 /* The computer's clock in cycles a second, and the cycles in one of its video frames. */
-WC_EXPORT double wc_cpu_hz(void) { return board ? atari800_cpu_hz(board) : 0; }
-WC_EXPORT int wc_frame_cycles(void) { return board ? atari800_frame_cycles(board) : 0; }
+WC_EXPORT double wc_cpu_hz(void) { return apple ? APPLE2_CPU_HZ : board ? atari800_cpu_hz(board) : 0; }
+WC_EXPORT int wc_frame_cycles(void) { return apple ? APPLE2_FRAME_CYCLES : board ? atari800_frame_cycles(board) : 0; }
 
 /* Seconds of the computer's time in one of its video frames. */
 WC_EXPORT double wc_frame_seconds(void) {
+    if (apple) return APPLE2_FRAME_CYCLES / APPLE2_CPU_HZ;
     return board ? (double)atari800_frame_cycles(board) / atari800_cpu_hz(board) : 1.0 / 60.0;
 }
 
@@ -328,8 +384,10 @@ WC_EXPORT void wc_tv_input(int id, int input) {
  * refusing it; a refused cable joins nothing. */
 WC_EXPORT const char *wc_tv_plug(int id, int jack, int input) {
     block_t *m = tv_at(id);
-    if (!m || !board) return "no such set";
-    port_t *from = jack ? atari800_monitor_port(board) : atari800_rf_port(board);
+    if (!m || (!board && !apple)) return "no such set";
+    port_t *from = apple ? (jack ? &apple->ports[APPLE2_PORT_VIDEO] : NULL)
+                         : jack ? atari800_monitor_port(board) : atari800_rf_port(board);
+    if (!from) return "the Apple II Plus has no RF jack";
     port_t *to = &m->ports[input ? MONITOR_PORT_VIDEO : MONITOR_PORT_ANTENNA];
     const char *why = link_refusal(from, to);
     if (why) return why;
@@ -501,15 +559,21 @@ WC_EXPORT double wc_scope_rate(void) { return board ? atari800_cpu_hz(board) * A
  * computer away pulls its cables; the sets stay where they are and, with nothing arriving, scan
  * noise. */
 
-static const block_class_t *const KINDS[] = { &ATARI_800_BLOCK, &ATARI_800XL_BLOCK, &ATARI_130XE_BLOCK, &JOYSTICK_BLOCK };
+static const block_class_t *const KINDS[] = { &ATARI_800_BLOCK, &ATARI_800XL_BLOCK, &ATARI_130XE_BLOCK, &APPLE2_BLOCK,
+                                              &DISK2_CARD_BLOCK, &DISK2_DRIVE_BLOCK, &JOYSTICK_BLOCK };
 
 static bool is_computer(const block_class_t *cls) {
-    return cls == &ATARI_800_BLOCK || cls == &ATARI_800XL_BLOCK || cls == &ATARI_130XE_BLOCK;
+    return cls == &ATARI_800_BLOCK || cls == &ATARI_800XL_BLOCK || cls == &ATARI_130XE_BLOCK || cls == &APPLE2_BLOCK;
 }
 
 static char refusal[120];               /* why the last wc_block_add put nothing down */
 
 static block_t *made[GRAPH_MAX_BLOCKS];         /* the blocks made by wc_block_add */
+
+static int tv_index(const block_t *b) {
+    for (int i = 0; i < WC_MAX_TVS; i++) if (b && tvs[i] == b) return i;
+    return -1;
+}
 
 static block_t *block_named(const char *name) {
     graph_t *g = bench_graph();
@@ -528,8 +592,9 @@ WC_EXPORT const char *wc_block_add(const char *type) {
         if (type && !strcmp(KINDS[i]->type, type)) cls = KINDS[i];
     snprintf(refusal, sizeof refusal, "there is no block of the kind %s", type ? type : "(none)");
     if (!cls) return "";
-    if (is_computer(cls) && board) {
-        snprintf(refusal, sizeof refusal, "this bench runs one computer: take the %s off the desk first", board->blk.name);
+    if (is_computer(cls) && (board || apple)) {
+        snprintf(refusal, sizeof refusal, "this bench runs one computer: take the %s off the desk first",
+                 apple ? apple->name : board->blk.name);
         return "";
     }
     snprintf(refusal, sizeof refusal, "the bench is full");
@@ -538,13 +603,18 @@ WC_EXPORT const char *wc_block_add(const char *type) {
     if (slot < 0) return "";
     block_t *b = cls->create();
     if (!b) { snprintf(refusal, sizeof refusal, "out of memory"); return ""; }
-    for (int n = 1; ; n++) {
-        snprintf(b->name, sizeof b->name, "%s %d", cls->title, n);
+    /* "<title> n", or "<type> n" when the title leaves no room for the number */
+    const char *stem = strlen(cls->title) + 4 < sizeof b->name ? cls->title : cls->type;
+    for (int n = 1; n < GRAPH_MAX_BLOCKS + 2; n++) {
+        snprintf(b->name, sizeof b->name, "%s %d", stem, n);
         if (!block_named(b->name)) break;
     }
     if (!graph_add(bench_graph(), b)) { cls->destroy(b); return ""; }
     made[slot] = b;
-    if (is_computer(cls)) {
+    if (cls == &APPLE2_BLOCK) {
+        apple = b;
+        board_on = false;
+    } else if (is_computer(cls)) {
         board = b->self;
         board->disk1.stay_off = true;  /* a diskette goes in a drive; only its cable puts it on the bus */
         board_on = false;
@@ -570,6 +640,12 @@ WC_EXPORT void wc_block_remove(const char *name) {
     for (int i = 0; b && i < GRAPH_MAX_BLOCKS; i++) {
         if (made[i] != b) continue;
         if (board && b == &board->blk) computer_leaving();
+        if (b == apple) {
+            tvs_unplug();
+            apple = NULL;
+            board_on = false;
+            apple_paste_len = apple_paste_at = 0;
+        }
         graph_remove(bench_graph(), b);
         b->cls->destroy(b);
         made[i] = NULL;
@@ -585,14 +661,54 @@ WC_EXPORT const char *wc_link(const char *block_a, const char *port_a, const cha
     port_t *pa = block_port(a, port_a), *pb = block_port(b, port_b);
     const char *why = link_refusal(pa, pb);
     if (why) return why;
-    return graph_link(bench_graph(), pa, pb) ? "" : "the bench has no room for another cable";
+    int ta = tv_index(a), tb = tv_index(b);       /* a set's own thread reads its cable */
+    if (ta >= 0) pthread_mutex_lock(&tvt[ta].mx);
+    if (tb >= 0 && tb != ta) pthread_mutex_lock(&tvt[tb].mx);
+    link_t *l = graph_link(bench_graph(), pa, pb);
+    if (tb >= 0 && tb != ta) pthread_mutex_unlock(&tvt[tb].mx);
+    if (ta >= 0) pthread_mutex_unlock(&tvt[ta].mx);
+    return l ? "" : "the bench has no room for another cable";
 }
 
 /* Pulls the cable out of a block's port. */
 WC_EXPORT void wc_unlink(const char *block, const char *port) {
     block_t *b = block_named(block);
     port_t *p = b ? block_port(b, port) : NULL;
-    if (p) graph_unlink(bench_graph(), p);
+    if (!p) return;
+    /* the far end may be a set, whose own thread reads the cable */
+    const port_t *far = p->link ? (p->link->a == p ? p->link->b : p->link->a) : NULL;
+    int ta = tv_index(b), tb = far ? tv_index(far->owner) : -1;
+    if (ta >= 0) pthread_mutex_lock(&tvt[ta].mx);
+    if (tb >= 0 && tb != ta) pthread_mutex_lock(&tvt[tb].mx);
+    graph_unlink(bench_graph(), p);
+    if (tb >= 0 && tb != ta) pthread_mutex_unlock(&tvt[tb].mx);
+    if (ta >= 0) pthread_mutex_unlock(&tvt[ta].mx);
+}
+
+/* Puts a diskette (a .dsk, .do, .po or .woz file's bytes) in a Disk II drive on the bench, by its
+ * name. Returns "" when the drive took it, or why not. */
+WC_EXPORT const char *wc_disk2_insert(const char *drive, const uint8_t *data, int len, const char *filename) {
+    static char msg[200];
+    block_t *b = block_named(drive);
+    if (!b || b->cls != &DISK2_DRIVE_BLOCK) return "no such drive";
+    if (!disk2_drive_insert(b, data, len, filename, msg, sizeof msg)) return msg;
+    return "";
+}
+
+/* Takes the diskette out of a Disk II drive. */
+WC_EXPORT void wc_disk2_eject(const char *drive) {
+    block_t *b = block_named(drive);
+    if (b && b->cls == &DISK2_DRIVE_BLOCK) disk2_drive_eject(b);
+}
+
+/* A Disk II drive's face: whether the spindle turns and where the head is, as JSON. */
+WC_EXPORT const char *wc_disk2_json(const char *drive) {
+    static char out[96];
+    block_t *b = block_named(drive);
+    if (!b || b->cls != &DISK2_DRIVE_BLOCK) return "{}";
+    snprintf(out, sizeof out, "{\"spinning\":%s,\"halftrack\":%d}", disk2_drive_spinning(b) ? "true" : "false",
+             disk2_drive_halftrack(b));
+    return out;
 }
 
 /* The switches held on a joystick: bit 0 up, 1 down, 2 left, 3 right, 4 fire. */
@@ -691,8 +807,22 @@ static int jstr_into(char *out, size_t cap, const char *s) {
 
 /* Live readouts as JSON: the processor's registers, whether the fast path is running, the
  * frames run, the cartridge in the slot, and each set's switch, selector and locks. */
+static int tvs_json(char *out, size_t size);
 WC_EXPORT const char *wc_status_json(void) {
     static char out[2048];
+    if (apple) {
+        char regs[128];
+        apple2_cpu_regs(apple, regs, sizeof regs);
+        int n = snprintf(out, sizeof out,
+            "{\"power\":%s,\"regs\":\"%s\",\"fast\":false,\"frames\":%.0f,\"work_ms\":%.3f,\"work_emu_s\":%.6f,"
+            "\"paste_left\":%d,\"machine\":\"Apple II Plus\",\"pal\":false,\"lines\":%d,\"cpu_hz\":%.0f,"
+            "\"drive\":{\"attached\":false,\"busy\":false,\"disk\":null},\"cart\":null",
+            board_on ? "true" : "false", regs, (double)frames_run, work_ms, work_emu_s, wc_paste_left(),
+            APPLE2_LINES, APPLE2_CPU_HZ);
+        n += tvs_json(out + n, sizeof out - (size_t)n);
+        snprintf(out + n, sizeof out - (size_t)n, "}");
+        return out;
+    }
     if (!board) return "{}";
     int n = snprintf(out, sizeof out,
         "{\"power\":%s,\"pc\":%u,\"a\":%u,\"x\":%u,\"y\":%u,\"s\":%u,\"p\":%u,\"fast\":%s,\"frames\":%.0f,"
@@ -714,26 +844,43 @@ WC_EXPORT const char *wc_status_json(void) {
     } else {
         n += snprintf(out + n, sizeof out - (size_t)n, "null");
     }
-    n += snprintf(out + n, sizeof out - (size_t)n, ",\"tvs\":[");
+    n += tvs_json(out + n, sizeof out - (size_t)n);
+    snprintf(out + n, sizeof out - (size_t)n, "}");
+    return out;
+}
+
+/* Each set's switch, selector and locks, as ,"tvs":[...]. */
+static int tvs_json(char *out, size_t size) {
+    int n = snprintf(out, size, ",\"tvs\":[");
     bool first = true;
     for (int i = 0; i < WC_MAX_TVS; i++) {
         if (!tvs[i]) continue;
         const tv_t *tv = monitor_tv_const(tvs[i]);
-        n += snprintf(out + n, sizeof out - (size_t)n,
+        n += snprintf(out + n, size - (size_t)n,
             "%s{\"id\":%d,\"standard\":\"%s\",\"on\":%s,\"input\":\"%s\",\"h_locked\":%s,\"v_locked\":%s,\"color\":%s,\"rows\":%d,\"fields\":%u}",
             first ? "" : ",", i, tv->standard == TV_STD_PAL ? "PAL" : "NTSC", monitor_powered(tvs[i]) ? "true" : "false",
             tv->input == TV_IN_RF ? "antenna" : "video", tv->h_locked ? "true" : "false",
             tv->v_locked ? "true" : "false", tv->color_on ? "true" : "false", tv->rows, (unsigned)tv->field);
         first = false;
     }
-    snprintf(out + n, sizeof out - (size_t)n, "]}");
-    return out;
+    n += snprintf(out + n, size - (size_t)n, "]");
+    return n;
 }
 
 /* The text screen as text (40 columns), or "" when the screen is not the text screen. */
 WC_EXPORT const char *wc_screen_text(void) {
     static char out[4096];
     out[0] = 0;
+    if (apple) {
+        size_t n = 0;
+        for (int row = 0; row < 24 && n + 42 < sizeof out; row++) {
+            apple2_text_row(apple, row, out + n);
+            n += strlen(out + n);
+            out[n++] = '\n';
+            out[n] = 0;
+        }
+        return out;
+    }
     if (!board) return out;
     char *t = atari_screen_text(board);
     if (t) { snprintf(out, sizeof out, "%s", t); free(t); }

@@ -164,8 +164,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---- a computer's parameters on its face ---- */
 .fb-params { display: flex; gap: 8px; }
-.fb-params select.fb-cart-label { width: 80px; margin: 0; }
+.fb-params select.fb-cart-label { width: 104px; margin: 0; }
+.fb-params select[data-act="computer-standard"] { width: 56px; }
 .fb-params select:disabled { opacity: 0.5; }
+
+/* ---- Disk II card ---- */
+.fb-disk2-card { width: 176px; height: 112px; }
+.fb-card-face { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 16px;
+  font-family: var(--font-mono); font-size: 9px; color: var(--text-dim); }
+.fb-card-face span { padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-3); }
 
 /* ---- joystick ---- */
 .fb-joystick { width: 168px; height: 160px; }

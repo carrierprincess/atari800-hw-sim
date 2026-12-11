@@ -6,7 +6,7 @@ export type TvStatus = { id: number; standard: "NTSC" | "PAL"; on: boolean; inpu
 export type CoreStatus = {
   power: boolean; pc: number; a: number; x: number; y: number; s: number; p: number; fast: boolean;
   frames: number; cart: string | null; tvs: TvStatus[];
-  machine: "800" | "800XL" | "130XE"; pal: boolean; lines: number; cpu_hz: number;
+  machine: "800" | "800XL" | "130XE" | "Apple II Plus"; pal: boolean; lines: number; cpu_hz: number;
   drive: { attached: boolean; busy: boolean; disk: string | null };
 };
 export type StatusMsg = {
@@ -136,6 +136,15 @@ export class BenchCore {
   unlink(block: string, port: string) { this.send({ t: "unlink", block, port }); }
   /** The switches held on a joystick: 1 up, 2 down, 4 left, 8 right, 16 fire. */
   joystick(name: string, bits: number) { this.send({ t: "joystick", name, bits }); }
+  /** A character typed on the Apple II Plus keyboard (13 RETURN, 8 left arrow, 21 right arrow). */
+  typeChar(ch: number) { this.send({ t: "typeChar", ch }); }
+  /** A diskette (.dsk, .do, .po, .woz) into a Disk II drive by its name; resolves to "" or why not. */
+  async disk2Insert(drive: string, name: string, buf: ArrayBuffer) {
+    return (await this.ask<{ why: string }>({ t: "disk2Insert", drive, name, buf })).why;
+  }
+  disk2Eject(drive: string) { this.send({ t: "disk2Eject", drive }); }
+  /** A Disk II drive's face: whether it spins and where its head is. */
+  async disk2Face(drive: string) { return this.ask<{ spinning?: boolean; halftrack?: number }>({ t: "disk2Face", drive }); }
   /** The graph audit: "" when the bench is blocks and cables only. */
   async audit() { return (await this.ask<{ why: string }>({ t: "audit" })).why; }
   async screenText() { return (await this.ask<{ text: string }>({ t: "text" })).text; }

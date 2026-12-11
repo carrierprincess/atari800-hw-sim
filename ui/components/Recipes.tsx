@@ -31,7 +31,7 @@ const SIZE: Record<string, [number, number]> = {
   scope: [400, 232], inspector: [208, 160], psu: [200, 120],
 };
 const FAMILY: Record<string, string> = {
-  computer: "computer", tv: "display", cart: "media", drive: "storage", fujinet: "network", disk2: "storage",
+  computer: "computer", tv: "display", cart: "media", drive: "storage", fujinet: "network", disk2: "storage", disk2card: "storage", joystick: "control",
   scope: "instrument", inspector: "instrument", psu: "power",
 };
 const UNBUILT = new Set(["fujinet", "disk2", "psu"]);
@@ -153,7 +153,7 @@ function has(r: Recipe, g: Group, v: string) {
 }
 
 const KIND_NAMES: Record<string, string> = {
-  computer: "computer", tv: "television", cart: "cartridge", drive: "Atari 810 drive", fujinet: "FujiNet", disk2: "Disk II drive",
+  computer: "computer", tv: "television", cart: "cartridge", drive: "Atari 810 drive", fujinet: "FujiNet", disk2: "Disk II drive", disk2card: "Disk II card", joystick: "joystick",
   scope: "oscilloscope", inspector: "chip state", psu: "bench power supply",
 };
 

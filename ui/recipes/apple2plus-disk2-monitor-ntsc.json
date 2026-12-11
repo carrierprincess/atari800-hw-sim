@@ -2,7 +2,7 @@
   "version": 1,
   "id": "apple2plus-disk2-monitor-ntsc",
   "name": "An Apple II Plus with a Disk II",
-  "description": "An Apple II Plus with a Disk II card and drive on a monochrome monitor.",
+  "description": "An Apple II Plus with a Disk II card in slot 6 and a drive on it, on a monochrome monitor.",
   "maker": "Apple",
   "machine": "Apple II Plus",
   "standard": "NTSC",
@@ -38,10 +38,16 @@
       }
     },
     {
+      "id": "disk2card",
+      "kind": "disk2card",
+      "x": 120,
+      "y": -40
+    },
+    {
       "id": "disk2",
       "kind": "disk2",
       "x": -280,
-      "y": 200
+      "y": -40
     }
   ],
   "cables": [
@@ -57,12 +63,22 @@
     },
     {
       "from": {
-        "block": "disk2",
-        "port": "drive"
+        "block": "disk2card",
+        "port": "slot"
       },
       "to": {
         "block": "computer",
-        "port": "disk"
+        "port": "slot6"
+      }
+    },
+    {
+      "from": {
+        "block": "disk2",
+        "port": "cable"
+      },
+      "to": {
+        "block": "disk2card",
+        "port": "drive1"
       }
     }
   ]

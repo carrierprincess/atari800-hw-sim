@@ -25,11 +25,12 @@
 //
 // Block kinds and their settings:
 //   computer   model ("800" | "800XL" | "130XE" | "Apple II Plus"), standard, fault (a hidden fault)
-//              ports cart, monitor, rf, sio, power, joy1, joy2, joy3, joy4 (Atari); monitor, disk (Apple)
+//              ports cart, monitor, rf, sio, power, joy1, joy2, joy3, joy4 (Atari); monitor, slot0..slot7 (Apple)
 //   tv         standard, on (mains switch), input ("video" | "antenna"); ports antenna, video
 //   cart       image ("basic" | "fuji-basic" | "fujios"); port edge
 //   drive      an Atari 810 (a recipe never holds a diskette); ports sio, chain
-//   fujinet    port sio                      disk2   Apple Disk II drive; port drive
+//   fujinet    port sio                      disk2   Apple Disk II drive; port cable
+//   disk2card  the Disk II interface card; ports slot (into an Apple slot0..slot7), drive1, drive2
 //   scope      port probe                    inspector   chip state; no ports
 //   psu        bench power supply; port out
 //   joystick   an Atari joystick; port plug (into a computer's joy1..joy4, joy3 and joy4 on the 800 only)
@@ -42,7 +43,7 @@ export const RECIPE_VERSION = 1;
 export type Standard = "NTSC" | "PAL" | "SECAM";
 export type Device = "drive" | "fujinet" | "instruments";
 export type Purpose = "play" | "program" | "learn" | "repair";
-export type BlockKind = "computer" | "tv" | "cart" | "drive" | "fujinet" | "disk2" | "scope" | "inspector" | "psu" | "joystick";
+export type BlockKind = "computer" | "tv" | "cart" | "drive" | "fujinet" | "disk2" | "disk2card" | "scope" | "inspector" | "psu" | "joystick";
 export type RecipeBlock = { id: string; kind: BlockKind; x: number; y: number; w?: number; h?: number; settings?: Record<string, unknown> };
 export type PortRef = { block: string; port: string };
 export type RecipeCable = { from: PortRef; to: PortRef };
@@ -59,12 +60,14 @@ const MODELS = [...ATARI_MODELS, "Apple II Plus"];
 const CARTS = ["basic", "fuji-basic", "fujios"];
 
 const PORTS: Record<BlockKind, string[]> = {
-  computer: ["cart", "monitor", "rf", "sio", "power", "joy1", "joy2", "joy3", "joy4", "disk"],
+  computer: ["cart", "monitor", "rf", "sio", "power", "joy1", "joy2", "joy3", "joy4",
+    "slot0", "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7"],
   tv: ["antenna", "video"],
   cart: ["edge"],
   drive: ["sio", "chain"],
   fujinet: ["sio"],
-  disk2: ["drive"],
+  disk2: ["cable"],
+  disk2card: ["slot", "drive1", "drive2"],
   scope: ["probe"],
   inspector: [],
   psu: ["out"],
@@ -131,7 +134,7 @@ export function missingParts(r: Recipe): string[] {
   for (const b of r.blocks) {
     const s = (b.settings ?? {}) as Record<string, unknown>;
     if (b.kind === "computer") {
-      if (!(ATARI_MODELS as readonly string[]).includes(s.model as string)) why.add(`needs the ${s.model} in the web version`);
+      if (!(MODELS as readonly string[]).includes(s.model as string)) why.add(`needs the ${s.model} in the web version`);
       if (s.standard === "SECAM") why.add("needs SECAM parts and sets");
       // The core feeds the PAL GTIA its 4.43 MHz color clock only on the 130XE board
       // (src/atari800.c, the PAL pin): a PAL 800 or 800XL comes out gray, color killed.
@@ -141,7 +144,6 @@ export function missingParts(r: Recipe): string[] {
     if (b.kind === "tv" && s.standard === "SECAM") why.add("needs SECAM sets");
     if (b.kind === "tv") tvs++;
     if (b.kind === "fujinet") why.add("needs FujiNet in the web version (it needs networking)");
-    if (b.kind === "disk2") why.add("needs the Disk II in the web version");
     if (b.kind === "psu") why.add("needs the bench power supply block in the web version");
   }
   if (r.blocks.filter((b) => b.kind === "computer").length !== 1) why.add("the web bench holds exactly one computer");

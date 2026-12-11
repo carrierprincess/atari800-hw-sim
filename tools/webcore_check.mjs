@@ -100,5 +100,46 @@ if (disk) {
 
 call(M._wc_block_remove, xl);
 check(str(M._wc_status_json()) === "{}", "computer taken off the bench");
+// the Apple II Plus: put down as a block with a set on its VIDEO OUT, switched on: the APPLE ][
+// title and the real-time check, as for the Ataris (one set, nothing else). Then a Disk II card in
+// slot 6 with an empty drive on DRIVE 1: its speed with the drive spinning is printed, not checked.
+{
+  const a2 = call(M._wc_block_add, "apple2plus");
+  check(a2 !== "", `Apple II Plus: put on the bench as ${a2}`);
+  check(call(M._wc_block_add, "atari800xl") === "" && /one computer/.test(str(M._wc_block_refusal())), "Apple II Plus: an Atari beside it is refused");
+  const tv = M._wc_tv_add(0);
+  check(str(M._wc_tv_plug(tv, 1, 1)) === "", "Apple VIDEO OUT to the set's VIDEO IN");
+  check(str(M._wc_audit()) === "", "Apple bench: audit clean");
+  M._wc_power(1);
+  const frames = Math.ceil(10 / M._wc_frame_seconds());
+  const t0 = performance.now();
+  M._wc_run(frames);
+  const ms = performance.now() - t0, sim = frames * M._wc_frame_seconds(), speed = (sim * 1000) / ms * 100;
+  const s = status(), set = s.tvs.find((x) => x.id === tv);
+  check(s.machine === "Apple II Plus" && s.lines === 262, `Apple II Plus: status says ${s.machine}, ${s.lines} lines, ${s.cpu_hz} Hz`);
+  check(set && set.h_locked && set.v_locked, `Apple II Plus: NTSC set locked h=${set?.h_locked} v=${set?.v_locked}`);
+  const scr = text();
+  check(/APPLE/.test(scr), `Apple II Plus: the screen says APPLE ][ (${JSON.stringify(scr.split("\n")[0])})`);
+  check(speed >= MIN_SPEED, `Apple II Plus: ${speed.toFixed(0)}% of real time (${frames} frames, ${sim.toFixed(1)} s simulated in ${(ms / 1000).toFixed(1)} s, one thread, set included; at least ${MIN_SPEED}% passes)`);
+  const card = call(M._wc_block_add, "disk2-card"), drive = call(M._wc_block_add, "disk2-drive");
+  check(call(M._wc_link, a2, "SLOT 6", card, "SLOT") === "", `Disk II card in ${a2} SLOT 6`);
+  check(call(M._wc_link, card, "DRIVE 1", drive, "CABLE") === "", "Disk II drive on the card's DRIVE 1");
+  check(call(M._wc_link, a2, "SLOT 5", drive, "CABLE") !== "", `a drive cable into a slot is refused: ${call(M._wc_link, a2, "SLOT 5", drive, "CABLE")}`);
+  check(str(M._wc_audit()) === "", "Apple bench with the Disk II: audit clean");
+  M._wc_power_cycle();
+  const f2 = Math.ceil(4 / M._wc_frame_seconds()), t1 = performance.now();
+  M._wc_run(f2);
+  const ms2 = performance.now() - t1;
+  console.log(`      Apple II Plus with an empty Disk II spinning: ${((f2 * M._wc_frame_seconds() * 1000) / ms2 * 100).toFixed(0)}% of real time (${f2} frames; printed, not checked)`);
+  check(JSON.parse(call(M._wc_disk2_json, drive)).halftrack >= 0, `Disk II drive face: ${call(M._wc_disk2_json, drive)}`);
+  call(M._wc_unlink, card, "DRIVE 1");
+  check(str(M._wc_bench_json()).includes(drive) && !JSON.parse(str(M._wc_bench_json())).links.some((l) => l.a.block === drive || l.b.block === drive), "drive cable pulled");
+  call(M._wc_block_remove, a2);
+  check(str(M._wc_status_json()) === "{}" && JSON.parse(str(M._wc_bench_json())).links.every((l) => l.a.block !== a2 && l.b.block !== a2), "Apple II Plus taken off the bench, its cables with it");
+  call(M._wc_block_remove, card); call(M._wc_block_remove, drive);
+  M._wc_tv_remove(tv);
+  check(str(M._wc_audit()) === "", "bench empty again, audit clean");
+}
+
 console.log(failed ? `${failed} check(s) failed` : "all checks passed");
 process.exit(failed ? 1 : 0);
