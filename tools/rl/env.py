@@ -36,7 +36,9 @@ CON = {"reset": 8, "select": 2}
 # pixels of that backend's frame. Measured so both cover the same TIA dots (tools/rl/view_check.py).
 VIEW = {
     ("stella", "2600"): None,          # the core's whole frame: 160 dots by its lines
-    ("fujibench", "2600"): None,       # set by view_check; None = whole picture
+    # the NTSC set at its default knobs on a 2600's RF lead: Stella's 228 lines, one row each, and its
+    # 160 dots at 4 pixels each; view_check.py on Pong, correlation 0.976
+    ("fujibench", "2600"): (73, 7, 712, 235),
 }
 
 
