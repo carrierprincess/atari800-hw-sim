@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
+#include "graph/state.h"
 
 
 #define MOTOR_HOLD 2040000u             /* sequencer clocks the 556 holds the motor after "off" */
@@ -233,8 +235,19 @@ static void card_destroy(block_t *b) {
     free(c);
 }
 
+/* ---- save states: the PROMs in their sockets, the latches, the sequencer and the motor timer ---- */
+static void card_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "Disk II card", b->self, offsetof(d2card_t, p5), sizeof(d2card_t), NULL, 0);
+}
+
+static const char *card_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "Disk II card", b->self, offsetof(d2card_t, p5), sizeof(d2card_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t DISK2_CARD_BLOCK = {
     .type = "disk2-card", .title = "Disk II interface card",
     .create = card_create, .destroy = card_destroy,
     .settle = card_settle, .plugged = card_plugged,
+    .state_version = 1, .save = card_save, .load = card_load,
 };

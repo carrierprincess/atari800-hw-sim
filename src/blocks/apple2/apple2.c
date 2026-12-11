@@ -16,6 +16,8 @@
 #include <string.h>
 
 #include "m6502.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 #define CYCLE_PS        ((ps_t)(1e12 / APPLE2_CPU_HZ))
 #define VRING           (1u << 17)              /* video records (one per cycle), about 7 frames */
@@ -522,8 +524,30 @@ static void a2_destroy(block_t *b) {
 
 static const char *a2_board_file(block_t *b) { (void)b; return "hardware/apple2/apple2.kicad_pcb"; }
 
+/* ---- save states ----
+ *
+ * The board's own record: the 6502, the RAM, the ROMs in their sockets and the character generator,
+ * the soft switches, the beam and the video records a set may still read. */
+static const state_keep_t save_keep[] = { STATE_KEEP(apple2_t, cpu.user_data), STATE_KEEP(apple2_t, cpu.in_cb),
+                                          STATE_KEEP(apple2_t, cpu.out_cb), STATE_KEEP(apple2_t, vring) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void a2_save(block_t *b, state_out_t *o) {
+    apple2_t *a = self(b);
+    state_put_struct(o, "Apple II Plus", a, offsetof(apple2_t, cpu), sizeof *a, save_keep, SAVE_NKEEP);
+    state_blob(o, a->vring, (size_t)VRING * sizeof *a->vring);
+}
+
+static const char *a2_load(block_t *b, state_in_t *in) {
+    apple2_t *a = self(b);
+    state_get_struct(in, "Apple II Plus", a, offsetof(apple2_t, cpu), sizeof *a, save_keep, SAVE_NKEEP);
+    state_get_blob(in, a->vring, (size_t)VRING * sizeof *a->vring);
+    return NULL;
+}
+
 const block_class_t APPLE2_BLOCK = {
     .type = "apple2plus", .title = "Apple II Plus",
     .create = a2_create, .destroy = a2_destroy,
     .step = a2_step, .board_file = a2_board_file,
+    .state_version = 1, .save = a2_save, .load = a2_load,
 };

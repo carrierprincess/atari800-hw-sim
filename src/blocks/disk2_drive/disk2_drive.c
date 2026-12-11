@@ -10,6 +10,8 @@
 #include <string.h>
 
 #include "flux.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 #define DISK2_REV_SAMPLES   800000      /* 200 ms a revolution (300 RPM) in 250 ns samples */
 #define DISK2_QTRACKS       160         /* head positions, in quarter tracks */
@@ -293,8 +295,37 @@ static void drive_destroy(block_t *b) {
     free(d);
 }
 
+/* ---- save states ----
+ *
+ * The drive's own record: the head, the spindle, the stepper and the diskette in it, every track's
+ * magnetic surface as it now is, with the drive's writes. */
+static void drive_save(block_t *b, state_out_t *o) {
+    d2drive_t *d = self(b);
+    state_put_struct(o, "Disk II drive", d, offsetof(d2drive_t, tmap), sizeof *d, NULL, 0);
+    for (int t = 0; t < d->ntracks; t++) {
+        state_u32(o, (uint32_t)d->tracks[t].samples);
+        state_blob(o, d->tracks[t].mag, ((size_t)d->tracks[t].samples + 7) / 8);
+    }
+}
+
+static const char *drive_load(block_t *b, state_in_t *in) {
+    d2drive_t *d = self(b);
+    for (int t = 0; t < DISK2_QTRACKS; t++) flux_track_free(&d->tracks[t]);
+    state_get_struct(in, "Disk II drive", d, offsetof(d2drive_t, tmap), sizeof *d, NULL, 0);
+    if (!state_ok(in)) { d->ntracks = 0; return NULL; }
+    if (d->ntracks < 0 || d->ntracks > DISK2_QTRACKS) { d->ntracks = 0; return "its diskette is damaged in the state file"; }
+    for (int t = 0; t < d->ntracks; t++) {
+        uint32_t samples = state_get_u32(in);
+        if (!state_ok(in) || samples > (1u << 24)) { d->ntracks = t; return state_ok(in) ? "its diskette is damaged in the state file" : NULL; }
+        if (!flux_track_alloc(&d->tracks[t], (int)samples)) { d->ntracks = t; return "out of memory"; }
+        state_get_blob(in, d->tracks[t].mag, ((size_t)samples + 7) / 8);
+    }
+    return NULL;
+}
+
 const block_class_t DISK2_DRIVE_BLOCK = {
     .type = "disk2-drive", .title = "Disk II drive",
     .create = drive_create, .destroy = drive_destroy,
     .step = drive_step, .plugged = drive_plugged,
+    .state_version = 1, .save = drive_save, .load = drive_load,
 };
