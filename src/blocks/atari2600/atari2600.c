@@ -59,7 +59,6 @@ enum { REC_SYNC = 1u << 8, REC_BLANK = 1u << 9 };
 typedef struct {
     const video_reader_t *who;
     uint64_t rd;
-    double   snd_phase;
 } rf_reader_t;
 
 typedef struct vcs {
@@ -94,13 +93,17 @@ typedef struct vcs {
     int       net_sync, net_blk, net_lum[3], net_col, net_aud;
     float     col_ref_u, col_ref_v;         /* the fundamental of a full COL swing at the burst's phase */
     uint32_t *ring;
+    uint32_t *ring_phase;                   /* the sound carrier's phase at each record's first sample */
     uint64_t  wr;
+    uint32_t  snd_phase;                    /* the modulator's sound carrier, in 2^-32 of a cycle */
+    uint32_t  snd_step[32];                 /* its phase step a sample, at each audio level */
     video_jack_t rf;
     rf_reader_t readers[4];
     rf_iq_t   iq[4 * 2048];
     /* the closed box: see "The closed box" below */
     bool      closed_ok;                    /* the board's table gives every bus line a signal */
     bool      want_closed, closed;
+    bool      cycle_begun;                  /* the next closed edge is the first of a processor cycle */
     uint32_t  fault_gen;                    /* the faults as last looked at */
     bool      faulted;                      /* a fault is on the board: it runs open */
     int8_t    sig[3][41];                   /* each pin's signal: the processor, the TIA, the RIOT */
@@ -386,8 +389,12 @@ static void video_stage(vcs_t *v) {
     put_record(v, r);
 }
 
+/* The modulator's sound carrier runs on as the records are written, so its phase belongs to the
+ * stream: every set on the lead hears the same carrier at the same record, whenever it joined. */
 static void put_record(vcs_t *v, uint32_t r) {
     v->ring[v->wr & (RING - 1)] = r;
+    v->ring_phase[v->wr & (RING - 1)] = v->snd_phase;
+    v->snd_phase += 4 * v->snd_step[REC_AUD(r)];
     __atomic_store_n(&v->wr, v->wr + 1, __ATOMIC_RELEASE);
 }
 
@@ -740,9 +747,9 @@ static bool closed_slow_out(vcs_t *v, bool always) {
     return moved;
 }
 
-/* One edge of the oscillator, closed; true when it ended a processor cycle. first: the step's
- * first edge, where what the jacks and the slot carry in is looked at (within a step nothing
- * outside the board runs, and the cartridge is read each time it is settled). */
+/* One edge of the oscillator, closed; true when it ended a processor cycle. first: the cycle's
+ * first edge, where what the jacks and the slot carry in is looked at (the cartridge is read
+ * each time it is settled). */
 static bool closed_edge(vcs_t *v, ps_t *at, bool first) {
     v->osc = !v->osc;
     ps_t t = edge_advance(v, 1);
@@ -807,15 +814,11 @@ static bool closed_edge(vcs_t *v, ps_t *at, bool first) {
     return !phi0 && was;
 }
 
-/* The closed box steps a processor cycle at a time: the edges up to the next cycle boundary.
- * Within the step each edge sees the board's time as the open box's step would (the time of
- * the edge before it), so a cartridge settled through its port sees the same times. */
+/* The closed box steps an edge at a time, as the open box does, so a run of the bench ends both
+ * at the same edge and a set joining the RF lead then starts at the same record. */
 static ps_t closed_step(vcs_t *v) {
-    ps_t t = v->blk.now;
-    for (int i = 0; i < 6; i++) {
-        v->blk.now = t;
-        if (closed_edge(v, &t, i == 0)) break;
-    }
+    ps_t t;
+    v->cycle_begun = closed_edge(v, &t, v->cycle_begun);
     return t;
 }
 
@@ -846,6 +849,7 @@ static void close_box(vcs_t *v) {
     v->cart_weak = true;                /* read the fingers one by one until the cartridge is settled again */
     set_evals(v, true);
     v->closed = true;
+    v->cycle_begun = true;
     closed_slow_out(v, true);
 }
 
@@ -982,15 +986,15 @@ static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
             else if (rec & REC_BLANK) y = 0.0f;
             else y = 7.5f + 92.5f / 7.0f * (float)REC_LUM(rec);
             /* the sound carrier, 4.5 MHz above the picture, swung +-25 kHz by the audio */
-            double dev = ((double)REC_AUD(rec) / 30.0 - 0.5) * 2.0 * 25e3;
+            uint32_t ph = v->ring_phase[r->rd & (RING - 1)], step = v->snd_step[REC_AUD(rec)];
             for (int k = 0; k < 4; k++) {
                 float s = y + u * SIN4[k] + w * COS4[k];
                 float env = 1.0f - 0.875f * (s + 40.0f) / 140.0f;
                 if (env < 0.0f) env = 0.0f;
-                r->snd_phase += (4.5e6 + dev) / fs;
-                r->snd_phase -= floor(r->snd_phase);
-                v->iq[4 * n + (size_t)k].i = env + 0.22f * (float)cos(TWO_PI * r->snd_phase);
-                v->iq[4 * n + (size_t)k].q = 0.22f * (float)sin(TWO_PI * r->snd_phase);
+                ph += step;
+                double a = TWO_PI / 4294967296.0 * ph;
+                v->iq[4 * n + (size_t)k].i = env + 0.22f * (float)cos(a);
+                v->iq[4 * n + (size_t)k].q = 0.22f * (float)sin(a);
             }
             n++;
             r->rd++;
@@ -1071,6 +1075,9 @@ block_t *atari2600_create(char *msg, size_t msglen) {
     vcs_t *v = calloc(1, sizeof *v);
     if (!v) { snprintf(msg, msglen, "out of memory"); return NULL; }
     v->ring = calloc(RING, sizeof *v->ring);
+    v->ring_phase = calloc(RING, sizeof *v->ring_phase);
+    for (int a = 0; a < 32; a++)        /* 4.5 MHz, swung +-25 kHz across the audio's range */
+        v->snd_step[a] = (uint32_t)llround((4.5e6 + ((double)a / 30.0 - 0.5) * 2.0 * 25e3) / (4.0 * CC_HZ) * 4294967296.0);
     v->on = true;                       /* it comes with its switch on; the "power" parameter turns it */
     v->blk.cls = &ATARI2600_BLOCK;
     v->blk.self = v;
@@ -1154,6 +1161,7 @@ static void vcs_destroy(block_t *b) {
     net_sim_free(&v->sim);
     for (int i = 0; i < 3; i++) port_free(&v->ports[i]);
     free(v->ring);
+    free(v->ring_phase);
     free(v);
 }
 
@@ -1171,7 +1179,7 @@ static block_t *create_default(void) {
  * read. Its chips are blocks seated on its parts, saved by the graph in their own records. A set
  * reading the RF lead takes up its place again at its first read. */
 static const state_keep_t save_keep[] = {
-    STATE_KEEP(vcs_t, cpu), STATE_KEEP(vcs_t, tia), STATE_KEEP(vcs_t, riot), STATE_KEEP(vcs_t, ring),
+    STATE_KEEP(vcs_t, cpu), STATE_KEEP(vcs_t, tia), STATE_KEEP(vcs_t, riot), STATE_KEEP(vcs_t, ring), STATE_KEEP(vcs_t, ring_phase),
     STATE_KEEP(vcs_t, rf), STATE_KEEP(vcs_t, readers[0].who), STATE_KEEP(vcs_t, readers[1].who),
     STATE_KEEP(vcs_t, readers[2].who), STATE_KEEP(vcs_t, readers[3].who) };
 #define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
@@ -1182,6 +1190,7 @@ static void vcs_save(block_t *b, state_out_t *o) {
     for (int i = 0; i < 3; i++) state_blob(o, v->conn[i].seen, sizeof v->conn[i].seen);
     state_put_struct(o, "Atari 2600 board", v, offsetof(vcs_t, osc_part), sizeof *v, save_keep, SAVE_NKEEP);
     state_blob(o, v->ring, (size_t)RING * sizeof *v->ring);
+    state_blob(o, v->ring_phase, (size_t)RING * sizeof *v->ring_phase);
 }
 
 static const char *vcs_load(block_t *b, state_in_t *in) {
@@ -1191,6 +1200,7 @@ static const char *vcs_load(block_t *b, state_in_t *in) {
     state_get_struct(in, "Atari 2600 board", v, offsetof(vcs_t, osc_part), sizeof *v, save_keep, SAVE_NKEEP);
     for (int i = 0; i < 4; i++) v->readers[i].who = NULL;
     state_get_blob(in, v->ring, (size_t)RING * sizeof *v->ring);
+    state_get_blob(in, v->ring_phase, (size_t)RING * sizeof *v->ring_phase);
     set_evals(v, v->closed);
     return NULL;
 }
@@ -1205,5 +1215,5 @@ static block_t *vcs_child(block_t *b, int i, const char **where) {
 const block_class_t ATARI2600_BLOCK = {
     .type = "atari2600", .title = "Atari 2600",
     .create = create_default, .destroy = vcs_destroy, .step = vcs_step, .settle = vcs_settle, .set = vcs_set, .sim = vcs_sim, .power = vcs_power,
-    .state_version = 1, .save = vcs_save, .load = vcs_load, .child = vcs_child,
+    .state_version = 2, .save = vcs_save, .load = vcs_load, .child = vcs_child,
 };
