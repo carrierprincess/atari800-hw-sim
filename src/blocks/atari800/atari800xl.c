@@ -24,6 +24,7 @@
 static atari800_t *xl_create_board(bool with_basic, bool xe);
 static void xs_setup(atari800_t *a);
 static void xs_wake(atari800_t *a);
+static void xs_leads_settle(atari800_t *a);
 static bool xe_series_resistor(const char *ref);
 static void xe_rst_step(atari800_t *a, double dt);
 static void xe_input_joins(atari800_t *a);
@@ -559,6 +560,7 @@ static void xl_run_pin(atari800_t *a, int cycles) {
         }
         xs_wake(a);         /* 130XE sockets: a plug sees the new cycle's address */
         net_sim_settle(s);
+        xs_leads_settle(a);
         uint16_t cols0 = 0;
         if (!p_gt->dead) {
             uint8_t an_in = (uint8_t)(pin_in(s, p_gt, 18) | (pin_in(s, p_gt, 19) << 1) | (pin_in(s, p_gt, 20) << 2));
@@ -607,6 +609,7 @@ static void xl_run_pin(atari800_t *a, int cycles) {
         }
         xs_wake(a);
         net_sim_settle(s);
+        xs_leads_settle(a);
 
         uint16_t cols1 = 0;
         if (!p_gt->dead) {

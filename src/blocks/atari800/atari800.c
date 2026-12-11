@@ -45,6 +45,7 @@
 
 #include "blocks/atari800/atari800.h"
 #include "links/chip_socket.h"
+#include "links/flying_lead.h"
 #include "bench_cart.h"
 #include "bench.h"
 #include "atari800_roms.h"
@@ -622,6 +623,8 @@ static void computer_plugged(block_t *b, port_t *p) {
     atari800_t *a = b->self;
     for (int i = 0; i < a->nxs; i++)
         if (a->xs[i].port == p) { atari800_rebuild(a); return; }
+    for (int k = 0; k < a->nxt; k++)
+        if (a->xt[k].port == p) { atari800_rebuild(a); return; }
 }
 
 /* The computer's own parameters: "standard" is which video parts are fitted, "NTSC" or "PAL". */
@@ -1683,9 +1686,10 @@ static void fast_enter(atari800_t *a) {
         if (a->ports[k].link) slot_idle(a, k);
     slot_straps(a);
     if (!a->fram) a->fram = calloc(0x10000, 1);     /* 48K on the 800, 64K on the XL */
-    if (a->xl && !a->xs_any)
+    bool board_ram = !a->xs_any || a->xs_board_ram;   /* 130XE: the DRAMs are the board's own */
+    if (a->xl && board_ram)
         for (uint32_t ad = 0; ad < 0x10000u; ad++) a->fram[ad] = xl_dram_peek(a, (uint16_t)ad);
-    if (a->xe && !a->xs_any) xe_ext_load(a);
+    if (a->xe && board_ram) xe_ext_load(a);
     if (!a->xl)
         for (uint32_t ad = 0; ad < 0xC000u; ad++) a->fram[ad] = dram_peek_chips(a, (uint16_t)ad);
     a->fast_cpu_clock = (a->seen_phi0 == 0x03);
@@ -1696,9 +1700,10 @@ static void fast_enter(atari800_t *a) {
 static void fast_leave(atari800_t *a) {
     a->fast_active = false;
     for (int k = 0; k < a->nslots; k++) net_sim_mark_dirty(&a->sim, a->slot[k].part);
-    if (a->xl && !a->xs_any)
+    bool board_ram = !a->xs_any || a->xs_board_ram;
+    if (a->xl && board_ram)
         for (uint32_t ad = 0; ad < 0x10000u; ad++) xl_dram_poke(a, (uint16_t)ad, a->fram[ad]);
-    if (a->xe && !a->xs_any) xe_ext_store(a);
+    if (a->xe && board_ram) xe_ext_store(a);
     if (!a->xl)
         for (uint32_t ad = 0; ad < 0xC000u; ad++) dram_poke_chips(a, (uint16_t)ad, a->fram[ad]);
     a->seen_phi0 = a->fast_cpu_clock ? 0x03 : 0;
@@ -1876,7 +1881,10 @@ static void run_fast(atari800_t *a, int cycles) {
         /* CA1 is SIO PROCEED, as the cable delivered it last cycle (open collector, pulled up). */
         pia6520_edges(&a->pia, a->fast_sio_host[SIO_PROCEED], ca2 < 0 ? 1 : ca2, 1, cb2 < 0 ? 1 : cb2);
         int rd_val = -1;
-        if (cpu_rd) {
+        /* in socket mode the board's IO chips answer only where the MMU position's /IO says */
+        bool io_ok = !a->xs_any || (a->xs_sel_now & XL_SEL_IO);
+        if (cpu_rd && !io_ok) rd_val = xs_val;
+        else if (cpu_rd) {
             switch (addr & 0xFF00u) {
             case 0xD400: rd_val = antic_read(an, (uint8_t)addr); break;
             case 0xD300: rd_val = pia6520_read(&a->pia, pia_rs(addr), fast_pia_pa(a), fast_pia_pb(a)); break;
@@ -1895,12 +1903,12 @@ static void run_fast(atari800_t *a, int cycles) {
             for (int t = 0; t < 4; t++)
                 if (!((trig >> t) & 1)) a->gtia.trig_latch[t] = 0;
         }
-        if (cpu_rd && (addr & 0xFF00u) == 0xD000u)
+        if (cpu_rd && io_ok && (addr & 0xFF00u) == 0xD000u)
             rd_val = gtia_read(&a->gtia, (uint8_t)(addr & 0x1F), fast_trig_pins(a), fast_consol_pins(a));
         fast_video(a, cols1, an->scan_y, an->cycle_x * 2 + 1);
 
         /* end of PHI2: register and RAM writes, then POKEY's tick */
-        if (cpu_wr) {
+        if (cpu_wr && io_ok) {
             uint8_t d = M6502_GET_DATA(a->cpu_pins);
             switch (addr & 0xFF00u) {
             case 0xD400: antic_write(an, (uint8_t)addr, d); break;
@@ -2847,14 +2855,15 @@ static void dram_poke_chips(atari800_t *a, uint16_t addr, uint8_t val) {
 uint8_t atari800_dram_peek(const atari800_t *a, uint16_t addr) {
     /* 130XE with its memory behind the sockets: the board holds none of it; a read cycle on the
      * sockets' pins fetches the byte */
-    if (a->xs_any) return xs_fast_access((atari800_t *)a, addr, false, 0, false, false);
+    if (a->xs_any && (a->fast_active || !a->xs_board_ram))
+        return xs_fast_access((atari800_t *)a, addr, false, 0, false, false);
     if (a->xl) return a->fast_active ? a->fram[addr] : xl_dram_peek(a, addr);
     if (a->fast_active && addr < 0xC000u) return a->fram[addr];
     return dram_peek_chips(a, addr);
 }
 
 void atari800_dram_poke(atari800_t *a, uint16_t addr, uint8_t val) {
-    if (a->xs_any) { xs_fast_access(a, addr, true, val, false, false); return; }
+    if (a->xs_any && (a->fast_active || !a->xs_board_ram)) { xs_fast_access(a, addr, true, val, false, false); return; }
     if (a->xl) { if (a->fast_active) a->fram[addr] = val; else xl_dram_poke(a, addr, val); return; }
     if (a->fast_active && addr < 0xC000u) { a->fram[addr] = val; return; }
     dram_poke_chips(a, addr, val);

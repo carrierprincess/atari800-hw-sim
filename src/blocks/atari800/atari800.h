@@ -242,45 +242,54 @@ typedef struct atari800 {
      * another block, reached only through the slot's pins. Its SIO jack is a port too, after
      * the slots in ports[]. */
     block_t blk;
-    port_t  ports[32];
+    port_t  ports[40];
     /* The two video jacks, after the SIO ports in ports[]: signal outputs (links/video.h). */
     port_t *video_port[2];              /* [0] the RF jack, [1] the monitor jack */
     video_jack_t video_jack[2];
     port_t *sio_port;                   /* the SIO jack, or NULL on a board without one */
     /* 130XE: the socketed positions (MMU, EMMU, DRAMs) as ports (xe_sockets.c). */
-    #define XS_MAX 18
+    #define XS_MAX 19
+    #define XS_PINS 28
     struct xe_socket {
         int part, npins, state;
         const ic_type_t *stock;         /* the board's own chip for that position */
         port_t *port;
-        int pin[21];                    /* sim pin of each hole */
-        int role[21];                   /* what the board's net at each hole carries (XR_*) */
+        int pin[XS_PINS + 1];           /* sim pin of each hole */
+        int role[XS_PINS + 1];          /* what the board's net at each hole carries (XR_*) */
         ic_type_t type;                 /* the socket part bound while a plug is in */
-        char name[16], pins_list[160];
+        char name[16], pins_list[256];
     } xs[XS_MAX];
     int nxs;
+    /* pads a lead can be soldered to (xe_sockets.c): port, the pad's sim pin, the net's role */
+    #define XT_MAX 4
+    struct xe_tap { port_t *port; int pin, role; } xt[XT_MAX];
+    int nxt;
     bool xs_any;                        /* some position holds a plug or nothing */
     bool xs_fast;                       /* the fast path can make its cycles on the sockets */
-    port_t *xs_plug_port[XS_MAX];
+    bool xs_board_ram;                  /* ... with the board's own DRAMs and EMMU in their sockets */
+    bool xs_os_plug;                    /* U5 holds a plug or nothing: the OS ROM is not the board's */
+    port_t *xs_plug_port[XS_MAX + XT_MAX];
     int xs_nplug;
     bool pb6_wire;                      /* board mod: PIA pin 16 to U34 pin 12 */
     /* the plugged holes that carry something, for the fast path's cycle (xs_update builds it) */
+    #define XS_HOLES (XS_MAX * XS_PINS + XT_MAX)
     int xs_nh;
-    port_t *xs_h_port[XS_MAX * 20];
-    uint8_t xs_h_pin[XS_MAX * 20], xs_h_role[XS_MAX * 20];
-    int16_t xs_h_next[XS_MAX * 20];     /* next hole of the same role, or -1 */
+    port_t *xs_h_port[XS_HOLES];
+    uint8_t xs_h_pin[XS_HOLES], xs_h_role[XS_HOLES];
+    int16_t xs_h_next[XS_HOLES];        /* next hole of the same role, or -1 */
     int16_t xs_role_first[96];
     drive_t xs_last[96];                /* what the fast path last put on each role's holes */
     bool xs_fresh;                      /* xs_last matches the holes (cleared when the pin-level path wrote them) */
-    /* What the fast path has learned through the sockets' pins since PORTB, RD4/RD5 or the
-     * sockets last changed (xe_sockets.c): per CPU [0] or ANTIC [1] access, each page's selects,
-     * and the RAM bytes read or written there. */
+    uint8_t xs_sel_now;                 /* the selects of the fast path's current access */
+    /* What the fast path has learned through the sockets' pins (xe_sockets.c), per CPU [0] or
+     * ANTIC [1] access and address: the selects, and the byte that answered from behind the
+     * sockets. An entry counts while its generation is the current one. */
     bool xs_learn;                      /* parameter socket_cycles: "learned" (true) or "all" */
     uint8_t xc_pb, xc_rd;
     bool xc_valid;
-    uint8_t xc_sel[2][256];             /* 0xFF: not seen */
-    uint8_t xc_have[2][8192];           /* bit per byte: the byte below is what the RAM holds */
-    uint8_t xc_data[2][65536];
+    uint16_t xc_gen;
+    uint64_t xc_plug_quiet;             /* plug answers are not learned before this machine cycle */
+    struct xc_entry { uint16_t gen, dgen; uint8_t sel, data; } xc[2][65536];
     /* The controller jacks, after the video jacks in ports[]: four on the 800, two on the XL and
      * XE. A stick reaches the machine only through one (links/atari_controller.h). */
     port_t *ctrl_port[4];
@@ -396,9 +405,11 @@ port_t     *atari800_cart_port(atari800_t *a, int slot);
  * the jack's 13 pins: it sees what the computer's board puts on each and what it drives comes
  * back onto them, at pin level and on the fast path alike. */
 port_t     *atari800_sio_port(atari800_t *a);
-/* 130XE: a socketed chip position ("U3" MMU, "U34" EMMU, "U9".."U16", "U26".."U33" DRAMs) as a
- * port of family "dip-20" or "dip-16" (links/chip_socket.h), or NULL. A plug linked to it takes
- * the position's place on the board. */
+/* 130XE: a socketed chip position ("U3" MMU, "U34" EMMU, "U9".."U16", "U26".."U33" DRAMs, "U5"
+ * OS ROM) as a port of family "dip-20", "dip-16" or "dip-28" (links/chip_socket.h), or a pad for
+ * a lead ("U8.35", "U8.36", "U8.39", "U8.40": the CPU's /HALT, R/W, PHI2, /RESET; family "lead",
+ * links/flying_lead.h); NULL if there is none. A plug linked to a socket takes the position's
+ * place on the board. */
 port_t     *atari800_socket_port(atari800_t *a, const char *ref);
 /* The computer's video jacks as signal output ports: "RF" of family "tv-rf" and "MONITOR" of
  * family "composite-video" (links/video.h). A set's input of the same family is linked to one. */
