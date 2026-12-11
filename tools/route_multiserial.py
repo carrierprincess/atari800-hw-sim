@@ -23,6 +23,8 @@ def main():
     ap.add_argument("--work", help="scratch directory (default: a new temporary one)")
     ap.add_argument("--passes", type=int, default=50)
     ap.add_argument("--threads", type=int, default=1)
+    ap.add_argument("--setting", action="append", default=[], metavar="KEY=VALUE",
+                    help="a Freerouting setting, e.g. router.neck_width_um=90 (repeatable)")
     a = ap.parse_args()
     work = a.work or tempfile.mkdtemp(prefix="route-multiserial-")
     os.makedirs(work, exist_ok=True)
@@ -37,6 +39,7 @@ def main():
     ses = os.path.join(work, "placed.ses")
     cmd = ["java", "-Djava.awt.headless=true", "-jar", "{jar}", "-de", "{dsn}", "-do", "{ses}",
            "-mp", str(a.passes), "-mt", str(a.threads), "--gui.enabled=false"]
+    cmd += ["--" + kv for kv in a.setting]
     if a.host:
         remote = "route-multiserial"
         subprocess.run(["ssh", a.host, "mkdir -p %s" % remote], check=True)

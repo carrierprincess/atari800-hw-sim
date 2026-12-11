@@ -199,10 +199,10 @@ part("U1", "MCU_RaspberryPi:RP2350B", "RP2350B", "Package_DFN_QFN:QFN-80-1EP_10x
 part("U2", "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
      {"~{CS}": "QSPI_SS", "DO/IO_{1}": "QSPI_SD1", "~{WP}/IO_{2}": "QSPI_SD2", "GND": "GND",
       "DI/IO_{0}": "QSPI_SD0", "CLK": "QSPI_SCLK", "~{HOLD}/~{RESET}/IO_{3}": "QSPI_SD3", "VCC": "+3V3"},
-     at=(108.0, 60.0, 90))
+     at=(91.0, 53.0, 90))                       # over the QSPI pins
 part("Y1", "Device:Crystal_GND24", "12MHz", "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm",
-     {"1": "XIN", "3": "XTAL_R", "2": "GND", "4": "GND"}, at=(80.0, 75.0, 0))
-part("L1", "Device:L", "3.3uH", "Inductor_SMD:L_0805_2012Metric", {"1": "VREG_LX", "2": "+1V1"}, near=("U1", "63", 2.6))
+     {"1": "XIN", "3": "XTAL_R", "2": "GND", "4": "GND"}, at=(91.5, 77.5, 0))     # under XIN
+part("L1", "Device:L", "3.3uH", "Inductor_SMD:L_0805_2012Metric", {"1": "VREG_LX", "2": "+1V1"}, near=("U1", "63", 3.8))
 esp = {"3V3": "+3V3", "GND": "GND"}
 esp.update(ESP_IO)
 part("U3", "RF_Module:ESP32-S3-WROOM-1", "ESP32-S3-WROOM-1-N8R8", "RF_Module:ESP32-S3-WROOM-1", esp,
@@ -211,7 +211,7 @@ exp = {"VCC": "+3V3", "GND": "GND", "SDA": "EXP_SDA", "SCL": "EXP_SCL", "~{INT}"
        "A0": "GND", "A1": "GND", "A2": "GND"}
 exp.update(EXP)
 part("U4", "Interface_Expansion:TCA9555PWR", "TCA9555PWR", "Package_SO:TSSOP-24_4.4x7.8mm_P0.65mm", exp,
-     at=(60.0, 54.0, 0))
+     at=(111.0, 69.0, 0))                      # beside the RP2350B's I2C1 pins, toward TTL, CAN and RS-485
 # MODE_N for each port; the two spare inverters have their inputs held low
 inv = {"1": "MODE1", "2": "MODE1_N", "3": "MODE2", "4": "MODE2_N", "5": "MODE3", "6": "MODE3_N",
        "9": "MODE4", "8": "MODE4_N", "11": "GND", "10": NC, "13": "GND", "12": NC, "14": "+3V3", "7": "GND"}
@@ -256,8 +256,8 @@ part("U8", "Power_Protection:USBLC6-2SC6", "USBLC6-2SC6", "Package_TO_SOT_SMD:SO
      {"I/O1": "USB_CDP", "I/O2": "USB_CDM", "GND": "GND", "VBUS": "VBUS"}, at=(88.0, 110.0, 0))
 res("5k1", "CC1", "GND", near=("J3", "A5", 3.0))
 res("5k1", "CC2", "GND", near=("J3", "B5", 3.0))
-res("27", "USB_DP", "USB_CDP", near=("U1", "67", 3.0))
-res("27", "USB_DM", "USB_CDM", near=("U1", "66", 3.0))
+res("27", "USB_DP", "USB_CDP", near=("U1", "67", 4.2))
+res("27", "USB_DM", "USB_CDM", near=("U1", "66", 4.2))
 cap("10u", "VIN", C0805, near=("U7", "3", 3.0))
 cap("10u", "+3V3", C0805, near=("U7", "2", 3.5))
 cap("100n", "+3V3", near=("U7", "2", 5.0))
@@ -267,16 +267,16 @@ res("1k", "XOUT", "XTAL_R", near=("Y1", "3", 2.0))
 cap("33p", "XIN", near=("Y1", "1", 2.0))
 cap("33p", "XTAL_R", near=("Y1", "3", 2.6))
 for pin in ("5", "15", "24", "29", "41", "50", "60", "76", "59", "68", "69"):
-    cap("100n", "+3V3", near=("U1", pin, 2.2))
+    cap("100n", "+3V3", near=("U1", pin, 3.6))   # outside the fanout ring: the 0.4 mm pins escape to vias first
 for pin in ("10", "32", "51"):
-    cap("100n", "+1V1", near=("U1", pin, 2.2))
-res("33", "+3V3", "VREG_AVDD", near=("U1", "61", 3.0))
-cap("4u7", "+3V3", C0603, near=("U1", "64", 3.0))
-cap("4u7", "VREG_AVDD", C0603, near=("U1", "61", 3.6))
+    cap("100n", "+1V1", near=("U1", pin, 3.6))
+res("33", "+3V3", "VREG_AVDD", near=("U1", "61", 4.2))
+cap("4u7", "+3V3", C0603, near=("U1", "64", 4.4))
+cap("4u7", "VREG_AVDD", C0603, near=("U1", "61", 5.0))
 cap("4u7", "+1V1", C0603, near=("L1", "2", 2.0))
-cap("4u7", "+1V1", C0603, near=("U1", "65", 3.4))
+cap("4u7", "+1V1", C0603, near=("U1", "65", 4.8))
 cap("100n", "+3V3", near=("U2", "8", 2.0))
-res("10k", "RUN", "+3V3", near=("U1", "35", 3.0))
+res("10k", "RUN", "+3V3", near=("U1", "35", 4.2))
 res("1k", "QSPI_SS", "BOOT_SW", near=("U2", "1", 3.0))
 part("SW1", "Switch:SW_Push", "BOOT", "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A", {"1": "BOOT_SW", "2": "GND"},
      bom="TS-1187A", at=(112.0, 78.0, 0))
@@ -466,8 +466,16 @@ POWER_FLAGS = ["GND", "VIN", "VBUS", "DC_IN", "SIO_5V", "+1V1", "VREG_AVDD", "IR
 POWER_NETS = ["+3V3", "+1V1", "VIN", "VBUS", "DC_IN", "GND", "VREG_AVDD", "VREG_LX", "TTL_VCC", "IR_A", "IR_K"]
 
 # --- routing: net classes (width, clearance, via diameter, via drill) as the C64 FujiNet board ---
-CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.3, 0.15, 0.6, 0.3)}   # power stays narrow enough to end on 0.4 mm-pitch pads; the planes carry the current
-CLASS_OF = {n: "Power" for n in POWER_NETS}
+# Supply nets that must enter the RP2350B's 0.4 mm-pitch QFN pads (or other 0.5 mm-pitch pads) are a 0.25 mm "Supply" class (a
+# wider track cannot end on those pads, and Freerouting does not neck down); the other supplies are
+# "Power", 0.4 mm. Signal tracks are 0.15 mm and vias 0.45 / 0.25 mm, so each QFN pin can fan out
+# to a via (as the FujiSID board).
+# Vias placed with the parts (board mm): part, pad (its largest copper), via positions
+POWER_ENTRY = [("U7", "2", [(167.5, 113.0), (167.5, 115.0)])]      # beside the AMS1117's output tab
+SUPPLY_NETS = ["+3V3", "+1V1", "GND", "VREG_AVDD", "VREG_LX",
+               "VIN", "TTL_VCC"]                     # these two end on the TPS2116's and SN74LVC2T45s' 0.5 mm-pitch pads
+CLASSES = {"Default": (0.15, 0.15, 0.45, 0.25), "Supply": (0.25, 0.15, 0.45, 0.25), "Power": (0.4, 0.15, 0.8, 0.4)}
+CLASS_OF = dict([(n, "Power") for n in POWER_NETS if n not in SUPPLY_NETS] + [(n, "Supply") for n in SUPPLY_NETS])
 SES = os.path.join(ROOT, "hardware", NAME, NAME + ".ses")
 # JLCPCB's multilayer capabilities (jlcpcb.com/capabilities/pcb-capabilities, read 2026-12-11):
 # trace/space 0.09/0.09 mm at 1 oz, via 0.15 mm hole / 0.25 mm diameter, PTH from 0.15 mm, via hole
@@ -692,18 +700,16 @@ def write_project(path):
     open(os.path.join(d, "fp-lib-table"), "w").write(
         '(fp_lib_table\n  (version 7)\n  (lib (name "multiserial")(type "KiCad")(uri "${KIPRJMOD}/multiserial.pretty")'
         '(options "")(descr "SIO socket from the FujiNet board; DIN-504 corrected to its drawing"))\n)\n')
-    classes = [{"name": "Default", "clearance": 0.15, "track_width": 0.2, "via_diameter": 0.6, "via_drill": 0.3,
+    classes = [{"name": name, "clearance": c, "track_width": w, "via_diameter": vd, "via_drill": vh,
                 "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
                 "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0,
-                "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": 2147483647},
-               {"name": "Power", "clearance": 0.15, "track_width": 0.3, "via_diameter": 0.6, "via_drill": 0.3,
-                "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
-                "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0,
-                "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": 0}]
+                "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)",
+                "priority": 2147483647 if name == "Default" else k}
+               for k, (name, (w, c, vd, vh)) in enumerate(CLASSES.items())]
     pro = {"board": {"design_settings": {"rules": JLC_4LAYER}},
            "net_settings": {"classes": classes, "meta": {"version": 4},
-                            "netclass_patterns": [{"netclass": "Power", "pattern": n}
-                                                  for n in POWER_NETS]},
+                            "netclass_patterns": [{"netclass": c, "pattern": n}
+                                                  for n, c in sorted(CLASS_OF.items())]},
            "meta": {"filename": NAME + ".kicad_pro", "version": 3}}
     open(os.path.join(d, NAME + ".kicad_pro"), "w").write(json.dumps(pro, indent=2) + "\n")
 
@@ -746,7 +752,8 @@ def make_board(out, routed=False):
     board = pcbnew.BOARD()
     board.SetCopperLayerCount(4)                       # signal / ground / power / signal
     board.SetLayerType(pcbnew.In1_Cu, pcbnew.LT_POWER)
-    board.SetLayerType(pcbnew.In2_Cu, pcbnew.LT_POWER)
+    board.SetLayerType(pcbnew.In2_Cu, pcbnew.LT_MIXED)    # 3.3 V pour, and tracks: the two outer layers are
+                                                          # not enough room around the QFN-80 (26 open)
     ds = board.GetDesignSettings()
     ds.m_TrackMinWidth = mm(JLC_4LAYER["min_track_width"]); ds.m_MinClearance = mm(JLC_4LAYER["min_clearance"])
     ds.m_ViasMinSize = mm(JLC_4LAYER["min_via_diameter"]); ds.m_MinThroughDrill = mm(JLC_4LAYER["min_through_hole_diameter"])
@@ -963,6 +970,19 @@ def make_board(out, routed=False):
     print("silkscreen items cut back from the board edge: %d" % trim_silk(board, pcbnew, mm))
     silk(board, pcbnew, placed, P, mm)
     shown = place_references(board, pcbnew, mm)
+    # The regulator's output gets its own vias into the 3.3 V pour on In2 before routing, locked so
+    # the router keeps them: left to the router, the whole board's 3.3 V left U7 on a 0.09 mm track.
+    for ref, pad, vias in POWER_ENTRY:
+        tab = max((q for q in placed[ref].Pads() if q.GetNumber() == pad), key=lambda q: q.GetSize().x * q.GetSize().y)
+        tx = tab.GetPosition().x
+        for vx, vy in vias:
+            at = P(vx, vy)
+            t = pcbnew.PCB_TRACK(board)
+            t.SetStart(pcbnew.VECTOR2I(tx, at.y)); t.SetEnd(at); t.SetWidth(mm(0.8)); t.SetLayer(pcbnew.F_Cu)
+            t.SetNet(tab.GetNet()); t.SetLocked(True); stable_id(t); board.Add(t)
+            v = pcbnew.PCB_VIA(board)
+            v.SetPosition(at); v.SetWidth(mm(0.6)); v.SetDrill(mm(0.3)); v.SetNet(tab.GetNet())
+            v.SetLocked(True); stable_id(v); board.Add(v)
     for k in keepouts:                                 # the antenna's clear area: no copper, tracks or vias on either side
         z = pcbnew.ZONE(board)
         z.SetIsRuleArea(True)
@@ -981,12 +1001,17 @@ def make_board(out, routed=False):
         wires, vias = add_routes(board, pcbnew, netinfo, SES, stable_id)
         stitched = stitch(board, pcbnew, netinfo, stable_id, ORIGIN[0], ORIGIN[1], ORIGIN[0] + BOARD_W, ORIGIN[1] + BOARD_H)
         routing = "; routed: %d segments and %d vias from the session, %d ground vias" % (wires, vias, stitched)
-    for layer, net in ((pcbnew.F_Cu, "GND"), (pcbnew.In1_Cu, "GND"), (pcbnew.In2_Cu, "+3V3"), (pcbnew.B_Cu, "GND")):
-        z = pcbnew.ZONE(board)                         # ground plane, 3.3 V plane, ground pours on both outsides
+    # The router is given only the ground plane (In1). Pours on the routing layers would be taken by
+    # Freerouting as copper that already joins every pad of their net, and KiCad's fill does not keep
+    # that promise once tracks cut them up; so +3V3 and the outer grounds are routed as wires, and the
+    # pours (3.3 V on In2, ground on both outsides) are added around the finished routes, as FujiSID.
+    pours = ((pcbnew.F_Cu, "GND"), (pcbnew.In1_Cu, "GND"), (pcbnew.In2_Cu, "+3V3"), (pcbnew.B_Cu, "GND"))
+    for layer, net in (pours if routed else pours[1:2]):
+        z = pcbnew.ZONE(board)
         z.SetLayer(layer)
         z.SetNet(netinfo[net])
         z.SetZoneName(net)
-        z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+        z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)    # machine assembled: solid joins, as FujiSID
         z.SetMinThickness(mm(0.2))
         o = z.Outline(); o.NewOutline()
         for a in outline: o.Append(mm(ORIGIN[0] + a[0]), mm(ORIGIN[1] + a[1]))
@@ -1155,13 +1180,18 @@ def add_routes(board, pcbnew, netinfo, path, stable_id):
         if t.GetClass() == "PCB_TRACK":
             a, b = (t.GetStart().x, t.GetStart().y), (t.GetEnd().x, t.GetEnd().y)
             have.add((t.GetNetname(), t.GetLayer(), min(a, b), max(a, b)))
-    layers = {"F.Cu": pcbnew.F_Cu, "B.Cu": pcbnew.B_Cu}
+        else:
+            have.add((t.GetNetname(), "via", (t.GetPosition().x, t.GetPosition().y)))
+    layers = {"F.Cu": pcbnew.F_Cu, "In2.Cu": pcbnew.In2_Cu, "B.Cu": pcbnew.B_Cu}
     added = [0, 0]
     for net in find(first(routes, "network_out"), "net"):
         ni = netinfo[str(net[1])]
         for w in find(net, "wire"):
             path_ = first(w, "path")
             layer, width, xy = layers[str(path_[1])], int(round(float(path_[2]) * unit)), path_[3:]
+            # Freerouting necks a track down to reach a pad; not below the fab's minimum (DRC checks the
+            # clearance of the result)
+            width = max(width, pcbnew.FromMM(JLC_4LAYER["min_track_width"]))
             pts = [pt(xy[i], xy[i + 1]) for i in range(0, len(xy), 2)]
             for a, b in zip(pts, pts[1:]):
                 key = (str(net[1]), layer, min((a.x, a.y), (b.x, b.y)), max((a.x, a.y), (b.x, b.y)))
@@ -1171,6 +1201,8 @@ def add_routes(board, pcbnew, netinfo, path, stable_id):
                 stable_id(t); board.Add(t); added[0] += 1
         for v in find(net, "via"):
             d, h = re.search(r"_(\d+):(\d+)_um", str(v[1])).groups()
+            at = pt(v[2], v[3])
+            if (str(net[1]), "via", (at.x, at.y)) in have: continue
             via = pcbnew.PCB_VIA(board)
             via.SetPosition(pt(v[2], v[3])); via.SetWidth(pcbnew.FromMM(int(d) / 1000.0))
             via.SetDrill(pcbnew.FromMM(int(h) / 1000.0)); via.SetNet(ni)
@@ -1194,13 +1226,16 @@ def stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1):
     for g in board.GetDrawings():
         if g.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS): obstacles.append(g.GetEffectiveShape(g.GetLayer()))
     clear = pcbnew.FromMM(d / 2 + gap)
+    # rule areas that forbid vias, the board's and the footprints' own (the ESP32's antenna keep-out)
+    keep = [z for z in list(board.Zones()) + [z for fp in board.GetFootprints() for z in fp.Zones()]
+            if z.GetIsRuleArea() and z.GetDoNotAllowVias()]
     n = 0
     y = y0 + 1.5
     while y < y1 - 1.0:
         x = x0 + 1.5
         while x < x1 - 1.0:
             at = pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
-            if not any(o.Collide(at, clear) for o in obstacles):
+            if not any(o.Collide(at, clear) for o in obstacles) and not any(k.Outline().Collide(at, clear) for k in keep):
                 via = pcbnew.PCB_VIA(board)
                 via.SetPosition(at); via.SetWidth(pcbnew.FromMM(d)); via.SetDrill(pcbnew.FromMM(h))
                 via.SetNet(netinfo["GND"]); stable_id(via); board.Add(via); n += 1
