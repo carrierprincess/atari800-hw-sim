@@ -55,6 +55,12 @@ These are the owner's design rules. They are binding for every change, human or 
   exists for tests and tools only.
 - The interface is specified in `docs/bench-interface.md`.
 
+## Looks
+
+- Never invent colors or themes. Board pictures use the bench's board themes in
+  `data/board-themes.json` (default "Fujibench Dark"; `tools/render_board.py`), and the interface
+  uses `ui/app/theme.css`. A new look needs the owner's pick first.
+
 ## Repository
 
 - Work on `master` only: no branches or worktrees.
