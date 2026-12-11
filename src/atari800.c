@@ -1354,7 +1354,10 @@ static inline uint8_t fast_xl_portb(const atari800_t *a) {
 /* The MMU's selects for a CPU or ANTIC address on the 800XL (no cartridge, no PBI device). */
 static inline uint8_t fast_xl_sel(const atari800_t *a, uint16_t ad) {
     uint8_t pb = fast_xl_portb(a);
-    return xl_mmu_decode(ad, (pb >> 7) & 1, false, false, pb & 1, true, (pb >> 1) & 1, true);
+    /* a cartridge in the slot holds RD5 high, and RD4 too when it is a 16K one */
+    int lk = a->left_cart.kind;
+    bool rd5 = lk == CART_LEFT_8K || lk == CART_LEFT_16K, rd4 = lk == CART_LEFT_16K;
+    return xl_mmu_decode(ad, (pb >> 7) & 1, rd4, rd5, pb & 1, true, (pb >> 1) & 1, true);
 }
 
 /* The RAM byte a CPU or ANTIC access reaches: on the 130XE, $4000-$7FFF may be in the
@@ -1373,7 +1376,8 @@ static inline uint8_t fast_mem(const atari800_t *a, uint16_t ad, bool antic) {
         uint8_t sel = fast_xl_sel(a, ad);
         if (sel & XL_SEL_OS)    return a->xl_os_rom[ad & 0x3FFFu];   /* U5: A0-A13 */
         if (sel & XL_SEL_BASIC) return a->xl_basic_rom[ad & 0x1FFFu];
-        if (sel & (XL_SEL_IO | XL_SEL_S4 | XL_SEL_S5)) return 0xFF;
+        if (sel & (XL_SEL_S4 | XL_SEL_S5)) return a->left_cart.rom[ad & 0x3FFFu];   /* the buffer starts at $8000 */
+        if (sel & XL_SEL_IO) return 0xFF;
         return *fast_ram(a, ad, antic);
     }
     if (ad < 0xC000u) {
@@ -2947,6 +2951,12 @@ void atari800_remove_right_cart(atari800_t *a) {
 
 void atari800_insert_builtin_basic(atari800_t *a) {
     atari_cart_load_builtin_basic(&a->left_cart);
+    reset_left_cart_sockets(a);
+    atari800_power_on(a);
+}
+
+void atari800_insert_fuji_basic(atari800_t *a) {
+    atari_cart_load_fuji_basic(&a->left_cart);
     reset_left_cart_sockets(a);
     atari800_power_on(a);
 }

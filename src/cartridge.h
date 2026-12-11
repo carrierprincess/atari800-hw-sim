@@ -26,6 +26,7 @@ const char *atari_file_inspect(const char *path, char *info, int info_len, bool 
 /* Load a raw 8K/16K ROM or Atari800 CART-header (.car) image. */
 bool atari_cart_load(atari_cart_t *c, const char *path, bool right_slot, char *msg, int msglen);
 void atari_cart_load_builtin_basic(atari_cart_t *c);
+void atari_cart_load_fuji_basic(atari_cart_t *c);     /* our own BASIC, a 16K left cartridge */
 void atari_cart_clear(atari_cart_t *c);
 
 #endif

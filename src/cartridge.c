@@ -149,6 +149,12 @@ void atari_cart_load_builtin_basic(atari_cart_t *c) {
     snprintf(c->name, sizeof(c->name), "Altirra BASIC 1.58 (8K)");
 }
 
+void atari_cart_load_fuji_basic(atari_cart_t *c) {
+    memcpy(c->rom, rom_fuji_basic, 0x4000);
+    c->kind = CART_LEFT_16K;
+    snprintf(c->name, sizeof(c->name), "Fuji BASIC, %s", rom_fuji_basic_version);
+}
+
 void atari_cart_clear(atari_cart_t *c) {
     memset(c, 0, sizeof(*c));
 }

@@ -29,6 +29,7 @@
 #include "png_out.h"
 #include "tnfs.h"
 #include "ui_logic.h"
+#include "atari800_roms.h"
 #include "pcb_gpu.h"
 #include <ctype.h>
 #include <math.h>
@@ -2894,6 +2895,14 @@ static void toolbar_window(struct nk_context *ctx, float w) {
             else atari800_insert_builtin_basic(a);
             select_scope_pin(a->scope_pin);
         }
+        bool fuji = cart && !strncmp(atari800_left_cart_name(a), "Fuji BASIC", 10);
+        if (tb_button(ctx, IC_CART, "Fuji BASIC", fuji,
+                      fuji ? "Fuji BASIC, our own BASIC, is in the left slot. Click to pull it out."
+                           : "Plug in the Fuji BASIC cartridge: our own BASIC, an early build.")) {
+            if (fuji) atari800_remove_left_cart(a);
+            else atari800_insert_fuji_basic(a);
+            select_scope_pin(a->scope_pin);
+        }
         char stip[200];
         snprintf(stip, sizeof(stip), "Joystick in port 1: arrows move, Right Ctrl or Alt fires (off: arrows are the "
                  "Atari's cursor keys). The numpad is always a stick.%s",
@@ -3388,6 +3397,12 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 nk_label_colored(ctx, "Left Slot (J109): empty (Memo Pad)", NK_TEXT_LEFT, COL_DIMTEXT);
                 if (nk_button_label(ctx, "Insert BASIC")) {
                     atari800_insert_builtin_basic(a);
+                    select_scope_pin(a->scope_pin);
+                }
+                nk_layout_row_dynamic(ctx, 22, 2);
+                nk_label_colored(ctx, rom_fuji_basic_version, NK_TEXT_LEFT, COL_DIMTEXT);
+                if (nk_button_label(ctx, "Insert Fuji BASIC")) {
+                    atari800_insert_fuji_basic(a);
                     select_scope_pin(a->scope_pin);
                 }
             }

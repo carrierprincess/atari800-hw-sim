@@ -351,6 +351,7 @@ const char *atari800_right_cart_name(const atari800_t *a);
 void        atari800_remove_left_cart(atari800_t *a);
 void        atari800_remove_right_cart(atari800_t *a);
 void        atari800_insert_builtin_basic(atari800_t *a);
+void        atari800_insert_fuji_basic(atari800_t *a);
 const char *atari800_disk1_name(const atari800_t *a);
 void        atari800_eject_disk1(atari800_t *a);
 /* The 810 on the SIO cable: plug it in or take it off (the diskette stays in it). */

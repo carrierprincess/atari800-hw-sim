@@ -25,7 +25,7 @@ set(SIM_SRC
   src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c
   src/png_out.c src/chips_impl.c
   src/fujinet.c src/tnfs.c src/fn_netio.c src/logic.c
-  roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/drive810_fw.c roms/fujinet_autorun.c roms/apple2_roms.c)
+  roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c roms/fujinet_autorun.c roms/apple2_roms.c)
 set(APP_SRC
   src/main.c src/ui.c src/ui_logic.c src/inspector.c src/hexedit.c src/diskview.c
   src/file_browser.c src/chipstate.c src/tv.c src/vidout.c src/pcb_art.c src/pcb_gpu.c src/core/graph.c)

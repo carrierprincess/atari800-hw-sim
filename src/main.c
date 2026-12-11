@@ -50,6 +50,7 @@
 static struct {
     const char *file;
     bool nobasic;
+    bool fuji_basic;
     bool m800;
     bool xl;
     bool xe;
@@ -589,6 +590,7 @@ static void usage(const char *prog) {
     printf("Usage: %s [options] [cart.rom | cart.car | prog.xex]\n"
            "  --headless FRAMES     run without a window for FRAMES NTSC video frames\n"
            "  --nobasic             boot with Left Cartridge slot empty (Atari Memo Pad)\n"
+           "  --fuji-basic          boot with the Fuji BASIC cartridge in the left slot\n"
            "  --800                 bench the Atari 800 board instead of the 800XL\n"
            "  --xl                  bench the Atari 800XL board (the default)\n"
            "  --xe                  bench the Atari 130XE board (128K) instead of the 800XL\n"
@@ -668,6 +670,7 @@ int main(int argc, char **argv) {
         const char *a = argv[i];
         if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return 0; }
         else if (!strcmp(a, "--nobasic")) args.nobasic = true;
+        else if (!strcmp(a, "--fuji-basic")) args.fuji_basic = true;
         else if (!strcmp(a, "--800"))     args.m800 = true;
         else if (!strcmp(a, "--xl"))      args.xl = true;
         else if (!strcmp(a, "--xe"))      args.xe = true;
@@ -750,6 +753,7 @@ int main(int argc, char **argv) {
     board = args.xe ? atari800_create_xe(with_basic) :
             args.m800 && !args.xl ? atari800_create(with_basic) : atari800_create_xl(with_basic);
 
+    if (args.fuji_basic) atari800_insert_fuji_basic(board);
     if (args.nets) board->full_net_stats = true;
     if (args.fast >= 0) board->fast_enabled = args.fast;
     {

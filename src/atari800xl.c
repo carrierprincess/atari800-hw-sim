@@ -742,6 +742,48 @@ atari800_t *atari800_create_xl(bool with_basic) {
     return xl_create_board(with_basic, false);
 }
 
+/* The cartridge slot (J4; JA4 on the 130XE). A cartridge holds RD5 high, and RD4 too when it is
+ * 16K; the MMU then answers $A000-$BFFF with /S5 and $8000-$9FFF with /S4 in place of BASIC and
+ * RAM, and the cartridge puts its byte on the data bus while either is low. */
+static void xl_cart_eval(net_sim_t *s, sim_part_t *p) {
+    atari800_t *a = p->user;
+    eval_cart_slot(s, p, &a->left_cart, true, &a->cache_lcart_data);
+}
+
+static void xl_cart_slot_setup(atari800_t *a, int part) {
+    if (part < 0) return;
+    net_sim_t *s = &a->sim;
+    static const char *const addr[13] = { "5", "4", "3", "2", "C", "D", "E", "F", "H", "J", "P", "N", "K" };
+    static const char *const data[8] = { "10", "9", "8", "L", "6", "7", "11", "M" };
+    for (int i = 0; i < 13; i++) {
+        int pi = atari800_pad_pin(a, part, addr[i]);
+        a->cart_pin_addr[0][i] = pi;
+        if (pi >= 0) s->pins[pi].flags = PIN_SENSE | PIN_IN;     /* a new address is a new byte out */
+    }
+    for (int i = 0; i < 8; i++) {
+        int pi = atari800_pad_pin(a, part, data[i]);
+        a->cart_pin_data[0][i] = pi;
+        if (pi >= 0) s->pins[pi].flags = PIN_OUT;
+    }
+    a->cart_pin_s4[0]  = atari800_pad_pin(a, part, "1");
+    a->cart_pin_s5[0]  = atari800_pad_pin(a, part, "12");
+    a->cart_pin_rd4[0] = atari800_pad_pin(a, part, "A");
+    a->cart_pin_rd5[0] = atari800_pad_pin(a, part, "14");
+    static const char *const sense[] = { "1", "12" }, *const out[] = { "A", "14" }, *const power[] = { "13", "B" };
+    for (int i = 0; i < 2; i++) {
+        int pi = atari800_pad_pin(a, part, sense[i]);
+        if (pi >= 0) s->pins[pi].flags = PIN_SENSE | PIN_IN;
+        pi = atari800_pad_pin(a, part, out[i]);
+        if (pi >= 0) s->pins[pi].flags = PIN_OUT;
+        pi = atari800_pad_pin(a, part, power[i]);
+        if (pi >= 0) {
+            s->pins[pi].flags = PIN_POWER;
+            s->pin_names[pi] = strdup(i ? "GND" : "VCC");
+        }
+    }
+    s->parts[part].eval = xl_cart_eval;
+}
+
 static atari800_t *xl_create_board(bool with_basic, bool xe) {
     atari800_t *a = calloc(1, sizeof(*a));
     a->xl = true;
@@ -795,6 +837,7 @@ static atari800_t *xl_create_board(bool with_basic, bool xe) {
     a->p_r39   = net_sim_find_part(s, "R39");
     a->p_r40   = net_sim_find_part(s, "R40");
     a->p_l14   = net_sim_find_part(s, xe ? "L4" : "L14");     /* the RESET key's inductor */
+    xl_cart_slot_setup(a, net_sim_find_part(s, xe ? "JA4" : "J4"));
     a->p_xl_j8 = net_sim_find_part(s, "J8");
     a->p_xl_j5 = net_sim_find_part(s, "J5");
     a->p_xl_j6 = net_sim_find_part(s, "J6");

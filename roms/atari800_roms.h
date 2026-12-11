@@ -15,6 +15,8 @@ extern const uint8_t rom_altirraos_xl[0x4000];
 
 /* 8 KB Atari BASIC replacement cartridge (Altirra BASIC, $A000-$BFFF). */
 extern const uint8_t rom_altirra_basic[0x2000];
+extern const uint8_t rom_fuji_basic[0x4000];      /* our own BASIC: a 16K left cartridge */
+extern const char rom_fuji_basic_version[];
 
 /* 2 KB firmware for the 810 disk drive's 6507 ($0800-$0FFF), written for this project
  * (firmware/drive810/drive810.asm). */
