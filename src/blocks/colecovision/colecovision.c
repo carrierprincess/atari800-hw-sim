@@ -445,7 +445,11 @@ int colecovision_probe(block_t *b, const char *net) {
     char full[64];
     snprintf(full, sizeof full, "CV$%s", net);
     int n = net_sim_find_net(&v->sim, full);
-    return n < 0 || !v->sim.nets[n].npins ? -1 : net_sim_read(&v->sim, v->sim.nets[n].pins[0]);
+    if (n < 0) return -1;
+    /* a net joined to another through a link reads as the one they make */
+    int r = v->sim.nets[n].root >= 0 ? v->sim.nets[n].root : n;
+    if (v->sim.nets[r].npins) return net_sim_read(&v->sim, v->sim.nets[r].pins[0]);
+    return v->sim.nets[n].npins ? net_sim_read(&v->sim, v->sim.nets[n].pins[0]) : -1;
 }
 
 static const char *cv_set(block_t *b, const char *key, const char *value) {

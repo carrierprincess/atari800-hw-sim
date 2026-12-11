@@ -49,6 +49,14 @@ if python3 -I tools/gen_colecovision_board.py > "$OUT/board_data.c" 2> "$OUT/boa
 then echo "PASS  board-table colecovision"
 else echo "FAIL  board-table colecovision   (src/blocks/colecovision/board_data.c differs from tools/gen_colecovision_board.py)"; fail=$((fail + 1)); fi
 
+# the hand controller cabled to controller jack 1: its contacts reach the board's input lines
+if [ -f "$BIOS" ] &&
+   gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/cc.o" tests/blocks/coleco_controller_test.c > "$OUT/cc.log" 2>&1 &&
+   gcc -std=gnu11 -O2 -w $inc -o "$OUT/cc_test" "$OUT/cc.o" src/blocks/coleco_controller/coleco_controller.c $CV_SRC -lm -lpthread >> "$OUT/cc.log" 2>&1 &&
+   CV_BIOS="$BIOS" "$OUT/cc_test" > "$OUT/cc.out" 2>&1
+then echo "PASS  controller   ($(tail -1 "$OUT/cc.out"))"
+else echo "FAIL  controller   (see $OUT/cc.log and $OUT/cc.out)"; fail=$((fail + 1)); fi
+
 # The BIOS from power on to its title screen (no cartridge: "TURN GAME OFF ..."). Our frames count
 # from power on, and the console's reset network holds the processor for about two frames; MAME
 # starts at once, so its frame n is our frame n + 2. The reset network's delay is not a whole number
