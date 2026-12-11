@@ -20,6 +20,7 @@
 #include "logic.h"
 #include "sio_cable.h"
 #include "board_data.h"
+#include "pcb_art.h"
 #include "drive810_board.h"
 #include "chips_common.h"
 #include "m6502.h"
@@ -175,6 +176,14 @@ typedef struct atari800 {
     int p_sio_d1, p_sio_jd1;        /* External Atari 810 Disk Drive D1: Q105 DATA IN driver & SIO plug */
     /* The bench: this machine's board with the devices' boards beside it (bench.c). */
     board_data_t *bench_bd;
+    struct {                            /* each board on the bench: where it lies and which entries are its own */
+        const board_data_t *bd;
+        float dx, dy;
+        int zone0, pad0, trace0, via0;
+    } bench_part[4];
+    int n_bench_part;
+    pcb_art_src_t art_src[4];           /* the KiCad files of the boards on the bench that have one */
+    int n_art_src;
     /* SIO jacks on the bench: the computer's, the 810's two (J107, J108), the FujiNet's plug and
      * receptacle (J1, J3), and what the cables drive on each of their pins (drive_t). */
     int p_jack[5];
@@ -418,5 +427,9 @@ double atari800_cpu_hz(const atari800_t *a);
 int atari800_frame_cycles(const atari800_t *a);
 double atari800_color_clock_hz(const atari800_t *a);    /* two per machine cycle */
 double atari800_subcarrier_hz(const atari800_t *a);     /* what GTIA makes chroma from */
+
+/* Lays the devices out in a column beside the machine, leaving no room for the ones that are not
+ * shown (shown[i] is for bench_part[i]; the machine is part 0 and stays where it is). */
+void atari800_bench_arrange(atari800_t *a, const bool *shown);
 
 #endif

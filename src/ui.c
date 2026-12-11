@@ -29,6 +29,7 @@
 #include "png_out.h"
 #include "tnfs.h"
 #include "ui_logic.h"
+#include "pcb_gpu.h"
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
@@ -39,6 +40,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #ifdef __EMSCRIPTEN__
@@ -300,15 +302,26 @@ static bool zone_hidden(int z) {
     return false;
 }
 
-static struct { float box[4][4]; int n; int key; } HID;
+static struct { float box[4][4]; int n; int key; const board_data_t *bd; } HID;
+static bool art_stale;          /* the boards moved on the bench: the drawn boards are read again */
 
 static void hidden_update(void) {
+    /* what is on the bench changed: close the boards up and frame them again */
+    int key = machine_index(U.a) * 4 + (atari800_drive_attached(U.a) ? 1 : 0) + (atari800_fujinet_attached(U.a) ? 2 : 0);
+    if (key != HID.key || HID.bd != BD()) {
+        HID.key = key; HID.bd = BD();
+        U.fitted = false;
+        if (U.a->bench_bd == BD()) {
+            bool shown[4] = { true, true, true, true };
+            for (int i = 0; i < U.a->n_bench_part; i++) shown[i] = !zone_hidden(U.a->bench_part[i].zone0);
+            atari800_bench_arrange(U.a, shown);
+            compute_part_boxes();
+            art_stale = true;
+        }
+    }
     HID.n = 0;
     for (int z = 0; z < BD()->nzones && HID.n < 4; z++)
         if (zone_hidden(z)) memcpy(HID.box[HID.n++], BD()->zones[z].box, sizeof(HID.box[0]));
-    /* the bench changed size: frame what is on it again */
-    int key = machine_index(U.a) * 4 + (atari800_drive_attached(U.a) ? 1 : 0) + (atari800_fujinet_attached(U.a) ? 2 : 0);
-    if (key != HID.key) { HID.key = key; U.fitted = false; }
 }
 
 static bool hidden_xy(float x, float y) {
@@ -743,6 +756,195 @@ static void draw_part(struct nk_command_buffer *cv, struct nk_context *ctx,
     }
 }
 
+/* ------------------------------------------------------------------------------------------ */
+/* Boards drawn from their KiCad files                                                        */
+/* ------------------------------------------------------------------------------------------ */
+static struct {
+    pcb_art_t *art;
+    pcb_gpu_t *gpu;
+    const board_data_t *bd;     /* the bench the art was read for */
+    bool tried;
+} ART;
+
+/* Board color themes. The first two are KiCad's own built-in themes; the rest are the bench's. */
+typedef struct {
+    const char *name;
+    uint8_t background[3];
+    uint8_t copper[4][3];       /* front, back, inner 1, inner 2 */
+    uint8_t pad[3];             /* pad copper, when pads_differ */
+    bool pads_differ;           /* KiCad draws a pad in its layer's color; a made board has bare plated pads */
+    uint8_t via[3], via_hole[3], pad_hole[3];
+    uint8_t silk[2][3];         /* front, back */
+    uint8_t edge[3];
+    uint8_t zone_alpha;         /* opacity of filled zones */
+} board_theme_t;
+
+static const board_theme_t THEMES[] = {
+    { "KiCad Default", { 0, 16, 35 }, { { 200, 52, 52 }, { 77, 127, 196 }, { 127, 200, 127 }, { 206, 125, 44 } },
+      { 0 }, false, { 236, 236, 236 }, { 227, 183, 46 }, { 194, 194, 0 }, { { 242, 237, 161 }, { 232, 178, 167 } }, { 208, 210, 205 }, 153 },
+    { "KiCad Classic", { 0, 0, 0 }, { { 132, 0, 0 }, { 0, 132, 0 }, { 194, 194, 0 }, { 194, 0, 194 } },
+      { 0 }, false, { 255, 255, 255 }, { 128, 102, 0 }, { 194, 194, 0 }, { { 0, 132, 132 }, { 132, 0, 132 } }, { 194, 194, 0 }, 153 },
+    { "Fuji Green", { 14, 74, 40 }, { { 44, 132, 72 }, { 24, 98, 54 }, { 20, 88, 48 }, { 18, 84, 46 } },
+      { 198, 200, 196 }, true, { 198, 200, 196 }, { 10, 24, 14 }, { 10, 24, 14 }, { { 240, 240, 232 }, { 190, 200, 190 } }, { 6, 40, 20 }, 230 },
+    { "Atari Tan", { 128, 98, 52 }, { { 198, 166, 104 }, { 156, 124, 70 }, { 150, 118, 66 }, { 146, 114, 64 } },
+      { 212, 212, 206 }, true, { 212, 212, 206 }, { 40, 30, 14 }, { 40, 30, 14 }, { { 250, 248, 240 }, { 220, 214, 196 } }, { 90, 70, 36 }, 230 },
+    { "Purple and Gold", { 54, 20, 92 }, { { 104, 58, 150 }, { 78, 38, 122 }, { 72, 34, 114 }, { 68, 32, 110 } },
+      { 226, 186, 76 }, true, { 226, 186, 76 }, { 18, 6, 32 }, { 18, 6, 32 }, { { 245, 245, 245 }, { 200, 190, 215 } }, { 26, 8, 46 }, 230 },
+    { "Black and Gold", { 12, 12, 14 }, { { 58, 58, 62 }, { 36, 36, 40 }, { 32, 32, 36 }, { 30, 30, 34 } },
+      { 226, 186, 76 }, true, { 226, 186, 76 }, { 0, 0, 0 }, { 0, 0, 0 }, { { 245, 245, 245 }, { 170, 170, 176 } }, { 70, 70, 76 }, 230 },
+    { "Blueprint", { 12, 44, 104 }, { { 236, 244, 255 }, { 120, 170, 236 }, { 150, 190, 240 }, { 100, 150, 220 } },
+      { 0 }, false, { 255, 255, 255 }, { 12, 44, 104 }, { 12, 44, 104 }, { { 170, 210, 255 }, { 110, 150, 215 } }, { 255, 255, 255 }, 90 },
+    { "Green Phosphor", { 2, 10, 4 }, { { 64, 255, 110 }, { 22, 130, 52 }, { 30, 160, 66 }, { 18, 110, 44 } },
+      { 0 }, false, { 170, 255, 190 }, { 2, 10, 4 }, { 2, 10, 4 }, { { 40, 170, 80 }, { 20, 100, 44 } }, { 100, 255, 140 }, 90 },
+    { "Amber", { 12, 6, 0 }, { { 255, 176, 32 }, { 150, 92, 10 }, { 180, 114, 16 }, { 128, 78, 8 } },
+      { 0 }, false, { 255, 214, 130 }, { 12, 6, 0 }, { 12, 6, 0 }, { { 190, 124, 20 }, { 120, 74, 10 } }, { 255, 196, 80 }, 90 },
+};
+#define NTHEMES ((int)(sizeof THEMES / sizeof THEMES[0]))
+static int board_theme;         /* index into THEMES */
+
+/* The theme is kept between runs in the bench's settings folder. */
+static bool theme_path(char *out, size_t n) {
+#ifdef __EMSCRIPTEN__
+    (void)out; (void)n;
+    return false;
+#else
+    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+    if (x && x[0]) snprintf(out, n, "%s/fujibench/board-colors", x);
+    else if (h && h[0]) snprintf(out, n, "%s/.config/fujibench/board-colors", h);
+    else return false;
+    return true;
+#endif
+}
+
+static void theme_load(void) {
+    char path[600], name[64] = "";
+    if (!theme_path(path, sizeof path)) return;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (fgets(name, sizeof name, f)) {
+        name[strcspn(name, "\r\n")] = 0;
+        for (int i = 0; i < NTHEMES; i++)
+            if (!strcmp(THEMES[i].name, name)) board_theme = i;
+    }
+    fclose(f);
+}
+
+static void theme_save(void) {
+    char path[600];
+    if (!theme_path(path, sizeof path)) return;
+    char *slash = strrchr(path, '/');
+    *slash = 0;
+    mkdir(path, 0755);
+    *slash = '/';
+    FILE *f = fopen(path, "w");
+    if (f) { fprintf(f, "%s\n", THEMES[board_theme].name); fclose(f); }
+}
+
+static void art_update(void) {
+    if (ART.bd == BD() && ART.tried && !art_stale) return;
+    art_stale = false;
+    pcb_gpu_destroy(ART.gpu);
+    pcb_art_free(ART.art);
+    ART.gpu = NULL; ART.art = NULL;
+    ART.bd = BD(); ART.tried = true;
+    if (U.a->bench_bd != BD() || !U.a->n_art_src) return;
+    pcb_art_src_t src[4];
+    static char paths[4][1200];
+    int n = 0;
+    for (int i = 0; i < U.a->n_art_src; i++) {
+        src[n] = U.a->art_src[i];
+        if (pcb_art_find(src[n].path, paths[n], sizeof paths[n])) { src[n].path = paths[n]; n++; }
+        else fprintf(stderr, "board file %s not found; that board is drawn the plain way\n", U.a->art_src[i].path);
+    }
+    char err[512];
+    ART.art = n ? pcb_art_load(src, n, err, sizeof err) : NULL;
+    if (n && err[0]) fprintf(stderr, "board files not read: %s\n", err);
+    if (ART.art) ART.gpu = pcb_gpu_create(ART.art);
+}
+
+/* True when the point lies on a board that is drawn from its KiCad file. */
+static bool art_covers(float x, float y) {
+    if (!ART.gpu) return false;
+    for (int i = 0; i < ART.art->nboards; i++) {
+        const float *b = ART.art->box[i];
+        if (x >= b[0] - 0.01f && x <= b[2] + 0.01f && y >= b[1] - 0.01f && y <= b[3] + 0.01f) return true;
+    }
+    return false;
+}
+
+static void art_put(uint8_t *c, const uint8_t rgb[3], int alpha) {
+    c[0] = rgb[0]; c[1] = rgb[1]; c[2] = rgb[2]; c[3] = (uint8_t)alpha;
+}
+
+/* This frame's colors: KiCad's by layer, or the live state of each net when the bench shows that. */
+static void art_colors(void) {
+    const pcb_art_t *art = ART.art;
+    const board_theme_t *th = &THEMES[board_theme];
+    net_sim_t *s = S();
+    uint8_t *sc = pcb_gpu_shape_colors(ART.gpu), *rc = pcb_gpu_run_colors(ART.gpu);
+    int hp = U.hover_pin >= 0 ? U.hover_pin : U.hover_pad;
+    int hover_root = hp >= 0 ? s->pins[hp].root : -2;
+    int scope_root = (U.a->scope_pin >= 0 && U.a->scope_pin < s->npins) ? s->pins[U.a->scope_pin].root : -3;
+    bool hidden[16];
+    for (int i = 0; i < art->nboards; i++)
+        hidden[i] = hidden_xy((art->box[i][0] + art->box[i][2]) / 2, (art->box[i][1] + art->box[i][3]) / 2);
+    for (int cls = 0; cls < PCB_C_COUNT; cls++) {
+        for (int i = art->cls_first[cls]; i < art->cls_first[cls + 1]; i++) {
+            uint8_t *c = &sc[4 * i];
+            int net = art->shape_net[i];
+            if (hidden[art->shape_board[i]]) { c[3] = 0; continue; }
+            bool copper = cls >= PCB_C_COPPER_BACK && cls <= PCB_C_VIA;
+            if (copper && (!U.show_traces && net >= 0 && cls != PCB_C_COPPER_FRONT)) { c[3] = 0; continue; }
+            if (copper && net >= 0 && net < s->nnets) {
+                int root = s->nets[net].root;
+                if (root >= 0 && (root == hover_root || root == scope_root)) {
+                    struct nk_color h = root == hover_root ? COL_HOVER : COL_TRACE;
+                    c[0] = h.r; c[1] = h.g; c[2] = h.b; c[3] = 255;
+                    continue;
+                }
+                if (U.live_traces) {
+                    struct nk_color l = state_color(U.net_state[net]);
+                    c[0] = l.r; c[1] = l.g; c[2] = l.b; c[3] = 255;
+                    continue;
+                }
+            }
+            int layer = art->shape_layer[i];
+            switch (cls) {
+            case PCB_C_VIA:      art_put(c, th->via, 255); break;
+            case PCB_C_HOLE_VIA: art_put(c, th->via_hole, 255); break;
+            case PCB_C_HOLE_PAD: art_put(c, th->pad_hole, 255); break;
+            case PCB_C_SILK:     art_put(c, th->silk[(layer & 0x7F) == 5], 255); break;
+            case PCB_C_EDGE:     art_put(c, th->edge, 255); break;
+            default:             art_put(c, (layer & PCB_LAYER_PAD) && th->pads_differ ? th->pad : th->copper[layer & 3], 255); break;
+            }
+        }
+    }
+    for (int i = 0; i < art->nruns; i++) {
+        const pcb_run_t *r = &art->runs[i];
+        uint8_t *c = &rc[4 * i];
+        if (hidden[r->board]) { c[3] = 0; continue; }
+        if (r->cls == PCB_C_BOARD) art_put(c, th->background, 255);
+        else if (r->cls == PCB_C_SILK) art_put(c, th->silk[r->layer == 5], 255);
+        else if (r->cls == PCB_C_EDGE) art_put(c, th->edge, 255);
+        else if (!U.show_traces) c[3] = 0;
+        else if (U.live_traces && r->net >= 0 && r->net < s->nnets) {
+            struct nk_color l = state_color(U.net_state[r->net]);
+            c[0] = l.r; c[1] = l.g; c[2] = l.b; c[3] = th->zone_alpha;
+        } else art_put(c, th->copper[r->layer & 3], th->zone_alpha);
+    }
+}
+
+/* Puts the KiCad-drawn boards into the bench window, under the parts. */
+static void draw_art(struct nk_command_buffer *cv, struct nk_rect area) {
+    if (!ART.gpu) return;
+    float dpi = sapp_dpi_scale();
+    if (dpi < 1.0f) dpi = 1.0f;
+    art_colors();
+    pcb_gpu_view(ART.gpu, (int)roundf(area.w * dpi), (int)roundf(area.h * dpi), -U.ox / U.zoom, -U.oy / U.zoom, U.zoom * dpi);
+    struct nk_image im = pcb_gpu_image(ART.gpu);
+    nk_draw_image(cv, area, &im, nk_rgb(255, 255, 255));
+}
+
 static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
     if (!U.show_traces) return;
     net_sim_t *s = S();
@@ -764,7 +966,7 @@ static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
     for (int i = 0; i < bd->ntraces; i++) {
         const bd_trace_t *t = &bd->traces[i];
         if (t->net < 0 || t->net >= s->nnets) continue;
-        if (hidden_xy(t->x0, t->y0)) continue;
+        if (hidden_xy(t->x0, t->y0) || art_covers(t->x0, t->y0)) continue;
         if (lcart_empty && lcart_zn &&
             t->x0 >= lcart_zn->box[0] && t->x0 <= lcart_zn->box[2] &&
             t->y0 >= lcart_zn->box[1] && t->y0 <= lcart_zn->box[3])
@@ -837,7 +1039,7 @@ static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
     for (int i = 0; i < bd->nvias; i++) {
         const bd_via_t *v = &bd->vias[i];
         if (v->net < 0 || v->net >= s->nnets) continue;
-        if (hidden_xy(v->x, v->y)) continue;
+        if (hidden_xy(v->x, v->y) || art_covers(v->x, v->y)) continue;
         if (lcart_empty && lcart_zn &&
             v->x >= lcart_zn->box[0] && v->x <= lcart_zn->box[2] &&
             v->y >= lcart_zn->box[1] && v->y <= lcart_zn->box[3])
@@ -939,6 +1141,24 @@ static void draw_pins(struct nk_command_buffer *cv, struct nk_context *ctx, stru
             continue;
         float sz = fmaxf(fminf(bp->w, bp->h) * U.zoom * 0.85f, 2.0f);
         struct nk_rect r = nk_rect(x - sz / 2, y - sz / 2, sz, sz);
+        if (art_covers(bp->x, bp->y)) {
+            /* The pad itself is drawn from the board file, in the theme's color or its live state.
+             * Here: its number, a fault mark, and the probe's ring. */
+            if (p->fault != PF_OK) {
+                nk_stroke_rect(cv, nk_rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4), 0, 2, COL_FAULT);
+                if (p->fault == PF_OPEN) {
+                    nk_stroke_line(cv, r.x, r.y, r.x + r.w, r.y + r.h, 1.5f, COL_FAULT);
+                    nk_stroke_line(cv, r.x + r.w, r.y, r.x, r.y + r.h, 1.5f, COL_FAULT);
+                }
+            }
+            if (pin_is_interactive(i) && !s->parts[p->part].removed && sz >= fh - 1 && sz >= text_width(ctx, bp->name) + 3) {
+                text_centered(cv, ctx, nk_rect(r.x + 1, r.y + 1, r.w, r.h), bp->name, nk_rgba(0, 0, 0, 200));
+                text_centered(cv, ctx, r, bp->name, nk_rgb(255, 255, 255));
+            }
+            if (i == U.a->scope_pin)
+                nk_stroke_circle(cv, nk_rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6), 2, COL_TRACE);
+            continue;
+        }
         if (!pin_is_interactive(i)) {
             /* Passive component through-hole solder pad: annular ring colored by live net state. */
             struct nk_color pc = p->net < 0 ? nk_rgb(150, 140, 110) :
@@ -1325,6 +1545,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         struct nk_rect area = nk_window_get_content_region(ctx);
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
         hidden_update();
+        art_update();
         if (!U.fitted) fit_view(area);
         if (U.view_set) {
             U.zoom *= U.view_zoom;
@@ -1364,12 +1585,15 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                     nk_fill_rect(cv, shell, 7, nk_rgb(76, 52, 34));
                     nk_stroke_rect(cv, shell, 7, 2.2f, nk_rgb(218, 152, 62));
                 }
-                nk_fill_rect(cv, zr, 6, COL_PCB);
-                nk_stroke_rect(cv, zr, 6, 2, is_lcart ? COL_GOLD : COL_PCB_EDGE);
+                bool from_file = art_covers((zn->box[0] + zn->box[2]) / 2, (zn->box[1] + zn->box[3]) / 2);
+                if (!from_file) {
+                    nk_fill_rect(cv, zr, 6, COL_PCB);
+                    nk_stroke_rect(cv, zr, 6, 2, is_lcart ? COL_GOLD : COL_PCB_EDGE);
+                }
                 /* Corner mounting holes */
                 float hr = fmaxf(1.3f * U.zoom, 2.0f);
                 float inset = 3.5f * U.zoom;
-                if (zr.w > inset * 3 && zr.h > inset * 3) {
+                if (!from_file && zr.w > inset * 3 && zr.h > inset * 3) {
                     float hx[2] = { zr.x + inset, zr.x + zr.w - inset };
                     float hy[2] = { zr.y + inset, zr.y + zr.h - inset };
                     for (int ix = 0; ix < 2; ix++) {
@@ -1403,6 +1627,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                     card_out ? COL_SOCKET : ((is_lcart || is_drive) ? COL_GOLD : COL_SILK));
         }
 
+        draw_art(cv, area);
         draw_traces(cv, area);
 
         /* Dashed card-edge mating bus guide between the Left Cartridge PCB fingers (J_LCART)
@@ -2893,6 +3118,14 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
         nk_bool tr_live = U.live_traces;
         nk_checkbox_label(ctx, "Live Nets", &tr_live);
         U.live_traces = tr_live;
+        if (ART.gpu) {
+            static const char *names[NTHEMES];
+            for (int i = 0; i < NTHEMES; i++) names[i] = THEMES[i].name;
+            nk_layout_row_dynamic(ctx, 22, 2);
+            nk_label(ctx, "Board colors", NK_TEXT_LEFT);
+            int picked = nk_combo(ctx, names, NTHEMES, board_theme, 20, nk_vec2(200, 240));
+            if (picked != board_theme) { board_theme = picked; theme_save(); }
+        }
 
         /* Console switches on the right side of the Atari 800 keyboard:
          * SYSTEM RESET (/RNMI -> ANTIC pin 6), START (S0), SELECT (S1), OPTION (S2) */
@@ -3366,6 +3599,7 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
     U.cable_panel = -1;
     U.show_traces = true;
     U.live_traces = true;
+    theme_load();
     U.trigger = true;
     U.timebase = 1;
     U.target_fps = 120;
@@ -3754,6 +3988,7 @@ void ui_frame(void) {
     fault_menu(ctx);
     unlock_board();
 
+    pcb_gpu_render(ART.gpu);
     sg_begin_pass(&(sg_pass){
         .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR,
                                    .clear_value = { 0.08f, 0.09f, 0.10f, 1.0f } } },
@@ -4044,6 +4279,14 @@ void ui_pin_card(const char *ref) {
 }
 
 void ui_browse(void) { file_browser_open(); }
+
+bool ui_board_theme(const char *name) {
+    for (int i = 0; i < NTHEMES; i++)
+        if (!strcasecmp(THEMES[i].name, name)) { board_theme = i; return true; }
+    return false;
+}
+
+void ui_live_nets(bool on) { U.live_traces = on; }
 
 void ui_view(float cx, float cy, float zoom) {
     U.view_set  = true;

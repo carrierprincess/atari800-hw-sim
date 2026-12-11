@@ -32573,4 +32573,15 @@
 		(uuid "f2fca2e8-8ca9-4a3e-88ec-0949f103c0c7")
 	)
 	(embedded_fonts no)
+	(gr_text "fujibench.com"
+		(at 151.200 148.262 0)
+		(layer "F.SilkS")
+		(uuid "70c6c88d-5785-4db4-8af4-98cc40bb790d")
+		(effects
+			(font
+				(size 2.5 2.5)
+				(thickness 0.375)
+			)
+		)
+	)
 )

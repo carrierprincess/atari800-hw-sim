@@ -17,6 +17,8 @@ void ui_hex(const char *ref);
 void ui_disk_view(void);    /* open the 810 disk view */   /* open a hex editor on a chip's memory */
 void ui_pin_card(const char *ref);
 void ui_browse(void);
+bool ui_board_theme(const char *name);   /* board color theme by name; false when there is none of that name */
+void ui_live_nets(bool on);              /* color copper by live net state, or by the theme */
 void ui_view(float cx, float cy, float zoom);
 void ui_apply_fault(const char *spec);
 void ui_shutdown(void);

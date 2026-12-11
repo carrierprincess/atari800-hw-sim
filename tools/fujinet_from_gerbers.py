@@ -545,6 +545,8 @@ def write_kicad(b, out):
     apply_schematic(board)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(out, board)
+    import stamp_fujibench                  # beside this script
+    stamp_fujibench.stamp(out)
     nets = len(info)
     print(f"{out}: {len(fps)} parts, {npad} pads ({unnumbered} with no pin number from a library pattern), "
           f"{ntrack} tracks, {nvia} vias, {nets} nets")

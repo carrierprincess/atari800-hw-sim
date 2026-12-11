@@ -162459,4 +162459,15 @@
 			"e2336c76-270b-4612-83d3-47d8d5899e3e" "fa4226ef-d428-4e36-82ac-8982b04e550d"
 		)
 	)
+	(gr_text "fujibench.com"
+		(at 214.440 225.204 0)
+		(layer "F.SilkS")
+		(uuid "4764ba9b-20b2-456b-9d0a-619f4b9ca612")
+		(effects
+			(font
+				(size 3 3)
+				(thickness 0.45)
+			)
+		)
+	)
 )

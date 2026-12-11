@@ -55,6 +55,8 @@ static struct {
     bool xe;
     const char *shot;
     const char *screenshot;
+    const char *theme;
+    bool no_live;
     int  headless_frames;
     bool vbxe;
     const char *vbxe_shot;
@@ -556,6 +558,8 @@ static void app_init(void) {
     for (int i = 0; i < args.npin; i++) ui_pin_card(args.pin[i]);
     if (args.browse)   ui_browse();
     if (args.view_set) ui_view(args.vx, args.vy, args.vzoom);
+    if (args.theme && !ui_board_theme(args.theme)) fprintf(stderr, "no board color theme named %s\n", args.theme);
+    if (args.no_live) ui_live_nets(false);
 }
 
 static void app_frame(void) {
@@ -610,7 +614,9 @@ static void usage(const char *prog) {
            "  --fujinet-sd DIR      folder the FujiNet serves as its SD host\n"
            "  --view X,Y,ZOOM       center board camera at X,Y mm and zoom factor\n"
            "  --screenshot OUT.png  save full UI window screenshot after --frames N\n"
-           "  --frames N            UI frames before --screenshot (default 60)\n", prog);
+           "  --frames N            UI frames before --screenshot (default 60)\n"
+           "  --theme NAME          board colors: \"KiCad Default\", \"KiCad Classic\", \"Fuji Green\", ...\n"
+           "  --no-live             color copper by the theme, not by live net state\n", prog);
 }
 
 /* Run a computer from the catalog without a window: the same options as the Atari path where
@@ -706,6 +712,10 @@ int main(int argc, char **argv) {
                 args.at[args.nat].spec  = c + 1;
                 args.nat++;
             }
+        } else if (!strcmp(a, "--theme") && i + 1 < argc) {
+            args.theme = argv[++i];
+        } else if (!strcmp(a, "--no-live")) {
+            args.no_live = true;
         } else if (!strcmp(a, "--view") && i + 1 < argc) {
             if (sscanf(argv[++i], "%f,%f,%f", &args.vx, &args.vy, &args.vzoom) == 3)
                 args.view_set = true;

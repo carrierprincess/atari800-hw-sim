@@ -99906,4 +99906,15 @@
 		(layer "Edge.Cuts")
 		(uuid "97417a3e-aaad-4d27-add0-7aef8efd0a4c")
 	)
+	(gr_text "fujibench.com"
+		(at 50.077 226.752 0)
+		(layer "F.SilkS")
+		(uuid "3e0be929-0a5a-47ed-8391-c093c85e5e30")
+		(effects
+			(font
+				(size 3 3)
+				(thickness 0.45)
+			)
+		)
+	)
 )
