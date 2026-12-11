@@ -51,10 +51,12 @@ if python3 -I tools/gen_colecovision_board.py > "$OUT/board_data.c" 2> "$OUT/boa
    cmp -s "$OUT/board_data.c" src/blocks/colecovision/board_data.c
 then echo "PASS  board-table colecovision"
 else echo "FAIL  board-table colecovision   (src/blocks/colecovision/board_data.c differs from tools/gen_colecovision_board.py)"; fail=$((fail + 1)); fi
-if python3 -I tools/gen_coleco_cart_board.py > "$OUT/cart_board_data.c" 2>> "$OUT/board.log" &&
+# Sapphira's table comes from its KiCad board (hardware/coleco-cart, tools/make_coleco_cart_kicad.py)
+if python3 -I tools/gen_board_from_kicad.py hardware/coleco-cart/coleco-cart.kicad_pcb bd_coleco_cart \
+       --title "SAPPHIRA - COLECOVISION CARTRIDGE 16K" --ref-prefix CC_ --net-prefix 'CC$' > "$OUT/cart_board_data.c" 2>> "$OUT/board.log" &&
    cmp -s "$OUT/cart_board_data.c" src/blocks/coleco_cart/board_data.c
 then echo "PASS  board-table coleco-cart"
-else echo "FAIL  board-table coleco-cart   (src/blocks/coleco_cart/board_data.c differs from tools/gen_coleco_cart_board.py)"; fail=$((fail + 1)); fi
+else echo "FAIL  board-table coleco-cart   (src/blocks/coleco_cart/board_data.c differs from hardware/coleco-cart/coleco-cart.kicad_pcb)"; fail=$((fail + 1)); fi
 
 # the hand controller cabled to controller jack 1: its contacts reach the board's input lines
 if [ -f "$BIOS" ] &&
@@ -98,6 +100,10 @@ fi
 if [ ! -f "$JURL" ]; then
     echo "FAIL  jurl   (not run: no image at $JURL)"; fail=$((fail + 1))
 else
+    # the keypad, with the keypad common low as Jurl's program sets it while it reads the controllers
+    if [ -x "$OUT/cc_test" ] && CV_BIOS="$BIOS" CV_CART="$JURL" "$OUT/cc_test" > "$OUT/cck.out" 2>&1
+    then echo "PASS  keypad   ($(tail -1 "$OUT/cck.out"))"
+    else echo "FAIL  keypad   (see $OUT/cck.out)"; fail=$((fail + 1)); fi
     if CV_BIOS="$BIOS" CV_CART="$JURL" CV_FRAMES=300 CV_DUMP="$(seq -s, 200 299)" CV_OUT="$OUT/jurl" "$OUT/cv_test" > "$OUT/jurl.out" 2>&1 &&
        command -v "$MAME_BIN" > /dev/null &&
        (cd "$OUT" && CV_MAME_OUT="$OUT/mjurl" CV_MAME_DUMP="$(seq -s, 198 297)" CV_MAME_FRAMES=298 \

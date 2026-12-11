@@ -6,7 +6,9 @@
  * The nets are read with the board's probe (colecovision_probe), as a logic probe on the board
  * would. Checked: with the joystick common low, each direction and the left button pull their
  * lines low and the keypad does nothing; unplugged, nothing reaches the board; and the keypad's
- * codes with the keypad common low, when the latch has it low. */
+ * codes with the keypad common low, when the latch has it low. With a game cartridge (CV_CART), whose
+ * program reads the controllers and so sets the latch, every contact set is checked with the keypad
+ * common low, as the program sets it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +29,16 @@ static unsigned low_lines(block_t *cv) {
     return m;
 }
 
+/* Runs the console until the strobe latch has this common low (a program that reads the
+ * controllers switches between the two): false when it does not within two frames. */
+static bool until_low(graph_t *g, block_t *cv, const char *common, ps_t clk) {
+    for (int i = 0; i < 2 * 59736 / 4; i++) {
+        if (colecovision_probe(cv, common) == 0) return true;
+        graph_run(g, g->now + 4 * clk);
+    }
+    return colecovision_probe(cv, common) == 0;
+}
+
 int main(void) {
     const char *bios = getenv("CV_BIOS");
     if (!bios) { printf("FAIL: no CV_BIOS\n"); return 1; }
@@ -39,6 +51,9 @@ int main(void) {
     graph_add(&g, cv);
     graph_add(&g, pad);
     if (!coleco_bios_chip(&g, cv, bios)) return 1;
+    const char *cart = getenv("CV_CART");
+    bool game = cart && *cart;
+    if (game && !coleco_cart_from_image(&g, cv, cart)) return 1;
     ps_t clk = (ps_t)(1e12 / 3579545.0);
     graph_run(&g, g.now + 10 * 59736 * clk);
     CHECK(low_lines(cv) == 0, "unplugged: lines low %x", low_lines(cv));
@@ -59,10 +74,19 @@ int main(void) {
         { 0, '6', 0, 0x01 }, { 0, '7', 0, 0x0A }, { 0, '8', 0, 0x0E }, { 0, '9', 0, 0x04 }, { 0, '0', 0, 0x05 },
         { 0, '*', 0, 0x06 }, { 0, '#', 0, 0x09 }, { CC_UP | CC_DOWN, 0, 0, 0 },
     };
-    int checked = 0;
+    int checked = 0, checked_kp = 0;
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         coleco_controller_set(pad, cases[i].bits, cases[i].key);
         graph_run(&g, g.now + 100 * clk);
+        if (game) {
+            /* the game's program sets the latch as it reads the controllers: the keypad common,
+             * most of the time (the joystick common is checked without a game) */
+            CHECK(until_low(&g, cv, "KEYPAD_COM", clk), "the program never set the keypad common low");
+            CHECK(low_lines(cv) == cases[i].kp_low, "keypad common: held %02x key %c: lines low %02x, want %02x",
+                  cases[i].bits, cases[i].key ? cases[i].key : '-', low_lines(cv), cases[i].kp_low);
+            checked_kp++;
+            continue;
+        }
         unsigned want = joy == 0 ? cases[i].joy_low : cases[i].kp_low;
         CHECK(low_lines(cv) == want, "held %02x key %c: lines low %02x, want %02x", cases[i].bits,
               cases[i].key ? cases[i].key : '-', low_lines(cv), want);
@@ -75,7 +99,11 @@ int main(void) {
     graph_unlink(&g, block_port(pad, "PLUG"));
     graph_run(&g, g.now + 100 * clk);
     CHECK(low_lines(cv) == 0, "cable pulled: lines low %x", low_lines(cv));
-    printf("coleco-controller: %d contact sets checked with the %s common low; %s (%d failures)\n", checked,
-           joy == 0 ? "joystick" : "keypad", fails ? "FAIL" : "ok", fails);
+    if (game)
+        printf("coleco-controller: %d contact sets checked with the keypad common low, as the game's program set it; "
+               "%s (%d failures)\n", checked_kp, fails ? "FAIL" : "ok", fails);
+    else
+        printf("coleco-controller: %d contact sets checked with the %s common low; %s (%d failures)\n", checked,
+               joy == 0 ? "joystick" : "keypad", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

@@ -1,6 +1,7 @@
 /* coleco_cart.h - a ColecoVision cartridge board for one 16K EPROM, as a block.
  *
- * The board is our own design (tools/gen_coleco_cart_board.py has its netlist and why): the
+ * The board is Sapphira, our own design (hardware/coleco-cart, made by tools/make_coleco_cart_kicad.py,
+ * which says why it is wired so; the table the block runs on is generated from the KiCad board): the
  * 30-finger edge, a 28 pin socket U1 for a 27128 / 27C128, and a 74LS08 (U2) that ANDs the slot's
  * /CS1 and /CS2 into the EPROM's /CE and /OE, so the EPROM answers 8000-BFFF with A13 picking the
  * half. Like every board here it is only its nets: the 74LS08 is a chip block on its pads, and the

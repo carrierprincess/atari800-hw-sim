@@ -1,6 +1,6 @@
 /* coleco_cart.c - a ColecoVision cartridge board for one 16K EPROM (see coleco_cart.h).
  *
- * The board is its netlist (board_data.c, from tools/gen_coleco_cart_board.py) on the net
+ * The board is its netlist (board_data.c, from hardware/coleco-cart/coleco-cart.kicad_pcb) on the net
  * solver: the 74LS08 sits on its pads as a chip block, and the edge and the EPROM socket are
  * ports. The board has no clock: it settles when the slot asks it (the slot's link is tight), and
  * then asks its socket again, because an EPROM's data comes its access time after its address. */
