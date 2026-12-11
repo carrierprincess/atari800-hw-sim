@@ -3,8 +3,9 @@
  * Two counters, each with a wire port, cabled together; each step a counter adds what the other
  * drives on pin 1 to its count and drives its count's low bit. The bench is run, saved, run on and
  * recorded; loaded (into the same bench, and into a fresh one made by type) and run on again: the
- * counts must repeat. Refused: a file of another format, a block of another state version, a
- * struct of another size, a block with no save hook. */
+ * counts must repeat. A counter's gain is a parameter, set when it is made and not in its saved
+ * state: the fresh bench gets it from the file's parameters. Refused: a file of another format, a
+ * block of another state version, a struct of another size, a block with no save hook. */
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@ static int fails;
 typedef struct {
     block_t  blk;
     port_t   port;
+    uint64_t gain;              /* a parameter: not in the saved state */
     uint64_t count;
     uint32_t steps;
     uint8_t  *buf;              /* its own buffer: a pointer kept live on a load */
@@ -28,7 +30,7 @@ static size_t ctr_extra = 0;    /* bytes left off the saved struct, to fake anot
 
 static ps_t ctr_step(block_t *b) {
     ctr_t *c = b->self;
-    c->count = c->count * 3 + DRV_LEVEL(c->port.in[1]) + c->buf[c->steps % 64];
+    c->count = c->count * c->gain + DRV_LEVEL(c->port.in[1]) + c->buf[c->steps % 64];
     c->buf[c->steps % 64] ^= (uint8_t)c->count;
     c->steps++;
     c->port.out[1] = DRV_BIT(c->count & 1);
@@ -51,6 +53,18 @@ static const char *ctr_load(block_t *b, state_in_t *in) {
     return NULL;
 }
 
+static const char *ctr_set(block_t *b, const char *key, const char *value) {
+    if (strcmp(key, "gain")) return "no such parameter";
+    ((ctr_t *)b->self)->gain = strtoull(value, NULL, 10);
+    return NULL;
+}
+
+static void ctr_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    char v[24];
+    snprintf(v, sizeof v, "%llu", (unsigned long long)((ctr_t *)b->self)->gain);
+    put(ctx, "gain", v);
+}
+
 static void ctr_destroy(block_t *b) {
     ctr_t *c = b->self;
     port_free(&c->port);
@@ -60,12 +74,14 @@ static void ctr_destroy(block_t *b) {
 
 static block_t *ctr_create(void);
 static block_class_t CTR = { .type = "counter", .title = "Counter", .create = ctr_create, .destroy = ctr_destroy,
-                             .step = ctr_step, .state_version = 1, .save = ctr_save, .load = ctr_load };
+                             .step = ctr_step, .state_version = 1, .save = ctr_save, .load = ctr_load,
+                             .set = ctr_set, .params = ctr_params };
 static const block_class_t MUTE = { .type = "mute", .title = "Mute" };
 
 static block_t *ctr_create(void) {
     ctr_t *c = calloc(1, sizeof *c);
     c->buf = calloc(64, 1);
+    c->gain = 3;
     c->blk.cls = &CTR;
     c->blk.self = c;
     port_init_wires(&c->port, &c->blk, "P", "test-pins", 2);
@@ -76,13 +92,14 @@ static block_t *ctr_create(void) {
 
 /* the bench's owner: blocks by name, made by type */
 typedef struct { graph_t *g; int made, dropped; } owner_t;
-static block_t *make(void *ctx, const char *type, const char *name, char *why, size_t len) {
+static block_t *make(void *ctx, const char *type, const char *name, const state_param_t *params, int nparams,
+                     char *why, size_t len) {
     owner_t *o = ctx;
     for (int i = 0; i < o->g->nblocks; i++)
         if (!strcmp(o->g->blocks[i]->name, name) && !strcmp(o->g->blocks[i]->cls->type, type)) return o->g->blocks[i];
     if (strcmp(type, "counter")) { snprintf(why, len, "no %s here", type); return NULL; }
     o->made++;
-    return ctr_create();
+    return state_make_block(&CTR, params, nparams, why, len);
 }
 static void drop(void *ctx, block_t *b) { ((owner_t *)ctx)->dropped++; b->cls->destroy(b); }
 
@@ -100,6 +117,7 @@ int main(void) {
     snprintf(a->name, sizeof a->name, "A");
     snprintf(b->name, sizeof b->name, "B");
     ((ctr_t *)b->self)->count = 7;
+    CHECK(block_set(b, "gain", "5") == NULL);
     graph_add(&g, a);
     graph_add(&g, b);
     CHECK(graph_link(&g, &a->ports[0], &b->ports[0]) != NULL);
@@ -124,6 +142,7 @@ int main(void) {
     state_bench_t ops2 = { .ctx = &own2, .make = make, .drop = drop };
     const char *e = graph_state_load(&g2, &ops2, o.buf, o.len);
     CHECK(e == NULL && own2.made == 2 && g2.nblocks == 2 && g2.nlinks == 1);
+    CHECK(!e && ((ctr_t *)g2.blocks[1]->self)->gain == 5);
     if (!e) {
         run(&g2, 40, r3);
         CHECK(!memcmp(r1, r3, sizeof r1));

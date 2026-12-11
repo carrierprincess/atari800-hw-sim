@@ -1,6 +1,7 @@
 /* savestate_memchip_test.c - a memory chip's save state: a mask ROM and a UV EPROM, each a block,
  * saved with the bench and loaded into a bench made fresh from the file, must hold and report the
- * same; a chip of another part in the bench's place is refused, naming the chip and both parts. */
+ * same, each rebuilt from its part; a chip of another part in the bench's place is refused, naming
+ * the chip and both parts. A chip is made over as another part only while unplugged. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,16 +12,19 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-static const char *swap_part;   /* when set, an EPROM is made as this part instead */
+static const char *swap_part;   /* when set, the EPROM is made as this part instead */
 
-/* the part is the block's parameter: here the test names each chip after its part */
-static block_t *make(void *ctx, const char *type, const char *name, char *why, size_t len) {
+/* each chip is made from its type and parameters, as the page does */
+static block_t *make(void *ctx, const char *type, const char *name, const state_param_t *params, int nparams,
+                     char *why, size_t len) {
     (void)ctx;
+    (void)name;
     if (strcmp(type, "memchip")) { snprintf(why, len, "no %s here", type); return NULL; }
-    const char *part = swap_part && !strcmp(name, "27128") ? swap_part : name;
-    block_t *b = memchip_create(part, why, len);
-    if (b) snprintf(b->name, sizeof b->name, "%s", name);
-    return b;
+    state_param_t p[STATE_MAX_PARAMS];
+    memcpy(p, params, (size_t)nparams * sizeof *p);
+    for (int i = 0; i < nparams; i++)
+        if (swap_part && !strcmp(p[i].key, "part") && !strcmp(p[i].value, "27128")) snprintf(p[i].value, sizeof p[i].value, "%s", swap_part);
+    return state_make_block(&MEMCHIP_BLOCK, p, nparams, why, len);
 }
 
 static void drop(void *ctx, block_t *b) { (void)ctx; MEMCHIP_BLOCK.destroy(b); }

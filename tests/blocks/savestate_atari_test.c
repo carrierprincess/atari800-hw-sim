@@ -15,16 +15,7 @@ static block_t *find(graph_t *g, const char *type) {
 }
 static atari800_t *xl(graph_t *g) { return find(g, "atari800xl")->self; }
 
-static block_t *make(void *ctx, const char *type, const char *name, char *why, size_t len) {
-    graph_t *g = ctx;
-    for (int i = 0; i < g->nblocks; i++)
-        if (!strcmp(g->blocks[i]->name, name) && !strcmp(g->blocks[i]->cls->type, type)) return g->blocks[i];
-    if (!strcmp(type, "atari800xl")) return ATARI_800XL_BLOCK.create();
-    if (!strcmp(type, "atari810")) return ATARI810_BLOCK.create();
-    if (!strcmp(type, "tv")) return MONITOR_BLOCK.create();
-    snprintf(why, len, "no %s on this bench", type);
-    return NULL;
-}
+static const block_class_t *const classes[] = { &ATARI_800XL_BLOCK, &ATARI810_BLOCK, &MONITOR_BLOCK, NULL };
 
 /* an SIO cable is 1 m of Atari's cable, as the page plugs one */
 static void link_made(void *ctx, link_t *l) {
@@ -92,7 +83,7 @@ static void frame_powered(graph_t *g) {
 
 int main(int argc, char **argv) {
     static const proof_machine_t pm = {
-        .name = "atari800xl-810", .n = 200, .m = 120, .build = build, .make = make, .frame = frame_powered, .pc = pc,
+        .name = "atari800xl-810", .n = 200, .m = 120, .build = build, .classes = classes, .frame = frame_powered, .pc = pc,
         .picture = picture, .power = power, .link_made = link_made, .model_kind = model_kind,
         .model_save = sio_cable_link_save, .model_load = sio_cable_link_load };
     return proof_main(&pm, argc, argv);

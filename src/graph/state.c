@@ -340,14 +340,53 @@ static int port_index(const port_t *p) {
     return (int)(p - p->owner->ports);
 }
 
+typedef struct { state_param_t p[STATE_MAX_PARAMS]; int n; bool over; } param_list_t;
+
+static void put_param(void *ctx, const char *key, const char *value) {
+    param_list_t *pl = ctx;
+    if (pl->n >= STATE_MAX_PARAMS || strlen(key) >= sizeof pl->p[0].key || strlen(value) >= sizeof pl->p[0].value) {
+        pl->over = true;
+        return;
+    }
+    snprintf(pl->p[pl->n].key, sizeof pl->p[0].key, "%s", key);
+    snprintf(pl->p[pl->n].value, sizeof pl->p[0].value, "%s", value);
+    pl->n++;
+}
+
+block_t *state_make_block(const block_class_t *cls, const state_param_t *params, int nparams, char *why, size_t len) {
+    block_t *b = cls->create ? cls->create() : NULL;
+    if (!b) { snprintf(why, len, "the bench cannot make a %s", cls->type); return NULL; }
+    for (int i = 0; i < nparams; i++) {
+        const char *no = cls->set ? cls->set(b, params[i].key, params[i].value) : "it has no parameters";
+        if (no) {
+            snprintf(why, len, "a %.40s cannot be made with %.30s %.80s: %.100s", cls->type, params[i].key, params[i].value, no);
+            cls->destroy(b);
+            return NULL;
+        }
+    }
+    return b;
+}
+
 bool graph_state_save(const graph_t *g, const state_bench_t *ops, state_out_t *o) {
     state_put(o, STATE_MAGIC, strlen(STATE_MAGIC));
     state_u32(o, STATE_FORMAT);
     state_u64(o, g->now);
     state_u32(o, (uint32_t)g->nblocks);
     for (int i = 0; i < g->nblocks; i++) {
-        state_str(o, g->blocks[i]->cls->type);
-        state_str(o, g->blocks[i]->name);
+        block_t *b = g->blocks[i];
+        state_str(o, b->cls->type);
+        state_str(o, b->name);
+        param_list_t pl = { .n = 0 };
+        if (b->cls->params) b->cls->params(b, put_param, &pl);
+        if (pl.over) {
+            state_out_fail(o, "%s (%s) has more parameters than a state file holds", b->name, b->cls->type);
+            return false;
+        }
+        state_u32(o, (uint32_t)pl.n);
+        for (int k = 0; k < pl.n; k++) {
+            state_str(o, pl.p[k].key);
+            state_str(o, pl.p[k].value);
+        }
     }
     state_u32(o, (uint32_t)g->nlinks);
     for (int i = 0; i < g->nlinks; i++) {
@@ -403,8 +442,15 @@ static const char *load_into(graph_t *g, const state_bench_t *ops, const uint8_t
     for (uint32_t i = 0; i < nb; i++) {
         char type[64], name[64];
         if (!state_get_str(&in, type, sizeof type) || !state_get_str(&in, name, sizeof name)) return "the state file is damaged";
+        static state_param_t params[STATE_MAX_PARAMS];
+        uint32_t np = state_get_u32(&in);
+        if (!state_ok(&in) || np > STATE_MAX_PARAMS) return "the state file is damaged";
+        for (uint32_t k = 0; k < np; k++)
+            if (!state_get_str(&in, params[k].key, sizeof params[k].key) ||
+                !state_get_str(&in, params[k].value, sizeof params[k].value))
+                return "the state file is damaged";
         why[0] = 0;
-        blocks[i] = ops->make(ops->ctx, type, name, why, wl);
+        blocks[i] = ops->make(ops->ctx, type, name, params, (int)np, why, wl);
         if (!blocks[i]) {
             if (!why[0]) snprintf(why, wl, "the bench cannot put down a %s", type);
             return why;

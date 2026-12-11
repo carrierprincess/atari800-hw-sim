@@ -132,6 +132,11 @@ typedef struct block_class {
     /* For a board: the i-th chip block seated on it and the part it sits on ("C64_U7"; where
      * may be NULL), NULL past the last. The graph saves and loads each as a block of its own. */
     block_t                 *(*child)(block_t *b, int i, const char **where);
+    /* The block's own parameters as they stand (part, kind, standard, model, switches), each
+     * given to put as set() takes it, so a block made fresh and given them all with set() is
+     * the same block: what a saved bench is rebuilt from. NULL for a block with none. */
+    void                     (*params)(block_t *b, void (*put)(void *ctx, const char *key, const char *value),
+                                       void *ctx);
 } block_class_t;
 
 struct block {

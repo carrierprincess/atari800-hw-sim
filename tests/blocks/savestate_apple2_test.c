@@ -16,17 +16,7 @@ static block_t *find(graph_t *g, const char *type) {
     return NULL;
 }
 
-static block_t *make(void *ctx, const char *type, const char *name, char *why, size_t len) {
-    graph_t *g = ctx;
-    for (int i = 0; i < g->nblocks; i++)
-        if (!strcmp(g->blocks[i]->name, name) && !strcmp(g->blocks[i]->cls->type, type)) return g->blocks[i];
-    if (!strcmp(type, "apple2plus")) return APPLE2_BLOCK.create();
-    if (!strcmp(type, "disk2-card")) return DISK2_CARD_BLOCK.create();
-    if (!strcmp(type, "disk2-drive")) return DISK2_DRIVE_BLOCK.create();
-    if (!strcmp(type, "tv")) return MONITOR_BLOCK.create();
-    snprintf(why, len, "no %s on this bench", type);
-    return NULL;
-}
+static const block_class_t *const classes[] = { &APPLE2_BLOCK, &DISK2_CARD_BLOCK, &DISK2_DRIVE_BLOCK, &MONITOR_BLOCK, NULL };
 
 static bool build(graph_t *g) {
     const char *disk = getenv("A800HW_A2_DISK") && *getenv("A800HW_A2_DISK")
@@ -79,7 +69,7 @@ static void power(graph_t *g, bool on) {
 
 int main(int argc, char **argv) {
     static const proof_machine_t pm = {
-        .name = "apple2-disk2", .n = 120, .m = 60, .build = build, .make = make, .frame = frame, .pc = pc,
+        .name = "apple2-disk2", .n = 120, .m = 60, .build = build, .classes = classes, .frame = frame, .pc = pc,
         .picture = picture, .power = power };
     return proof_main(&pm, argc, argv);
 }

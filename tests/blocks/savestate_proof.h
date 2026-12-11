@@ -27,7 +27,11 @@ typedef struct {
     const char *name;
     int n, m;                                   /* frames before the save, frames compared */
     bool     (*build)(graph_t *g);
-    block_t *(*make)(void *ctx, const char *type, const char *name, char *why, size_t len);
+    /* the kinds of block the bench is made of: a block in the file is rebuilt from its type and
+     * parameters (state_make_block); or make, for a bench that builds its blocks itself */
+    const block_class_t *const *classes;
+    block_t *(*make)(void *ctx, const char *type, const char *name, const state_param_t *params, int nparams,
+                     char *why, size_t len);
     void     (*frame)(graph_t *g);
     uint32_t (*pc)(graph_t *g);
     uint64_t (*picture)(graph_t *g);            /* a hash of what the machine shows */
@@ -49,8 +53,24 @@ static uint64_t proof_fnv(const void *p, size_t n) {
     return h;
 }
 
+static const proof_machine_t *proof_pm;
+
+/* A block of the bench: the one of that name and type already on it, or one made fresh */
+static block_t *proof_make(void *ctx, const char *type, const char *name, const state_param_t *params, int nparams,
+                           char *why, size_t len) {
+    graph_t *g = ctx;
+    for (int i = 0; i < g->nblocks; i++)
+        if (!strcmp(g->blocks[i]->name, name) && !strcmp(g->blocks[i]->cls->type, type)) return g->blocks[i];
+    if (proof_pm->make) return proof_pm->make(ctx, type, name, params, nparams, why, len);
+    for (int i = 0; proof_pm->classes && proof_pm->classes[i]; i++)
+        if (!strcmp(proof_pm->classes[i]->type, type)) return state_make_block(proof_pm->classes[i], params, nparams, why, len);
+    snprintf(why, len, "no %s on this bench", type);
+    return NULL;
+}
+
 static state_bench_t proof_ops(const proof_machine_t *pm, graph_t *g) {
-    return (state_bench_t){ .ctx = g, .make = pm->make, .link_made = pm->link_made, .model_kind = pm->model_kind,
+    proof_pm = pm;
+    return (state_bench_t){ .ctx = g, .make = proof_make, .link_made = pm->link_made, .model_kind = pm->model_kind,
                             .model_save = pm->model_save, .model_load = pm->model_load };
 }
 

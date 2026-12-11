@@ -121,11 +121,9 @@ static const char *monitor_load(block_t *b, state_in_t *in) {
     monitor_t *m = self(b);
     uint32_t std = state_get_u32(in);
     if (!state_ok(in)) return NULL;
-    if (std != (uint32_t)m->tv.standard) {          /* the set of the other standard, as it was saved */
-        if (std != TV_STD_PAL && std != TV_STD_NTSC) return "its standard is damaged in the state file";
-        tv_free(&m->tv);
-        tv_init(&m->tv, (int)std);
-    }
+    if (std != (uint32_t)m->tv.standard)
+        return std == TV_STD_PAL ? "it is a PAL set in the state file and an NTSC set on the bench"
+                                 : "it is an NTSC set in the state file and a PAL set on the bench";
     if (!tv_load(&m->tv, in)) return NULL;
     m->on = state_get_u8(in);
     m->listening = (int)state_get_u32(in);
@@ -133,9 +131,27 @@ static const char *monitor_load(block_t *b, state_in_t *in) {
     return NULL;
 }
 
+/* The set's standard is its one parameter: which set it is (made over only while unplugged). */
+static const char *monitor_set(block_t *b, const char *key, const char *value) {
+    monitor_t *m = self(b);
+    if (strcmp(key, "standard")) return "a set has no such parameter: there is standard";
+    int std = !strcmp(value, "PAL") ? TV_STD_PAL : !strcmp(value, "NTSC") ? TV_STD_NTSC : -1;
+    if (std < 0) return "the standard is NTSC or PAL";
+    if (std == m->tv.standard) return NULL;
+    for (int i = 0; i < b->nports; i++)
+        if (b->ports[i].link) return "the set must be unplugged to be made another standard";
+    tv_free(&m->tv);
+    tv_init(&m->tv, std);
+    return NULL;
+}
+
+static void monitor_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    put(ctx, "standard", self(b)->tv.standard == TV_STD_PAL ? "PAL" : "NTSC");
+}
+
 const block_class_t MONITOR_BLOCK = {
     .type = "tv", .title = "TV",
     .create = monitor_create_ntsc, .destroy = monitor_destroy,
     .power = monitor_power, .plugged = monitor_plugged,
-    .state_version = 1, .save = monitor_save, .load = monitor_load,
+    .state_version = 1, .save = monitor_save, .load = monitor_load, .set = monitor_set, .params = monitor_params,
 };

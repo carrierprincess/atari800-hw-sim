@@ -28,7 +28,7 @@
 #define STATE_MAGIC  "FBSTATE\n"
 /* The file's own layout (header, bench, links, records). Each block class has its own version
  * (block_class.state_version) for what its record holds. */
-#define STATE_FORMAT 1
+#define STATE_FORMAT 2
 
 typedef struct state_out {
     uint8_t *buf;
@@ -92,12 +92,22 @@ bool state_get_struct(state_in_t *in, const char *what, void *s, size_t from, si
 
 /* ---- the bench ---- */
 
+/* A block's parameter as the state file has it (block_class_t.params): rebuilt with set(). */
+#define STATE_MAX_PARAMS 24
+typedef struct state_param { char key[32]; char value[160]; } state_param_t;
+
+/* A new block of a class, given its parameters with set(): NULL (why says so) when the class
+ * cannot make one or refuses a parameter. */
+block_t *state_make_block(const block_class_t *cls, const state_param_t *params, int nparams, char *why, size_t len);
+
 /* What the bench's owner (the page, a test) does for the load: */
 typedef struct {
     void *ctx;
-    /* A block of this type and name on the bench: the one already there, or a new one made and
-     * put on the bench. NULL when it cannot make one (why says so). */
-    block_t *(*make)(void *ctx, const char *type, const char *name, char *why, size_t len);
+    /* A block of this type and name on the bench: the one already there, or a new one made
+     * with these parameters (state_make_block does that for a class). NULL when it cannot make
+     * one (why says so). */
+    block_t *(*make)(void *ctx, const char *type, const char *name, const struct state_param *params, int nparams,
+                     char *why, size_t len);
     /* A block on the bench that the state does not have is about to be taken off (graph_remove
      * is done by the load); the owner forgets it and destroys it. May be NULL. */
     void (*drop)(void *ctx, block_t *b);

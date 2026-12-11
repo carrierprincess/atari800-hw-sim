@@ -218,8 +218,37 @@ static const char *mc_load(block_t *b, state_in_t *in) {
     return NULL;
 }
 
+/* The part is the chip's one parameter, and it makes the package: a chip is made over as another
+ * part only while nothing is plugged into it (as a saved bench is rebuilt). */
+static const char *mc_set(block_t *b, const char *key, const char *value) {
+    mc_t *m = self(b);
+    if (strcmp(key, "part")) return "a memory chip has no such parameter: there is part";
+    if (!strcmp(value, m->chip.part->part)) return NULL;
+    for (int i = 0; i < m->blk.nports; i++)
+        if (m->port[i].link) return "the chip must be out of its socket to be made another part";
+    char msg[80];
+    block_t *nb = memchip_create(value, msg, sizeof msg);
+    if (!nb) return "no such part";
+    mc_t *n = self(nb);
+    char name[sizeof m->blk.name];
+    memcpy(name, m->blk.name, sizeof name);
+    for (int i = 0; i < m->blk.nports; i++) port_free(&m->port[i]);
+    memchip_free(&m->chip);
+    *m = *n;
+    free(n);
+    m->blk.self = m;
+    m->blk.ports = m->port;
+    for (int i = 0; i < m->blk.nports; i++) m->port[i].owner = &m->blk;
+    memcpy(m->blk.name, name, sizeof name);
+    return NULL;
+}
+
+static void mc_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    put(ctx, "part", self(b)->chip.part->part);
+}
+
 const block_class_t MEMCHIP_BLOCK = {
     .type = "memchip", .title = "Memory chip",
     .create = create_default, .destroy = mc_destroy, .settle = mc_settle, .plugged = mc_plugged,
-    .state_version = 1, .save = mc_save, .load = mc_load,
+    .state_version = 1, .save = mc_save, .load = mc_load, .set = mc_set, .params = mc_params,
 };

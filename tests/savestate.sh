@@ -1,0 +1,36 @@
+#!/bin/bash
+# Bench states (src/graph/state.h): the state code's own test, a memory chip's state, and the
+# save state proof (tests/blocks/savestate_proof.h) on each machine: run, save the whole bench,
+# run on recording the program counter and picture, then load the file into a fresh process, into
+# the same bench and into a power-cycled bench, and run again: every frame must match. An older
+# format must be refused. The machines use real ROMs and disks, never made up; each is found as
+# its own test says (defaults in the research folder), and a test without them fails.
+cd "$(dirname "$0")/.."
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-state.XXXXXX")
+export SAVESTATE_DIR="$OUT"
+inc="-Isrc -Isrc/chips -Iroms -Ithird_party -Ifirmware/cart -Itests/blocks"
+fail=0
+run() { # name, test source, sources
+    local name=$1
+    if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/$name.o" "$2" 2> "$OUT/$name.log" &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/$name" "$OUT/$name.o" $3 -lm -lpthread 2>> "$OUT/$name.log" &&
+       (cd "$OUT" && "./$name") > "$OUT/$name.out" 2>&1
+    then echo "PASS  $name   ($(grep -m1 'frames in\|^ok' "$OUT/$name.out"))"
+    else echo "FAIL  $name   (see $OUT/$name.log and $OUT/$name.out)"; fail=$((fail + 1)); fi
+}
+STATE="src/graph/graph.c src/graph/state.c"
+run state tests/blocks/state_test.c "$STATE"
+run memchip tests/blocks/savestate_memchip_test.c "src/blocks/memchip/memchip.c src/chips/memchip.c
+  src/chips/memparts.c src/chips/chip_record.c $STATE"
+MACHINE_SRC=$(sed -n '/^MACHINE_SRC="/,/"$/p' tests/units.sh | tr -d '"' | sed 's/^MACHINE_SRC=//')
+run atari800xl-810 tests/blocks/savestate_atari_test.c "$(echo $MACHINE_SRC | tr ' ' '\n' | grep -v 'src/graph/state.c\|src/net_sim_state.c' | tr '\n' ' ')
+  src/blocks/atari810/atari810.c src/tv.c src/blocks/monitor/monitor.c src/chips/chip_record.c src/net_sim_state.c src/graph/state.c"
+run apple2-disk2 tests/blocks/savestate_apple2_test.c "src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c
+  src/blocks/disk2_drive/disk2_drive.c src/flux.c src/chips/chips_impl.c src/tv.c src/blocks/monitor/monitor.c $STATE"
+run atari2600 tests/blocks/savestate_2600_test.c "src/blocks/atari2600/atari2600.c src/blocks/atari2600/board_data.c
+  src/blocks/mos6507/mos6507.c src/blocks/mos6532/mos6532.c src/blocks/atari_tia/atari_tia.c src/blocks/cd4050/cd4050.c
+  src/blocks/atari2600_cart/atari2600_cart.c src/chips/tia.c src/chips/riot6532.c src/blocks/monitor/monitor.c src/tv.c
+  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c
+  src/net_sim_state.c $STATE"
+[ $fail = 0 ] && rm -rf "$OUT"
+exit $((fail > 0))

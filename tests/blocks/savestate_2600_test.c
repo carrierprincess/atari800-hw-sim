@@ -13,16 +13,7 @@ static block_t *find(graph_t *g, const char *type) {
     return NULL;
 }
 
-static block_t *make(void *ctx, const char *type, const char *name, char *why, size_t len) {
-    graph_t *g = ctx;
-    for (int i = 0; i < g->nblocks; i++)
-        if (!strcmp(g->blocks[i]->name, name) && !strcmp(g->blocks[i]->cls->type, type)) return g->blocks[i];
-    if (!strcmp(type, "atari2600")) return ATARI2600_BLOCK.create();
-    if (!strcmp(type, "atari2600-cart")) return ATARI2600_CART_BLOCK.create();
-    if (!strcmp(type, "tv")) return MONITOR_BLOCK.create();
-    snprintf(why, len, "no %s on this bench", type);
-    return NULL;
-}
+static const block_class_t *const classes[] = { &ATARI2600_BLOCK, &ATARI2600_CART_BLOCK, &MONITOR_BLOCK, NULL };
 
 static bool build(graph_t *g) {
     const char *rom = getenv("VCS_ROM") && *getenv("VCS_ROM")
@@ -74,7 +65,7 @@ static void power(graph_t *g, bool on) {
 
 int main(int argc, char **argv) {
     static const proof_machine_t pm = {
-        .name = "atari2600", .n = 90, .m = 40, .build = build, .make = make, .frame = frame, .pc = pc,
+        .name = "atari2600", .n = 90, .m = 40, .build = build, .classes = classes, .frame = frame, .pc = pc,
         .picture = picture, .power = power };
     return proof_main(&pm, argc, argv);
 }

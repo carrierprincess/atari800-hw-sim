@@ -313,6 +313,13 @@ static const char *d810_set(block_t *b, const char *key, const char *value) {
     return "the 810 has no such setting";
 }
 
+static void d810_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    d810b_t *d = self(b);
+    char n[2] = { (char)('1' + d->drive.drive_code), 0 };
+    put(ctx, "drive", n);
+    put(ctx, "flux", d->drive.flux_on ? "on" : "off");
+}
+
 static block_t *d810_create(void) {
     d810b_t *d = calloc(1, sizeof *d);
     if (!d) return NULL;
@@ -414,7 +421,7 @@ const block_class_t ATARI810_BLOCK = {
     .type = "atari810", .title = "Atari 810",
     .create = d810_create, .destroy = d810_destroy,
     .step = d810_step, .settle = d810_settle, .plugged = d810_plugged,
-    .board = d810_board, .sim = d810_sim, .set = d810_set,
+    .board = d810_board, .sim = d810_sim, .set = d810_set, .params = d810_params,
     .state_version = 1, .save = d810_save, .load = d810_load,
 };
 

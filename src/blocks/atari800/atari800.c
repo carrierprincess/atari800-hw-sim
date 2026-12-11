@@ -624,6 +624,10 @@ static const char *computer_set(block_t *b, const char *key, const char *value) 
     return NULL;
 }
 
+static void computer_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    put(ctx, "standard", atari800_pal_fitted(b->self) ? "PAL" : "NTSC");
+}
+
 /* ---- save states ----
  *
  * The computer's own record: its board's solver, its chips (all of them parts of this block, not
@@ -711,13 +715,13 @@ static const char *computer_load(block_t *b, state_in_t *in) {
 }
 
 const block_class_t ATARI_800_BLOCK = { .type = "atari800", .title = "Atari 800", .create = make_800,
-    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set,
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set, .params = computer_params,
     .state_version = 1, .save = computer_save, .load = computer_load, };
 const block_class_t ATARI_800XL_BLOCK = { .type = "atari800xl", .title = "Atari 800XL", .create = make_800xl,
-    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set,
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set, .params = computer_params,
     .state_version = 1, .save = computer_save, .load = computer_load, };
 const block_class_t ATARI_130XE_BLOCK = { .type = "atari130xe", .title = "Atari 130XE", .create = make_130xe,
-    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set,
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set, .params = computer_params,
     .state_version = 1, .save = computer_save, .load = computer_load, };
 static const block_class_t *computer_class(const atari800_t *a) {
     return a->xe ? &ATARI_130XE_BLOCK : a->xl ? &ATARI_800XL_BLOCK : &ATARI_800_BLOCK;
