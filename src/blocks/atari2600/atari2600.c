@@ -77,6 +77,8 @@ typedef struct vcs {
     int       osc_part;
     bool      osc;
     uint64_t  edges;
+    ps_t      edge_ps;                      /* the time of the last edge: edges * 1e12 / (2 CC_HZ), */
+    uint32_t  edge_rem;                     /* rounded down, and what was left over */
     /* the power switch, and when it was last switched on */
     bool      on;
     ps_t      on_at;
@@ -112,12 +114,15 @@ typedef struct vcs {
     drive_t   cart_sent[25];                /* what the cartridge was last given */
     uint64_t  slow_from;
     uint32_t  cart_mask;                    /* the lines on the cartridge's fingers */
+    int       cart_nlines;                  /* and those fingers: their numbers and lines */
+    int8_t    cart_line_k[25], cart_line_sig[25];
     bool      cart_odd;                     /* a finger on a net the solver keeps */
     bool      cart_keyed;
     uint32_t  cart_key_d, cart_key_v;       /* the board's drives on them, as last given */
     uint32_t  cart_lo, cart_hi;             /* what the cartridge drives on them, at S_STRONG */
     bool      cart_weak;                    /* and whether it drives any at another strength */                    /* what the solver's pins of the TIA and RIOT last came from */
     uint32_t  chroma[16];                   /* the video stage's chroma bits for each hue */
+    uint32_t  aud_bits[16][16];             /* its sound bits for each pair of audio levels */
 } vcs_t;
 
 static vcs_t *self(const block_t *b) { return b->self; }
@@ -386,6 +391,22 @@ static void put_record(vcs_t *v, uint32_t r) {
     __atomic_store_n(&v->wr, v->wr + 1, __ATOMIC_RELEASE);
 }
 
+/* The oscillator moves on n edges; returns the time of the last, kept exactly (whole
+ * picoseconds, rounded down) without a division at each edge. */
+#define EDGE_HZ   7159090u                  /* two edges a cycle of the 3.579545 MHz crystal */
+static inline ps_t edge_advance(vcs_t *v, unsigned n) {
+    v->edges += n;
+    v->edge_ps += (ps_t)n * (1000000000000ull / EDGE_HZ);
+    v->edge_rem += n * (uint32_t)(1000000000000ull % EDGE_HZ);
+    if (n == 1) {                       /* the remainder is under EDGE_HZ: it carries at most one */
+        if (v->edge_rem >= EDGE_HZ) { v->edge_rem -= EDGE_HZ; v->edge_ps++; }
+    } else if (v->edge_rem >= EDGE_HZ) {
+        v->edge_ps += v->edge_rem / EDGE_HZ;
+        v->edge_rem %= EDGE_HZ;
+    }
+    return v->edge_ps;
+}
+
 /* ------------------------------------------------------------------------ */
 /* The closed box                                                            */
 /* ------------------------------------------------------------------------ */
@@ -474,7 +495,11 @@ static bool closed_trace(vcs_t *v) {
     for (int k = 1; k <= VCS_CART_PINS; k++) {
         int pin = part_pin(j, k);
         v->cart_sig[k] = (int8_t)(pin < 0 ? SIG_NONE : sig_of_root(v, v->sim.pins[pin].root));
-        if (v->cart_sig[k] >= 0 && v->cart_sig[k] < SIG_RW) v->cart_mask |= 1u << v->cart_sig[k];
+        if (v->cart_sig[k] >= 0 && v->cart_sig[k] < SIG_RW) {
+            v->cart_mask |= 1u << v->cart_sig[k];
+            v->cart_line_k[v->cart_nlines] = (int8_t)k;
+            v->cart_line_sig[v->cart_nlines++] = v->cart_sig[k];
+        }
         if (pin >= 0 && v->cart_sig[k] == SIG_NONE) v->cart_odd = true;
     }
     for (int i = 0; i < 8; i++) v->net_data[i] = pin_root(v, CH_CPU, cpu_d[i]);
@@ -579,6 +604,16 @@ static inline drive_t line_of(const lines_t *l, int sig) {
     return DRIVE(l->other & bit ? l->st[sig] : S_STRONG, !(l->lo & bit));
 }
 
+/* What the TIA and the RIOT see on the bus while PHI2 is high. */
+static void closed_sample(vcs_t *v, uint32_t w) {
+    const int8_t *ts = v->sig[CH_TIA], *rs = v->sig[CH_RIOT];
+    atari_tia_bus(v->tia, !sig_level(w, ts[TIA_CS0]) && !sig_level(w, ts[TIA_CS3]) && sig_level(w, ts[TIA_CS1]) &&
+                          !sig_level(w, ts[TIA_CS2]),
+                  sig_level(w, ts[TIA_RW]), (uint8_t)gather(w, ts, tia_a, 6, v->shift[0]), (uint8_t)gather(w, ts, tia_d, 8, v->shift[1]));
+    mos6532_bus(v->riot, sig_level(w, rs[RIOT_CS1]) && !sig_level(w, rs[RIOT_CS2]), sig_level(w, rs[RIOT_RW]),
+                sig_level(w, rs[RIOT_RS]), (uint8_t)gather(w, rs, riot_a, 7, v->shift[2]), (uint8_t)gather(w, rs, riot_d, 8, v->shift[3]));
+}
+
 /* The bus as it stands: the processor's lines, what the TIA and the RIOT see and drive while
  * PHI2 is high, and the cartridge given what the board drives on its fingers. Repeated until
  * nothing more changes, as the solver does. force: the cartridge is settled even if what it is
@@ -592,14 +627,7 @@ static void closed_bus(vcs_t *v, bool force) {
     const uint32_t amask = 0x1FFFu << SIG_A0, dmask = 0xFFu << SIG_D0;
     for (int round = 0; round < 8; round++) {
         uint32_t w = (v->word & (amask | dmask)) | (uint32_t)cpu_rw << SIG_RW | (uint32_t)phi2 << SIG_PHI2 | 1u << SIG_ONE;
-        if (phi2) {
-            const int8_t *ts = v->sig[CH_TIA], *rs = v->sig[CH_RIOT];
-            atari_tia_bus(v->tia, !sig_level(w, ts[TIA_CS0]) && !sig_level(w, ts[TIA_CS3]) && sig_level(w, ts[TIA_CS1]) &&
-                                  !sig_level(w, ts[TIA_CS2]),
-                          sig_level(w, ts[TIA_RW]), (uint8_t)gather(w, ts, tia_a, 6, v->shift[0]), (uint8_t)gather(w, ts, tia_d, 8, v->shift[1]));
-            mos6532_bus(v->riot, sig_level(w, rs[RIOT_CS1]) && !sig_level(w, rs[RIOT_CS2]), sig_level(w, rs[RIOT_RW]),
-                        sig_level(w, rs[RIOT_RS]), (uint8_t)gather(w, rs, riot_a, 7, v->shift[2]), (uint8_t)gather(w, rs, riot_d, 8, v->shift[3]));
-        }
+        if (phi2) closed_sample(v, w);
         /* the board's drives */
         lines_t l = { 0, 0, 0, { 0 } };
         line_strong(&l, amask, (uint32_t)(M6502_GET_ADDR(bus) & 0x1FFF) << SIG_A0);
@@ -623,17 +651,27 @@ static void closed_bus(vcs_t *v, bool force) {
             v->cart_key_d = key_d;
             v->cart_key_v = key_v;
             v->cart_keyed = true;
-            for (int k = 1; k <= VCS_CART_PINS; k++) {
-                int sg = v->cart_sig[k];
-                drive_t d;
-                if (sg == SIG_ONE) d = v->on ? DRIVE(S_SUPPLY, 1) : DRIVE(S_RES, 0);
-                else if (sg == SIG_ZERO) d = DRIVE(S_SUPPLY, 0);
-                else if (sg >= 0) d = line_of(&l, sg);
-                else {
-                    int pin = part_pin(&v->sim.parts[v->conn[0].part], k);
-                    d = pin < 0 ? DRV_Z : net_rest(&v->sim, pin);
+            if (!v->cart_odd) {
+                /* the chips drive at S_STRONG; the rails' fingers were given theirs on closing */
+                for (int i = 0; i < v->cart_nlines; i++) {
+                    uint32_t bit = 1u << v->cart_line_sig[i];
+                    drive_t d = !(key_d & bit) ? DRV_Z : (l.lo & bit) ? DRV_LO : DRV_HI;
+                    int k = v->cart_line_k[i];
+                    if (d != v->cart_sent[k]) { v->cart_sent[k] = d; changed = true; }
                 }
-                if (d != v->cart_sent[k]) { v->cart_sent[k] = d; changed = true; }
+            } else {
+                for (int k = 1; k <= VCS_CART_PINS; k++) {
+                    int sg = v->cart_sig[k];
+                    drive_t d;
+                    if (sg == SIG_ONE) d = v->on ? DRIVE(S_SUPPLY, 1) : DRIVE(S_RES, 0);
+                    else if (sg == SIG_ZERO) d = DRIVE(S_SUPPLY, 0);
+                    else if (sg >= 0) d = line_of(&l, sg);
+                    else {
+                        int pin = part_pin(&v->sim.parts[v->conn[0].part], k);
+                        d = pin < 0 ? DRV_Z : net_rest(&v->sim, pin);
+                    }
+                    if (d != v->cart_sent[k]) { v->cart_sent[k] = d; changed = true; }
+                }
             }
         }
         if (changed) {
@@ -666,8 +704,14 @@ static void closed_bus(vcs_t *v, bool force) {
         uint32_t driven = l.lo | l.hi;
         uint32_t nw = (v->word & ~driven) | (l.hi & ~l.lo);
         nw &= amask | dmask;
-        if (nw == (v->word & (amask | dmask))) break;
+        uint32_t diff = nw ^ (v->word & (amask | dmask));
         v->word = nw;
+        /* the data lines alone moved: what the chips drive and what the cartridge is given
+         * hang on the address lines only, so the TIA and the RIOT need only see the new data */
+        if (!(diff & amask)) {
+            if (diff && phi2) closed_sample(v, nw | (uint32_t)cpu_rw << SIG_RW | (uint32_t)phi2 << SIG_PHI2 | 1u << SIG_ONE);
+            break;
+        }
     }
 }
 
@@ -696,27 +740,30 @@ static bool closed_slow_out(vcs_t *v, bool always) {
     return moved;
 }
 
-/* One edge of the oscillator, closed; true when it ended a processor cycle. */
-static bool closed_edge(vcs_t *v, ps_t *at) {
+/* One edge of the oscillator, closed; true when it ended a processor cycle. first: the step's
+ * first edge, where what the jacks and the slot carry in is looked at (within a step nothing
+ * outside the board runs, and the cartridge is read each time it is settled). */
+static bool closed_edge(vcs_t *v, ps_t *at, bool first) {
     v->osc = !v->osc;
-    v->edges++;
-    ps_t t = (ps_t)((double)v->edges * 1e12 / (2.0 * CC_HZ));
-    bool slow = false;
-    for (int i = 0; i < 2; i++)
-        if (!v->por_done[i] && t >= v->on_at + v->por_ps[i]) {
-            v->por_done[i] = true;
-            if (v->por_part[i] >= 0) { net_sim_mark_dirty(&v->sim, v->por_part[i]); slow = true; }
+    ps_t t = edge_advance(v, 1);
+    bool slow = false, force = false;
+    if (!v->por_done[POR_RIOT] || !v->por_done[POR_CPU])
+        for (int i = 0; i < 2; i++)
+            if (!v->por_done[i] && t >= v->on_at + v->por_ps[i]) {
+                v->por_done[i] = true;
+                if (v->por_part[i] >= 0) { net_sim_mark_dirty(&v->sim, v->por_part[i]); slow = true; }
+            }
+    if (first) {
+        for (int i = 1; i < 3; i++) {
+            conn_t *cn = &v->conn[i];
+            const drive_t *a = &cn->seen[1], *b = &cn->port->in[1];
+            bool moved = false;
+            for (int k = 0; k < CTRL_PINS; k++) moved |= a[k] != b[k];
+            if (moved) { net_sim_mark_dirty(&v->sim, cn->part); slow = true; }
         }
-    for (int i = 1; i < 3; i++) {
-        conn_t *cn = &v->conn[i];
-        const drive_t *a = &cn->seen[1], *b = &cn->port->in[1];
-        bool moved = false;
-        for (int k = 0; k < CTRL_PINS; k++) moved |= a[k] != b[k];
-        if (moved) { net_sim_mark_dirty(&v->sim, cn->part); slow = true; }
+        force = memcmp(&v->conn[0].seen[1], &v->ports[VCS_PORT_CART].in[1], VCS_CART_PINS * sizeof(drive_t)) != 0;
     }
     if (slow) closed_settle(v);
-    port_t *cart = &v->ports[VCS_PORT_CART];
-    bool force = memcmp(&v->conn[0].seen[1], &cart->in[1], VCS_CART_PINS * sizeof(drive_t)) != 0;
     *at = t;
     if (!v->osc) {
         if (force) closed_bus(v, true);
@@ -726,7 +773,7 @@ static bool closed_edge(vcs_t *v, ps_t *at) {
     atari_tia_osc_rise(v->tia, t);
     const tia_t *c = atari_tia_chip(v->tia);
     int hue = atari_tia_hue(v->tia);
-    float aud = (float)tia_audio_level(c, 0) * ATARI_TIA_AUD_VOLTS_PER_STEP + (float)tia_audio_level(c, 1) * ATARI_TIA_AUD_VOLTS_PER_STEP;
+    uint32_t aud = v->aud_bits[tia_audio_level(c, 0) & 15][tia_audio_level(c, 1) & 15];
     bool phi0 = atari_tia_phi0(v->tia), was = mos6507_phi0(v->cpu);
     if (phi0 && !was) {
         /* PHI0 rises: the processor takes RDY (the TIA's open drain, held up by the board), PHI2
@@ -756,9 +803,7 @@ static bool closed_edge(vcs_t *v, ps_t *at) {
     if (c->sync_out) r |= REC_SYNC;
     if (c->blank_out) r |= REC_BLANK;
     r |= (uint32_t)(c->color_out >> 1 & 7) << 12;
-    int lv = (int)lrintf(aud / ATARI_TIA_AUD_VOLTS_PER_STEP);
-    r |= (uint32_t)(lv < 0 ? 0 : lv > 31 ? 31 : lv) << 16;
-    put_record(v, r);
+    put_record(v, r | aud);
     return !phi0 && was;
 }
 
@@ -769,7 +814,7 @@ static ps_t closed_step(vcs_t *v) {
     ps_t t = v->blk.now;
     for (int i = 0; i < 6; i++) {
         v->blk.now = t;
-        if (closed_edge(v, &t)) break;
+        if (closed_edge(v, &t, i == 0)) break;
     }
     return t;
 }
@@ -792,6 +837,10 @@ static void close_box(vcs_t *v) {
     v->word = w;
     port_t *cart = &v->ports[VCS_PORT_CART];
     for (int k = 1; k <= VCS_CART_PINS; k++) v->cart_sent[k] = cart->out[k];
+    for (int k = 1; k <= VCS_CART_PINS; k++) {     /* the rails' fingers, as the solver gives them */
+        if (v->cart_sig[k] == SIG_ONE) v->cart_sent[k] = v->on ? DRIVE(S_SUPPLY, 1) : DRIVE(S_RES, 0);
+        else if (v->cart_sig[k] == SIG_ZERO) v->cart_sent[k] = DRIVE(S_SUPPLY, 0);
+    }
     v->cart_keyed = false;
     v->cart_lo = v->cart_hi = 0;
     v->cart_weak = true;                /* read the fingers one by one until the cartridge is settled again */
@@ -857,14 +906,13 @@ static ps_t vcs_step(block_t *b) {
 static ps_t open_step(vcs_t *v) {
     if (!v->on) {
         /* switched off: no clock, nothing on the RF lead; the time passes a line at a time */
-        v->edges += 2 * 228;
+        ps_t t = edge_advance(v, 2 * 228);
         conn_check(v);
         net_sim_settle(&v->sim);
-        return (ps_t)((double)v->edges * 1e12 / (2.0 * CC_HZ));
+        return t;
     }
     v->osc = !v->osc;
-    v->edges++;
-    ps_t t = (ps_t)((double)v->edges * 1e12 / (2.0 * CC_HZ));
+    ps_t t = edge_advance(v, 1);
     for (int i = 0; i < 2; i++)
         if (v->on && !v->por_done[i] && t >= v->on_at + v->por_ps[i]) {
             v->por_done[i] = true;
@@ -1075,6 +1123,15 @@ block_t *atari2600_create(char *msg, size_t msglen) {
         atari_tia_col_wave(hue, run.v);
         v->chroma[hue] = chroma_bits(v, hue ? &run : NULL);
     }
+    /* the two channels' runs summed on the audio net, as net_sim_net_run sums them, then the
+     * level the video stage reads off the sum */
+    for (int a = 0; a < 16; a++)
+        for (int b = 0; b < 16; b++) {
+            float sum = (float)a * ATARI_TIA_AUD_VOLTS_PER_STEP;
+            sum += (float)b * ATARI_TIA_AUD_VOLTS_PER_STEP;
+            int lv = (int)lrintf(sum / ATARI_TIA_AUD_VOLTS_PER_STEP);
+            v->aud_bits[a][b] = (uint32_t)(lv < 0 ? 0 : lv > 31 ? 31 : lv) << 16;
+        }
     net_sim_rebuild(&v->sim);
     for (int i = 0; i < v->sim.nparts; i++) net_sim_update_part_power(&v->sim, i);
     for (int i = 0; i < v->sim.nparts; i++)

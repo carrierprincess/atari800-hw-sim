@@ -73,13 +73,12 @@ static void riot_settle(block_t *b) {
  * chip saw takes effect. */
 static void phi2_edge(riot_t *r, bool phi2) {
     port_t *p = &r->pins;
-    uint8_t pa = (uint8_t)chip_in_bus(p, pa_pins, 8), pb = (uint8_t)chip_in_bus(p, pb_pins, 8);
     r->phi2 = phi2;
     if (phi2) {
         if (!chip_in(p, P_RES)) riot6532_reset(&r->riot);
-        else riot6532_tick(&r->riot, pa);
+        else riot6532_tick(&r->riot, (uint8_t)chip_in_bus(p, pa_pins, 8));
     } else if (r->sel && chip_in(p, P_RES)) {
-        if (r->rw) riot6532_read(&r->riot, r->rs, r->addr, pa, pb);
+        if (r->rw) riot6532_read(&r->riot, r->rs, r->addr, (uint8_t)chip_in_bus(p, pa_pins, 8), (uint8_t)chip_in_bus(p, pb_pins, 8));
         else riot6532_write(&r->riot, r->rs, r->addr, r->data);
     }
 }
