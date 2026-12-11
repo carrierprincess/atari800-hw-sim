@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Build the cartridge board as a KiCad project: schematic and placed, unrouted board, both
-from the one description of the circuit in this file.
+"""Build the cartridge board as a KiCad project: schematic and routed board, both from the one
+description of the circuit in this file.
 
-usage: make_cart_kicad.py sch   hardware/cart/cart.kicad_sch
-       make_cart_kicad.py pcb   hardware/cart/cart.kicad_pcb
-       make_cart_kicad.py check exported.net          (a netlist exported from the schematic)
-       make_cart_kicad.py silk  hardware/cart/cart.kicad_pcb  (tidy the reference text, after routing)
+usage: make_cart_kicad.py sch    hardware/cart/cart.kicad_sch
+       make_cart_kicad.py pcb    hardware/cart/cart.kicad_pcb   (routed, with fab files in fab/)
+       make_cart_kicad.py placed placed.kicad_pcb               (placed, not routed: for the router)
+       make_cart_kicad.py check  exported.net          (a netlist exported from the schematic)
+       make_cart_kicad.py silk   hardware/cart/cart.kicad_pcb  (tidy the reference text)
+
+The board is routed by Freerouting (tools/route_cart.py, from the placed board); its session file
+is kept beside the board (hardware/cart/cart.ses) and read back by the pcb step, so the board is
+the same on every run. Only the routing step needs Java and Freerouting.
 
 The circuit: the image is in two 512K parallel flash chips that drive the computer's bus
 directly. A microcontroller watches the cartridge control page ($D5xx), and chooses the bank
@@ -16,7 +21,11 @@ connected to the microcontroller for the network.
 
 Symbols and footprints come from the KiCad libraries; the edge connector footprint is from
 the Atari library by binkul (github.com/binkul/Atari_KiCad_libraries)."""
-import json, math, re, sys, uuid
+import csv, json, math, os, re, subprocess, sys, uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SES = os.path.join(HERE, "..", "hardware", "cart", "cart.ses")
+NS = uuid.UUID("6f1c2d4e-8b1a-5c3e-9d27-0c4a7f51e2b9")   # stable ids for the board's items
 
 SYMS = "/usr/share/kicad/symbols"
 FPS = "/usr/share/kicad/footprints"
@@ -69,7 +78,7 @@ part("U1", "MCU_RaspberryPi:RP2350B", "RP2350B", "Package_DFN_QFN:QFN-80-1EP_10x
 part("U2", "Memory_Flash:W25Q32JVSS", "W25Q32JVSS", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
      {"~{CS}": "QSPI_SS", "DO/IO_{1}": "QSPI_SD1", "~{WP}/IO_{2}": "QSPI_SD2", "GND": "GND",
       "DI/IO_{0}": "QSPI_SD0", "CLK": "QSPI_SCLK", "~{HOLD}/~{RESET}/IO_{3}": "QSPI_SD3", "VCC": "+3V3"},
-     at=(33.0, 12.5, 0))
+     at=(33.0, 14.5, 0))   # low enough to leave the stamp room above it
 
 def flash(ref, ce, x):
     pins = {"VCC": "VSYS", "GND": "GND", "CE": ce, "OE": "OE_N", "PGM": "WE_N"}   # pin 31 is WE#
@@ -165,11 +174,50 @@ cap("100n", "+3V3", near=("U8", "1", 2.2))
 cap("10u", "+3V3", C0805, near=("U8", "1", 3.6))
 cap("1u", "ESP_EN", C0603, near=("U8", "2", 3.6))
 
+# Supplier numbers, each read from JLCPCB's parts search on 2026-12-11 with its stock then:
+# value -> (LCSC number, maker part number, status). "assembled" parts go to JLCPCB's BOM and
+# placement files; the rest are listed in fab/cart-hand-assembled.csv.
+STOCK_DATE = "2026-12-11"
+SUPPLY = {
+    "RP2350B": ("C42415655", "Raspberry Pi RP2350B", "assembled; extended; 6481 in stock"),
+    "W25Q32JVSS": ("C82344", "Winbond W25Q32JVSSIQ", "assembled; extended; 1802 in stock"),
+    "SST39SF040": ("C632846", "Microchip SST39SF040-55-4C-NHE-T", "assembled; extended; 17 in stock (two per board)"),
+    "74HCT00": ("C6764", "TI SN74HCT00DR", "assembled; extended; 743 in stock"),
+    "74HCT32": ("C5985", "Nexperia 74HCT32D,653", "assembled; extended; 2669 in stock"),
+    "AP2112K-3.3": ("C51118", "Diodes AP2112K-3.3TRG1", "assembled; extended; 12262 in stock"),
+    "ESP32-C3-WROOM-02": ("C2934560", "Espressif ESP32-C3-WROOM-02-N4", "assembled; extended; 2175 in stock"),
+    "USB-C": ("C165948", "Korean Hroparts TYPE-C-31-M-12", "assembled; extended; 199258 in stock"),
+    "12MHz": ("C20625731", "Abracon ABM8-272-T3 (10 pF load, as the RP2350 data sheet uses)",
+              "assembled; extended; 12016 in stock"),
+    "BOOTSEL": ("C713479", "Panasonic EVQ-P0N02B", "assembled; extended; 1211 in stock"),
+    "3.3uH": ("C98331", "TDK MPL2012S3R3MHT (900 mA, for the core regulator)", "assembled; extended; 5532 in stock"),
+    "B5819W": ("C8598", "B5819W SL", "assembled; basic; 1717638 in stock"),
+    "LED": ("C2286", "Hubei KENTO KT-0603R (red)", "assembled; basic; 9716073 in stock"),
+    "27": ("C25100", "UNI-ROYAL 0402WGF270JTCE", "assembled; extended; 371340 in stock"),
+    "5k1": ("C25905", "UNI-ROYAL 0402WGF5101TCE", "assembled; basic; 10124266 in stock"),
+    "1k": ("C11702", "UNI-ROYAL 0402WGF1001TCE", "assembled; basic; 24023902 in stock"),
+    "33": ("C25105", "UNI-ROYAL 0402WGF330JTCE", "assembled; basic; 4977934 in stock"),
+    "10k": ("C25744", "UNI-ROYAL 0402WGF1002TCE", "assembled; basic; 31788908 in stock"),
+    "15p": ("C1548", "FH 0402CG150J500NT", "assembled; basic; 1146899 in stock"),
+    "100n": ("C1525", "Samsung CL05B104KO5NNNC", "assembled; basic; 36233085 in stock"),
+    "4u7": ("C19666", "Samsung CL10A475KO8NNNC", "assembled; basic; 3826297 in stock"),
+    "1u": ("C15849", "Samsung CL10A105KB8NNNC", "assembled; basic; 15160828 in stock"),
+    "10u": ("C15850", "Samsung CL21A106KAYNNNE", "assembled; basic; 8424007 in stock"),
+    "SWD": ("", "1x4 2.54 mm pin header", "not assembled: programming header, fitted by hand when wanted"),
+    "Cartridge edge": ("", "edge fingers of the board itself", "not a part"),
+}
+
 POWER_FLAGS = ["GND", "VSYS", "+1V1", "VREG_AVDD", "VBUS", "CART_5V"]
 POWER_NETS = ["+3V3", "+1V1", "VSYS", "VBUS", "CART_5V", "VREG_AVDD", "VREG_LX", "GND"]
 
 BOARD_W, BODY_H, TAB_W, TAB_H = 66.0, 46.0, 39.4, 13.0      # mm; the tab carries the edge fingers
 ORIGIN = (100.0, 50.0)
+NAME_AT = (34.5, 4.0)           # the board's name, on the back (mm from the board's corner)
+STAMP_ROOM = (25.5, 0.5, 45.5, 7.5)     # kept free of vias for fujibench.com and the code name
+EDGE_KEEP = 0.4                 # no tracks or vias this close to the outline (the rule is 0.3 mm)
+J1_COURTYARD = (-19.7, -13.4, 19.7, 2.1)    # closed, around the fingers (the library's is open)
+MIN_TRACK = 0.1                 # mm: the board's minimum track width (JLCPCB's four-layer minimum is 0.09)
+CLASSES = {"Default": (0.15, 0.15, 0.5, 0.3), "Power": (0.3, 0.15, 0.6, 0.3)}   # width, clearance, via, drill
 
 # ------------------------------------------------------------------------------------------
 # KiCad s-expressions
@@ -382,13 +430,81 @@ def check(netfile):
 # ------------------------------------------------------------------------------------------
 # Board
 # ------------------------------------------------------------------------------------------
-def make_board(out):
+def close_courtyard(fp, pcbnew):
+    """The edge connector's library courtyard is three lines, open at the fingers: replace it with
+    a closed rectangle around the fingers on both sides (footprint coordinates, before placing)."""
+    for g in list(fp.GraphicalItems()):
+        if g.GetLayer() in (pcbnew.F_CrtYd, pcbnew.B_CrtYd): fp.Remove(g)
+    x0, y0, x1, y1 = J1_COURTYARD
+    for layer in (pcbnew.F_CrtYd, pcbnew.B_CrtYd):
+        r = pcbnew.PCB_SHAPE(fp)
+        r.SetShape(pcbnew.SHAPE_T_RECT)
+        r.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(x0), pcbnew.FromMM(y0)))
+        r.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(x1), pcbnew.FromMM(y1)))
+        r.SetLayer(layer); r.SetWidth(pcbnew.FromMM(0.05))
+        fp.Add(r)
+
+def set_netclasses(board, pcbnew):
+    ns = board.GetDesignSettings().m_NetSettings
+    for name, (w, c, vd, vh) in CLASSES.items():
+        nc = ns.GetDefaultNetclass() if name == "Default" else pcbnew.NETCLASS(name)
+        nc.SetTrackWidth(pcbnew.FromMM(w)); nc.SetClearance(pcbnew.FromMM(c))
+        nc.SetViaDiameter(pcbnew.FromMM(vd)); nc.SetViaDrill(pcbnew.FromMM(vh))
+        if name != "Default": ns.SetNetclass(name, nc)
+    for net in POWER_NETS: ns.SetNetclassPatternAssignment(net, "Power")
+    ns.RecomputeEffectiveNetclasses()
+    board.SynchronizeNetsAndNetClasses(True)
+
+def rule_area(board, pcbnew, pts, tracks):
+    """A keep-out on every copper layer: no vias, and no tracks either if `tracks`."""
+    z = pcbnew.ZONE(board)
+    z.SetIsRuleArea(True)
+    z.SetLayerSet(pcbnew.LSET.AllCuMask())
+    z.SetDoNotAllowVias(True); z.SetDoNotAllowTracks(tracks)
+    z.SetDoNotAllowPads(False); z.SetDoNotAllowFootprints(False)
+    try: z.SetDoNotAllowZoneFills(False)
+    except AttributeError: z.SetDoNotAllowCopperPour(False)
+    o = z.Outline(); o.NewOutline()
+    for x, y in pts: o.Append(pcbnew.FromMM(ORIGIN[0] + x), pcbnew.FromMM(ORIGIN[1] + y))
+    board.Add(z)
+
+def add_routes(board, pcbnew, netinfo, path):
+    """The wires and vias of a Freerouting session, added to the board."""
+    ses = parse(open(path).read())
+    routes = first(ses, "routes")
+    res = first(routes, "resolution")
+    unit = {"um": 1000.0, "mil": 25400.0, "mm": 1e6}[str(res[1])] / float(res[2])
+    pt = lambda x, y: pcbnew.VECTOR2I(int(round(float(x) * unit)), int(round(-float(y) * unit)))
+    layers = {"F.Cu": pcbnew.F_Cu, "In1.Cu": pcbnew.In1_Cu, "In2.Cu": pcbnew.In2_Cu, "B.Cu": pcbnew.B_Cu}
+    added = [0, 0]
+    for net in find(first(routes, "network_out"), "net"):
+        ni = netinfo[str(net[1])]
+        for w in find(net, "wire"):
+            p = first(w, "path")
+            layer, width, xy = layers[str(p[1])], int(round(float(p[2]) * unit)), p[3:]
+            width = max(width, pcbnew.FromMM(MIN_TRACK))    # the router's narrow exit pieces, to the board's minimum
+            pts = [pt(xy[i], xy[i + 1]) for i in range(0, len(xy), 2)]
+            for a, b in zip(pts, pts[1:]):
+                if a == b: continue
+                t = pcbnew.PCB_TRACK(board)
+                t.SetStart(a); t.SetEnd(b); t.SetWidth(width); t.SetLayer(layer); t.SetNet(ni)
+                board.Add(t); added[0] += 1
+        for v in find(net, "via"):
+            d, h = re.search(r"_(\d+):(\d+)_um", str(v[1])).groups()
+            via = pcbnew.PCB_VIA(board)
+            via.SetPosition(pt(v[2], v[3])); via.SetWidth(pcbnew.FromMM(int(d) / 1000.0))
+            via.SetDrill(pcbnew.FromMM(int(h) / 1000.0)); via.SetNet(ni)
+            board.Add(via); added[1] += 1
+    return added
+
+def make_board(out, routed=True):
     import pcbnew
     mm = lambda v: pcbnew.FromMM(float(v))
     P = lambda x, y: pcbnew.VECTOR2I(mm(ORIGIN[0] + x), mm(ORIGIN[1] + y))
     nets, resolved = netlist()
     board = pcbnew.BOARD()
     board.SetCopperLayerCount(4)
+    board.SetLayerType(pcbnew.In1_Cu, pcbnew.LT_POWER)    # the ground plane: the router keeps signals off it
     netinfo = {}
     for name in sorted(nets):
         n = pcbnew.NETINFO_ITEM(board, name)
@@ -420,6 +536,11 @@ def make_board(out):
         if fp is None: sys.exit("%s: footprint %s not found" % (ref, fpname))
         fp.SetReference(ref); fp.SetValue(value)
         fp.SetFPID(pcbnew.LIB_ID(lib, name))
+        if ref == "J1": close_courtyard(fp, pcbnew)
+        lcsc, mpn, status = SUPPLY[value]
+        for fname, text in (("LCSC", lcsc), ("MPN", mpn), ("LCSC status", "%s (JLCPCB, %s)" % (status, STOCK_DATE))):
+            fp.SetField(fname, text)
+            next(f for f in fp.GetFields() if f.GetName() == fname).SetVisible(False)
         numbers = {p.GetNumber() for p in fp.Pads()}
         for pnum, net in table.items():
             if pnum not in numbers: sys.exit("%s: footprint %s has no pad %s" % (ref, fpname, pnum))
@@ -492,6 +613,18 @@ def make_board(out):
         fp.Value().SetLayer(pcbnew.F_Fab)
 
     mark(board, pcbnew)
+    k = EDGE_KEEP                                # keep copper off the outline: strips along each edge
+    for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+        x0, x1, y0, y1 = min(ax, bx), max(ax, bx), min(ay, by), max(ay, by)
+        rule_area(board, pcbnew, [(x0 - k, y0 - k), (x1 + k, y0 - k), (x1 + k, y1 + k), (x0 - k, y1 + k)], True)
+    x0, y0, x1, y1 = STAMP_ROOM
+    rule_area(board, pcbnew, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], False)
+    set_netclasses(board, pcbnew)
+    routing = ""
+    if routed:
+        if not os.path.exists(SES): sys.exit("%s: no routing session; run tools/route_cart.py" % SES)
+        wires, vias = add_routes(board, pcbnew, netinfo, SES)
+        routing = "; routed: %d segments, %d vias" % (wires, vias)
     z = pcbnew.ZONE(board)                       # ground plane on the first inner layer
     z.SetLayer(pcbnew.In1_Cu)
     z.SetNet(netinfo["GND"])
@@ -500,6 +633,20 @@ def make_board(out):
     for a in outline: o.Append(mm(ORIGIN[0] + a[0]), mm(ORIGIN[1] + a[1]))
     z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
     board.Add(z)
+    if routed:
+        body = [(0, 0), (BOARD_W, 0), (BOARD_W, BODY_H), (0, BODY_H)]
+        for layer in (pcbnew.F_Cu, pcbnew.B_Cu):     # and ground poured on the outer layers around the routes,
+            z = pcbnew.ZONE(board)
+            z.SetLayer(layer)
+            z.SetNet(netinfo["GND"])
+            z.SetZoneName("GND")
+            z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+            z.SetAssignedPriority(1)
+            o = z.Outline(); o.NewOutline()           # in the body only: nothing between the edge fingers
+            for a in body: o.Append(mm(ORIGIN[0] + a[0]), mm(ORIGIN[1] + a[1]))
+            board.Add(z)
+        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    fix_ids(board, pcbnew)
     pcbnew.SaveBoard(out, board)
 
     classes = [{"name": "Default", "clearance": 0.15, "track_width": 0.15, "via_diameter": 0.5, "via_drill": 0.3,
@@ -518,21 +665,102 @@ def make_board(out):
                             "netclass_patterns": [{"netclass": "Power", "pattern": n} for n in POWER_NETS]},
            "meta": {"filename": out.rsplit("/", 1)[-1].replace(".kicad_pcb", ".kicad_pro"), "version": 3}}
     open(out.replace(".kicad_pcb", ".kicad_pro"), "w").write(json.dumps(pro, indent=2) + "\n")
-    print("%s: %d footprints, %d nets" % (out, len(board.GetFootprints()), len(nets)))
+    print("%s: %d footprints, %d nets%s" % (out, len(board.GetFootprints()), len(nets), routing))
+    if routed:
+        sys.stdout.flush()
+        place_silk(out)
+        subprocess.run([sys.executable, os.path.join(HERE, "stamp_fujibench.py"), "--move", out], check=True)
+        stable_ids(out)
+        write_fab(out)
+
+FAB_LAYERS = "F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
+DATED = [(re.compile(r"^%TF\.CreationDate,.*\n", re.M), ""), (re.compile(r"^; #@! TF\.CreationDate,.*\n", re.M), ""),
+         (re.compile(r"(G04 Created by KiCad \(PCBNEW [^)]*\)) date [^*]*"), r"\1"),
+         (re.compile(r"(; DRILL file KiCad \S+) date \S+"), r"\1"),
+         (re.compile(r'\n\s*"CreationDate": "[^"]*",?'), "")]
+
+def write_fab(out):
+    """JLCPCB's files, in fab/ beside the board: Gerbers and drill file from kicad-cli with their
+    dates taken out (the same bytes on every run), and the BOM and placement lists of the parts
+    JLCPCB fits, in its column names. Parts fitted by hand are listed apart."""
+    fab = os.path.join(os.path.dirname(os.path.abspath(out)), "fab")
+    os.makedirs(fab, exist_ok=True)
+    name = os.path.basename(out)[:-len(".kicad_pcb")]
+    run = lambda *a: subprocess.run(["kicad-cli", "pcb"] + list(a), check=True,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run("export", "gerbers", "-l", FAB_LAYERS, "--no-protel-ext", "-o", fab + "/", out)
+    run("export", "drill", "--format", "excellon", "--excellon-units", "mm", "-o", fab + "/", out)
+    pos = os.path.join(fab, "pos.tmp.csv")
+    run("export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", pos, out)
+    for f in sorted(os.listdir(fab)):
+        if f.endswith((".gbr", ".gbrjob", ".drl")):
+            text = open(os.path.join(fab, f)).read()
+            for rx, rep in DATED: text = rx.sub(rep, text)
+            open(os.path.join(fab, f), "w").write(text)
+    rows = {r["Ref"]: r for r in csv.DictReader(open(pos))}
+    os.remove(pos)
+    key = lambda r: (re.match(r"[A-Z]+", r).group(), int(re.search(r"\d+", r).group()))
+    groups = {}
+    for ref, sym, value, fp, pins, place in PARTS: groups.setdefault(value, []).append(ref)
+    with open(os.path.join(fab, name + "-bom.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for value, refs in groups.items():
+            lcsc, mpn, status = SUPPLY[value]
+            if status.startswith("assembled"):
+                refs = sorted(refs, key=key)
+                w.writerow([mpn, ",".join(refs), rows[refs[0]]["Package"], lcsc])
+    with open(os.path.join(fab, name + "-cpl.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        fitted = {r for value, refs in groups.items() if SUPPLY[value][2].startswith("assembled") for r in refs}
+        for ref in sorted(rows, key=key):
+            if ref not in fitted: continue
+            r = rows[ref]
+            w.writerow([ref, "%.3fmm" % float(r["PosX"]), "%.3fmm" % float(r["PosY"]),
+                        "Top" if r["Side"] == "top" else "Bottom", "%g" % (float(r["Rot"]) % 360)])
+    with open(os.path.join(fab, name + "-hand-assembled.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Part", "LCSC Part #", "Why"])
+        for value, refs in groups.items():
+            lcsc, mpn, status = SUPPLY[value]
+            if not status.startswith("assembled") and status != "not a part":
+                w.writerow([",".join(sorted(refs, key=key)), mpn, lcsc, status])
+
+def fix_ids(board, pcbnew, kind="item"):
+    """Ids made from each item's place on the board (KiCad orders some items by id when it saves)."""
+    n = [0]
+    def one(item):
+        n[0] += 1
+        item.SetUuid(pcbnew.KIID(str(uuid.uuid5(NS, "%s %d" % (kind, n[0])))))
+    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
+        one(fp)
+        for item in list(fp.Pads()) + list(fp.GraphicalItems()) + list(fp.GetFields()): one(item)
+    for item in list(board.GetDrawings()) + list(board.GetTracks()) + list(board.Zones()): one(item)
+
+def stable_ids(out):
+    """Every item's id made from its place in the file, so the board is the same bytes on every run."""
+    count = [0]
+    def one(m):
+        count[0] += 1
+        return '(uuid "%s")' % uuid.uuid5(NS, "pcb %d" % count[0])
+    text = re.sub(r'\(uuid "[0-9a-f-]+"\)', one, open(out).read())
+    open(out, "w").write(text)
 
 def mark(board, pcbnew):
-    """Whose board this is: on the silkscreen and in the title block."""
+    """Whose board this is: the board's name on the back silkscreen and in the title block.
+    fujibench.com and the code name go on the front, where tools/stamp_fujibench.py finds room."""
     mm = pcbnew.FromMM
     for t in list(board.GetDrawings()):
-        if t.GetClass() == "PCB_TEXT" and t.GetLayer() == pcbnew.F_SilkS: board.Remove(t)
-    for text, y, size in (("fujibench.com", 3.0, 1.6), ("cartridge rev 0.1", 5.6, 1.0)):
-        t = pcbnew.PCB_TEXT(board)
-        t.SetText(text)
-        t.SetLayer(pcbnew.F_SilkS)
-        t.SetTextSize(pcbnew.VECTOR2I(mm(size), mm(size)))
-        t.SetTextThickness(mm(size * 0.16))
-        t.SetPosition(pcbnew.VECTOR2I(mm(ORIGIN[0] + 34.5), mm(ORIGIN[1] + y)))
-        board.Add(t)
+        if t.GetClass() == "PCB_TEXT" and t.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS): board.Remove(t)
+    t = pcbnew.PCB_TEXT(board)
+    t.SetText("cartridge rev 0.1")
+    t.SetLayer(pcbnew.B_SilkS)
+    t.SetMirrored(True)
+    t.SetTextSize(pcbnew.VECTOR2I(mm(1.5), mm(1.5)))
+    t.SetTextThickness(mm(0.24))
+    t.SetPosition(pcbnew.VECTOR2I(mm(ORIGIN[0] + NAME_AT[0]), mm(ORIGIN[1] + NAME_AT[1])))
+    board.Add(t)
     tb = board.GetTitleBlock()
     tb.SetTitle("Fujibench cartridge")
     tb.SetCompany("fujibench.com")
@@ -550,6 +778,7 @@ def place_silk(path):
         return (bb.GetLeft() - g, bb.GetTop() - g, bb.GetRight() + g, bb.GetBottom() + g)
     def hits(a, b): return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
     mark(board, pcbnew)
+    fix_ids(board, pcbnew, "silk")
     fps = sorted(board.GetFootprints(), key=lambda f: -f.GetBoundingBox(False).GetWidth() * f.GetBoundingBox(False).GetHeight())
     bodies = {f.GetReference(): rect(f.GetBoundingBox(False), 0.1) for f in fps}
     pads = [rect(p.GetBoundingBox(), 0.15) for f in fps for p in f.Pads()]
@@ -600,5 +829,6 @@ def place_silk(path):
     print("%s: %d references on the silkscreen, %d on the fabrication layer only" % (path, shown, len(fps) - shown))
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "check", "silk"): sys.exit(__doc__)
-    {"sch": make_schematic, "pcb": make_board, "check": check, "silk": place_silk}[sys.argv[1]](sys.argv[2])
+    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "placed", "check", "silk"): sys.exit(__doc__)
+    if sys.argv[1] in ("pcb", "placed"): make_board(sys.argv[2], routed=sys.argv[1] == "pcb")
+    else: {"sch": make_schematic, "check": check, "silk": place_silk}[sys.argv[1]](sys.argv[2])
