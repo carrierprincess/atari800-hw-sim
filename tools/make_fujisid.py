@@ -316,7 +316,7 @@ POWER_NETS = ["+3V3", "+1V1", "VSYS", "VBUS", "CART_5V", "GND", "VREG_AVDD", "VR
               "SID_VDD", "BOOST_SW"]
 
 # --- routing: net classes (width, clearance, via diameter, via drill), as multiserial ---
-CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.4, 0.15, 0.8, 0.4)}
+CLASSES = {"Default": (0.15, 0.15, 0.45, 0.25), "Power": (0.4, 0.15, 0.8, 0.4)}
 CLASS_OF = {n: "Power" for n in POWER_NETS}
 SES = os.path.join(ROOT, "hardware", NAME, NAME + ".ses")
 # JLCPCB's multilayer capabilities (jlcpcb.com/capabilities/pcb-capabilities, as multiserial)
@@ -675,6 +675,9 @@ def project_footprints(pcbnew, libdir):
     # the jack: EasyEDA's pads 1-4, renamed by matching their places to KiCad's PJ320D (S, R2, R1, T)
     jack = pcbnew.FootprintLoad(libdir, "AUDIO-SMD_PJ-320D-1")    # kept in the project library as fetched
     for p in jack.Pads():
+        if p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH and p.GetNumber() == "":
+            p.SetAttribute(pcbnew.PAD_ATTRIB_NPTH)   # EasyEDA's locating-peg holes: plated with no copper ring
+            p.SetLayerSet(pcbnew.PAD.UnplatedHoleMask())
         p.SetNumber({"1": "S", "2": "R2", "3": "R1", "4": "T"}.get(p.GetNumber(), p.GetNumber()))
     if not any(g.GetLayer() == pcbnew.F_CrtYd for g in jack.GraphicalItems()):
         b = jack.GetBoundingBox(False)                 # EasyEDA gives no courtyard: the body and pads, plus 0.25 mm
@@ -707,13 +710,14 @@ def make_board(out, routed=False):
         for num_, net in list(resolved[ref].items()):
             if net is None:
                 nm = names[num_]
-                net = "unconnected-(%s-%sPad%s)" % (ref, "" if nm in ("", "~", num_) else nm + "-", num_)
+                net = "unconnected-(%s-%sPad%s)" % (ref, "" if nm in ("", "~", num_) else nm.replace("/", "{slash}") + "-", num_)
                 resolved[ref][num_] = net
                 nets.setdefault(net, set()).add((ref, num_))
     board = pcbnew.BOARD()
     board.SetCopperLayerCount(4)                       # signal / ground / power / signal
     board.SetLayerType(pcbnew.In1_Cu, pcbnew.LT_POWER)
-    board.SetLayerType(pcbnew.In2_Cu, pcbnew.LT_POWER)
+    board.SetLayerType(pcbnew.In2_Cu, pcbnew.LT_MIXED)    # 3.3 V pour, and tracks: two outer layers are not
+                                                          # enough room around the QFN-80 (30 nets open)
     ds = board.GetDesignSettings()
     ds.m_TrackMinWidth = mm(JLC_4LAYER["min_track_width"]); ds.m_MinClearance = mm(JLC_4LAYER["min_clearance"])
     ds.m_ViasMinSize = mm(JLC_4LAYER["min_via_diameter"]); ds.m_MinThroughDrill = mm(JLC_4LAYER["min_through_hole_diameter"])
@@ -786,6 +790,16 @@ def make_board(out, routed=False):
     for ref, (value, fpname, table, place) in by_ref.items():
         if place.get("edge_fingers"):
             fp = load(ref, value, fpname, table)
+            # the library's courtyard is three lines, open at the fingers: a closed rectangle around them
+            # (as tools/make_cart_kicad.py); and its finger labels A/S/1/15 sit on the gold at the outline
+            for g in list(fp.GraphicalItems()):
+                if g.GetLayer() in (pcbnew.F_CrtYd, pcbnew.B_CrtYd): fp.Remove(g)
+                elif isinstance(g, pcbnew.PCB_TEXT) and g.GetText() in ("A", "S", "1", "15"): fp.Remove(g)
+            for layer in (pcbnew.F_CrtYd, pcbnew.B_CrtYd):
+                r = pcbnew.PCB_SHAPE(fp)
+                r.SetShape(pcbnew.SHAPE_T_RECT); r.SetLayer(layer); r.SetWidth(mm(0.05))
+                r.SetStart(pcbnew.VECTOR2I(mm(-19.7), mm(-13.4))); r.SetEnd(pcbnew.VECTOR2I(mm(19.7), mm(2.1)))
+                fp.Add(r)
             fp.SetOrientationDegrees(180)
             fp.SetPosition(P(BOARD_W / 2, BODY_H + 1.0))
             placed[ref] = fp
@@ -919,13 +933,14 @@ def make_board(out, routed=False):
         z.SetLayer(layer)
         z.SetNet(netinfo[net])
         z.SetZoneName(net)
-        z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+        z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)    # machine assembled: solid joins, as the cartridge board
         z.SetMinThickness(mm(0.2))
         o = z.Outline(); o.NewOutline()
         for a in outline: o.Append(mm(ORIGIN[0] + a[0]), mm(ORIGIN[1] + a[1]))
         board.Add(z)
     tb = board.GetTitleBlock()
     tb.SetTitle(TITLE); tb.SetCompany("fujibench.com"); tb.SetRevision(REV)
+    board.BuildConnectivity()
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(out, board)
     write_project(out)
@@ -955,15 +970,10 @@ def silk(board, pcbnew, placed, P, mm):
         if t.GetLayer() == pcbnew.B_SilkS: t.SetMirrored(True)
         t.SetPosition(P(x, y))
         board.Add(t)
+        return t
     def pads_of(ref):
         return [(pcbnew.ToMM(q.GetPosition().x) - ORIGIN[0], pcbnew.ToMM(q.GetPosition().y) - ORIGIN[1])
                 for q in placed[ref].Pads()]
-    for ref, lines in SILK_NOTES.items():
-        pads = pads_of(ref)
-        x0, y0, y1 = max(x for x, y in pads) + 1.8, min(y for x, y in pads), max(y for x, y in pads)
-        top = (y0 + y1) / 2 - (len(lines) - 1) * 0.55
-        for i, s in enumerate(lines):
-            text(s, x0, top + i * 1.1, 0.75, left=True)
     for ref, s in (("J3", "LINE OUT  L / R"), ("J4", "SIO AUDIO, pin 11"), ("J7", "USB")):
         placed[ref].BuildCourtyardCaches()
         c = placed[ref].GetCourtyard(pcbnew.F_CrtYd).BBox()
@@ -971,17 +981,41 @@ def silk(board, pcbnew, placed, P, mm):
         x0, x1 = pcbnew.ToMM(c.GetLeft()) - ORIGIN[0], pcbnew.ToMM(c.GetRight()) - ORIGIN[0]
         y = (pcbnew.ToMM(c.GetTop()) + pcbnew.ToMM(c.GetBottom())) / 2 - ORIGIN[1]
         text(s, x0 - 1.0 if ref != "J7" else x1 + 1.0, y, 0.8, angle=90)
+    # each jumper's settings in a block to its right, moved down in 0.25 mm steps until the block
+    # clears every front pad, the parts' silkscreen and the blocks already placed
+    def boxes_mm(items):
+        return [(pcbnew.ToMM(b.GetLeft()), pcbnew.ToMM(b.GetTop()), pcbnew.ToMM(b.GetRight()), pcbnew.ToMM(b.GetBottom()))
+                for b in (i.GetBoundingBox() for i in items)]
+    taken = boxes_mm([q for fp in board.GetFootprints() for q in fp.Pads() if q.IsOnLayer(pcbnew.F_Cu)])
+    taken += boxes_mm([g for fp in board.GetFootprints() for g in fp.GraphicalItems() if g.GetLayer() == pcbnew.F_SilkS])
+    taken += boxes_mm([d for d in board.GetDrawings() if d.GetLayer() == pcbnew.F_SilkS])
+    for ref, lines in SILK_NOTES.items():
+        pads = pads_of(ref)
+        x0, y0 = max(x for x, y in pads) + 1.8, min(y for x, y in pads) - 1.0
+        spots = sorted(((dx * 0.5, dy * 0.25) for dx in range(-60, 21) for dy in range(-40, 81)),
+                       key=lambda d: (abs(d[0]) + abs(d[1]), d))
+        for dx, dy in spots:
+            made = [text(s, x0 + dx, y0 + dy + i * 1.3, 0.8, left=True) for i, s in enumerate(lines)]
+            mine = boxes_mm(made)
+            inside = all(b[0] > ORIGIN[0] + 0.5 and b[1] > ORIGIN[1] + 0.5 and b[2] < ORIGIN[0] + BOARD_W - 0.5
+                         and b[3] < ORIGIN[1] + BODY_H - 0.5 for b in mine)
+            if inside and not any(a[0] < o[2] + 0.2 and o[0] < a[2] + 0.2 and a[1] < o[3] + 0.2 and o[1] < a[3] + 0.2
+                                  for a in mine for o in taken):
+                taken += mine
+                break
+            for t in made: board.Remove(t)
+        else:
+            sys.exit("%s: no room for its settings on the silkscreen" % ref)
     text("%s rev %s" % ("FujiSID", REV), BOARD_W / 2, BODY_H / 2, 1.5, pcbnew.B_SilkS)
     text("SID1 = socket (left), SID2 = emulated (right)", BOARD_W / 2, BODY_H / 2 + 3.0, 1.0, pcbnew.B_SilkS)
 
 SILK_NOTES = {
-    "J5": ["SID VDD: 12V | VDD | 9V",
+    "J5": ["J5 SID VDD: 12V | VDD | 9V",
            "12V: 6581, ARMSID as 6581",
            "9V: 8580, ARMSID as 8580",
-           "none: ARMSID as 8580 only"],
-    "J6": ["FILTER: two jumpers",
-           "left: 470p, 6581",
-           "right: 22n, 8580",
+           "none: ARMSID as 8580"],
+    "J6": ["J6 FILTER: left 470p = 6581",
+           "right 22n = 8580",
            "ARMSID: either"],
 }
 
@@ -1106,7 +1140,7 @@ def add_routes(board, pcbnew, netinfo, path, stable_id):
         if t.GetClass() == "PCB_TRACK":
             a, b = (t.GetStart().x, t.GetStart().y), (t.GetEnd().x, t.GetEnd().y)
             have.add((t.GetNetname(), t.GetLayer(), min(a, b), max(a, b)))
-    layers = {"F.Cu": pcbnew.F_Cu, "B.Cu": pcbnew.B_Cu}
+    layers = {"F.Cu": pcbnew.F_Cu, "In2.Cu": pcbnew.In2_Cu, "B.Cu": pcbnew.B_Cu}
     added = [0, 0]
     for net in find(first(routes, "network_out"), "net"):
         ni = netinfo[str(net[1])]

@@ -4,7 +4,7 @@
     python3 tools/route_fujisid.py --jar <freerouting-2.6.0.jar> [--host <ssh host>] [--work <scratch dir>]
 
 Builds the placed board (make_fujisid.py placed), exports it as a Specctra design with the
-board's net classes (power 0.4 mm, the rest 0.2 mm) and keep-outs, runs Freerouting without its
+board's net classes (power 0.4 mm, the rest 0.15 mm) and keep-outs, runs Freerouting without its
 window, and writes the session to hardware/fujisid/fujisid.ses. make_fujisid.py pcb reads
 that session back, so the board itself is rebuilt the same on every run; only this step needs Java
 and Freerouting (https://github.com/freerouting/freerouting, release 2.6.0 was used). With --host,

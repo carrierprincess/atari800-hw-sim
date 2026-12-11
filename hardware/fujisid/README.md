@@ -175,8 +175,11 @@ button.
 
 - ERC (kicad-cli, all severities, the project's own library tables): 0 findings.
 - LCSC stock: every number checked on JLCPCB on 2026-12-11 (BOM Status column).
-- Routing, DRC, the netlist compare and the renders: not done yet. The board file is committed
-  once Freerouting's session is in and DRC has run.
+- Routing (interim, Freerouting 2.6.0 on wetlab, In2 opened to tracks, 0.15 mm / 0.45 mm vias):
+  DRC finds 28 unconnected items and 6 other findings. The open connections are at the RP2350B:
+  ground pads not reaching the ground plane, the 3.3 V and 1.1 V decoupling pins, QSPI_SS and A2.
+  Cause: the power net class (0.4 mm) was also given to +3V3, +1V1 and GND, which cannot enter the
+  QFN-80's 0.4 mm-pitch pads. Being fixed; this board is not ready to order.
 
 ## Open items
 
