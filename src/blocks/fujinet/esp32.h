@@ -6,13 +6,16 @@
  * device ($70), the eight disk slots ($31-$38) and the CONFIG boot disk. Hosts are TNFS servers
  * reached over UDP, or a local folder for the host named "SD". The network devices N1-N8
  * (lib/device/NDevice) speak TCP, TELNET and HTTP(S) GET through the host's sockets, and N1
- * drives PROCEED. The clock, printer and modem are not modeled and stay silent. */
+ * drives PROCEED. NetStream (Fuji command $F0, lib/device/sio/netstream.cpp) pipes the serial
+ * lines to a TCP socket while MOTOR is asserted. The clock, printer and modem are not modeled
+ * and stay silent. */
 #ifndef FUJINET_H
 #define FUJINET_H
 
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <pthread.h>
 
 #define FN_HOSTS        8
 #define FN_SLOTS        8
@@ -112,6 +115,37 @@ typedef struct {
     int      npend;
     struct { int op, slot; char path[256]; uint8_t *data; size_t len; } pend[4];
 
+    /* Each module has its own worker thread (two FujiNets on one bench must not share one). */
+    pthread_t       job_thread;
+    pthread_mutex_t job_mx;
+    pthread_cond_t  job_cv;
+    bool            job_thread_up, job_queued, job_quit;
+
+    uint32_t frame_errors;   /* bytes received with a low stop bit (kept, as the UART does) */
+    /* NetStream (sioNetStream): the serial lines piped to a socket while MOTOR is asserted */
+    struct {
+        bool     active;             /* netstreamActive */
+        bool     tcp, reg;           /* flags bit 0 (TCP), bit 1 (REGISTER) */
+        char     host[64];
+        int      port, baud, bit_cycles;
+        int      sock;               /* fn_netio handle, -1 if none */
+        /* computer -> network: bytes batched, flushed 3 ms after the first */
+        uint8_t  out[2048];
+        int      out_len;
+        uint64_t out_start;
+        /* network -> computer: lossless ring, paced out at the stream baud */
+        uint8_t  ring[2048];
+        int      head, tail, count;
+        uint64_t next_poll;
+        /* the stream's own UART on DATA OUT / DATA IN */
+        int      rx_bits, rx_timer;
+        uint16_t rx_shift;
+        uint8_t  rx_prev;
+        int      tx_bits, tx_timer;
+        uint16_t tx_shift;
+        uint64_t bytes_out, bytes_in;
+    } ns;
+
     /* Firmware state */
     char        hosts[FN_HOSTS][FN_HOSTNAME_LEN];
     char        prefix[FN_HOSTS][FN_PATH_LEN];
@@ -154,8 +188,9 @@ void fujinet_power_on(fujinet_t *f);
 void fujinet_set_attached(fujinet_t *f, bool on);
 /* Boot a fetched image (ATR or XEX) from a slot instead of CONFIG; takes ownership of data. */
 bool fujinet_boot_image(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len);
-/* Advance one PHI2 cycle from the module's COMMAND and DATA OUT inputs; true when tx_level changes. */
-bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin);
+/* Advance one PHI2 cycle from the module's COMMAND, DATA OUT and MOTOR (IO36) inputs; true when
+ * tx_level changes. */
+bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pin);
 /* While unplugged (no ticks): collect a finished network request and run the queued calls. */
 void fujinet_poll(fujinet_t *f);
 

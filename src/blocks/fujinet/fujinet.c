@@ -177,8 +177,8 @@ static void fn_settle(block_t *b) {
 }
 
 /* One machine cycle: the board takes in the plug's pins, the module runs its firmware for that
- * long on what reaches its own pins (U3 1Y = COMMAND on IO39, U4 4Y = DATA OUT on IO33), and the
- * board carries what the module drives back to the plug. */
+ * long on what reaches its own pins (U3 1Y = COMMAND on IO39, U4 4Y = DATA OUT on IO33, U3 2Y =
+ * MOTOR on IO36), and the board carries what the module drives back to the plug. */
 static ps_t fn_step(block_t *b) {
     fnb_t *f = self(b);
     net_sim_t *s = &f->sim;
@@ -187,7 +187,8 @@ static ps_t fn_step(block_t *b) {
     if (f->running) {
         sim_part_t *pe = &s->parts[f->p_esp];
         uint8_t proceed = f->fn.proceed_level;
-        if (fujinet_phi2_tick(&f->fn, pin_in(s, pe, 5) != 0, pin_in(s, pe, 9) != 0) || f->fn.proceed_level != proceed) {
+        if (fujinet_phi2_tick(&f->fn, pin_in(s, pe, 5) != 0, pin_in(s, pe, 9) != 0, pin_in(s, pe, 4) != 0) ||
+            f->fn.proceed_level != proceed) {
             net_sim_mark_dirty(s, f->p_esp);
             net_sim_settle(s);
         }

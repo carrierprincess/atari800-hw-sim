@@ -45,6 +45,19 @@ static uint8_t sio_checksum(const uint8_t *b, int n) {
 
 static void note(fujinet_t *f, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 #include <stdarg.h>
+
+/* Copies that cut at the buffer's end, as the firmware's fixed buffers do. */
+static void str_copy(char *dst, size_t n, const char *src) {
+    size_t l = strlen(src);
+    if (!n) return;
+    if (l >= n) l = n - 1;
+    memmove(dst, src, l);
+    dst[l] = 0;
+}
+static void str_append(char *dst, size_t n, const char *src) {
+    size_t l = strlen(dst);
+    if (l < n) str_copy(dst + l, n - l, src);
+}
 static void note(fujinet_t *f, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -1189,11 +1202,12 @@ static void net_data(fujinet_t *f, int dev, uint8_t cmd, uint8_t a1, uint8_t a2,
         s[k] = 0;
         const char *r = strip_n_prefix(s);
         if (!r[0]) u->prefix[0] = 0;
-        else if (strchr(r, ':')) snprintf(u->prefix, sizeof(u->prefix), "%s", r);
+        else if (strchr(r, ':')) str_copy(u->prefix, sizeof(u->prefix), r);
         else {
             char tmp[FN_PATH_LEN * 2];
-            snprintf(tmp, sizeof(tmp), "%s%s", u->prefix, r);
-            snprintf(u->prefix, sizeof(u->prefix), "%s", tmp);
+            str_copy(tmp, sizeof(tmp), u->prefix);
+            str_append(tmp, sizeof(tmp), r);
+            str_copy(u->prefix, sizeof(u->prefix), tmp);
         }
         size_t l = strlen(u->prefix);
         if (l && u->prefix[l - 1] != '/' && l + 1 < sizeof(u->prefix)) strcat(u->prefix, "/");
@@ -1236,6 +1250,167 @@ static uint8_t net_poll_proceed(fujinet_t *f) {
 /* ------------------------------------------------------------------------ */
 /* App keys ($70 $DC/$DB/$DD/$DE, AppKeyMixin), stored in the SD folder      */
 /* ------------------------------------------------------------------------ */
+
+/* ---- NetStream ($F0 FUJI_ENABLE_UDPSTREAM) ----
+ * From the FujiNet project (fujinet-firmware/lib/device/sio/netstream.cpp and
+ * lib/device/sio/sioFuji.cpp sio_enable_netstream, lib/bus/sio/sio.cpp, commit
+ * a1e381289f71b4dfef4f135ca7135de4f381096c): the AUDF3 baud tables, the 3 ms outbound batch,
+ * the lossless inbound ring paced at one byte time, MOTOR gating and the stop on COMMAND.
+ * TCP only: the UDP transport and the external clock are not modeled. */
+
+static const struct { uint8_t audf3; int baud; } ns_audf3_ntsc[] = {
+    {159, 300},   {204, 600},   {162, 750},   {226, 1201},  {109, 2405},
+    {179, 4811},  {86, 9622},   {39, 19454},  {21, 31960},  {16, 38908},
+    {15, 40677},  {14, 42614},  {13, 44744},  {12, 47099},  {11, 49716},
+    {10, 52640},  {9, 55930},   {8, 59659},   {7, 63621},   {6, 68453},
+    {5, 74281},   {4, 81444},   {3, 90493},   {2, 102273},  {1, 118250},
+    {0, 127841},
+};
+static const struct { uint8_t audf3; int baud; } ns_audf3_pal[] = {
+    {132, 300},   {190, 600},   {151, 750},   {219, 1201},  {106, 2403},
+    {177, 4819},  {85, 9638},   {39, 19276},  {21, 31668},  {16, 38553},
+    {15, 40305},  {14, 42224},  {13, 44336},  {12, 46669},  {11, 49262},
+    {10, 52159},  {9, 55420},   {8, 59114},   {7, 63042},   {6, 67829},
+    {5, 73604},   {4, 80702},   {3, 89669},   {2, 101341},  {1, 117171},
+    {0, 126673},
+};
+
+#define NS_CPU_HZ        1789773
+#define NS_BATCH_CYCLES  (NS_CPU_HZ * 3 / 1000)     /* NETSTREAM_MAX_BATCH_AGE_US */
+#define NS_POLL_CYCLES   (NS_CPU_HZ / 4000)         /* the ESP's 250 us service step */
+#define NS_RESERVE       16                         /* NETSTREAM_RX_BACKPRESSURE_RESERVE */
+
+static void ns_disable(fujinet_t *f) {
+    if (f->ns.sock >= 0) netio_close(f->ns.sock);
+    f->ns.sock = -1;
+    if (f->ns.active) note(f, "NetStream stopped (%llu bytes out, %llu in)",
+                           (unsigned long long)f->ns.bytes_out, (unsigned long long)f->ns.bytes_in);
+    f->ns.active = false;
+    f->ns.out_len = f->ns.count = f->ns.head = f->ns.tail = 0;
+    f->ns.rx_bits = f->ns.tx_bits = 0;
+}
+
+/* ensure_netstream_ready: connect (TCP) and send REGISTER when asked. Blocking: the worker, or
+ * the ESP's own loop when it reconnects, as the firmware does. */
+static bool ns_ready(fujinet_t *f) {
+    if (f->ns.sock >= 0) return true;
+    uint8_t err = 0;
+    f->ns.sock = netio_connect(f->ns.host, f->ns.port, &err);
+    if (f->ns.sock < 0) return false;
+    if (f->ns.reg) netio_send(f->ns.sock, (const uint8_t *)"REGISTER", 8);
+    return true;
+}
+
+/* sio_enable_netstream: the data frame is host\0 flags [audf3]; port = aux1 << 8 | aux2. */
+static bool ns_enable(fujinet_t *f, uint8_t a1, uint8_t a2, const uint8_t *d, int n) {
+    const uint8_t *nul = memchr(d, 0, (size_t)n);
+    int hl = nul ? (int)(nul - d) : n;
+    uint8_t flags = 0, audf3 = 0;
+    bool has_audf3 = false;
+    if (nul && hl + 1 < n) flags = d[hl + 1];
+    if (nul && hl + 2 < n) { audf3 = d[hl + 2]; has_audf3 = true; }
+    ns_disable(f);
+    if (hl > (int)sizeof(f->ns.host) - 1) hl = (int)sizeof(f->ns.host) - 1;
+    memcpy(f->ns.host, d, (size_t)hl);
+    f->ns.host[hl] = 0;
+    f->ns.port = a1 << 8 | a2;
+    f->ns.tcp = flags & 0x01;
+    f->ns.reg = (flags & 0x02) != 0;
+    int baud = 0;
+    if (has_audf3) {
+        bool pal = (flags & 0x10) != 0;
+        int cnt = pal ? (int)(sizeof ns_audf3_pal / sizeof ns_audf3_pal[0])
+                      : (int)(sizeof ns_audf3_ntsc / sizeof ns_audf3_ntsc[0]);
+        for (int i = 0; i < cnt; i++)
+            if ((pal ? ns_audf3_pal[i].audf3 : ns_audf3_ntsc[i].audf3) == audf3)
+                baud = pal ? ns_audf3_pal[i].baud : ns_audf3_ntsc[i].baud;
+    }
+    if (baud <= 0) baud = 19200;                   /* SIO_STANDARD_BAUDRATE */
+    f->ns.baud = baud;
+    f->ns.bit_cycles = (NS_CPU_HZ + baud / 2) / baud;
+    f->ns.bytes_out = f->ns.bytes_in = 0;
+    f->ns.rx_prev = 1;
+    if (!f->ns.tcp) {
+        note(f, "NetStream to %s:%d over UDP: UDP is not modeled", f->ns.host, f->ns.port);
+        return true;                               /* the firmware accepted it all the same */
+    }
+    ns_ready(f);                                   /* a failed connect is retried on use */
+    f->ns.active = true;
+    note(f, "NetStream to %s:%d, TCP%s, %d baud", f->ns.host, f->ns.port,
+         f->ns.reg ? " + REGISTER" : "", f->ns.baud);
+    return true;
+}
+
+static void ns_flush(fujinet_t *f) {
+    if (!f->ns.out_len) return;
+    if (ns_ready(f)) netio_send(f->ns.sock, f->ns.out, f->ns.out_len);
+    f->ns.bytes_out += (uint64_t)f->ns.out_len;
+    f->ns.out_len = 0;
+}
+
+/* One PHI2 cycle while the stream owns the bus (active, MOTOR asserted, COMMAND not). */
+static void ns_tick(fujinet_t *f, int rx) {
+    /* computer -> network: the stream's receiver on DATA OUT */
+    if (f->ns.rx_bits == 0) {
+        if (f->ns.rx_prev && !rx) { f->ns.rx_bits = 10; f->ns.rx_timer = f->ns.bit_cycles / 2; f->ns.rx_shift = 0; }
+    } else if (--f->ns.rx_timer <= 0) {
+        if (f->ns.rx_bits == 10) {
+            if (rx) f->ns.rx_bits = 0;
+            else { f->ns.rx_bits = 9; f->ns.rx_timer = f->ns.bit_cycles; }
+        } else if (f->ns.rx_bits > 1) {
+            if (rx) f->ns.rx_shift |= (uint16_t)(1u << (9 - f->ns.rx_bits));
+            f->ns.rx_bits--;
+            f->ns.rx_timer = f->ns.bit_cycles;
+        } else {
+            f->ns.rx_bits = 0;                           /* a low stop bit: kept, as above */
+            if (!rx) f->frame_errors++;
+            if (!f->ns.out_len) f->ns.out_start = f->cycles;
+            f->ns.out[f->ns.out_len++] = (uint8_t)f->ns.rx_shift;
+            if (f->ns.out_len >= (int)sizeof(f->ns.out) - 16) ns_flush(f);
+        }
+    }
+    f->ns.rx_prev = (uint8_t)rx;
+
+    /* the ESP's service step: flush an old batch, drain the socket into the ring */
+    if (f->cycles >= f->ns.next_poll) {
+        f->ns.next_poll = f->cycles + NS_POLL_CYCLES;
+        if (f->ns.out_len && f->cycles - f->ns.out_start >= NS_BATCH_CYCLES) ns_flush(f);
+        if (f->ns.sock >= 0) {
+            int room = (int)sizeof(f->ns.ring) - f->ns.count - NS_RESERVE;
+            while (room > 0) {
+                uint8_t buf[512];
+                int k = netio_recv(f->ns.sock, buf, room < (int)sizeof buf ? room : (int)sizeof buf);
+                if (k < 0) { netio_close(f->ns.sock); f->ns.sock = -1; break; }   /* stop() */
+                if (k == 0) break;
+                for (int i = 0; i < k; i++) {
+                    f->ns.ring[f->ns.head] = buf[i];
+                    f->ns.head = (f->ns.head + 1) % (int)sizeof(f->ns.ring);
+                }
+                f->ns.count += k;
+                f->ns.bytes_in += (uint64_t)k;
+                room -= k;
+            }
+        }
+    }
+
+    /* network -> computer: one byte per byte time on DATA IN */
+    if (f->ns.tx_bits > 0) {
+        if (--f->ns.tx_timer <= 0) {
+            f->ns.tx_timer = f->ns.bit_cycles;
+            f->tx_level = (uint8_t)(f->ns.tx_shift & 1u);
+            f->ns.tx_shift >>= 1;
+            if (--f->ns.tx_bits == 0) f->tx_level = 1;
+        }
+    } else if (f->ns.count > 0) {
+        uint8_t b = f->ns.ring[f->ns.tail];
+        f->ns.tail = (f->ns.tail + 1) % (int)sizeof(f->ns.ring);
+        f->ns.count--;
+        f->tx_level = 0;
+        f->ns.tx_shift = (uint16_t)(b | 0x100);
+        f->ns.tx_bits = 10;
+        f->ns.tx_timer = f->ns.bit_cycles;
+    }
+}
 
 static bool appkey_path(const fujinet_t *f, char *out, size_t n) {
     if (!f->sd_root[0] || !f->appkey_open) return false;
@@ -1388,6 +1563,7 @@ static void fuji_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         f->dir_pos = a1 | a2 << 8;
         reply(f, true, NULL, 0);
         return;
+    case 0xF0: accept_get(f, 64); return;            /* ENABLE_UDPSTREAM (NetStream) */
     case 0xE3:                                       /* SET_HSIO_INDEX: accepted, speed stays */
         if (a1 > 10) { reply_nak(f); return; }
         reply(f, true, NULL, 0);
@@ -1490,6 +1666,9 @@ static void fuji_data(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2, uint8_t
     switch (cmd) {
     case 0xFB:                                       /* SET_SSID: there is no radio to join */
         break;
+    case 0xF0:                                       /* ENABLE_UDPSTREAM: host\0 flags [audf3] */
+        ok = ns_enable(f, a1, a2, d, n);
+        break;
     case 0xF7: {                                     /* OPEN_DIRECTORY: path\0[filter\0] */
         d[255] = 0;
         char path[256], pat[64] = "";
@@ -1508,7 +1687,7 @@ static void fuji_data(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2, uint8_t
             if (strcasecmp(nm, f->hosts[i])) {
                 unmount_host_disks(f, i);
                 host_unmount_fs(f, i);
-                snprintf(f->hosts[i], sizeof(f->hosts[i]), "%s", nm);
+                str_copy(f->hosts[i], sizeof(f->hosts[i]), nm);
             }
         }
         for (int i = 0; i < FN_HOSTS; i++) f->host_mounted[i] = false;
@@ -1573,11 +1752,13 @@ static void fuji_data(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2, uint8_t
         d[255] = 0;
         char *p = f->prefix[a1];
         if (!d[0]) p[0] = 0;
-        else if (d[0] == '/' || d[0] == '\\') snprintf(p, FN_PATH_LEN, "%s", (char *)d);
+        else if (d[0] == '/' || d[0] == '\\') str_copy(p, FN_PATH_LEN, (char *)d);
         else {
             char tmp[FN_PATH_LEN * 2];
-            snprintf(tmp, sizeof(tmp), "%s/%s", p, (char *)d);
-            snprintf(p, FN_PATH_LEN, "%s", tmp);
+            str_copy(tmp, sizeof(tmp), p);
+            str_append(tmp, sizeof(tmp), "/");
+            str_append(tmp, sizeof(tmp), (char *)d);
+            str_copy(p, FN_PATH_LEN, tmp);
         }
         break;
     }
@@ -1636,24 +1817,21 @@ static void data_body(fujinet_t *f) {
 
 /* ---- The worker: network commands run here while the computer keeps running ---- */
 
-static pthread_mutex_t job_mx = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t job_cv = PTHREAD_COND_INITIALIZER;
-static fujinet_t *job_f;
-static bool job_thread_up;
-
+/* One worker per module: two FujiNets on one bench each wait on their own network. */
 static void *job_main(void *arg) {
-    (void)arg;
-    pthread_mutex_lock(&job_mx);
+    fujinet_t *f = arg;
+    pthread_mutex_lock(&f->job_mx);
     for (;;) {
-        while (!job_f) pthread_cond_wait(&job_cv, &job_mx);
-        fujinet_t *f = job_f;
-        pthread_mutex_unlock(&job_mx);
+        while (!f->job_queued && !f->job_quit) pthread_cond_wait(&f->job_cv, &f->job_mx);
+        if (f->job_quit) break;
+        f->job_queued = false;
+        pthread_mutex_unlock(&f->job_mx);
         if (f->job_kind == 1) command_body(f);
         else data_body(f);
-        pthread_mutex_lock(&job_mx);
-        job_f = NULL;
+        pthread_mutex_lock(&f->job_mx);
         __atomic_store_n(&f->job, 2, __ATOMIC_RELEASE);
     }
+    pthread_mutex_unlock(&f->job_mx);
     return NULL;
 }
 
@@ -1661,15 +1839,14 @@ static void *job_main(void *arg) {
 static void job_start(fujinet_t *f, int kind, int ack_pre) {
     static int sync_mode = -1;
     if (sync_mode < 0) sync_mode = getenv("A800HW_FN_SYNC") != NULL;
-    if (!job_thread_up && !sync_mode) {
-        pthread_t t;
-        if (pthread_create(&t, NULL, job_main, NULL) == 0) {
-            pthread_detach(t);
-            job_thread_up = true;
-        }
+    if (!f->job_thread_up && !sync_mode) {
+        pthread_mutex_init(&f->job_mx, NULL);
+        pthread_cond_init(&f->job_cv, NULL);
+        f->job_quit = f->job_queued = false;
+        if (pthread_create(&f->job_thread, NULL, job_main, f) == 0) f->job_thread_up = true;
     }
     f->state = FN_IDLE;
-    if (!job_thread_up) {                     /* no thread: the old blocking way */
+    if (!f->job_thread_up) {                  /* no thread: the old blocking way */
         if (kind == 1) command_body(f);
         else data_body(f);
         return;
@@ -1679,16 +1856,17 @@ static void job_start(fujinet_t *f, int kind, int ack_pre) {
     f->ack_wait = 0;
     f->ack_pre = ack_pre;
     f->ack_bits = 0;
-    pthread_mutex_lock(&job_mx);
+    pthread_mutex_lock(&f->job_mx);
     f->job = 1;
-    job_f = f;
-    pthread_cond_signal(&job_cv);
-    pthread_mutex_unlock(&job_mx);
+    f->job_queued = true;
+    pthread_cond_signal(&f->job_cv);
+    pthread_mutex_unlock(&f->job_mx);
 }
 
 static bool job_busy(const fujinet_t *f) { return __atomic_load_n(&f->job, __ATOMIC_ACQUIRE) != 0; }
 
 static void power_on_now(fujinet_t *f);
+static void ns_disable(fujinet_t *f);
 static bool boot_image_now(fujinet_t *f, int slot, const char *path, uint8_t *data, size_t len);
 static void io_reset(fujinet_t *f);
 
@@ -1758,10 +1936,22 @@ static void data_frame(fujinet_t *f) {
     else data_body(f);
 }
 
-bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin) {
+bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pin) {
     uint8_t prev = f->tx_level;
     int cmd = cmd_pin ? 1 : 0, rx = data_out_pin ? 1 : 0;
     f->cycles++;
+    /* NetStream owns the bus while MOTOR is asserted; COMMAND asserted stops it (sio.cpp). */
+    if (f->ns.active && motor_pin && !__atomic_load_n(&f->job, __ATOMIC_ACQUIRE)) {
+        if (!cmd) {
+            note(f, "COMMAND asserted, NetStream stopped");
+            ns_disable(f);
+        } else {
+            ns_tick(f, rx);
+            f->cmd_prev = 1;
+            f->rx_prev = (uint8_t)rx;
+            return f->tx_level != prev;
+        }
+    }
     /* The ESP's main loop: PROCEED is re-evaluated between commands, not during one. */
     if (f->busy_led > 0) f->busy_led--;
 
@@ -1816,8 +2006,13 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin) {
             f->rx_bits--;
             f->rx_timer = BIT_CYCLES;
         } else {
+            /* Stop bit sampled. A low stop bit is a framing error; the ESP32's UART still puts
+             * the byte in its FIFO (with UART_FRM_ERR), and the firmware reads it, so a rate
+             * mismatch shows up as a bad checksum, which is what drives the HSIO fallback. */
             f->rx_bits = 0;
-            if (rx) { got = true; byte = (uint8_t)f->rx_shift; }
+            got = true;
+            byte = (uint8_t)f->rx_shift;
+            if (!rx) f->frame_errors++;
         }
     }
     f->rx_prev = (uint8_t)rx;
@@ -1874,6 +2069,7 @@ void fujinet_init(fujinet_t *f) {
     f->dir_host = -1;
     for (int i = 0; i < FN_SLOTS; i++) { f->media[i].tnfs_fd = -1; f->media[i].host = -1; }
     for (int i = 0; i < 8; i++) { f->net[i].sock = f->net[i].listen_sock = -1; f->net[i].timer_rate = 100; }
+    f->ns.sock = -1;
     f->proceed_level = 1;
     const char *sd = getenv("A800HW_FUJINET_SD");
     if (sd) snprintf(f->sd_root, sizeof(f->sd_root), "%s", sd);
@@ -1884,6 +2080,17 @@ void fujinet_free(fujinet_t *f) {
         struct timespec ts = { 0, 10000000 };
         nanosleep(&ts, NULL);
     }
+    if (f->job_thread_up) {
+        pthread_mutex_lock(&f->job_mx);
+        f->job_quit = true;
+        pthread_cond_signal(&f->job_cv);
+        pthread_mutex_unlock(&f->job_mx);
+        pthread_join(f->job_thread, NULL);
+        pthread_mutex_destroy(&f->job_mx);
+        pthread_cond_destroy(&f->job_cv);
+        f->job_thread_up = false;
+    }
+    ns_disable(f);
     for (int i = 0; i < f->npend; i++) if (f->pend[i].op == PEND_BOOT) free(f->pend[i].data);
     f->npend = 0;
     for (int i = 0; i < 8; i++) net_reset_unit(&f->net[i], false);
@@ -1911,6 +2118,7 @@ static void power_on_now(fujinet_t *f) {
         f->slots[i].path[0] = 0;
     }
     for (int i = 0; i < 8; i++) net_reset_unit(&f->net[i], false);
+    ns_disable(f);
     f->proceed_level = 1;
     f->appkey_open = false;
     mount_config(f);
