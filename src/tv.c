@@ -225,6 +225,11 @@ static inline void tv_sample(tv_t *tv, float v) {
     tv->h_count += 1.0;
     if (tv->h_count >= period) {
         tv->h_count -= period;
+        /* The line is over. What the beam did not reach on it (a short line) is dark. */
+        if (tv->row_live) {
+            uint32_t *p = tv->img + (size_t)tv->row * TV_W;
+            for (int x = tv->row_x; x < TV_W; x++) p[x] = 0xFF000000u;
+        }
         tv->h_locked = tv->h_good_edges > 30;
         tv->h_freq = (float)(tv->fs / period);
         if (tv->h_good_edges > 0) tv->h_good_edges--;
@@ -233,10 +238,11 @@ static inline void tv_sample(tv_t *tv, float v) {
         int row = (int)floor(line - tv->v_off);
         tv->row_live = line > V_RETRACE && row >= 0 && row < tv->rows;
         tv->row = row;
-        if (tv->row_live) {
-            memset(tv->img + (size_t)row * TV_W, 0, TV_W * sizeof(uint32_t));
-            tv->rowfield[row] = tv->field;
-        }
+        /* The row keeps the light of the last field until the beam paints over it, pixel by
+         * pixel; it is not blanked ahead of the beam. A reader that looks while the set is part
+         * way along a line sees the old picture to the right of the beam, as on a real tube. */
+        tv->row_x = 0;
+        if (tv->row_live) tv->rowfield[row] = tv->field;
         /* keep the color oscillator's amplitude honest */
         float m = 1.0f / sqrtf(tv->th_c * tv->th_c + tv->th_s * tv->th_s);
         tv->th_c *= m; tv->th_s *= m;
@@ -339,6 +345,7 @@ static inline void tv_sample(tv_t *tv, float v) {
             int gi = (int)(clampf(G, 0, 1) * 255.0f + 0.5f);
             int bi = (int)(clampf(B, 0, 1) * 255.0f + 0.5f);
             tv->img[(size_t)tv->row * TV_W + x] = 0xFF000000u | ((uint32_t)bi << 16) | ((uint32_t)gi << 8) | (uint32_t)ri;
+            if (x >= tv->row_x) tv->row_x = x + 1;
         }
     }
     tv->n++;

@@ -82,6 +82,7 @@ typedef struct tv_s {
     float pal_sw; int pal_miss;         /* PAL switch flip-flop and its ident counter */
     float *cdl; unsigned cdl_pos;       /* PAL chroma delay line */
     int   row; bool row_live;
+    int   row_x;                        /* the next pixel the beam reaches on its row */
     uint32_t rng;
     uint32_t rowfield[TV_H];
     uint32_t field;
