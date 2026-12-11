@@ -20,7 +20,8 @@ These are the owner's design rules. They are binding for every change, human or 
   different interfaces is refused.
 - To join two different interfaces, you build a board that does it: an adapter block
   with the proper interface on each side (a level shifter, a null modem, an SIO-to-RS-232
-  box, a video converter). Adapters are ordinary blocks; users make their own from a circuit,
+  box, a video converter), built from real parts (logic chips, a microcontroller, an FPGA) and
+  simulated like any other board. Nothing converts between interfaces by magic. Adapters are ordinary blocks; users make their own from a circuit,
   a script or a board file, as docs/bench-interface.md describes.
 - Every device is its own block, in its own folder under `src/blocks/<name>/`, and sees only
   the port and link code and the chip models it is built from.
