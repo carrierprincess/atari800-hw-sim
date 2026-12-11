@@ -24,7 +24,7 @@
 
 #define STATUS 0x0600
 #define ST_LEN 16
-#define HIST   4096
+#define HIST   16384     /* every tick of a 10,000-tick run */
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); fails++; } \
