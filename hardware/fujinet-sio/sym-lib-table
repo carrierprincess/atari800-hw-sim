@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "fujinet-sio")(type "KiCad")(uri "${KIPRJMOD}/fujinet-sio.kicad_sym")(options "")(descr "FujiNet SIO plug, receptacle and EG1213 switch from the FujiNet board; ESP32-WROVER-E, USB-C and SKHHLQA010 from LCSC/EasyEDA (easyeda2kicad)"))
+)

@@ -1,0 +1,133 @@
+(footprint "SW_EG1213_FN32ROV"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "E-Switch EG1213 slide switch of the FujiNet FN32ROV 1.7.1 board, pads as on its Gerbers")
+	(property "Reference" "REF**"
+		(at 0 0 180)
+		(layer "F.Fab")
+		(uuid "e9429b0e-d229-45e2-8498-d16dfb70a9d9")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify mirror)
+		)
+	)
+	(property "Value" "SW_EG1213_FN32ROV"
+		(at 0 0 180)
+		(layer "F.Fab")
+		(uuid "963cc7d5-945d-4654-a559-96f055f6e75b")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify mirror)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 180)
+		(layer "B.Fab")
+		(hide yes)
+		(uuid "4a0f794e-58d5-4e39-812a-d3ac692d416f")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify mirror)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 180)
+		(layer "B.Fab")
+		(hide yes)
+		(uuid "7fe89d3c-08f4-41cf-aff7-58bcb2c60ce3")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify mirror)
+		)
+	)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start 0.644106 -6.115876)
+		(end 3.6441 -6.115876)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(layer "F.CrtYd")
+		(uuid "077beaba-73e9-4455-adf9-f49ad4b36c03")
+	)
+	(fp_line
+		(start 0.644106 6.091872)
+		(end 0.644106 -6.115876)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(layer "F.CrtYd")
+		(uuid "12611470-76ed-4a41-87a4-c4380e227c7a")
+	)
+	(fp_line
+		(start 3.6441 -6.115876)
+		(end 3.6441 6.091872)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(layer "F.CrtYd")
+		(uuid "d31fb573-5d8f-4c49-bfd5-64134881ca95")
+	)
+	(fp_line
+		(start 3.6441 6.091872)
+		(end 0.644106 6.091872)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(layer "F.CrtYd")
+		(uuid "d7f39a2b-f4ce-44f1-b38b-3d6fb03646ab")
+	)
+	(pad "1" thru_hole circle
+		(at 2.144103 2.051621)
+		(size 1.199997 1.199997)
+		(drill 0.800099)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "2b5428ef-777c-4c89-952d-88593b1bcfb8")
+	)
+	(pad "2" thru_hole circle
+		(at 2.144103 -0.011875)
+		(size 1.199997 1.199997)
+		(drill 0.800099)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "94d349ab-27b8-4213-af43-0e5ebc8b0334")
+	)
+	(pad "3" thru_hole circle
+		(at 2.144103 -2.075625)
+		(size 1.199997 1.199997)
+		(drill 0.800099)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "04d52363-42a8-4281-a4c8-f9bdec267011")
+	)
+	(pad "MP" smd oval
+		(at 2.144103 -4.615879 270)
+		(size 2.499995 1.999996)
+		(layers "B.Cu" "B.Mask" "B.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "c734aeb5-0091-43db-ac1e-d34f5eeff06f")
+	)
+	(pad "MP" smd oval
+		(at 2.144103 4.591875 270)
+		(size 2.499995 1.999996)
+		(layers "B.Cu" "B.Mask" "B.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "83e6505e-acfb-4e72-92ef-8d0911158df5")
+	)
+	(embedded_fonts no)
+)
