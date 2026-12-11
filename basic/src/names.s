@@ -206,22 +206,22 @@ exec_lo
         dta <x_todo
         dta <x_list
         dta <x_todo
+        dta <x_let
+        dta <x_if
+        dta <x_todo
+        dta <x_todo
+        dta <x_goto
+        dta <x_goto
         dta <x_todo
         dta <x_todo
         dta <x_todo
         dta <x_todo
         dta <x_todo
         dta <x_todo
+        dta <x_clr
         dta <x_todo
         dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
+        dta <x_end
         dta <x_new
         dta <x_todo
         dta <x_todo
@@ -231,16 +231,16 @@ exec_lo
         dta <x_todo
         dta <x_todo
         dta <x_todo
+        dta <x_poke
+        dta <x_print
         dta <x_todo
         dta <x_todo
         dta <x_todo
         dta <x_todo
+        dta <x_run
+        dta <x_stop
         dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
-        dta <x_todo
+        dta <x_print
         dta <x_todo
         dta <x_todo
         dta <x_todo
@@ -262,22 +262,22 @@ exec_hi
         dta >x_todo
         dta >x_list
         dta >x_todo
+        dta >x_let
+        dta >x_if
+        dta >x_todo
+        dta >x_todo
+        dta >x_goto
+        dta >x_goto
         dta >x_todo
         dta >x_todo
         dta >x_todo
         dta >x_todo
         dta >x_todo
         dta >x_todo
+        dta >x_clr
         dta >x_todo
         dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
+        dta >x_end
         dta >x_new
         dta >x_todo
         dta >x_todo
@@ -287,16 +287,16 @@ exec_hi
         dta >x_todo
         dta >x_todo
         dta >x_todo
+        dta >x_poke
+        dta >x_print
         dta >x_todo
         dta >x_todo
         dta >x_todo
         dta >x_todo
+        dta >x_run
+        dta >x_stop
         dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
-        dta >x_todo
+        dta >x_print
         dta >x_todo
         dta >x_todo
         dta >x_todo
@@ -355,6 +355,53 @@ operator_names
         dta $A8
         dta $A8
         dta $AC
+
+PREC_UNARY = 9
+PREC_NOT = 4
+precedence
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 5
+        dta 5
+        dta 5
+        dta 5
+        dta 5
+        dta 5
+        dta 8
+        dta 7
+        dta 6
+        dta 6
+        dta 7
+        dta 4
+        dta 2
+        dta 3
+        dta 0
+        dta 0
+        dta 1
+        dta 1
+        dta 10
+        dta 10
+        dta 10
+        dta 10
+        dta 10
+        dta 10
+        dta 9
+        dta 9
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
+        dta 0
 
 function_arg
         dta 0

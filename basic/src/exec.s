@@ -9,8 +9,14 @@ exec_line
         sta linelen
         iny
 exec_stmt
+        ldx #$FF                ;every statement starts with an empty processor stack
+        txs
         cpy linelen
         bcs exec_next_line
+        lda brkkey
+        bne ex_run
+        jmp x_break
+ex_run
         lda (stmcur),y
         sta nxtstmt
         iny
@@ -31,7 +37,7 @@ exec_resume
 ex_other
         cmp #TOK_ILET
         bne ex_garbage
-        jsr x_todo
+        jsr x_let
         jmp exec_resume
 ex_garbage
         lda #17                 ;a line that was stored with a syntax error
@@ -45,9 +51,13 @@ exec_next_line
         lda stmcur
         adc linelen
         sta stmcur
-        bcc exec_line
+        bcc ex_last
         inc stmcur+1
-        bne exec_line
+ex_last ldy #1                  ;running off the end of the program is END
+        lda (stmcur),y
+        bmi ex_end
+        jmp exec_line
+ex_end  jmp x_end
 ex_ready
         jmp ready
 

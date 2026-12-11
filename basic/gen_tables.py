@@ -37,7 +37,9 @@ out += [name(n) for n, _ in STATEMENTS]
 out += ["", "syntax_lo"] + ["        dta <%s" % r for _, r in STATEMENTS]
 out += ["", "syntax_hi"] + ["        dta >%s" % r for _, r in STATEMENTS]
 out += ["", "function_names"] + [name(n) for n, _, _ in FUNCTIONS] + ["        dta 0"]
-EXEC = {"LIST": "x_list", "NEW": "x_new", "REM": "x_skip", "DATA": "x_skip"}
+EXEC = {"LIST": "x_list", "NEW": "x_new", "REM": "x_skip", "DATA": "x_skip", "PRINT": "x_print", "?": "x_print",
+        "LET": "x_let", "GOTO": "x_goto", "GO TO": "x_goto", "IF": "x_if", "END": "x_end", "STOP": "x_stop",
+        "RUN": "x_run", "POKE": "x_poke", "CLR": "x_clr"}
 out += ["", "exec_lo"] + ["        dta <%s" % EXEC.get(n, "x_todo") for n, _ in STATEMENTS]
 out += ["", "exec_hi"] + ["        dta >%s" % EXEC.get(n, "x_todo") for n, _ in STATEMENTS]
 # what LIST prints for tokens $12..$3C; the keywords carry their own spaces
@@ -48,6 +50,13 @@ assert len(OPERATORS) == 0x3D - 0x12
 out += ["", "operator_names"]
 for o in OPERATORS:
     out.append("        dta $80" if not o else name(o))
+# evaluator: how tightly each operator token $12..$3C binds once it is on the stack (0 = never popped by another operator)
+ASSIGN, OR, AND, NOT, REL, ADD, MUL, POW, UNARY, SREL = range(1, 11)
+PREC = {0x1D: REL, 0x1E: REL, 0x1F: REL, 0x20: REL, 0x21: REL, 0x22: REL, 0x23: POW, 0x24: MUL, 0x25: ADD, 0x26: ADD,
+        0x27: MUL, 0x28: NOT, 0x29: OR, 0x2A: AND, 0x2D: ASSIGN, 0x2E: ASSIGN, 0x2F: SREL, 0x30: SREL, 0x31: SREL,
+        0x32: SREL, 0x33: SREL, 0x34: SREL, 0x35: UNARY, 0x36: UNARY}
+out += ["", "PREC_UNARY = %d" % UNARY, "PREC_NOT = %d" % NOT, "precedence"]
+out += ["        dta %d" % PREC.get(t, 0) for t in range(0x12, 0x3D)]
 out += ["", "function_arg"] + ["        dta %d" % k for _, k, _ in FUNCTIONS]
 out += ["", "function_type"] + ["        dta $%02X" % t for _, _, t in FUNCTIONS]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "names.s")

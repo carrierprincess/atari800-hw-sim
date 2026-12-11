@@ -29,6 +29,12 @@ icax2   = $034B
 lbuff   = $0580         ;line buffer
 ciov    = $E456
 afp     = $D800         ;ASCII at (inbuff),cix to FR0; carry set if not a number
+ifp     = $D9AA         ;16 bit integer in FR0 to floating point
+zfr0    = $DA44         ;FR0 = 0
+fsub    = $DA60         ;FR0 = FR0 - FR1; carry set on overflow
+fadd    = $DA66         ;FR0 = FR0 + FR1
+fmul    = $DADB         ;FR0 = FR0 * FR1
+fdiv    = $DB28         ;FR0 = FR0 / FR1
 fasc    = $D8E6         ;FR0 to ASCII at (inbuff); the last character has its top bit set
 fpi     = $D9D2         ;FR0 to a 16 bit integer in FR0; carry set if out of range
 

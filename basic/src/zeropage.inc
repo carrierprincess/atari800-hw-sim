@@ -42,6 +42,13 @@ linelen = $B1           ;executor: length of the current line
 lptr    = $B2           ;LIST: the line being listed (2 bytes)
 lend    = $B4           ;LIST: where the statement being listed ends
 
+argsp   = $B5           ;evaluator: top of the argument stack (offset in the lomem page)
+opsp    = $B9           ;evaluator: top of the operator stack (same page, growing down)
+psep    = $BE           ;PRINT: the last thing printed was a separator
+pcol    = $BF           ;PRINT: characters printed since the start of the line
+optok   = $C0           ;evaluator: operator being executed
+etmp    = $C1           ;evaluator scratch (2 bytes)
+
 ; locations Atari BASIC programs PEEK and POKE; reserved for the same uses
 stopln  = $BA           ;line where STOP, BREAK or an error happened
 trapln  = $BC           ;TRAP line

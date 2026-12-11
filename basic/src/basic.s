@@ -25,6 +25,8 @@ start   ldx #$FF
         lda warmst              ;RESET with a program in memory keeps it
         bne warm
 cold    jsr new_program
+        lda #10
+        sta ptabw               ;PRINT's comma columns
 warm    jsr close_channels
         ; fall into the direct mode loop
 
@@ -54,6 +56,8 @@ msg_ready
         icl 'tokenize.s'
         icl 'syntax.s'
         icl 'exec.s'
+        icl 'eval.s'
+        icl 'statements.s'
         icl 'list.s'
         icl 'names.s'
 
