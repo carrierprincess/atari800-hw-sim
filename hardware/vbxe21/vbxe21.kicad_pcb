@@ -7,6 +7,11 @@
 		(legacy_teardrops no)
 	)
 	(paper "A4")
+	(title_block
+		(title "VideoBoard XE 2.1")
+		(comment 1 "Original design: Electron / Candle'O'Sin, Lotharek FHU, 2013")
+		(comment 2 "KiCad redraw: fujibench.com")
+	)
 	(layers
 		(0 "F.Cu" signal)
 		(2 "B.Cu" signal)

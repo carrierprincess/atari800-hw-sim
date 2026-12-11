@@ -12,6 +12,8 @@
 		(date "2025-07-24")
 		(rev "1.1")
 		(company "Board Folk")
+		(comment 1 "KiCad reproduction by jimbro1000 (github.com/jimbro1000/Atari65_130XE_C070067)")
+		(comment 2 "This copy, with net names from the XE Field Service Manual: fujibench.com")
 	)
 	(layers
 		(0 "F.Cu" signal)
