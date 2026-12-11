@@ -5054,14 +5054,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "b81bb1e2-156f-5fac-9989-126e4e3fff1d")
-    (property "Reference" "#FLG85" (at 335.28 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "787e43df-c7ab-507f-bce6-2b0f65e16ba7")
+    (property "Reference" "#FLG86" (at 335.28 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 335.28 219.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 332.74 218.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/45467546-ff12-5e24-a918-af4abc6eea4e"
-          (reference "#FLG85")
+          (reference "#FLG86")
           (unit 1)
         )
       )
@@ -5085,14 +5085,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "787e43df-c7ab-507f-bce6-2b0f65e16ba7")
-    (property "Reference" "#FLG86" (at 353.06 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "341ae73c-6744-56af-a7aa-82ed57809c87")
+    (property "Reference" "#FLG87" (at 353.06 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 353.06 219.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 350.52 218.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/45467546-ff12-5e24-a918-af4abc6eea4e"
-          (reference "#FLG86")
+          (reference "#FLG87")
           (unit 1)
         )
       )

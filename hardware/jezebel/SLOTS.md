@@ -152,7 +152,7 @@ table and the symbol only.
 | RSTn | 1 | reset, low at power-on, from the slot manager |
 | INTn | 1 | interrupt to the board FPGA, open drain |
 | TX, RX | 4 | one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board), on every slot: slots 1 to 3 on the first FPGA, 4 to 6 on the third |
-| REFCLK | 2 | the lane's reference clock from the main board; **no clock generator is drawn yet** |
+| REFCLK | 2 | the lane's 100 MHz HCSL reference clock from the main board's fan-out |
 | LNK_M2C_CK, LNK_M2C_D, LNK_C2M_CK, LNK_C2M_D | 8 | the Wishbone packet link: a clock and a data pair each way, LVDS, in 2.5 V banks of the board FPGA; the card's clock comes in on a clock-capable pair |
 | DL0 to DL13 | 28 | 14 direct pairs straight to the slot's FPGA (the first FPGA for slots 1 to 3, the third for 4 to 6), with no packet framing in the way: each is one LVDS pair or two single lines. DL9 to DL12 are on contacts where a PCI Express card has its own transmitters |
 | REF10 | 2 | the 10 MHz reference, LVDS, to every slot; **not driven yet: no oscillator or fan-out is drawn** |

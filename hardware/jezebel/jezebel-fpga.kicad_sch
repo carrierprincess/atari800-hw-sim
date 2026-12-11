@@ -4675,7 +4675,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_IQ_BCLK"
+  (global_label "CM1_IQ_DOUT"
     (shape passive)
     (at 147.32 185.42 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4685,7 +4685,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_AUD_DIN"
+  (global_label "CM1_IQ_LRCK"
     (shape passive)
     (at 147.32 187.96 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4705,7 +4705,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_IQ_DOUT"
+  (global_label "CM1_PCIE_RST_N"
     (shape passive)
     (at 147.32 190.5 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4715,7 +4715,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_IQ_LRCK"
+  (global_label "CM1_IQ_DIN"
     (shape passive)
     (at 147.32 193.04 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4755,7 +4755,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_PCIE_WAKE_N"
+  (global_label "CM2_AUD_DOUT"
     (shape passive)
     (at 147.32 200.66 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4765,7 +4765,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_PCIE_RST_N"
+  (global_label "CM1_PCIE_WAKE_N"
     (shape passive)
     (at 147.32 195.58 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4775,7 +4775,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_IQ_DIN"
+  (global_label "CM1_PCIE_CLKREQ_N"
     (shape passive)
     (at 147.32 198.12 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4815,7 +4815,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D5"
+  (global_label "CM2_AUD_BCLK"
     (shape passive)
     (at 147.32 149.86 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4825,7 +4825,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D3"
+  (global_label "CM1_IQ_BCLK"
     (shape passive)
     (at 147.32 144.78 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4875,7 +4875,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_PCIE_CLKREQ_N"
+  (global_label "CM2_AUD_LRCK"
     (shape passive)
     (at 147.32 203.2 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4885,7 +4885,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_AUD_LRCK"
+  (global_label "CM2_IQ_LRCK"
     (shape passive)
     (at 147.32 205.74 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4895,7 +4895,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_AUD_BCLK"
+  (global_label "CM2_AUD_DIN"
     (shape passive)
     (at 147.32 208.28 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4905,7 +4905,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_AUD_DOUT"
+  (global_label "CM1_AUD_DIN"
     (shape passive)
     (at 147.32 180.34 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4935,7 +4935,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D4"
+  (global_label "USB_DEV_D7"
     (shape passive)
     (at 147.32 152.4 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4945,7 +4945,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D2"
+  (global_label "USB_DEV_D6"
     (shape passive)
     (at 147.32 147.32 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4955,7 +4955,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_AUD_BCLK"
+  (global_label "CM1_AUD_LRCK"
     (shape passive)
     (at 147.32 134.62 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4995,7 +4995,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM1_AUD_LRCK"
+  (global_label "CM1_AUD_DOUT"
     (shape passive)
     (at 147.32 182.88 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5025,7 +5025,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D7"
+  (global_label "CM2_IQ_BCLK"
     (shape passive)
     (at 147.32 154.94 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5085,7 +5085,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D6"
+  (global_label "USB_HID_SCK"
     (shape passive)
     (at 147.32 157.48 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5095,7 +5095,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_CLK"
+  (global_label "CM1_AUD_BCLK"
     (shape passive)
     (at 147.32 139.7 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5105,7 +5105,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D1"
+  (global_label "USB_DEV_D5"
     (shape passive)
     (at 147.32 142.24 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5617,7 +5617,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL1_INTn"
+  (global_label "CARD_M2M_CLKREQn"
     (shape passive)
     (at 203.2 119.38 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5627,7 +5627,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_PCIE_WAKE_N"
+  (global_label "CARD_M2M_PERSTn"
     (shape passive)
     (at 203.2 121.92 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5687,7 +5687,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL2_INTn"
+  (global_label "STO_SD1_CLK"
     (shape passive)
     (at 203.2 127 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5707,7 +5707,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_HID_MOSI"
+  (global_label "USB_DEV_CLK"
     (shape passive)
     (at 203.2 139.7 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5717,7 +5717,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_HID_SCK"
+  (global_label "USB_HID_MOSI"
     (shape passive)
     (at 203.2 142.24 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5727,7 +5727,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CARD_M2M_CLKREQn"
+  (global_label "STO_SD1_D1"
     (shape passive)
     (at 203.2 129.54 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5737,7 +5737,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CARD_M2M_PERSTn"
+  (global_label "STO_SD1_D0"
     (shape passive)
     (at 203.2 132.08 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5797,7 +5797,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_AUD_DOUT"
+  (global_label "CM2_IQ_DOUT"
     (shape passive)
     (at 203.2 86.36 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5807,7 +5807,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL3_INTn"
+  (global_label "STO_SD1_CMD"
     (shape passive)
     (at 203.2 124.46 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5837,7 +5837,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_CMD"
+  (global_label "STO_SD1_D3"
     (shape passive)
     (at 203.2 134.62 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5847,7 +5847,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_CLK"
+  (global_label "STO_SD1_D2"
     (shape passive)
     (at 203.2 137.16 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5857,7 +5857,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_D2"
+  (global_label "STO_SATA_LEDn"
     (shape passive)
     (at 203.2 187.96 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5887,7 +5887,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_IQ_DOUT"
+  (global_label "CM2_PCIE_WAKE_N"
     (shape passive)
     (at 203.2 104.14 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5897,7 +5897,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_IQ_LRCK"
+  (global_label "CM2_PCIE_CLKREQ_N"
     (shape passive)
     (at 203.2 106.68 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5907,7 +5907,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_PCIE_CLKREQ_N"
+  (global_label "SL3_INTn"
     (shape passive)
     (at 203.2 116.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5917,7 +5917,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_D2"
+  (global_label "STO_SD2_CLK"
     (shape passive)
     (at 203.2 167.64 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5947,7 +5947,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_D1"
+  (global_label "STO_SD1_OFF"
     (shape passive)
     (at 203.2 160.02 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5957,7 +5957,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_D0"
+  (global_label "STO_SD1_CDn"
     (shape passive)
     (at 203.2 162.56 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5977,7 +5977,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_D3"
+  (global_label "USB_DEV_DIR"
     (shape passive)
     (at 203.2 185.42 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6007,7 +6007,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_IQ_BCLK"
+  (global_label "CM2_PCIE_RST_N"
     (shape passive)
     (at 203.2 101.6 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6027,7 +6027,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_D3"
+  (global_label "STO_SD2_CMD"
     (shape passive)
     (at 203.2 165.1 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6067,7 +6067,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_OFF"
+  (global_label "STO_SD2_D1"
     (shape passive)
     (at 203.2 170.18 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6077,7 +6077,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD1_CDn"
+  (global_label "STO_SD2_D0"
     (shape passive)
     (at 203.2 172.72 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6087,7 +6087,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_D0"
+  (global_label "STO_SD2_CDn"
     (shape passive)
     (at 203.2 182.88 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6097,7 +6097,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SATA_LEDn"
+  (global_label "USB_DEV_RESET"
     (shape passive)
     (at 203.2 198.12 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6127,7 +6127,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_PCIE_RST_N"
+  (global_label "SL2_INTn"
     (shape passive)
     (at 203.2 109.22 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6137,7 +6137,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_IQ_DIN"
+  (global_label "SL1_INTn"
     (shape passive)
     (at 203.2 111.76 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6147,7 +6147,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM2_AUD_DIN"
+  (global_label "CM2_IQ_DIN"
     (shape passive)
     (at 203.2 210.82 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6167,7 +6167,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_CMD"
+  (global_label "STO_SD2_D3"
     (shape passive)
     (at 203.2 175.26 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6177,7 +6177,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_CLK"
+  (global_label "STO_SD2_D2"
     (shape passive)
     (at 203.2 177.8 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6187,7 +6187,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_NXT"
+  (global_label "USB_DEV_D1"
     (shape passive)
     (at 203.2 203.2 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6197,7 +6197,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_RESET"
+  (global_label "USB_DEV_D3"
     (shape passive)
     (at 203.2 208.28 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6207,7 +6207,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_D1"
+  (global_label "STO_SD2_OFF"
     (shape passive)
     (at 203.2 180.34 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6217,7 +6217,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_DIR"
+  (global_label "USB_DEV_D0"
     (shape passive)
     (at 203.2 195.58 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6227,7 +6227,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_STP"
+  (global_label "USB_DEV_D2"
     (shape passive)
     (at 203.2 200.66 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6237,7 +6237,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "USB_DEV_D0"
+  (global_label "USB_DEV_D4"
     (shape passive)
     (at 203.2 205.74 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6247,7 +6247,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_OFF"
+  (global_label "USB_DEV_STP"
     (shape passive)
     (at 203.2 190.5 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6257,7 +6257,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "STO_SD2_CDn"
+  (global_label "USB_DEV_NXT"
     (shape passive)
     (at 203.2 193.04 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -8038,7 +8038,16 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 665.48 99.06) (uuid "0d82822a-ace7-5f18-9446-2dea5181477e"))
+  (global_label "MGTRC213_P"
+    (shape passive)
+    (at 665.48 99.06 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "0d82822a-ace7-5f18-9446-2dea5181477e")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 665.48 99.06 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "CM1_PCIE_CLK_P"
     (shape passive)
     (at 665.48 93.98 180)
@@ -8049,7 +8058,16 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 665.48 101.6) (uuid "11f67553-28d5-5d39-b712-baa56a8beddb"))
+  (global_label "MGTRC213_N"
+    (shape passive)
+    (at 665.48 101.6 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "11f67553-28d5-5d39-b712-baa56a8beddb")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 665.48 101.6 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "CM1_PCIE_CLK_N"
     (shape passive)
     (at 665.48 96.52 180)
@@ -8350,7 +8368,16 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 741.68 101.6) (uuid "c92baa5f-9fde-573c-be90-556f4195a6dc"))
+  (global_label "MGTRC216_N"
+    (shape passive)
+    (at 741.68 101.6 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "c92baa5f-9fde-573c-be90-556f4195a6dc")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 741.68 101.6 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "CM2_PCIE_CLK_P"
     (shape passive)
     (at 741.68 93.98 0)
@@ -8361,7 +8388,16 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 741.68 99.06) (uuid "89186b49-f2c7-527d-b596-76b189368d1c"))
+  (global_label "MGTRC216_P"
+    (shape passive)
+    (at 741.68 99.06 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "89186b49-f2c7-527d-b596-76b189368d1c")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 741.68 99.06 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (symbol
     (lib_id "FPGA_Xilinx_Artix7:XC7A100T-FGG676")
     (at 93.98 271.78 0)
@@ -13425,7 +13461,7 @@
       )
     )
   )
-  (global_label "+1V0"
+  (global_label "+1V0_MGT"
     (shape passive)
     (at 548.64 481.33 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -15188,14 +15224,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "616fdfea-5303-51f2-8c9b-b173ee1630c0")
-    (property "Reference" "#FLG13" (at 541.02 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "9b4396ce-c6e8-544e-9da4-685bb0a9138b")
+    (property "Reference" "#FLG14" (at 541.02 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 541.02 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 538.48 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/8feb2052-c0ab-5887-b6f8-2fdf197bb3bc"
-          (reference "#FLG13")
+          (reference "#FLG14")
           (unit 1)
         )
       )
@@ -15219,14 +15255,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "9b4396ce-c6e8-544e-9da4-685bb0a9138b")
-    (property "Reference" "#FLG14" (at 558.8 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "670192f5-711e-587e-bf02-f32676871d76")
+    (property "Reference" "#FLG15" (at 558.8 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 558.8 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 556.26 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/8feb2052-c0ab-5887-b6f8-2fdf197bb3bc"
-          (reference "#FLG14")
+          (reference "#FLG15")
           (unit 1)
         )
       )
@@ -15250,14 +15286,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "670192f5-711e-587e-bf02-f32676871d76")
-    (property "Reference" "#FLG15" (at 574.04 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "9bdc11c7-313d-5a6b-ac4f-2b1d9098d0f2")
+    (property "Reference" "#FLG16" (at 574.04 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 574.04 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 571.5 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/8feb2052-c0ab-5887-b6f8-2fdf197bb3bc"
-          (reference "#FLG15")
+          (reference "#FLG16")
           (unit 1)
         )
       )
@@ -15281,14 +15317,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "9bdc11c7-313d-5a6b-ac4f-2b1d9098d0f2")
-    (property "Reference" "#FLG16" (at 589.28 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "fdb20366-381c-548d-a43f-a63eb3eb7265")
+    (property "Reference" "#FLG17" (at 589.28 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 589.28 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 586.74 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/8feb2052-c0ab-5887-b6f8-2fdf197bb3bc"
-          (reference "#FLG16")
+          (reference "#FLG17")
           (unit 1)
         )
       )
@@ -15312,14 +15348,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "fdb20366-381c-548d-a43f-a63eb3eb7265")
-    (property "Reference" "#FLG17" (at 604.52 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "109b0858-353a-53c7-8801-18d613f45358")
+    (property "Reference" "#FLG18" (at 604.52 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 604.52 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 601.98 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/8feb2052-c0ab-5887-b6f8-2fdf197bb3bc"
-          (reference "#FLG17")
+          (reference "#FLG18")
           (unit 1)
         )
       )

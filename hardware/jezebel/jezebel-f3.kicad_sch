@@ -8302,9 +8302,27 @@
   (no_connect (at 741.68 73.66) (uuid "bd09447e-7ee3-50cf-a320-a4777aebaacd"))
   (no_connect (at 741.68 83.82) (uuid "662bd424-e914-5685-83f4-d5f81f802acb"))
   (no_connect (at 665.48 99.06) (uuid "d30ff876-0488-5419-b314-f0da87f1505c"))
-  (no_connect (at 665.48 93.98) (uuid "a32b82dd-f44b-5df3-98e2-8559c1e56e22"))
+  (global_label "F3_MGTRC213_P"
+    (shape passive)
+    (at 665.48 93.98 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "a32b82dd-f44b-5df3-98e2-8559c1e56e22")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 665.48 93.98 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (no_connect (at 665.48 101.6) (uuid "2be8c1f0-d3e8-5b17-ab2c-4545e04eea6c"))
-  (no_connect (at 665.48 96.52) (uuid "dfa62b4b-ddaf-5ac0-8f10-c5cc0aa73edf"))
+  (global_label "F3_MGTRC213_N"
+    (shape passive)
+    (at 665.48 96.52 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "dfa62b4b-ddaf-5ac0-8f10-c5cc0aa73edf")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 665.48 96.52 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "SL5_TX_P"
     (shape passive)
     (at 665.48 58.42 180)
@@ -13544,7 +13562,7 @@
       )
     )
   )
-  (global_label "+1V0"
+  (global_label "+1V0_MGT"
     (shape passive)
     (at 548.64 481.33 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -16334,14 +16352,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "cc52350a-0670-55cc-80db-fd0269fa9f66")
-    (property "Reference" "#FLG23" (at 660.4 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "237f5f27-2dca-51a1-ad4e-e03cc5496454")
+    (property "Reference" "#FLG24" (at 660.4 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 660.4 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 657.86 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/0d564697-d113-5dc8-a8d0-6b8d8c8bcd99"
-          (reference "#FLG23")
+          (reference "#FLG24")
           (unit 1)
         )
       )
@@ -16365,14 +16383,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "237f5f27-2dca-51a1-ad4e-e03cc5496454")
-    (property "Reference" "#FLG24" (at 675.64 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "4d20857d-d62e-506a-bcc4-3ae1bfd07bee")
+    (property "Reference" "#FLG25" (at 675.64 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 675.64 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 673.1 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/0d564697-d113-5dc8-a8d0-6b8d8c8bcd99"
-          (reference "#FLG24")
+          (reference "#FLG25")
           (unit 1)
         )
       )
@@ -16396,14 +16414,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "4d20857d-d62e-506a-bcc4-3ae1bfd07bee")
-    (property "Reference" "#FLG25" (at 693.42 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "b332d66e-aa3b-5b0c-89a0-3063ab2407a1")
+    (property "Reference" "#FLG26" (at 693.42 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 693.42 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 690.88 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/0d564697-d113-5dc8-a8d0-6b8d8c8bcd99"
-          (reference "#FLG25")
+          (reference "#FLG26")
           (unit 1)
         )
       )
@@ -16427,14 +16445,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "b332d66e-aa3b-5b0c-89a0-3063ab2407a1")
-    (property "Reference" "#FLG26" (at 708.66 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "6efd441e-3f72-5662-845a-433687b203c8")
+    (property "Reference" "#FLG27" (at 708.66 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 708.66 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 706.12 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/0d564697-d113-5dc8-a8d0-6b8d8c8bcd99"
-          (reference "#FLG26")
+          (reference "#FLG27")
           (unit 1)
         )
       )
@@ -16458,14 +16476,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "6efd441e-3f72-5662-845a-433687b203c8")
-    (property "Reference" "#FLG27" (at 723.9 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "b653b3ee-6fb7-5c71-9744-59362f104095")
+    (property "Reference" "#FLG28" (at 723.9 544.83 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 723.9 547.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 721.36 546.1 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/0d564697-d113-5dc8-a8d0-6b8d8c8bcd99"
-          (reference "#FLG27")
+          (reference "#FLG28")
           (unit 1)
         )
       )
