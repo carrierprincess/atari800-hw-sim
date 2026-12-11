@@ -20,6 +20,7 @@
 #include "blocks/mos6581/mos6581.h"
 #include "chips/mos6581.h"
 #include "links/chip_pins.h"
+#include "links/chip_socket.h"
 #include "mos6581_scenes.h"
 
 static int fails, checks;
@@ -169,6 +170,67 @@ static void cycle(block_t *b) {
     b->now += CYC - CYC / 2; set(b, P_PHI2, 0); settle(b);
 }
 
+/* What a board around the chip gives it: the filter capacitors fitted on its socket and the
+ * supply on VDD (as a board's chip bridge presents them to a seated chip). */
+static socket_parts_t board_caps;
+static pin_run_t vdd_run;
+static void fit(block_t *b, double c1, double c2, double vdd) {
+    port_t *p = pins(b);
+    board_caps.ncaps = 0;
+    if (c1 > 0) board_caps.cap[board_caps.ncaps++] = (socket_cap_t){ 1, 2, c1 };
+    if (c2 > 0) board_caps.cap[board_caps.ncaps++] = (socket_cap_t){ 3, 4, c2 };
+    p->parts = &board_caps;
+    vdd_run.v[0] = (float)vdd;
+    vdd_run.n = vdd > 0 ? 1 : 0;
+    vdd_run.rate = 1e6;
+    vdd_run.seq++;
+    port_present_run(p, P_VDD, &vdd_run);
+    p->in[P_VDD] = vdd > 0 ? DRIVE(S_SUPPLY, 1) : DRV_Z;
+}
+
+/* Plays the first `cycles` of the filter scene at the pins (one write a cycle); the samples
+ * on AUDIO OUT go to out (NaN where there was none). */
+static void play_pins(block_t *b, uint32_t cycles, double *out) {
+    const sid_scene_t *sc = &sid_scenes[2];
+    port_t *p = pins(b);
+    int k = 0;
+    for (uint32_t cyc = 0; cyc < cycles; cyc++) {
+        if (k < sc->n && sc->w[k].cycle <= cyc) {
+            bus(b, sc->w[k].addr, 0, 0);
+            data(b, sc->w[k].value);
+            k++;
+        } else
+            bus(b, 0x1b, 1, 1);
+        cycle(b);
+        out[cyc] = p->run[P_AUDIO].n == 1 ? p->run[P_AUDIO].v[0] : NAN;
+    }
+}
+
+static block_t *fresh(const char *model, double c1, double c2, double vdd) {
+    block_t *b = mos6581_create();
+    b->cls->set(b, "model", model);
+    port_t *p = pins(b);
+    set(b, P_RES, 1); bus(b, 0, 1, 1); set(b, P_PHI2, 0);
+    fit(b, c1, c2, vdd);
+    p->in[P_VCC] = DRIVE(S_SUPPLY, 1);
+    p->in[P_GND] = DRIVE(S_SUPPLY, 0);
+    settle(b);
+    return b;
+}
+
+static double rms_diff(const double *a, const double *b, int from, int to) {
+    double s = 0;
+    for (int i = from; i < to; i++) s += (a[i] - b[i]) * (a[i] - b[i]);
+    return sqrt(s / (to - from));
+}
+static double rms(const double *a, int from, int to) {
+    double m = 0, s = 0;
+    for (int i = from; i < to; i++) m += a[i];
+    m /= (to - from);
+    for (int i = from; i < to; i++) s += (a[i] - m) * (a[i] - m);
+    return sqrt(s / (to - from));
+}
+
 static void at_pins(void) {
     block_t *b = mos6581_create();
     CHECK(b && b->cls->set(b, "model", "8580") == NULL);
@@ -181,24 +243,29 @@ static void at_pins(void) {
     CHECK(p->run[P_AUDIO].n == 0);
     p->in[P_VCC] = DRIVE(S_SUPPLY, 1);
     p->in[P_GND] = DRIVE(S_SUPPLY, 0);
+    fit(b, 470e-12, 470e-12, 0);
     settle(b);
     /* VCC but no VDD: the registers work, AUDIO OUT is silent */
     for (int i = 0; i < 4; i++) cycle(b);
     CHECK(p->run[P_AUDIO].n == 0);
-    p->in[P_VDD] = DRIVE(S_SUPPLY, 1);
+    /* 12 V on VDD: taken to 0.1 V, at once since the stages were off */
+    fit(b, 470e-12, 470e-12, 12.0);
     settle(b);
 
-    /* the filter scene through the pins, beside the chip logic (which has run the same 4 cycles) */
+    /* the filter scene through the pins, beside the chip logic (which has run the same 4 cycles,
+     * then is given the same supply and capacitors) */
     mos6581_chip_t *c = malloc(sizeof *c);
     mos6581_chip_init(c, MOS6581_MODEL_6581);
+    mos6581_chip_supply(c, 0);
     for (int i = 0; i < 4; i++) mos6581_chip_clock(c);
+    mos6581_chip_supply(c, 12.0);
+    mos6581_chip_caps(c, 470e-12, 470e-12);
     const sid_scene_t *sc = &sid_scenes[2];
     int k = 0;
     long differ = 0, runs = 0;
     double rate = 0;
     for (uint32_t cyc = 0; cyc < 30000; cyc++) {
         if (k < sc->n && sc->w[k].cycle <= cyc) {
-            /* the scene's writes, one a cycle (a bus cycle each) */
             bus(b, sc->w[k].addr, 0, 0);
             data(b, sc->w[k].value);
             mos6581_chip_write(c, sc->w[k].addr, sc->w[k].value);
@@ -207,6 +274,7 @@ static void at_pins(void) {
             bus(b, 0x1b, 1, 1);
         cycle(b);
         mos6581_chip_ext_in(c, NAN);
+        mos6581_chip_pots(c, false, false);
         mos6581_chip_clock(c);
         if (p->run[P_AUDIO].n == 1) {
             runs++;
@@ -242,12 +310,76 @@ static void at_pins(void) {
     cycle(b);
     mos6581_chip_clock(c);
     CHECK(p->run[P_AUDIO].v[0] == (float)mos6581_chip_volts(c));
+
+    /* the POT pins: held low for 256 cycles of each 512; nothing on them reads 0xff; a line
+     * seen above Vcc/2 n cycles into the count reads n */
+    int dumped = 0;
+    for (int i = 0; i < 512; i++) { cycle(b); dumped += p->out[24] == DRV_LO; }
+    CHECK(dumped == 256);
+    for (int i = 0; i < 1024; i++) cycle(b);
+    bus(b, 0x19, 1, 0);
+    b->now += CYC / 2; set(b, P_PHI2, 1); settle(b);
+    unsigned empty = dout(b);
+    b->now += CYC - CYC / 2; set(b, P_PHI2, 0); settle(b);
+    bus(b, 0, 1, 1);
+    /* a paddle: the line rises past 2.5 V 100 cycles after the chip lets go of it */
+    pin_run_t pot = { .n = 1, .rate = 1e6 };
+    port_present_run(p, 24, &pot);
+    while (p->out[24] != DRV_LO) cycle(b);
+    while (p->out[24] == DRV_LO) cycle(b);
+    for (int i = 0; i < 1024 + 512; i++) {
+        bool low = p->out[24] == DRV_LO;
+        static int since;
+        since = low ? 0 : since + 1;
+        pot.v[0] = low ? 0.0f : since > 100 ? 3.0f : 1.0f;
+        p->in[24] = DRIVE(S_PULL, pot.v[0] > 2.5f);
+        cycle(b);
+    }
+    bus(b, 0x19, 1, 0);
+    b->now += CYC / 2; set(b, P_PHI2, 1); settle(b);
+    unsigned paddle = dout(b);
+    b->now += CYC - CYC / 2; set(b, P_PHI2, 0); settle(b);
+    printf("  POT X: %u with nothing on it, %u with the line up 100 cycles after the chip lets go\n", empty, paddle);
+    CHECK(empty == 0xff);
+    CHECK(paddle >= 99 && paddle <= 101);
+    port_present_run(p, 24, NULL);
+
     /* VCC off: everything let go */
     p->in[P_VCC] = DRIVE(S_SUPPLY, 0);
     settle(b);
     CHECK(p->run[P_AUDIO].n == 0 && !driving(b));
     free(c);
     b->cls->destroy(b);
+
+    /* what the board fits changes the sound: the 6581 with its own 470 pF, with the 8580's 22 nF
+     * (J6 on the wrong side), with none, and on 9 V or 5 V in place of 12 V */
+    enum { N = 40000 };
+    static double ref[N], other[N];
+    struct { const char *what; double c1, c2, vdd; } cases[] = {
+        { "22 nF on a 6581", 22e-9, 22e-9, 12.0 },
+        { "no filter capacitors", 0, 0, 12.0 },
+        { "VDD 9 V on a 6581", 470e-12, 470e-12, 9.0 },
+        { "VDD 5 V on a 6581", 470e-12, 470e-12, 5.0 },
+    };
+    block_t *r = fresh("6581", 470e-12, 470e-12, 12.0);
+    play_pins(r, N, ref);
+    r->cls->destroy(r);
+    double base = rms(ref, 25000, N);
+    printf("  6581 on 12 V with 470 pF, low pass at cutoff 0x200: %.3f V rms\n", base);
+    for (int i = 0; i < 4; i++) {
+        block_t *x = fresh("6581", cases[i].c1, cases[i].c2, cases[i].vdd);
+        play_pins(x, N, other);
+        x->cls->destroy(x);
+        bool any = !isnan(other[N - 1]);
+        printf("  %-22s %s: %.3f V rms, %.3f V rms from 470 pF on 12 V\n", cases[i].what,
+               any ? "plays" : "silent", any ? rms(other, 25000, N) : 0, any ? rms_diff(ref, other, 25000, N) : 0);
+        CHECK(any && rms_diff(ref, other, 25000, N) > 0.01);
+    }
+    /* VDD below what the stages need: no output */
+    block_t *x = fresh("6581", 470e-12, 470e-12, 1.5);
+    play_pins(x, 100, other);
+    CHECK(isnan(other[99]));
+    x->cls->destroy(x);
 }
 
 int main(int argc, char **argv) {

@@ -85,9 +85,11 @@ static const int mixer_off[8] = { 0, 1, 1 + (1 << 16), 1 + (3 << 16), 1 + (6 << 
                                   1 + (15 << 16), 1 + (21 << 16) };
 
 typedef struct {
+    int      model;
+    double   Vdd;                       /* the supply the tables are for */
     int      kVddt, voice_scale_s14, voice_DC, ak, bk, filterGain;
-    double   vo_N16, vmin;
-    int      n_snake, n_param, nVgt;    /* 6581 snake; 8580 DAC and gate voltage */
+    double   vo_N16, vmin, denorm;
+    int      nVgt;                      /* 8580: the DAC transistors' gate voltage */
     uint16_t opamp_rev[1 << 16];
     uint16_t summer[SUMMER_SIZE];
     uint16_t gain[16][1 << 16];
@@ -95,7 +97,9 @@ typedef struct {
     uint16_t mixer[MIXER_SIZE];
     uint16_t f0_dac[1 << 11];
     uint16_t vcr_kVg[1 << 16];          /* 6581 only */
-    uint16_t vcr_n_Ids_term[1 << 16];   /* 6581 only */
+    double   vcr_n_Ids_d[1 << 16];      /* 6581 only: reSID's vcr_n_Ids_term before rounding */
+    uint16_t open_loop[1 << 16];        /* the op-amp's own transfer, vi to vo (an integrator with no
+                                         * capacitor) */
 } filt_model_t;
 
 typedef struct { unsigned short vx; short dvx; } opamp_t;
@@ -209,9 +213,8 @@ static int solve_gain_d(const opamp_t *opamp, double n, int vi, int *px, const f
     }
 }
 
-static filt_model_t *filt_model[2];
 
-static void build_filter(int m) {
+static filt_model_t *build_filter(int m, double Vdd) {
     const filt_init_t *fi = &filt_init[m];
     filt_model_t *mf = calloc(1, sizeof *mf);
     unsigned *voltages = calloc(1 << 16, sizeof *voltages);
@@ -219,21 +222,23 @@ static void build_filter(int m) {
     if (!mf || !voltages || !opamp) abort();
     double vmin = fi->ov[0][0];
     double opamp_max = fi->ov[0][1];
-    double kVddt = fi->k * (fi->Vdd - fi->Vth);
+    double kVddt = fi->k * (Vdd - fi->Vth);
     double vmax = kVddt < opamp_max ? opamp_max : kVddt;
     double denorm = vmax - vmin;
     double norm = 1.0 / denorm;
     double N16 = norm * ((1u << 16) - 1);
     double N31 = norm * ((1u << 31) - 1);
+    mf->model = m;
+    mf->Vdd = Vdd;
     mf->vo_N16 = N16;
     mf->vmin = vmin;
+    mf->denorm = denorm;
     const double scaleFactor = m == 0 ? 0.93 : 1.0;
     mf->filterGain = (int)(scaleFactor * (1 << 12));
     double N14 = norm * (1u << 14);
     mf->voice_scale_s14 = (int)(N14 * fi->voice_voltage_range);
     mf->voice_DC = (int)(N16 * (fi->voice_DC_voltage - vmin));
     mf->kVddt = (int)(N16 * (kVddt - vmin) + 0.5);
-    double tmp_n_param = denorm * (1 << 13) * ((fi->uCox / 2.) * 1.0e-6 / fi->C);
 
     double sv[50][2] = { { 0 } };
     int size = fi->n;
@@ -294,12 +299,11 @@ static void build_filter(int m) {
             int x = mf->ak;
             for (int vi = 0; vi < (1 << 16); vi++) mf->resonance[n8][vi] = (uint16_t)solve_gain_d(opamp, n, vi, &x, mf);
         }
-        mf->n_snake = (int)(fi->WL_snake * tmp_n_param + 0.5);
         build_dac_table(mf->f0_dac, 11, fi->dac_2R_div_R, fi->dac_term);
         for (int n = 0; n < (1 << 11); n++)
             mf->f0_dac[n] = (uint16_t)(N16 * (fi->dac_zero + mf->f0_dac[n] * fi->dac_scale / (1 << 11) - vmin) + 0.5);
         double k = fi->k;
-        double kVddt_n = N16 * (k * (fi->Vdd - fi->Vth));
+        double kVddt_n = N16 * (k * (Vdd - fi->Vth));
         double vmin_n = vmin * N16;
         for (int i = 0; i < (1 << 16); i++) {
             double Vg = kVddt_n - sqrt((double)i * (1 << 16));
@@ -313,7 +317,7 @@ static void build_filter(int m) {
         for (int i = 0; i < (1 << 16); i++) {
             int kVg_Vx = i - (1 << 15);
             double log_term = log1p(exp((kVg_Vx / N16 - kVt) / (2 * Ut)));
-            mf->vcr_n_Ids_term[i] = to_u16(n_Is * log_term * log_term);
+            mf->vcr_n_Ids_d[i] = n_Is * log_term * log_term;
         }
     } else {
         for (int n8 = 0; n8 < 16; n8++) {
@@ -321,7 +325,6 @@ static void build_filter(int m) {
             for (int vi = 0; vi < (1 << 16); vi++)
                 mf->resonance[n8][vi] = (uint16_t)solve_gain_d(opamp, res_gain_8580[n8], vi, &x, mf);
         }
-        mf->n_param = (int)(tmp_n_param * 32 + 0.5);
         double Vgt = (VREF_8580 * 1.6) - fi->Vth;
         mf->nVgt = (int)(N16 * (Vgt - vmin) + 0.5);
         unsigned dacWL = 806;
@@ -335,18 +338,50 @@ static void build_filter(int m) {
             mf->f0_dac[n] = (uint16_t)(wl >> 8);
         }
     }
+    /* the op-amp alone, from its measured curve (linear between the points) */
+    for (int i = 0; i < (1 << 16); i++) {
+        double vi = vmin + i / N16, vo;
+        int last = fi->n - 1;
+        if (vi <= fi->ov[0][0]) vo = fi->ov[0][1];
+        else if (vi >= fi->ov[last][0]) vo = fi->ov[last][1];
+        else {
+            int j = 1;
+            while (fi->ov[j][0] < vi) j++;
+            double x0 = fi->ov[j - 1][0], x1 = fi->ov[j][0];
+            vo = x1 > x0 ? fi->ov[j - 1][1] + (fi->ov[j][1] - fi->ov[j - 1][1]) * (vi - x0) / (x1 - x0) : fi->ov[j][1];
+        }
+        int q = (int)(N16 * (vo - vmin) + 0.5);
+        mf->open_loop[i] = (uint16_t)(q < 0 ? 0 : q > 0xffff ? 0xffff : q);
+    }
     free(voltages);
     free(opamp);
-    filt_model[m] = mf;
+    return mf;
 }
 
-static pthread_once_t filt_once[2] = { PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT };
-static void build_6581(void) { build_filter(0); }
-static void build_8580(void) { build_filter(1); }
-static const filt_model_t *filters(int model) {
-    pthread_once(&filt_once[model], model ? build_8580 : build_6581);
-    return filt_model[model];
+/* The tables for a model on a supply, built the first time they are asked for and kept. Past
+ * FILT_CACHE sets the nearest one built is used. */
+#define FILT_CACHE 48
+static filt_model_t *filt_cache[FILT_CACHE];
+static int filt_cached;
+static pthread_mutex_t filt_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static const filt_model_t *filters_for(int model, double Vdd) {
+    pthread_mutex_lock(&filt_lock);
+    filt_model_t *best = NULL;
+    for (int i = 0; i < filt_cached; i++) {
+        filt_model_t *f = filt_cache[i];
+        if (f->model != model) continue;
+        if (f->Vdd == Vdd) { best = f; break; }
+        if (filt_cached == FILT_CACHE && (!best || fabs(f->Vdd - Vdd) < fabs(best->Vdd - Vdd))) best = f;
+    }
+    if (!best || (best->Vdd != Vdd && filt_cached < FILT_CACHE)) {
+        best = build_filter(model, Vdd);
+        filt_cache[filt_cached++] = best;
+    }
+    pthread_mutex_unlock(&filt_lock);
+    return best;
 }
+#define filters(c) ((const filt_model_t *)(c)->fm)
 
 /* ---------------------------------------------------------------------------------------- */
 /* Oscillator and waveform selector (reSID wave.h, wave.cc). */
@@ -617,15 +652,41 @@ static void env_reset(mos6581_voice_t *e) {
 }
 
 /* ---------------------------------------------------------------------------------------- */
-/* Filter, mixer and volume (reSID filter8580new.h, filter8580new.cc). */
+/* Filter, mixer and volume (reSID filter8580new.h, filter8580new.cc). The two integrators are
+ * reSID's: [0] the low pass (its capacitor on CAP1A-CAP1B), [1] the band pass (CAP2A-CAP2B). */
+
+static const double CAP_DEFAULT[2] = { 470e-12, 22e-9 };   /* reSID's model_filter_init C */
+static const double VDD_DEFAULT[2] = { 12.18, 9.09 };      /* reSID's Vdd: 12 V and 9 V, +1.5% and +1% */
+
+/* What a capacitor does to the integrators: the charge each cycle's current puts on it is
+ * reSID's (worked out for reSID's own C) times Cdefault / C. reSID's n_snake (6581) and
+ * n_param (8580) are its own, for its C. */
+static void set_caps(mos6581_chip_t *c) {
+    const filt_model_t *f = filters(c);
+    const filt_init_t *fi = &filt_init[c->model];
+    double tmp_n_param = f->denorm * (1 << 13) * ((fi->uCox / 2.) * 1.0e-6 / fi->C);
+    for (int i = 0; i < 2; i++) {
+        double C = c->cap[i];
+        c->open[i] = !(C > 0);
+        c->n_snake[i] = (int)(fi->WL_snake * tmp_n_param + 0.5);
+        c->n_param[i] = (int)(tmp_n_param * 32 + 0.5);
+        c->vcr_k[i] = c->open[i] || fabs(C / fi->C - 1) < 1e-5 ? 1.0 : fi->C / C;   /* a part value read as a float */
+    }
+}
+
+/* The capacitor's voltage after a cycle's current I (reSID's units, for its own C). */
+static int charge(int vc, int I, double k) {
+    if (k == 1.0) return (int)((unsigned)vc - (unsigned)I);
+    return (int)((unsigned)vc - (unsigned)(int)lrint((double)I * k));
+}
 
 static void set_w0(mos6581_chip_t *c) {
-    const filt_model_t *f = filters(c->model);
+    const filt_model_t *f = filters(c);
     if (c->model == MOS6581_MODEL_6581) {
         int Vw = c->Vw_bias + f->f0_dac[c->fc];
         c->Vddt_Vw_2 = (int)((unsigned)(f->kVddt - Vw) * (unsigned)(f->kVddt - Vw) >> 1);
     } else
-        c->n_dac = (f->n_param * f->f0_dac[c->fc]) >> 11;
+        for (int i = 0; i < 2; i++) c->n_dac[i] = (c->n_param[i] * f->f0_dac[c->fc]) >> 11;
 }
 
 static void set_sum_mix(mos6581_chip_t *c) {
@@ -633,37 +694,54 @@ static void set_sum_mix(mos6581_chip_t *c) {
     c->mix = ((c->mode & 0x70) | ((~(c->filt | (c->mode & 0x80) >> 5)) & 0x0f)) & c->voice_mask;
 }
 
-static void filter_reset(mos6581_chip_t *c) {
-    c->fc = c->res = c->filt = c->mode = c->vol = 0;
+static void filter_state_reset(mos6581_chip_t *c) {
     c->Vhp = 0;
     c->Vbp = c->Vbp_x = c->Vbp_vc = 0;
     c->Vlp = c->Vlp_x = c->Vlp_vc = 0;
+}
+
+static void filter_reset(mos6581_chip_t *c) {
+    c->fc = c->res = c->filt = c->mode = c->vol = 0;
+    filter_state_reset(c);
     set_w0(c);
     set_sum_mix(c);
 }
 
 static int clamp16(int i) { return i < 0 ? 0 : i > 0xffff ? 0xffff : i; }
 
-static int integrate_6581(const mos6581_chip_t *c, const filt_model_t *f, int vi, int *vx, int *vc) {
+/* An integrator with no capacitor: nothing feeds back, its input node follows its input and
+ * the output is the op-amp's own (measured) transfer. */
+static int open_loop(const filt_model_t *f, int vi, int *vx, int *vc) {
+    int vo = f->open_loop[clamp16(vi)];
+    *vx = clamp16(vi);
+    *vc = (vo - *vx) * (1 << 14);
+    return vo;
+}
+
+static int vcr_term(const filt_model_t *f, int i) { return to_u16(f->vcr_n_Ids_d[i]); }
+
+static int integrate_6581(const mos6581_chip_t *c, const filt_model_t *f, int n, int vi, int *vx, int *vc) {
+    if (c->open[n]) return open_loop(f, vi, vx, vc);
     int kVddt = f->kVddt;
     unsigned Vgst = (unsigned)(kVddt - *vx);
     unsigned Vgdt = (unsigned)(kVddt - vi);
     unsigned Vgdt_2 = Vgdt * Vgdt;
-    int n_I_snake = f->n_snake * ((int)(Vgst * Vgst - Vgdt_2) >> 15);
+    int n_I_snake = c->n_snake[n] * ((int)(Vgst * Vgst - Vgdt_2) >> 15);
     int kVg = f->vcr_kVg[((unsigned)c->Vddt_Vw_2 + (Vgdt_2 >> 1)) >> 16];
     int Vgs = clamp16(kVg - *vx + (1 << 15));
     int Vgd = clamp16(kVg - vi + (1 << 15));
-    int n_I_vcr = (int)((unsigned)(f->vcr_n_Ids_term[Vgs] - f->vcr_n_Ids_term[Vgd]) << 15);
-    *vc = (int)((unsigned)*vc - ((unsigned)n_I_snake + (unsigned)n_I_vcr));
+    int n_I_vcr = (int)((unsigned)(vcr_term(f, Vgs) - vcr_term(f, Vgd)) << 15);
+    *vc = charge(*vc, (int)((unsigned)n_I_snake + (unsigned)n_I_vcr), c->vcr_k[n]);
     *vx = f->opamp_rev[clamp16((*vc >> 15) + (1 << 15))];
     return *vx + (*vc >> 14);
 }
 
-static int integrate_8580(const mos6581_chip_t *c, const filt_model_t *f, int vi, int *vx, int *vc) {
+static int integrate_8580(const mos6581_chip_t *c, const filt_model_t *f, int n, int vi, int *vx, int *vc) {
+    if (c->open[n]) return open_loop(f, vi, vx, vc);
     unsigned Vgst = (unsigned)(c->nVgt - *vx);
     unsigned Vgdt = (vi < c->nVgt) ? (unsigned)(c->nVgt - vi) : 0;
-    int n_I_rfc = (int32_t)((int64_t)c->n_dac * ((int)(Vgst * Vgst - Vgdt * Vgdt) >> 15)) >> 4;
-    *vc = (int)((unsigned)*vc - (unsigned)n_I_rfc);
+    int n_I_rfc = (int32_t)((int64_t)c->n_dac[n] * ((int)(Vgst * Vgst - Vgdt * Vgdt) >> 15)) >> 4;
+    *vc = charge(*vc, n_I_rfc, c->vcr_k[n]);
     *vx = f->opamp_rev[clamp16((*vc >> 15) + (1 << 15))];
     return *vx + (*vc >> 14);
 }
@@ -674,7 +752,7 @@ static int dither(mos6581_chip_t *c) {
 }
 
 static void filter_clock(mos6581_chip_t *c, int voice1, int voice2, int voice3) {
-    const filt_model_t *f = filters(c->model);
+    const filt_model_t *f = filters(c);
     c->v1 = (int)(((int64_t)voice1 * f->voice_scale_s14 + dither(c)) >> 18) + f->voice_DC;
     c->v2 = (int)(((int64_t)voice2 * f->voice_scale_s14 + dither(c)) >> 18) + f->voice_DC;
     c->v3 = (int)(((int64_t)voice3 * f->voice_scale_s14 + dither(c)) >> 18) + f->voice_DC;
@@ -683,11 +761,11 @@ static void filter_clock(mos6581_chip_t *c, int voice1, int voice2, int voice3) 
     for (int i = 0; i < 4; i++)
         if (c->sum & (1u << i)) Vi += in[i], n++;
     if (c->model == MOS6581_MODEL_6581) {
-        c->Vlp = integrate_6581(c, f, c->Vbp, &c->Vlp_x, &c->Vlp_vc);
-        c->Vbp = integrate_6581(c, f, c->Vhp, &c->Vbp_x, &c->Vbp_vc);
+        c->Vlp = integrate_6581(c, f, 0, c->Vbp, &c->Vlp_x, &c->Vlp_vc);
+        c->Vbp = integrate_6581(c, f, 1, c->Vhp, &c->Vbp_x, &c->Vbp_vc);
     } else {
-        c->Vlp = integrate_8580(c, f, c->Vbp, &c->Vlp_x, &c->Vlp_vc);
-        c->Vbp = integrate_8580(c, f, c->Vhp, &c->Vbp_x, &c->Vbp_vc);
+        c->Vlp = integrate_8580(c, f, 0, c->Vbp, &c->Vlp_x, &c->Vlp_vc);
+        c->Vbp = integrate_8580(c, f, 1, c->Vhp, &c->Vbp_x, &c->Vbp_vc);
     }
     int idx = summer_off[n] + f->resonance[c->res][clamp16(c->Vbp)] + c->Vlp + Vi;
     if (idx < 0) idx = 0;
@@ -696,7 +774,7 @@ static void filter_clock(mos6581_chip_t *c, int voice1, int voice2, int voice3) 
 }
 
 static int filter_output(const mos6581_chip_t *c) {
-    const filt_model_t *f = filters(c->model);
+    const filt_model_t *f = filters(c);
     const int dc_offset = 32767 * ((1 << 12) - f->filterGain);
     int voices[4] = { c->v1, c->v2, c->v3, c->ve }, filt[3] = { c->Vlp, c->Vbp, c->Vhp };
     int sv = 0, sf = 0, n = 0;
@@ -715,11 +793,23 @@ static int filter_output(const mos6581_chip_t *c) {
 /* ---------------------------------------------------------------------------------------- */
 /* The chip (reSID sid.cc, voice.cc). */
 
+/* Whether the analog stages work on this supply: the NMOS "resistors" conduct only while
+ * k(Vdd - Vth) is above the op-amps' lowest output. */
+static bool analog_works(int model, double vdd) {
+    const filt_init_t *fi = &filt_init[model];
+    return !isnan(vdd) && fi->k * (vdd - fi->Vth) > fi->ov[0][0];
+}
+
+bool mos6581_chip_supply_works(int model, double vdd) { return analog_works(model ? 1 : 0, vdd); }
+
 void mos6581_chip_init(mos6581_chip_t *c, int model) {
     pthread_once(&common_once, build_common);
     memset(c, 0, sizeof *c);
     c->model = model ? MOS6581_MODEL_8580 : MOS6581_MODEL_6581;
-    const filt_model_t *f = filters(c->model);
+    c->vdd = VDD_DEFAULT[c->model];
+    c->analog = true;
+    c->fm = filters_for(c->model, c->vdd);
+    const filt_model_t *f = filters(c);
     for (int i = 0; i < 3; i++) {
         mos6581_voice_t *v = &c->v[i];
         v->accumulator = 0x555555;          /* the accumulator's even bits are high at power-up */
@@ -739,8 +829,38 @@ void mos6581_chip_init(mos6581_chip_t *c, int model) {
     c->Vw_bias = 0;
     c->nVgt = f->nVgt;
     c->ve = f->mixer[0];
+    c->cap[0] = c->cap[1] = CAP_DEFAULT[c->model];
+    set_caps(c);
     filter_reset(c);
     c->out = filter_output(c);
+    c->potx = c->poty = 0xff;
+}
+
+void mos6581_chip_rebind(mos6581_chip_t *c) {
+    c->fm = c->analog ? filters_for(c->model, c->vdd) : filters_for(c->model, VDD_DEFAULT[c->model]);
+}
+
+bool mos6581_chip_supply(mos6581_chip_t *c, double vdd) {
+    if (vdd == c->vdd || (isnan(vdd) && isnan(c->vdd))) return c->analog;
+    c->vdd = vdd;
+    c->analog = analog_works(c->model, vdd);
+    if (!c->analog) return false;
+    c->fm = filters_for(c->model, vdd);
+    const filt_model_t *f = filters(c);
+    c->nVgt = f->nVgt;
+    c->ve = f->mixer[0];
+    set_caps(c);
+    filter_state_reset(c);                  /* the stages settle afresh on the new supply */
+    set_w0(c);
+    return true;
+}
+
+void mos6581_chip_caps(mos6581_chip_t *c, double cap1, double cap2) {
+    if (cap1 == c->cap[0] && cap2 == c->cap[1]) return;
+    c->cap[0] = cap1;
+    c->cap[1] = cap2;
+    set_caps(c);
+    set_w0(c);
 }
 
 void mos6581_chip_reset(mos6581_chip_t *c) {
@@ -799,7 +919,8 @@ void mos6581_chip_write(mos6581_chip_t *c, unsigned addr, unsigned value) {
 
 unsigned mos6581_chip_peek(const mos6581_chip_t *c, unsigned addr) {
     switch (addr & 0x1f) {
-    case 0x19: case 0x1a: return 0xff;      /* the pots: not modeled, as in reSID */
+    case 0x19: return c->potx;
+    case 0x1a: return c->poty;
     case 0x1b: return c->v[2].osc3 >> 4;
     case 0x1c: return c->v[2].env3;
     default: return c->bus_value;
@@ -816,14 +937,36 @@ unsigned mos6581_chip_read(mos6581_chip_t *c, unsigned addr) {
 }
 
 void mos6581_chip_ext_in(mos6581_chip_t *c, double volts) {
-    const filt_model_t *f = filters(c->model);
+    const filt_model_t *f = filters(c);
     if (isnan(volts)) c->ve = f->mixer[0];
     else c->ve = clamp16((int)lrint(f->vo_N16 * (volts - f->vmin)));
 }
 
+bool mos6581_chip_pots_dump(const mos6581_chip_t *c) { return c->pot_cycle < 256; }
+
+void mos6581_chip_pots(mos6581_chip_t *c, bool x_high, bool y_high) {
+    c->pot_in[0] = x_high;
+    c->pot_in[1] = y_high;
+}
+
 double mos6581_chip_volts(const mos6581_chip_t *c) {
-    const filt_model_t *f = filters(c->model);
+    if (!c->analog) return NAN;
+    const filt_model_t *f = filters(c);
     return f->vmin + (double)(c->out + (1 << 15)) / f->vo_N16;
+}
+
+/* The POT converters: 256 cycles holding the pins low, then 256 counting until each pin is seen
+ * above its threshold; the count, or 255 when it never was, is the register for the next 512. */
+static void pots_clock(mos6581_chip_t *c) {
+    if (c->pot_cycle >= 256)
+        for (int i = 0; i < 2; i++)
+            if (!c->pot_seen[i] && c->pot_in[i]) { c->pot_seen[i] = true; c->pot_count[i] = c->pot_cycle - 256; }
+    if (++c->pot_cycle == 512) {
+        c->potx = c->pot_seen[0] ? c->pot_count[0] : 0xff;
+        c->poty = c->pot_seen[1] ? c->pot_count[1] : 0xff;
+        c->pot_seen[0] = c->pot_seen[1] = false;
+        c->pot_cycle = 0;
+    }
 }
 
 void mos6581_chip_clock(mos6581_chip_t *c) {
@@ -834,14 +977,17 @@ void mos6581_chip_clock(mos6581_chip_t *c) {
         if (w->msb_rising && dest->sync && !(w->sync && c->v[src_of(i)].msb_rising)) dest->accumulator = 0;
     }
     for (int i = 0; i < 3; i++) set_waveform_output(&c->v[i], &c->v[src_of(i)], c->model);
-    static const int wave_zero[2] = { 0x380, 0x9e0 };
-    int out[3];
-    for (int i = 0; i < 3; i++)
-        out[i] = ((int)wave_dac[c->model][c->v[i].waveform_output & 0xfff] - wave_zero[c->model]) *
-                 (int)env_dac[c->model][c->v[i].envelope_counter & 0xff];
-    filter_clock(c, out[0], out[1], out[2]);
-    c->out = filter_output(c);
+    if (c->analog) {
+        static const int wave_zero[2] = { 0x380, 0x9e0 };
+        int out[3];
+        for (int i = 0; i < 3; i++)
+            out[i] = ((int)wave_dac[c->model][c->v[i].waveform_output & 0xfff] - wave_zero[c->model]) *
+                     (int)env_dac[c->model][c->v[i].envelope_counter & 0xff];
+        filter_clock(c, out[0], out[1], out[2]);
+        c->out = filter_output(c);
+    }
     if (c->write_pipeline) do_write(c);
     c->bus_value_ttl = (int)((unsigned)c->bus_value_ttl - 1u);
     if (c->bus_value_ttl == 0) c->bus_value = 0;
+    pots_clock(c);
 }

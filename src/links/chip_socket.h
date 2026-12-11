@@ -26,4 +26,23 @@
 #define SOCKET_DIP32_FAMILY "dip-32"
 #define SOCKET_DIP40_FAMILY "dip-40"
 
+/* The passive parts a board fits on a socket's holes, for a chip that needs their values (the
+ * SID's filter capacitors, a timer's RC): each a capacitance between two holes, or from a hole
+ * to ground (b = 0). The socket's port.parts points at one; a chip plugged in reads its far
+ * end's. For a chip seated on a board with no link, the board's chip bridge puts it in the
+ * chip's own port.parts instead, as it presents runs with port_present_run. NULL: nothing
+ * fitted. */
+#define SOCKET_MAX_PARTS 16
+typedef struct { int a, b; double farads; } socket_cap_t;
+typedef struct { int ncaps; socket_cap_t cap[SOCKET_MAX_PARTS]; } socket_parts_t;
+
+/* The farads fitted between holes a and b (b = 0: to ground) as a plugged chip sees them. */
+static inline double socket_cap_between(const socket_parts_t *sp, int a, int b) {
+    double c = 0;
+    if (!sp) return 0;
+    for (int i = 0; i < sp->ncaps; i++)
+        if ((sp->cap[i].a == a && sp->cap[i].b == b) || (sp->cap[i].a == b && sp->cap[i].b == a)) c += sp->cap[i].farads;
+    return c;
+}
+
 #endif

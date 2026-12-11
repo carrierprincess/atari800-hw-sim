@@ -15,20 +15,34 @@
  * fading to 0 after a time. /RES low as PHI2 falls resets the registers (the data sheet asks for
  * ten cycles). Without PHI2 edges nothing moves.
  *
- * VDD (+12 V for a 6581, +9 V for an 8580) feeds the analog stages: with nothing on VDD the
- * registers work and AUDIO OUT carries no signal. The voltage itself is not judged: a 6581 on
- * 9 V or an 8580 on 12 V plays as on its own supply (neither the weaker 6581 nor the stressed
- * 8580 is modeled). AUDIO OUT carries an analog pin run (graph/wire.h), one sample a cycle
- * written as PHI2 falls, in volts: the output stage's op-amp voltage as reSID works it out,
- * DC level included (with nothing playing, a 6581 gives 4.54 V at volume 0 and 5.45 V at volume
- * 15, the step samples were played with; an 8580 4.81 V and 4.74 V. The data sheet gives 5.0 to
- * 8.0 V at full volume into 1 kOhm). Its digital level is left undriven. The board's source
- * resistor and coupling capacitor are the board's. EXT IN is read as a voltage the same way (a run, or 0 V / 5 V
- * from a driven level); with nothing driving it, it sits at the chip's own bias.
+ * VDD (+12 V for a 6581, +9 V for an 8580; reSID's model uses 12.18 V and 9.09 V) feeds the
+ * analog stages, and its voltage counts: the chip works its filter, mixer and volume stages out
+ * for the supply it gets (to 0.1 V; a change between two working supplies is taken once it has
+ * held for 10 ms of cycles, so a ramp does not build tables at every step). A 6581 on 9 V plays
+ * weaker and more distorted, on 5 V hardly at all, and below k(Vdd - Vth) = 0.81 V (6581) or
+ * 1.30 V (8580) or with nothing on VDD, AUDIO OUT carries no signal while the registers still
+ * work. Damage from too much VDD (12 V on an 8580) is not modeled: no data sheet here gives a
+ * threshold for it. AUDIO OUT carries an analog pin run (graph/wire.h), one sample a cycle
+ * written as PHI2 falls, in volts: the output stage's op-amp voltage as reSID works it out, DC
+ * level included (with nothing playing on reSID's supply, a 6581 gives 4.54 V at volume 0 and
+ * 5.45 V at volume 15, the step samples were played with; an 8580 4.81 V and 4.74 V. The data
+ * sheet gives 5.0 to 8.0 V at full volume into 1 kOhm). The NMOS source follower behind the pin
+ * is not modeled; the pin's digital level is left undriven. The board's source resistor and
+ * coupling capacitor are the board's. EXT IN is read as a voltage the same way (a run, or 0 V /
+ * 5 V from a driven level); with nothing driving it, it sits at the chip's own bias, and it is
+ * always part of the circuit (reSID's voice mask 0x0f).
  *
- * Not modeled, as in reSID: the POT converters (POTX and POTY read 0xff; the pins are left
- * alone), and the filter capacitors on CAP1A-CAP2B, which are taken to be the ones the chip's
- * data sheet and reSID assume (470 pF on a 6581, 22 nF on an 8580) whatever the board fits.
+ * The filter capacitors are the ones the board fits on CAP1A-CAP1B (the low pass integrator)
+ * and CAP2A-CAP2B (the band pass), read from the socket's parts (links/chip_socket.h: the far
+ * end's when the chip is plugged into a socket, the port's own when a board seats it). The 6581
+ * data sheet's example is 2200 pF; reSID, like the C64, has 470 pF on a 6581 and 22 nF on an
+ * 8580, and those give reSID's sound. Other values move the cutoff, and with none an integrator
+ * runs open loop on its op-amp's own curve.
+ *
+ * POT X and POT Y: every 512 cycles (data sheet) the chip holds the pins low for 256 cycles,
+ * then counts until each pin is above Vcc/2 (data sheet: 2.5 V); the count, or 0xff when the
+ * pin never got there (nothing charging it), is what POTX and POTY read until the next one. The
+ * pot and capacitor that charge the pin are the board's or the controller's.
  *
  * Parameter "model": "6581" (the default) or "8580". */
 #ifndef BLOCKS_MOS6581_H
