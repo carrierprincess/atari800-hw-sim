@@ -91,6 +91,9 @@ typedef struct c64 {
     int       nouts[MAX_CHIPS], nouter_in[MAX_CHIPS];
     int       por_part;         /* C43, the power-on reset capacitor */
     bool      por_done;
+    /* SW1, the rocker switch between the power connector (CN7) and the board: off, the board's
+     * +5 V is not there, so no chip has a supply and the clock stops */
+    bool      on;
     ps_t      por_ps;
 } c64_t;
 
@@ -151,7 +154,7 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
         case BP_POWER: {
             int root = s->pins[pin].root;
             int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-            pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? 1 : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
+            pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? br->board->on : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
             break;
         }
         case BP_IN:
@@ -180,7 +183,7 @@ static void conn_eval(net_sim_t *s, sim_part_t *p) {
         if (pin < 0) { pt->out[k] = DRV_Z; continue; }
         int root = s->pins[pin].root;
         int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-        pt->out[k] = rail == RAIL_VCC ? DRIVE(S_SUPPLY, 1) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
+        pt->out[k] = rail == RAIL_VCC ? (cn->c->on ? DRIVE(S_SUPPLY, 1) : DRIVE(S_RES, 0)) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
     }
     port_exchange(pt);
     for (int k = 1; k <= pt->npins; k++) {
@@ -280,8 +283,9 @@ static bool seat(c64_t *c, const char *ref, block_t *chip, const char *pins) {
 /* A resistor network: pin 1 is common, every other pin a resistor to it. On +5 V each is a
  * pull-up. */
 static void network_eval(net_sim_t *s, sim_part_t *p) {
+    const c64_t *c = p->user;
     int common = part_pin(p, 1);
-    bool vcc = common >= 0 && s->pins[common].root >= 0 && s->nets[s->pins[common].root].rail == RAIL_VCC;
+    bool vcc = c->on && common >= 0 && s->pins[common].root >= 0 && s->nets[s->pins[common].root].rail == RAIL_VCC;
     for (int k = 2; k < SIM_PINMAP; k++) {
         int pin = part_pin(p, k);
         if (pin >= 0) net_sim_drive(s, pin, vcc ? DRV_PULLUP : DRV_Z);
@@ -334,7 +338,7 @@ static void setup_passives(c64_t *c) {
     for (int i = 0; i < s->nparts; i++) {
         sim_part_t *p = &s->parts[i];
         const char *r = p->ref + 4;
-        if (!strncmp(r, "RP", 2)) { p->eval = network_eval; continue; }
+        if (!strncmp(r, "RP", 2)) { p->eval = network_eval; p->user = c; continue; }
         if (p->kind != PART_RESISTOR || p->npins != 2 || !strcmp(r, "R101")) continue;
         int p1 = p->first_pin, p2 = p1 + 1;
         int r1 = s->pins[p1].root, r2 = s->pins[p2].root;
@@ -601,6 +605,13 @@ static void video_stage(c64_t *c);
 static ps_t c64_step(block_t *b) {
     c64_t *c = self(b);
     ps_t t = c->clk->cls->step(c->clk);
+    if (!c->on) {
+        /* switched off: the 8701 has no supply, so nothing moves; only what is cabled in */
+        conn_check(c);
+        net_sim_settle(&c->sim);
+        video_stage(c);
+        return t;
+    }
     if (!c->por_done && t >= c->por_ps) {
         c->por_done = true;
         if (c->por_part >= 0) net_sim_mark_dirty(&c->sim, c->por_part);
@@ -639,9 +650,11 @@ void c64_run_cycles(block_t *b, uint64_t n) {
     c64_t *c = self(b);
     int phi2 = net_sim_find_net(&c->sim, "C64$PHI2");
     int pin = phi2 >= 0 && c->sim.nets[phi2].npins ? c->sim.nets[phi2].pins[0] : -1;
-    uint64_t falls = 0;
+    uint64_t falls = 0, edges = 0;
     while (falls < n) {
         b->now = c64_step(b);
+        /* switched off there is no PHI2: the time of n cycles passes, sixteen dot clock edges each */
+        if (!c->on) { if (++edges >= 16 * n) break; continue; }
         bool lvl = c->closed && c->phi2_fnet >= 0 ? DRV_LEVEL(c->fnets[c->phi2_fnet].level)
                                                   : pin >= 0 && net_sim_read(&c->sim, pin);
         if (c->last_phi2 && !lvl) falls++;
@@ -690,6 +703,30 @@ static uint32_t av_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
 }
 
 /* Something cabled to a connector changed what it drives, with no time passing. */
+/* SW1 turned: the supply comes on or goes away. Each chip sees its supply pins change at once;
+ * the reset capacitor starts charging again from empty when the power comes back. */
+static void c64_power(block_t *b, bool on) {
+    c64_t *c = self(b);
+    if (on == c->on) return;
+    bool was_closed = c->closed;
+    if (was_closed) c64_set_closed(b, false);
+    c->on = on;
+    c->por_done = false;
+    c->por_ps = b->now + POR_PS;
+    for (int i = 0; i < c->sim.nparts; i++) if (c->sim.parts[i].eval) net_sim_mark_dirty(&c->sim, i);
+    net_sim_settle(&c->sim);
+    if (was_closed) c64_set_closed(b, true);
+}
+
+static const char *c64_set(block_t *b, const char *key, const char *value) {
+    if (!strcmp(key, "power")) {
+        if (strcmp(value, "on") && strcmp(value, "off")) return "on or off";
+        c64_power(b, !strcmp(value, "on"));
+        return NULL;
+    }
+    return "unknown parameter";
+}
+
 static void c64_settle(block_t *b) {
     c64_t *c = self(b);
     conn_check(c);
@@ -727,6 +764,7 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
     c->pal = prm->pal;
     c->blk.cls = &C64_BLOCK;
     c->blk.self = c;
+    c->on = true;                       /* it comes with SW1 on; the "power" parameter turns it */
     snprintf(c->blk.name, sizeof c->blk.name, "C64");
     net_sim_init(&c->sim, &bd_c64, &(net_sim_desc_t){ rail_of, kind_of, 1.0 });
     join_links(c);
@@ -920,6 +958,7 @@ static block_t *c64_child(block_t *b, int i, const char **where) {
 const block_class_t C64_BLOCK = {
     .type = "c64", .title = "Commodore 64",
     .destroy = c64_destroy, .step = c64_step, .settle = c64_settle, .plugged = c64_plugged, .sim = c64_sim,
+    .power = c64_power, .set = c64_set,
     .state_version = 1, .save = c64_save, .load = c64_load, .child = c64_child,
 };
 

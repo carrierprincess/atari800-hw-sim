@@ -35,4 +35,5 @@ run c64-modes tests/blocks/c64_modes_test.c "$C64_SRC src/blocks/c64_keyboard/c6
 run c64-cart tests/blocks/c64_cart_test.c "$C64_SRC src/blocks/easyflash/easyflash.c src/blocks/c64_keyboard/c64_keyboard.c"
 run c64-colorram tests/blocks/c64_colorram_test.c "$C64_SRC src/blocks/c64_keyboard/c64_keyboard.c"
 run c64-video tests/blocks/c64_video_test.c "$C64_SRC src/tv.c src/blocks/monitor/monitor.c src/png_out.c"
+run c64-power tests/blocks/c64_power_test.c "$C64_SRC"
 exit $fail
