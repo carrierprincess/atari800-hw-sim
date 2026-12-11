@@ -166,6 +166,9 @@ function blockLine(b: RecipeBlock) {
   return KIND_NAMES[b.kind] ?? b.kind;
 }
 
+/** The palette drawing (components/Palette.tsx) of each machine. */
+const ART: Record<string, string> = { "800": "a800", "800XL": "a800xl", "130XE": "a130xe", "Apple II Plus": "apple2" };
+
 export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFile, onCopyLink, onOpenFile, problems }: {
   rows: RecipeRow[];
   onLoad: (row: RecipeRow) => void;
@@ -183,7 +186,7 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
   const [pick, setPick] = useState<Record<string, Standard>>({});
   const [name, setName] = useState("My bench");
   const file = useRef<HTMLInputElement>(null);
-  const body = useRef<HTMLTableSectionElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const [noStart, setNoStart] = useState(false);
   useEffect(() => { setNoStart(!recipesOpenAtStart()); }, []);
@@ -309,68 +312,53 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
         <span className="fb-grow" />
         {canClose && <button className="fb-x" title="Close (Esc)" aria-label="Close the recipes" data-act="recipes-close" onClick={onClose}><X size={16} /></button>}
       </header>
-      <div className="fb-filters">
-        <label className="fb-filter fb-search">
-          <span>Search</span>
-          <input type="search" value={q} placeholder="what to do, machine, part" data-filter="q" autoFocus
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); (body.current?.children[0] as HTMLElement | undefined)?.focus(); } }} />
-        </label>
-        <button className="fb-chip-clear" data-act="filters-clear" disabled={!anyChip} onClick={() => { setChips(NO_CHIPS); setQ(""); }}>Clear</button>
-        <div className="fb-chip-groups">{GROUPS.map(group)}</div>
+      <div className="fb-makers" role="group" aria-label="Maker">
+        <button className="fb-maker-btn" aria-pressed={!chips.maker.length} data-chip="maker:all" onClick={() => setChips(NO_CHIPS)}>All</button>
+        {values.maker.map((v) => (
+          <button key={v} className="fb-maker-btn" aria-pressed={chips.maker.includes(v)} data-chip={`maker:${v}`}
+            onClick={() => setChips({ ...NO_CHIPS, maker: chips.maker.includes(v) ? [] : [v] })}>
+            <svg aria-hidden><use href={`#logo-${v.toLowerCase()}`} /></svg>{v}
+          </button>
+        ))}
       </div>
       <div className="fb-recipes-table">
-        <table>
-          <thead>
-            <tr>
-              <th className="fb-recipe-pic" />
-              {th("name", "Name")}{th("maker", "Maker")}{th("machine", "Machine")}<th>Video</th>
-              {th("devices", "Devices")}{th("purpose", "Purpose")}{th("status", "Available")}
-            </tr>
-          </thead>
-          <tbody ref={body}>
-            {shown.map((line, i) => {
-              const row = chosen(line), r = row.recipe, off = row.missing.length > 0;
+        <div className="fb-cards" ref={body}>
+          {shown.filter((l) => !chosen(l).missing.length).map((line) => {
+            const row = chosen(line), r = row.recipe;
+            return (
+              <article key={line.key} className="fb-card" tabIndex={0} data-recipe={r.id} data-group={line.key} data-available="true"
+                data-maker={r.maker.toLowerCase()} title={r.description}
+                onClick={() => onLoad(row)} onKeyDown={(e) => { if (e.key === "Enter") onLoad(row); }}>
+                {/* the picture this bench's set shows a few seconds after it is put down, captured from the bench itself */}
+                <div className="fb-card-pic" style={{ backgroundImage: `url(/recipes/${line.variants[0].recipe.id}.png)` }}>
+                  <svg className="fb-card-machine" aria-hidden style={{ color: `var(--maker-${r.maker.toLowerCase()})` }}><use href={`#${ART[r.machine] ?? "a800xl"}`} /></svg>
+                </div>
+                <footer>
+                  <svg className="fb-card-logo" aria-hidden><use href={`#logo-${r.maker.toLowerCase()}`} /></svg>
+                  <div><b>{r.name}</b><span>{r.machine}{r.devices.length ? ` + ${r.devices.map((d) => (d === "fujinet" ? "FujiNet" : d)).join(" + ")}` : ""}</span></div>
+                  {line.variants.length > 1 && standards(line, row)}
+                  <button data-act="recipe-load" onClick={(e) => { e.stopPropagation(); onLoad(row); }} tabIndex={-1}>Start</button>
+                </footer>
+              </article>
+            );
+          })}
+        </div>
+        {shown.some((l) => chosen(l).missing.length) && (
+          <div className="fb-coming">
+            <h3>Coming</h3>
+            {shown.filter((l) => chosen(l).missing.length).map((line) => {
+              const row = chosen(line), r = row.recipe;
               return (
-                <tr key={line.key} tabIndex={0} data-recipe={r.id} data-group={line.key} data-available={!off} aria-selected={sel === line.key} data-maker={r.maker.toLowerCase()}
-                  onClick={() => setSel(line.key)} onDoubleClick={() => { if (!off) onLoad(row); }} onKeyDown={(e) => rowKey(e, line, i)}>
-                  <td className="fb-recipe-pic"><BenchThumb recipe={r} /></td>
-                  <td className="fb-recipe-text">
-                    <b>{r.name}</b>
-                    <span>{r.description}</span>
-                    {off && <em className="fb-recipe-note">Not available yet: {row.missing[0]}</em>}
-                  </td>
-                  <td className="fb-recipe-maker"><MakerMark maker={r.maker} /><span>{r.maker}</span></td>
-                  <td className="fb-recipe-machine">{r.machine}</td>
-                  <td>{standards(line, row)}</td>
-                  <td className="fb-recipe-devices">
-                    {r.devices.length ? r.devices.map((d) => {
-                      const Icon = d === "drive" ? Disc : d === "fujinet" ? Wifi : Activity;
-                      return <span key={d} className="fb-dev" data-dev={d}><Icon size={12} />{d === "fujinet" ? "FujiNet" : d}</span>;
-                    }) : <span className="fb-none">none</span>}
-                  </td>
-                  <td>{r.purpose.map((p) => <span key={p} className="fb-tag">{p}</span>)}</td>
-                  <td className="fb-recipe-act">
-                    {off ? <span className="fb-recipe-off">not available yet</span>
-                      : <button data-act="recipe-load" onClick={(e) => { e.stopPropagation(); onLoad(row); }} tabIndex={-1}>Load</button>}
-                  </td>
-                </tr>
+                <div key={line.key} className="fb-coming-row" data-recipe={r.id} data-available="false">
+                  <svg aria-hidden><use href={`#logo-${r.maker.toLowerCase()}`} /></svg>
+                  <b>{r.name}</b><span>{row.missing[0]}</span>
+                </div>
               );
             })}
-            {!shown.length && <tr><td className="fb-recipe-none" colSpan={8}>No recipe matches.</td></tr>}
-          </tbody>
-        </table>
+          </div>
+        )}
+        {!shown.length && <p className="fb-recipe-none">No recipe matches.</p>}
       </div>
-      {current && (
-        <div className="fb-recipe-detail" data-detail={current.recipe.id}>
-          <b>{current.recipe.name}</b>
-          <p>{current.recipe.description}</p>
-          <ul>{current.recipe.blocks.map((b) => <li key={b.id}>{blockLine(b)}</li>)}</ul>
-          {current.missing.length > 0 && (
-            <p className="fb-recipe-why">Not available yet in the web version. It {current.missing.join("; it ")}.</p>
-          )}
-        </div>
-      )}
       {problems.length > 0 && (
         <div className="fb-recipe-problems" data-problems>
           <b>That recipe was not loaded:</b>
