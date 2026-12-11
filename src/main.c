@@ -23,6 +23,15 @@
  *   A800HW_CPU_TRACE=path:start_frame:frames   one text line per instruction in those frames
  *   A800HW_CART_TRACE=1           log every access the cartridge sees on its control page ($D5xx)
  *   A800HW_PIN_SLICE=2000         run the first N cycles of every frame at pin level, as the UI does
+ *   A800HW_DISPLAYS=ntsc,pal:mon  the sets on the window's bench and each one's cable: rf (default), mon, none,
+ *                                 or off (cabled, mains switch off); "none" for no sets
+ *   A800HW_TV_PLACE=X,Y,W         put the first set at X,Y on the bench, W wide (mm from the computer board's origin)
+ *   A800HW_TV_FULL=1              start with the first set's picture filling the window (F11 or Esc leaves)
+ *   A800HW_LAYOUT=none            ignore and do not save the bench layout ($XDG_CONFIG_HOME/fujibench/bench-layout)
+ *   A800HW_PALETTE=0|1            the Devices window closed or open, whatever the layout file says
+ *   --tv-shot OUT.png [--tv ntsc|pal] [--tv-monitor] [--tv-cable rf|monitor|none] [--tv-off]
+ *                                 headless: a television block cabled to the computer; its picture at the end.
+ *                                 --tv-cable moves the cable without moving the set's input selector
  *   --save-disk PATH              after a headless run, save D1:'s diskette to PATH
  *   POWER:cycle (as an --at spec) switches the computer off and on
  *   DRIVE_CODE:1 (as --fault or --at) sets the 810's rear drive-code switches (0 = D1:)
@@ -42,6 +51,7 @@
 #include "png_out.h"
 #include "tv.h"
 #include "vidout.h"
+#include "bench_monitor.h"
 #include "ui.h"
 #include "machine.h"
 #include <math.h>
@@ -69,6 +79,8 @@ static struct {
     const char *tv_shot;        /* PNG of what the TV set shows at the end of a headless run */
     int  tv_std;                /* -1: the set that matches the machine */
     bool tv_monitor;            /* use the monitor jack, not RF */
+    const char *tv_cable;       /* where the set's cable is: "rf", "monitor" or "none"; NULL: the jack that suits its input */
+    bool tv_off;                /* the set's mains switch is off */
     int  ui_frames;
     const char *faults[64];
     int  nfaults;
@@ -233,15 +245,20 @@ static int run_headless(void) {
 
     paste_t hl_paste = {0};
     bool hl_paste_done = false;
+    /* The headless set is the bench's own: a television block with a cable to one of the
+     * computer's video jacks. */
+    block_t *hl_set = NULL;
     tv_t *hl_tv = NULL;
-    vidlink_t *hl_link = NULL;
     if (args.tv_shot) {
         bool pal = atari800_pal_fitted(board);
-        hl_tv = calloc(1, sizeof(*hl_tv));
-        hl_link = calloc(1, sizeof(*hl_link));
-        tv_init(hl_tv, args.tv_std >= 0 ? args.tv_std : (pal ? TV_STD_PAL : TV_STD_NTSC));
+        hl_set = bench_monitor_add(args.tv_std >= 0 ? args.tv_std : (pal ? TV_STD_PAL : TV_STD_NTSC));
+        hl_tv = monitor_tv(hl_set);
         hl_tv->channel_hz = vidlink_carrier_hz(pal);    /* the set is tuned to the computer's channel */
         if (args.tv_monitor) hl_tv->input = TV_IN_MONITOR;
+        int cable = args.tv_monitor ? VCABLE_MONITOR : VCABLE_RF;
+        if (args.tv_cable) cable = !strcmp(args.tv_cable, "none") ? VCABLE_NONE : !strcmp(args.tv_cable, "rf") ? VCABLE_RF : VCABLE_MONITOR;
+        bench_monitor_set_cable(hl_set, board, cable);
+        if (args.tv_off) hl_set->cls->power(hl_set, false);
     }
     int vbxe_pull_at = getenv("A800HW_VBXE_PULL_AT") ? atoi(getenv("A800HW_VBXE_PULL_AT")) : -1;
     for (int f = 0; f < args.headless_frames; f++) {
@@ -314,7 +331,8 @@ static int run_headless(void) {
         } else
         atari800_run(board, atari800_frame_cycles(board));
         bench_fujinet_idle();
-        if (hl_tv) vidlink_run(hl_link, board, hl_tv, 0);
+        if (hl_set && !monitor_run(hl_set, 0, 0))       /* nothing on the selected input: it scans noise */
+            monitor_run_dead(hl_set, (double)atari800_frame_cycles(board) / atari800_cpu_hz(board));
         if (wav) {
             uint32_t wr = board->audio_wr;
             for (uint32_t rd = board->audio_rd; rd != wr; rd++, wav_n++) {
@@ -414,7 +432,7 @@ static int run_headless(void) {
                hl_tv->standard == TV_STD_PAL ? "PAL" : "NTSC", hl_tv->input == TV_IN_RF ? "RF" : "monitor",
                hl_tv->h_locked ? "locked" : "NOT locked", hl_tv->h_freq / 1000.0f,
                hl_tv->v_locked ? "locked" : "ROLLING", hl_tv->v_freq, hl_tv->color_on ? "on" : "killed", hl_tv->burst_ire);
-        if (!png_write_rgba(args.tv_shot, tv_image(hl_tv), TV_W, hl_tv->rows))
+        if (!png_write_rgba(args.tv_shot, monitor_image(hl_set), TV_W, monitor_rows(hl_set)))
             fprintf(stderr, "failed writing %s\n", args.tv_shot);
     }
     if (args.vbxe_shot && atari800_vbxe_frame(board)) {
@@ -637,7 +655,7 @@ static void usage(const char *prog) {
            "  --view X,Y,ZOOM       center board camera at X,Y mm and zoom factor\n"
            "  --screenshot OUT.png  save full UI window screenshot after --frames N\n"
            "  --frames N            UI frames before --screenshot (default 60)\n"
-           "  --theme NAME          board colors: \"KiCad Default\", \"KiCad Classic\", \"Fuji Green\", ...\n"
+           "  --theme NAME          board colors: \"Fujibench Dark\", \"Classic\", \"Fuji Green\", ...\n"
            "  --no-live             color copper by the theme, not by live net state\n", prog);
 }
 
@@ -721,6 +739,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--tv-shot") && i + 1 < argc) args.tv_shot = argv[++i];
         else if (!strcmp(a, "--tv") && i + 1 < argc) args.tv_std = !strcasecmp(argv[++i], "pal") ? TV_STD_PAL : TV_STD_NTSC;
         else if (!strcmp(a, "--tv-monitor")) args.tv_monitor = true;
+        else if (!strcmp(a, "--tv-cable") && i + 1 < argc) args.tv_cable = argv[++i];
+        else if (!strcmp(a, "--tv-off")) args.tv_off = true;
         else if (!strcmp(a, "--vbxe-shot") && i + 1 < argc) { args.vbxe = true; args.vbxe_shot = argv[++i]; }
         else if (!strcmp(a, "--fujinet-sd") && i + 1 < argc) args.fujinet_sd = argv[++i];
         else if (!strcmp(a, "--save-disk") && i + 1 < argc) args.save_disk = argv[++i];

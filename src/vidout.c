@@ -99,12 +99,11 @@ void vidout_run(vidout_t *vo, const uint32_t *recs, size_t n, float *mon, rf_iq_
 
 double vidlink_carrier_hz(bool pal) { return pal ? 55.25e6 : 61.25e6; }
 
-#include "tv.h"
 #include "gtia.h"
 
-/* Send everything the board's video pins have done since the last call down the cable the
- * set's selected input is plugged into. Returns the number of color clocks sent. */
-uint32_t vidlink_run(vidlink_t *l, atari800_t *a, tv_t *tv, uint32_t max_backlog) {
+/* Everything the board's video pins have done since the last call, as one of the jacks carries
+ * it. Returns the number of color clocks sent. */
+uint32_t vidlink_read(vidlink_t *l, atari800_t *a, bool rf, vidlink_sink_fn sink, void *to, uint32_t max_backlog) {
     bool pal = atari800_pal_fitted(a);
     if (!l->ready || l->pal != pal) {
         vidout_init(&l->vo, gtia_ntsc_palette_tbl, pal, atari800_color_clock_hz(a),
@@ -129,10 +128,8 @@ uint32_t vidlink_run(vidlink_t *l, atari800_t *a, tv_t *tv, uint32_t max_backlog
         uint32_t chunk = VTAP_SIZE - idx;
         if (chunk > avail) chunk = avail;
         if (chunk > VIDLINK_CHUNK) chunk = VIDLINK_CHUNK;
-        bool rf = tv->input == TV_IN_RF;
         vidout_run(&l->vo, a->vtap + idx, chunk, rf ? NULL : l->mon, rf ? l->rf : NULL);
-        if (rf) tv_rf_in(tv, l->rf, 4u * chunk, vidout_fs(&l->vo), l->vo.carrier_hz);
-        else tv_composite_in(tv, l->mon, 4u * chunk, vidout_fs(&l->vo));
+        sink(to, rf ? NULL : l->mon, rf ? l->rf : NULL, 4u * chunk, vidout_fs(&l->vo), l->vo.carrier_hz);
         l->rd += chunk;
         avail -= chunk;
         sent += chunk;

@@ -31,6 +31,7 @@
 #include "ui_logic.h"
 #include "bench_cart.h"
 #include "bench_fujinet.h"
+#include "bench_monitor.h"
 #include "atari800_roms.h"
 #include "pcb_gpu.h"
 #include <ctype.h>
@@ -165,12 +166,12 @@ static void cpu_meters_update(void) {
     proc_last = proc;
 #endif
 }
-enum { CABLE_NONE = 0, CABLE_RF, CABLE_MONITOR };
+enum { CABLE_NONE = VCABLE_NONE, CABLE_RF = VCABLE_RF, CABLE_MONITOR = VCABLE_MONITOR };
 typedef struct {
     bool used;
-    tv_t tv;
-    vidlink_t link;                     /* the computer's video jacks and the cable to this set */
-    int cable;                          /* which of the computer's jacks the cable is plugged into */
+    block_t *blk;                       /* the set: a block on the bench graph (blocks/monitor), cabled by a link */
+    bool placed;                        /* the user has put it somewhere; until then it stands beside the computer */
+    float x, y, w;                      /* where its cabinet's top left corner is on the bench, and its width (mm) */
     int idle;                           /* UI frames with no video coming down the cable */
     bool panel;                         /* knobs window open */
     struct nk_rect panel_rect;
@@ -183,6 +184,9 @@ typedef struct {
     char title[24];
 } display_t;
 static display_t DISP[MAX_DISPLAYS];
+#define DTV(d) monitor_tv((d)->blk)
+static void lock_board(void);
+static void unlock_board(void);
 
 /* The set shown in the docked picture panel: the first one on the bench, or -1. */
 static int disp_docked(void) {
@@ -205,6 +209,8 @@ static const board_data_t *BD(void) { return U.a->sim.bd; }
 typedef struct {
     block_t *blk;               /* NULL for view 0 */
     bool on;                    /* on the bench this frame */
+    bool placed;                /* the user has put it somewhere; until then it stands in the devices' column */
+    bool place_asked;           /* the saved layout has been looked up for it */
     float x, y;                 /* the view's origin on the bench (mm) */
     float w, h;                 /* its board, measured from the origin (mm) */
     const board_data_t *bd;     /* NULL for a block that has only a picture */
@@ -278,6 +284,7 @@ static bool zone_hidden(int z);
 
 #define VIEW_GAP 10.0f          /* around a view's board on the bench (mm), as between the bench's own boards */
 
+static void set_default_place(display_t *d);
 static void fit_view(struct nk_rect area) {
     /* frame the boards that are on the bench, with the margin the whole bench has around its own */
     float o[4] = { BD()->outline[0], BD()->outline[1], BD()->outline[2], BD()->outline[3] };
@@ -304,6 +311,13 @@ static void fit_view(struct nk_rect area) {
         if (!vw->on) continue;
         o[0] = fminf(o[0], vw->x - VIEW_GAP); o[1] = fminf(o[1], vw->y - VIEW_GAP);
         o[2] = fmaxf(o[2], vw->x + vw->w + VIEW_GAP); o[3] = fmaxf(o[3], vw->y + vw->h + VIEW_GAP);
+    }
+    for (int i = 0; i < MAX_DISPLAYS; i++) {        /* the sets, each with its title and foot */
+        display_t *d = &DISP[i];
+        if (!d->used) continue;
+        if (!d->placed) set_default_place(d);
+        o[0] = fminf(o[0], d->x - VIEW_GAP); o[1] = fminf(o[1], d->y - VIEW_GAP);
+        o[2] = fmaxf(o[2], d->x + d->w + VIEW_GAP); o[3] = fmaxf(o[3], d->y + d->w * 0.75f + 3 * VIEW_GAP);
     }
     float bw = o[2] - o[0];
     float bh = o[3] - o[1];
@@ -812,9 +826,9 @@ typedef struct {
 } board_theme_t;
 
 static const board_theme_t THEMES[] = {
-    { "KiCad Default", { 0, 16, 35 }, { { 200, 52, 52 }, { 77, 127, 196 }, { 127, 200, 127 }, { 206, 125, 44 } },
+    { "Fujibench Dark", { 0, 16, 35 }, { { 200, 52, 52 }, { 77, 127, 196 }, { 127, 200, 127 }, { 206, 125, 44 } },
       { 0 }, false, { 236, 236, 236 }, { 227, 183, 46 }, { 194, 194, 0 }, { { 242, 237, 161 }, { 232, 178, 167 } }, { 208, 210, 205 }, 153 },
-    { "KiCad Classic", { 0, 0, 0 }, { { 132, 0, 0 }, { 0, 132, 0 }, { 194, 194, 0 }, { 194, 0, 194 } },
+    { "Classic", { 0, 0, 0 }, { { 132, 0, 0 }, { 0, 132, 0 }, { 194, 194, 0 }, { 194, 0, 194 } },
       { 0 }, false, { 255, 255, 255 }, { 128, 102, 0 }, { 194, 194, 0 }, { { 0, 132, 132 }, { 132, 0, 132 } }, { 194, 194, 0 }, 153 },
     { "Fuji Green", { 14, 74, 40 }, { { 44, 132, 72 }, { 24, 98, 54 }, { 20, 88, 48 }, { 18, 84, 46 } },
       { 198, 200, 196 }, true, { 198, 200, 196 }, { 10, 24, 14 }, { 10, 24, 14 }, { { 240, 240, 232 }, { 190, 200, 190 } }, { 6, 40, 20 }, 230 },
@@ -848,6 +862,19 @@ static bool theme_path(char *out, size_t n) {
 #endif
 }
 
+/* A theme by its name, or -1. The first two themes had other names once ("... Default" and
+ * "... Classic" after the board tool whose colors they follow): settings files and scripts that
+ * still say those get the same themes. The old names are never shown. */
+static int theme_find(const char *name) {
+    for (int i = 0; i < NTHEMES; i++)
+        if (!strcasecmp(THEMES[i].name, name)) return i;
+    if (!strncasecmp(name, "ki", 2) && !strncasecmp(name + 2, "cad ", 4)) {
+        if (!strcasecmp(name + 6, "default")) return 0;
+        if (!strcasecmp(name + 6, "classic")) return 1;
+    }
+    return -1;
+}
+
 static void theme_load(void) {
     char path[600], name[64] = "";
     if (!theme_path(path, sizeof path)) return;
@@ -855,8 +882,7 @@ static void theme_load(void) {
     if (!f) return;
     if (fgets(name, sizeof name, f)) {
         name[strcspn(name, "\r\n")] = 0;
-        for (int i = 0; i < NTHEMES; i++)
-            if (!strcmp(THEMES[i].name, name)) board_theme = i;
+        if (theme_find(name) >= 0) board_theme = theme_find(name);
     }
     fclose(f);
 }
@@ -938,6 +964,7 @@ static void views_place(void) {
         view_t *v = &VIEW[i];
         if (!v->on) continue;
         if (top > first) top += VIEW_GAP;       /* room for its title under the board above */
+        if (v->placed) continue;
         v->x = left - VIEW_GAP - v->w;
         v->y = top;
         top += v->h + VIEW_GAP;
@@ -1427,6 +1454,465 @@ static void draw_cables(struct nk_command_buffer *cv, struct nk_context *ctx, st
     }
 }
 
+/* ------------------------------------------------------------------------ */
+/* Objects on the desk: placing, moving, and the television sets            */
+/* ------------------------------------------------------------------------ */
+
+/* Everything on the desk is placed and moved by one mechanism. An object has a place (its top
+ * left corner on the bench, in mm) and a grab handle, which is its title strip: pressing there
+ * and dragging moves it, so dragging never fights clicking chips, probing pins or panning the
+ * desk. A set has a corner handle as well, which resizes it. Places are kept between runs in
+ * $XDG_CONFIG_HOME/fujibench/bench-layout, one line for each object:
+ *     obj KEY X Y W        (W is 0 for an object that has only a place)
+ *     palette OPEN X Y     (the Devices window)
+ * A800HW_LAYOUT=none starts from the default bench and saves nothing. */
+enum { OBJ_NONE = 0, OBJ_SET, OBJ_VIEW, OBJ_COMPUTER };
+enum { GRAB_MOVE = 1, GRAB_SIZE, GRAB_PLUG, GRAB_NEW };
+static struct {
+    int kind, idx, how;
+    float gx, gy;               /* where on the object it was taken (mm from its corner) */
+    int port;                   /* GRAB_PLUG: the set's port whose plug is in hand; GRAB_NEW: the kind of set */
+} GRAB;
+static struct { bool known, open; float x, y; } PAL_PLACE;
+static struct nk_rect PAL_RECT;         /* where the Devices window is, while it is open */
+static int full_slot = -1;      /* the set whose picture fills the window, or -1 */
+static bool layout_off(void) { const char *e = getenv("A800HW_LAYOUT"); return e && !strcmp(e, "none"); }
+
+static bool layout_path(char *out, size_t n) {
+#ifdef __EMSCRIPTEN__
+    (void)out; (void)n;
+    return false;
+#else
+    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+    if (layout_off()) return false;
+    if (x && x[0]) snprintf(out, n, "%s/fujibench/bench-layout", x);
+    else if (h && h[0]) snprintf(out, n, "%s/.config/fujibench/bench-layout", h);
+    else return false;
+    return true;
+#endif
+}
+
+#define MAX_PLACES 24
+static struct { char key[32]; float x, y, w; } PLACE[MAX_PLACES];
+static int nplaces;
+
+static int place_find(const char *key) {
+    for (int i = 0; i < nplaces; i++) if (!strcmp(PLACE[i].key, key)) return i;
+    return -1;
+}
+static void place_put(const char *key, float x, float y, float w) {
+    int i = place_find(key);
+    if (i < 0) { if (nplaces == MAX_PLACES) return; i = nplaces++; snprintf(PLACE[i].key, sizeof PLACE[i].key, "%s", key); }
+    PLACE[i].x = x; PLACE[i].y = y; PLACE[i].w = w;
+}
+static void place_drop(const char *key) {
+    int i = place_find(key);
+    if (i >= 0) PLACE[i] = PLACE[--nplaces];
+}
+
+static void layout_load(void) {
+    char path[600], line[160];
+    if (!layout_path(path, sizeof path)) return;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char key[32]; float x, y, w; int open;
+        if (sscanf(line, "obj %31s %f %f %f", key, &x, &y, &w) == 4) place_put(key, x, y, w);
+        else if (sscanf(line, "palette %d %f %f", &open, &x, &y) == 3) {
+            PAL_PLACE.known = true; PAL_PLACE.open = open != 0; PAL_PLACE.x = x; PAL_PLACE.y = y;
+        }
+    }
+    fclose(f);
+}
+
+static void layout_save(void) {
+    char path[600];
+    if (!layout_path(path, sizeof path)) return;
+    char *slash = strrchr(path, '/');
+    *slash = 0;
+    mkdir(path, 0755);
+    *slash = '/';
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    for (int i = 0; i < nplaces; i++) fprintf(f, "obj %s %.2f %.2f %.2f\n", PLACE[i].key, PLACE[i].x, PLACE[i].y, PLACE[i].w);
+    if (PAL_PLACE.known) fprintf(f, "palette %d %.0f %.0f\n", PAL_PLACE.open, PAL_PLACE.x, PAL_PLACE.y);
+    fclose(f);
+}
+
+/* A block's board that has just come onto the desk goes where the user last left it. */
+static void views_restore_places(void) {
+    for (int i = 1; i < nviews; i++) {
+        view_t *v = &VIEW[i];
+        if (!v->blk || v->place_asked) continue;
+        v->place_asked = true;
+        int at = place_find(v->blk->cls->type);
+        if (at >= 0) { v->x = PLACE[at].x; v->y = PLACE[at].y; v->placed = true; U.fitted = false; }
+    }
+}
+
+/* The picture of one set over the whole window, letterboxed to the screen's 4:3. */
+static void fullscreen_window(struct nk_context *ctx, float W, float H) {
+    display_t *d = &DISP[full_slot];
+    struct nk_style_item bg = ctx->style.window.fixed_background;
+    struct nk_vec2 pad = ctx->style.window.padding;
+    ctx->style.window.fixed_background = nk_style_item_color(nk_rgb(0, 0, 0));
+    ctx->style.window.padding = nk_vec2(0, 0);
+    struct nk_rect r = nk_rect(0, 0, W, H);
+    nk_window_set_bounds(ctx, "Full screen", r);
+    if (nk_begin(ctx, "Full screen", r, NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_fill_rect(cv, r, 0, nk_rgb(0, 0, 0));
+        float w = fminf(W, H * 4.0f / 3.0f), h = w * 0.75f;
+        struct nk_rect pr = nk_rect((W - w) / 2, (H - h) / 2, w, h);
+        struct nk_image im = U.tv_off && full_slot == disp_docked()
+            ? nk_image_handle(snk_nkhandle(U.snk_img))
+            : nk_subimage_handle(snk_nkhandle(d->snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)monitor_rows(d->blk)));
+        nk_draw_image(cv, pr, &im, nk_rgb(255, 255, 255));
+    }
+    nk_end(ctx);
+    nk_window_set_focus(ctx, "Full screen");
+    ctx->style.window.fixed_background = bg;
+    ctx->style.window.padding = pad;
+}
+
+static int disp_cable(const display_t *d);
+static void disp_set_cable(display_t *d, int cable);
+static void disp_remove(int i);
+static int disp_add(int standard, int cable);
+static bool disp_status(const display_t *d, char *st, int len);
+static void tv_lock(void);
+static void tv_unlock(void);
+
+/* A set's cabinet on the screen. It is as big as the bench's zoom makes it, but never smaller
+ * than a picture one can still read: below that it keeps its size and only its corner moves. */
+#define SET_MIN_PX   210.0f
+#define SET_TITLE_H  20.0f
+#define SET_FOOT_H   36.0f
+#define SET_BEZEL    6.0f
+#define SET_DEFAULT_W 150.0f    /* mm */
+typedef struct {
+    struct nk_rect cab, title, pic, foot, corner, port[2], btn[4];
+} set_geom_t;
+enum { SB_KNOBS, SB_FULL, SB_POWER, SB_REMOVE };
+static const char *const set_btn_label[4] = { "Knobs", "Full", "Power", "x" };
+
+/* Where a set stands until the user has put it somewhere: beside the computer, right of the
+ * boards, one under the other. */
+static void set_default_place(display_t *d) {
+    int k = 0;
+    for (int i = 0; i < (int)(d - DISP); i++) if (DISP[i].used) k++;
+    float right = BD()->outline[2];
+    for (int z = 0; z < BD()->nzones; z++) if (!zone_hidden(z)) right = fmaxf(right, BD()->zones[z].box[2]);
+    d->w = SET_DEFAULT_W;
+    d->x = right + 2 * VIEW_GAP;
+    d->y = BD()->outline[1] + (float)k * (SET_DEFAULT_W * 0.75f + 4 * VIEW_GAP);
+}
+
+static void set_key(const display_t *d, char key[32]) { snprintf(key, 32, "tv%d", (int)(d - DISP)); }
+
+static void set_geom(struct nk_context *ctx, const display_t *d, struct nk_rect area, set_geom_t *g) {
+    float w = fmaxf(d->w * U.zoom, SET_MIN_PX);
+    float pw = w - 2 * SET_BEZEL, ph = pw * 0.75f;
+    g->cab = nk_rect(area.x + U.ox + d->x * U.zoom, area.y + U.oy + d->y * U.zoom, w, SET_TITLE_H + ph + SET_FOOT_H + SET_BEZEL);
+    g->title = nk_rect(g->cab.x, g->cab.y, w, SET_TITLE_H);
+    g->pic = nk_rect(g->cab.x + SET_BEZEL, g->cab.y + SET_TITLE_H, pw, ph);
+    g->foot = nk_rect(g->cab.x, g->pic.y + ph, w, SET_FOOT_H + SET_BEZEL);
+    g->corner = nk_rect(g->cab.x + w - 14, g->cab.y + g->cab.h - 14, 14, 14);
+    float bx = g->cab.x + w - 4;
+    for (int b = 3; b >= 0; b--) {
+        float bw = text_width(ctx, set_btn_label[b]) + 10;
+        bx -= bw + 2;
+        g->btn[b] = nk_rect(bx, g->cab.y + 2, bw, SET_TITLE_H - 4);
+    }
+    /* its two inputs, on the foot: the antenna terminal and the video-in socket */
+    g->port[MONITOR_PORT_ANTENNA] = nk_rect(g->cab.x + 8, g->foot.y + 4, 12, 12);
+    g->port[MONITOR_PORT_VIDEO] = nk_rect(g->cab.x + 8 + 84, g->foot.y + 4, 12, 12);
+}
+
+/* The computer's jack a video cable goes into, as a board part: the RF jack or the monitor jack. */
+static int video_jack_part(int cable) {
+    static const char *const rf[] = { "J3", "J203", NULL }, *const mon[] = { "J2", "J205", NULL };
+    for (const char *const *r = cable == CABLE_RF ? rf : mon; *r; r++) {
+        int p = net_sim_find_part(S(), *r);
+        if (p >= 0) return p;
+    }
+    return -1;
+}
+static bool video_jack_at(struct nk_rect area, int cable, float *sx, float *sy) {
+    int p = video_jack_part(cable);
+    if (p < 0) return false;
+    const box_t *b = &U.box[p];
+    *sx = area.x + U.ox + (b->x0 + b->x1) * 0.5f * U.zoom;
+    *sy = area.y + U.oy + (b->y0 + b->y1) * 0.5f * U.zoom;
+    return true;
+}
+/* The jack of the computer under the pointer that a plug of this set's port fits, or CABLE_NONE. */
+static int video_jack_under(struct nk_rect area, float mx, float my, int port) {
+    int cable = port == MONITOR_PORT_ANTENNA ? CABLE_RF : CABLE_MONITOR;
+    int p = video_jack_part(cable);
+    if (p < 0) return CABLE_NONE;
+    const box_t *b = &U.box[p];
+    struct nk_rect r = nk_rect(area.x + U.ox + b->x0 * U.zoom - 10, area.y + U.oy + b->y0 * U.zoom - 10,
+                               (b->x1 - b->x0) * U.zoom + 20, (b->y1 - b->y0) * U.zoom + 20);
+    return mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h ? cable : CABLE_NONE;
+}
+
+static bool pt_in(struct nk_rect r, float x, float y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+
+/* The computer's grab handle: the title above its main board. The computer's board is the
+ * origin the desk is measured from, so moving it is the same as moving everything else the other
+ * way and the desk's view with it. The devices still drawn as part of its board data (the 810's
+ * boards, a FujiNet shown on it, the VBXE in its socket, the 800's cards) go with it. */
+static bool computer_handle(struct nk_rect area, struct nk_rect *out) {
+    for (int z = 0; z < BD()->nzones; z++) {
+        if (zone_hidden(z) || zone_kind(z) != ZK_BOARD) continue;
+        const bd_zone_t *zn = &BD()->zones[z];
+        struct nk_rect zr = to_screen(V0, area, zn->box[0], zn->box[1], zn->box[2], zn->box[3]);
+        *out = nk_rect(zr.x, zr.y - 20, fminf(zr.w, 320.0f), 20);
+        return true;
+    }
+    return false;
+}
+
+static void set_key(const display_t *d, char key[32]);
+static void computer_moved(float dx_px, float dy_px) {
+    U.ox += dx_px; U.oy += dy_px;
+    for (int i = 0; i < MAX_DISPLAYS; i++) {
+        display_t *d = &DISP[i];
+        if (!d->used) continue;
+        d->x -= dx_px / U.zoom; d->y -= dy_px / U.zoom; d->placed = true;
+    }
+    for (int i = 1; i < nviews; i++) {
+        view_t *v = &VIEW[i];
+        if (!v->on) continue;
+        v->x -= dx_px / U.zoom; v->y -= dy_px / U.zoom; v->placed = true;
+    }
+}
+static void places_store_all(void) {
+    char key[32];
+    for (int i = 0; i < MAX_DISPLAYS; i++)
+        if (DISP[i].used && DISP[i].placed) { set_key(&DISP[i], key); place_put(key, DISP[i].x, DISP[i].y, DISP[i].w); }
+    for (int i = 1; i < nviews; i++)
+        if (VIEW[i].on && VIEW[i].placed) place_put(VIEW[i].blk->cls->type, VIEW[i].x, VIEW[i].y, 0);
+    layout_save();
+}
+
+/* A view's grab handle: the title above its board. */
+static struct nk_rect view_handle(const view_t *v, struct nk_rect area) {
+    struct nk_rect vr = to_screen(v, area, 0, 0, v->w, v->h);
+    return nk_rect(vr.x, vr.y - 20, fmaxf(vr.w, 90.0f), 20);
+}
+
+/* The pointer's dealings with the objects on the desk. Returns true when an object has the
+ * pointer, so the desk under it does not pan, pick or open a menu. */
+static bool objects_input(struct nk_context *ctx, struct nk_rect area, bool inside) {
+    struct nk_input *in = &ctx->input;
+    float mx = in->mouse.pos.x, my = in->mouse.pos.y;
+    float bx = (mx - area.x - U.ox) / U.zoom, by = (my - area.y - U.oy) / U.zoom;
+    bool down = nk_input_is_mouse_down(in, NK_BUTTON_LEFT), pressed = nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
+
+    if (GRAB.kind == OBJ_COMPUTER) {
+        computer_moved(in->mouse.delta.x, in->mouse.delta.y);
+        if (!down) { places_store_all(); GRAB.kind = OBJ_NONE; }
+        return true;
+    }
+    if (GRAB.kind && GRAB.how != GRAB_NEW) {
+        display_t *d = GRAB.kind == OBJ_SET ? &DISP[GRAB.idx] : NULL;
+        view_t *v = GRAB.kind == OBJ_VIEW ? &VIEW[GRAB.idx] : NULL;
+        if (d && !d->used) { GRAB.kind = OBJ_NONE; return true; }
+        if (GRAB.how == GRAB_MOVE) {
+            if (d) { d->x = bx - GRAB.gx; d->y = by - GRAB.gy; d->placed = true; }
+            if (v) { v->x = bx - GRAB.gx; v->y = by - GRAB.gy; v->placed = true; }
+        } else if (GRAB.how == GRAB_SIZE && d) {
+            d->w = fmaxf(bx - d->x, SET_MIN_PX / U.zoom);        /* the picture keeps its shape: the height follows */
+            d->placed = true;
+        }
+        if (!down) {
+            char key[32];
+            if (GRAB.how == GRAB_PLUG && d) {
+                /* the plug is let go: into the jack under it if it fits there, or onto the desk */
+                int jack = video_jack_under(area, mx, my, GRAB.port);
+                int mine = GRAB.port == MONITOR_PORT_ANTENNA ? CABLE_RF : CABLE_MONITOR;
+                if (jack != CABLE_NONE) disp_set_cable(d, jack);
+                else if (disp_cable(d) == mine) disp_set_cable(d, CABLE_NONE);
+            } else if (d) {
+                set_key(d, key);
+                place_put(key, d->x, d->y, d->w);
+                layout_save();
+            } else if (v) {
+                place_put(v->blk->cls->type, v->x, v->y, 0);
+                layout_save();
+            }
+            GRAB.kind = OBJ_NONE;
+        }
+        return true;
+    }
+    if (GRAB.kind) {                    /* a new set on its way from the palette: it lands where it is let go, uncabled */
+        if (!down && GRAB.kind == OBJ_VIEW) {          /* an SIO device: it joins the bus, in the devices' column */
+            GRAB.kind = OBJ_NONE;
+            if (inside && !pt_in(PAL_RECT, mx, my)) {
+                if (GRAB.port == 0) bench_set_drive_attached(U.a, true);
+                else bench_fujinet_set_attached(U.a, true);
+            }
+        } else if (!down) {
+            GRAB.kind = OBJ_NONE;
+            if (inside && !pt_in(PAL_RECT, mx, my)) {
+                tv_lock();
+                int slot = disp_add(GRAB.port, CABLE_NONE);
+                tv_unlock();
+                if (slot >= 0) {
+                    display_t *d = &DISP[slot];
+                    char key[32];
+                    d->x = bx - 30 / U.zoom; d->y = by - 10 / U.zoom; d->w = SET_DEFAULT_W; d->placed = true;
+                    set_key(d, key);
+                    place_put(key, d->x, d->y, d->w);
+                    layout_save();
+                }
+            }
+        }
+        return true;
+    }
+    if (!inside) return false;
+
+    for (int i = MAX_DISPLAYS - 1; i >= 0; i--) {
+        display_t *d = &DISP[i];
+        if (!d->used) continue;
+        set_geom_t g;
+        set_geom(ctx, d, area, &g);
+        if (!pt_in(g.cab, mx, my)) continue;
+        if (pressed) {
+            int b = -1;
+            for (int k = 0; k < 4; k++) if (pt_in(g.btn[k], mx, my)) b = k;
+            if (b == SB_KNOBS) d->panel = !d->panel;
+            else if (b == SB_FULL) full_slot = i;
+            else if (b == SB_POWER) {
+                pthread_mutex_lock(&d->mx);
+                d->blk->cls->power(d->blk, !monitor_powered(d->blk));
+                pthread_mutex_unlock(&d->mx);
+            } else if (b == SB_REMOVE) {
+                char key[32];
+                set_key(d, key);
+                place_drop(key);
+                layout_save();
+                disp_remove(i);
+            } else if (pt_in(g.corner, mx, my)) GRAB.kind = OBJ_SET, GRAB.idx = i, GRAB.how = GRAB_SIZE;
+            else if (pt_in(g.port[0], mx, my) || pt_in(g.port[1], mx, my))
+                GRAB.kind = OBJ_SET, GRAB.idx = i, GRAB.how = GRAB_PLUG, GRAB.port = pt_in(g.port[1], mx, my);
+            else if (pt_in(g.title, mx, my))
+                GRAB.kind = OBJ_SET, GRAB.idx = i, GRAB.how = GRAB_MOVE, GRAB.gx = bx - d->x, GRAB.gy = by - d->y;
+        }
+        return true;
+    }
+    for (int i = 1; i < nviews; i++) {
+        view_t *v = &VIEW[i];
+        if (!v->on || !pt_in(view_handle(v, area), mx, my)) continue;
+        if (pressed) GRAB.kind = OBJ_VIEW, GRAB.idx = i, GRAB.how = GRAB_MOVE, GRAB.gx = bx - v->x, GRAB.gy = by - v->y;
+        return true;
+    }
+    struct nk_rect ch;
+    if (computer_handle(area, &ch) && pt_in(ch, mx, my)) {
+        if (pressed) GRAB.kind = OBJ_COMPUTER, GRAB.how = GRAB_MOVE;
+        return true;
+    }
+    return false;
+}
+
+static void set_picture(struct nk_command_buffer *cv, display_t *d, struct nk_rect r) {
+    if (U.tv_off && (int)(d - DISP) == disp_docked()) {
+        /* A800HW_TV_OFF: GTIA's colors directly on the first set's screen, with no set in the way */
+        atari800_monitor(U.a, U.monitor);
+        sg_update_image(U.img, &(sg_image_data){ .mip_levels[0] = { U.monitor, (size_t)GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t) } });
+        struct nk_image im = nk_image_handle(snk_nkhandle(U.snk_img));
+        nk_draw_image(cv, r, &im, nk_rgb(255, 255, 255));
+        return;
+    }
+    sg_update_image(d->img, &(sg_image_data){ .mip_levels[0] = { monitor_image(d->blk), (size_t)TV_W * TV_H * sizeof(uint32_t) } });
+    struct nk_image im = nk_subimage_handle(snk_nkhandle(d->snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)monitor_rows(d->blk)));
+    nk_draw_image(cv, r, &im, nk_rgb(255, 255, 255));
+}
+
+static void video_cable_line(struct nk_command_buffer *cv, float ax, float ay, float bx, float by, struct nk_color core) {
+    float px = ax, py = ay, sag = fmaxf(ay, by) + 30.0f + 0.10f * fabsf(bx - ax);
+    for (int i = 1; i <= 24; i++) {
+        float t = (float)i / 24, u = 1.0f - t;
+        float x = u * u * u * ax + 3 * u * u * t * (ax + (bx - ax) * 0.2f) + 3 * u * t * t * (ax + (bx - ax) * 0.8f) + t * t * t * bx;
+        float y = u * u * u * ay + 3 * u * u * t * sag + 3 * u * t * t * sag + t * t * t * by;
+        nk_stroke_line(cv, px, py, x, y, 4.0f, nk_rgb(30, 30, 34));
+        nk_stroke_line(cv, px, py, x, y, 1.6f, core);
+        px = x; py = y;
+    }
+    nk_fill_circle(cv, nk_rect(ax - 5, ay - 5, 10, 10), nk_rgb(70, 70, 76));
+    nk_fill_circle(cv, nk_rect(bx - 5, by - 5, 10, 10), nk_rgb(70, 70, 76));
+}
+
+/* The sets, their ports and their video cables, drawn on the desk with the boards. */
+static void draw_sets(struct nk_command_buffer *cv, struct nk_context *ctx, struct nk_rect area) {
+    const struct nk_input *in = &ctx->input;
+    static const char *const pname[2] = { "ANTENNA", "VIDEO IN" };
+    tv_lock();
+    for (int i = 0; i < MAX_DISPLAYS; i++) {
+        display_t *d = &DISP[i];
+        if (!d->used) continue;
+        if (!d->placed) set_default_place(d);
+        set_geom_t g;
+        set_geom(ctx, d, area, &g);
+        bool hot = pt_in(g.cab, in->mouse.pos.x, in->mouse.pos.y) || (GRAB.kind == OBJ_SET && GRAB.idx == i);
+        nk_fill_rect(cv, nk_rect(g.cab.x + 3, g.cab.y + 4, g.cab.w, g.cab.h), 6, nk_rgba(0, 0, 0, 110));
+        nk_fill_rect(cv, g.cab, 6, nk_rgb(44, 40, 36));
+        nk_stroke_rect(cv, g.cab, 6, 1.5f, hot ? COL_GOLD : nk_rgb(96, 88, 76));
+        nk_fill_rect(cv, g.pic, 0, nk_rgb(0, 0, 0));
+        set_picture(cv, d, g.pic);
+        text_at(cv, ctx, g.title.x + 8, g.title.y + 10, 0, d->title, COL_GOLD);
+        for (int b = 0; b < 4; b++) {
+            bool on = (b == SB_POWER && monitor_powered(d->blk)) || (b == SB_KNOBS && d->panel);
+            bool over = pt_in(g.btn[b], in->mouse.pos.x, in->mouse.pos.y);
+            nk_fill_rect(cv, g.btn[b], 3, over ? nk_rgb(74, 86, 102) : nk_rgb(56, 54, 52));
+            text_at(cv, ctx, g.btn[b].x + 5, g.btn[b].y + 8, 0, set_btn_label[b], on ? COL_TRACE : COL_TEXT);
+        }
+        int cab = disp_cable(d);
+        for (int p = 0; p < 2; p++) {
+            bool in_use = (p == MONITOR_PORT_ANTENNA && cab == CABLE_RF) || (p == MONITOR_PORT_VIDEO && cab == CABLE_MONITOR);
+            nk_fill_circle(cv, g.port[p], in_use ? nk_rgb(225, 185, 90) : nk_rgb(20, 20, 22));
+            nk_stroke_circle(cv, g.port[p], 1.5f, COL_GOLD);
+            text_at(cv, ctx, g.port[p].x + 15, g.port[p].y + 6, 0, pname[p], COL_DIMTEXT);
+        }
+        char st[96];
+        bool good = disp_status(d, st, sizeof st);
+        text_at(cv, ctx, g.cab.x + 8, g.foot.y + 28, 0, st, good ? COL_DIMTEXT : COL_FAULT);
+        /* the corner that resizes it */
+        for (int k = 0; k < 3; k++)
+            nk_stroke_line(cv, g.corner.x + 3 + 4 * k, g.corner.y + 12, g.corner.x + 12, g.corner.y + 3 + 4 * k, 1.0f, nk_rgb(150, 140, 120));
+        /* its video cable: from the computer's jack to the input it is in */
+        float jx, jy;
+        bool in_hand = GRAB.kind == OBJ_SET && GRAB.idx == i && GRAB.how == GRAB_PLUG;
+        if (cab != CABLE_NONE && !(in_hand && GRAB.port == (cab == CABLE_MONITOR)) && video_jack_at(area, cab, &jx, &jy)) {
+            struct nk_rect pr = g.port[cab == CABLE_RF ? MONITOR_PORT_ANTENNA : MONITOR_PORT_VIDEO];
+            video_cable_line(cv, jx, jy, pr.x + 6, pr.y + 6, cab == CABLE_RF ? nk_rgb(150, 150, 158) : nk_rgb(225, 195, 70));
+        }
+        if (in_hand) {
+            struct nk_rect pr = g.port[GRAB.port];
+            video_cable_line(cv, in->mouse.pos.x, in->mouse.pos.y, pr.x + 6, pr.y + 6, COL_GOLD);
+            if (video_jack_at(area, GRAB.port == MONITOR_PORT_ANTENNA ? CABLE_RF : CABLE_MONITOR, &jx, &jy))
+                nk_stroke_circle(cv, nk_rect(jx - 9, jy - 9, 18, 18), 2.0f, COL_GOLD);      /* the jack this plug fits */
+        }
+    }
+    /* a set on its way from the palette: its outline follows the pointer */
+    if (GRAB.kind == OBJ_VIEW && GRAB.how == GRAB_NEW) {
+        struct nk_rect r = nk_rect(in->mouse.pos.x - 30, in->mouse.pos.y - 10, 150, 70);
+        nk_fill_rect(cv, r, 6, nk_rgba(30, 60, 44, 150));
+        nk_stroke_rect(cv, r, 6, 1.5f, COL_GOLD);
+        text_at(cv, ctx, r.x + 8, r.y + 10, 0, GRAB.port ? "FujiNet" : "810 drive", COL_GOLD);
+    }
+    if (GRAB.kind == OBJ_SET && GRAB.how == GRAB_NEW) {
+        float w = fmaxf(SET_DEFAULT_W * U.zoom, SET_MIN_PX), h = SET_TITLE_H + (w - 2 * SET_BEZEL) * 0.75f + SET_FOOT_H + SET_BEZEL;
+        struct nk_rect r = nk_rect(in->mouse.pos.x - 30, in->mouse.pos.y - 10, w, h);
+        nk_fill_rect(cv, r, 6, nk_rgba(44, 40, 36, 150));
+        nk_stroke_rect(cv, r, 6, 1.5f, COL_GOLD);
+        text_at(cv, ctx, r.x + 8, r.y + 10, 0, GRAB.port == TV_STD_PAL ? "PAL TV" : "NTSC TV", COL_GOLD);
+    }
+    tv_unlock();
+}
+
 static void board_input(struct nk_context *ctx, struct nk_rect area) {
     struct nk_input *in = &ctx->input;
     float mx = (in->mouse.pos.x - area.x - U.ox) / U.zoom;
@@ -1449,6 +1935,7 @@ static void board_input(struct nk_context *ctx, struct nk_rect area) {
 
     U.hover_pin = U.hover_pad = U.hover_part = U.hover_cable = -1;
     if (U.menu_open) return;
+    if (objects_input(ctx, area, inside)) return;
 
     if (inside) {
         U.hover_pin = pick_pin(mx, my);
@@ -1828,6 +2315,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                     draw_part(cv, ctx, area, i);
         draw_pins(cv, ctx, area);
         draw_cables(cv, ctx, area);
+        draw_sets(cv, ctx, area);
         la_draw_probes(cv, ctx, U.a, area, U.ox, U.oy, U.zoom);
         draw_pinned_cards(cv, ctx, area);
         if (U.hover_part >= 0) {
@@ -1856,18 +2344,26 @@ static void tv_unlock(void) { if (atomic_load(&tv_locks_ready)) for (int i = MAX
 static bool disp_listening(const display_t *d) {
     return d->used && !(U.tv_off && d == &DISP[disp_docked() < 0 ? 0 : disp_docked()]);
 }
-/* Whether the cable ends in the jack the set's input selector is on. */
-static bool disp_has_signal(const display_t *d) {
-    return (d->cable == CABLE_RF && d->tv.input == TV_IN_RF) || (d->cable == CABLE_MONITOR && d->tv.input == TV_IN_MONITOR);
+/* Which of the computer's jacks the set's cable is in. */
+static int disp_cable(const display_t *d) { return bench_monitor_cable(d->blk, U.a); }
+/* Moves the set's cable. The cable is a link on the bench graph, which the machine thread reads. */
+static void disp_set_cable(display_t *d, int cable) {
+    if (cable == disp_cable(d)) return;
+    lock_board();
+    pthread_mutex_lock(&d->mx);
+    bench_monitor_set_cable(d->blk, U.a, cable);
+    pthread_mutex_unlock(&d->mx);
+    unlock_board();
 }
 
-/* One helping of the cable for a set. Returns the tap records taken. */
-static uint32_t disp_feed(display_t *d) {
-    if (!disp_listening(d) || !disp_has_signal(d)) {
-        d->link.rd = __atomic_load_n(&U.a->vtap_wr, __ATOMIC_ACQUIRE);
+/* One helping of the cable for a set: the block takes what its selected input has. Returns the
+ * tap records taken. */
+static uint32_t disp_feed(display_t *d, uint32_t budget) {
+    if (!disp_listening(d)) {
+        monitor_catch_up(d->blk);
         return 0;
     }
-    return vidlink_run(&d->link, U.a, &d->tv, 4);
+    return monitor_run(d->blk, budget, 4);
 }
 
 static void *tv_worker(void *arg) {
@@ -1879,14 +2375,13 @@ static void *tv_worker(void *arg) {
         bool used = d->used, dead = false;
         uint32_t sent = 0;
         if (used) {
-            d->link.budget = 8192;              /* short turns, so the window never waits long for the set */
-            sent = disp_feed(d);
+            sent = disp_feed(d, 8192);          /* short turns, so the window never waits long for the set */
             double now = stm_sec(stm_now());
             if (sent) last_signal = now;
             else if (disp_listening(d) && !U.paused && now - last_signal > 0.13) {
                 /* Nothing on the selected input (no cable, wrong jack, board not clocking): the set
                  * keeps scanning what it has, which is noise. */
-                tv_run_dead(&d->tv, 1.0 / 60.0);
+                monitor_run_dead(d->blk, 1.0 / 60.0);
                 dead = true;
             }
         }
@@ -1908,22 +2403,23 @@ static void tv_locks_init(void) {
     atomic_store(&tv_locks_ready, true);
 }
 
-/* Put a set on the bench, cabled to the computer's RF jack and tuned to the channel its own
- * country's computers use. Returns its slot, or -1 when the bench is full. */
-static int disp_add(int standard) {
+/* Put a set on the bench, tuned to the channel its own country's computers use, with its cable
+ * in the given jack of the computer (or lying loose). Returns its slot, or -1 when the bench is
+ * full. The caller holds the board lock once the machine thread runs. */
+static int disp_add(int standard, int cable) {
     for (int i = 0; i < MAX_DISPLAYS; i++) {
         display_t *d = &DISP[i];
         if (d->used) continue;
         pthread_mutex_lock(&d->mx);
-        tv_init(&d->tv, standard);
-        d->tv.channel_hz = vidlink_carrier_hz(standard == TV_STD_PAL);
-        memset(&d->link, 0, sizeof(d->link));
-        d->link.rd = U.a ? __atomic_load_n(&U.a->vtap_wr, __ATOMIC_ACQUIRE) : 0;
-        d->cable = CABLE_RF;
+        block_t *blk = bench_monitor_add(standard);
+        if (!blk) { pthread_mutex_unlock(&d->mx); return -1; }
+        d->blk = blk;
+        if (U.a) bench_monitor_set_cable(blk, U.a, cable);
+        d->placed = false;
         d->idle = 0;
         d->panel = false;
         int n = 0;
-        for (int k = 0; k < MAX_DISPLAYS; k++) if (DISP[k].used && DISP[k].tv.standard == standard) n++;
+        for (int k = 0; k < MAX_DISPLAYS; k++) if (DISP[k].used && monitor_tv(DISP[k].blk)->standard == standard) n++;
         if (n) snprintf(d->title, sizeof(d->title), "%s TV %d", standard == TV_STD_PAL ? "PAL" : "NTSC", n + 1);
         else snprintf(d->title, sizeof(d->title), "%s TV", standard == TV_STD_PAL ? "PAL" : "NTSC");
         d->used = true;
@@ -1950,7 +2446,13 @@ static void tv_thread_start(void) {
 static void disp_remove(int i) {
     display_t *d = &DISP[i];
     pthread_mutex_lock(&d->mx);
-    if (d->used) { d->used = false; tv_free(&d->tv); }
+    if (d->used) {
+        d->used = false;
+        lock_board();
+        bench_monitor_remove(d->blk);
+        unlock_board();
+        d->blk = NULL;
+    }
     pthread_mutex_unlock(&d->mx);
 }
 
@@ -1958,8 +2460,8 @@ static void tv_update(void) {
     for (int i = 0; i < MAX_DISPLAYS; i++) {
         display_t *d = &DISP[i];
         if (!d->used || atomic_load(&d->threaded)) continue;
-        if (disp_feed(d) == 0) {
-            if (disp_listening(d) && !U.paused && ++d->idle > 8) tv_run_dead(&d->tv, 1.0 / 60.0);
+        if (disp_feed(d, 0) == 0) {
+            if (disp_listening(d) && !U.paused && ++d->idle > 8) monitor_run_dead(d->blk, 1.0 / 60.0);
         } else d->idle = 0;
     }
 }
@@ -1995,20 +2497,26 @@ static void tv_readout(struct nk_context *ctx, const char *k, bool good, const c
 static void tv_panel_window(struct nk_context *ctx, float right_edge, int slot) {
     display_t *d = &DISP[slot];
     if (!d->used || !d->panel) return;
-    tv_t *tv = &d->tv;
+    tv_t *tv = DTV(d);
     char name[40];
     snprintf(name, sizeof(name), "%s knobs", d->title);
-    struct nk_rect r = nk_rect(right_edge - 330 - 24.0f * slot, 4 + 24.0f * slot, 326, 610);
+    struct nk_rect r = nk_rect(right_edge - 330 - 24.0f * slot, 4 + 24.0f * slot, 326, 636);
     if (nk_begin(ctx, name, r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE |
                                NK_WINDOW_CLOSABLE | NK_WINDOW_NO_SCROLLBAR)) {
         d->panel_rect = nk_window_get_bounds(ctx);
+        if (slot == disp_docked()) {            /* the first set can stand aside for the chip's own picture */
+            nk_layout_row_dynamic(ctx, 20, 1);
+            nk_bool direct = U.tv_off;
+            if (nk_checkbox_label(ctx, "Direct chip picture (no set)", &direct)) U.tv_off = direct;
+        }
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "Cable from the computer", NK_TEXT_LEFT, COL_GOLD);
         nk_layout_row_dynamic(ctx, 22, 3);
-        nk_bool c0 = d->cable == CABLE_NONE, c1 = d->cable == CABLE_RF, c2 = d->cable == CABLE_MONITOR;
-        if (nk_selectable_label(ctx, "Unplugged", NK_TEXT_CENTERED, &c0) && c0) d->cable = CABLE_NONE;
-        if (nk_selectable_label(ctx, "RF out", NK_TEXT_CENTERED, &c1) && c1) d->cable = CABLE_RF;
-        if (nk_selectable_label(ctx, "Monitor jack", NK_TEXT_CENTERED, &c2) && c2) d->cable = CABLE_MONITOR;
+        int cab = disp_cable(d);
+        nk_bool c0 = cab == CABLE_NONE, c1 = cab == CABLE_RF, c2 = cab == CABLE_MONITOR;
+        if (nk_selectable_label(ctx, "Unplugged", NK_TEXT_CENTERED, &c0) && c0) disp_set_cable(d, CABLE_NONE);
+        if (nk_selectable_label(ctx, "RF out", NK_TEXT_CENTERED, &c1) && c1) disp_set_cable(d, CABLE_RF);
+        if (nk_selectable_label(ctx, "Monitor jack", NK_TEXT_CENTERED, &c2) && c2) disp_set_cable(d, CABLE_MONITOR);
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "Input selector on the set", NK_TEXT_LEFT, COL_GOLD);
         nk_layout_row_dynamic(ctx, 22, 2);
@@ -2067,38 +2575,10 @@ static void tv_panel_window(struct nk_context *ctx, float right_edge, int slot) 
 
 /* What a set's status line says. */
 static bool disp_status(const display_t *d, char *st, int len) {
-    const tv_t *tv = &d->tv;
-    snprintf(st, (size_t)len, "%s  %s  %s  %s", d->cable == CABLE_NONE ? "no cable" : tv->input == TV_IN_RF ? "antenna" : "video in",
+    const tv_t *tv = DTV(d);
+    snprintf(st, (size_t)len, "%s  %s  %s  %s", !monitor_powered(d->blk) ? "off" : disp_cable(d) == CABLE_NONE ? "no cable" : tv->input == TV_IN_RF ? "antenna" : "video in",
              tv->h_locked ? "H lock" : "H TEAR", tv->v_locked ? "V lock" : "V ROLL", tv->color_on ? "color" : "no color");
-    return tv->h_locked && tv->v_locked && tv->color_on;
-}
-
-/* A set that is not in the docked panel gets a window of its own on the bench. */
-static void display_window(struct nk_context *ctx, float bench_w, float bench_h, int slot) {
-    display_t *d = &DISP[slot];
-    if (!d->used || slot == disp_docked()) return;
-    int k = 0;                              /* its place in the row along the bottom of the bench */
-    for (int i = 0; i < slot; i++) if (DISP[i].used && i != disp_docked()) k++;
-    size_t bytes = (size_t)TV_W * TV_H * sizeof(uint32_t);
-    sg_update_image(d->img, &(sg_image_data){ .mip_levels[0] = { tv_image(&d->tv), bytes } });
-    float w = fminf(330.0f, (bench_w - 32.0f) / 3.0f), h = w * 0.80f;
-    struct nk_rect r = nk_rect(8.0f + (float)k * (w + 8.0f), bench_h - h - 8.0f, w, h);
-    if (nk_begin(ctx, d->title, r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE |
-                                   NK_WINDOW_NO_SCROLLBAR)) {
-        struct nk_rect c = nk_window_get_content_region(ctx);
-        float h = fmaxf(60.0f, c.h - 34.0f);
-        nk_layout_row_dynamic(ctx, h, 1);
-        nk_image(ctx, nk_subimage_handle(snk_nkhandle(d->snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)d->tv.rows)));
-        char st[96];
-        bool good = disp_status(d, st, sizeof(st));
-        nk_layout_row_begin(ctx, NK_DYNAMIC, 22, 2);
-        nk_layout_row_push(ctx, 0.74f);
-        nk_label_colored(ctx, st, NK_TEXT_LEFT, good ? COL_DIMTEXT : COL_FAULT);
-        nk_layout_row_push(ctx, 0.26f);
-        if (nk_button_label(ctx, d->panel ? "Close knobs" : "Knobs")) d->panel = !d->panel;
-        nk_layout_row_end(ctx);
-    }
-    nk_end(ctx);
+    return !monitor_powered(d->blk) || (tv->h_locked && tv->v_locked && tv->color_on);
 }
 
 /* Text typed into the computer from the clipboard; stepped wherever the computer is run. */
@@ -2135,12 +2615,78 @@ static void clip_copy_screen(void) {
     free(t);
 }
 
+/* One kind of thing in the palette: a small picture and a name, to drag out onto the desk or to
+ * click. `lit` marks a thing that is out already; one that cannot be taken is dim and does nothing.
+ * Returns 1 for a click and 2 when it has been dragged off its tile. */
+enum { PI_TV, PI_DRIVE, PI_FUJINET };
+static int palette_item(struct nk_context *ctx, int id, int picture, const char *name, bool can, bool lit) {
+    static int pressed_on = -1;
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) return 0;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_input *in = &ctx->input;
+    bool hover = can && nk_input_is_mouse_hovering_rect(in, b) && nk_window_is_hovered(ctx);
+    nk_fill_rect(cv, b, 5, lit ? nk_rgb(64, 54, 30) : hover ? nk_rgb(52, 46, 32) : nk_rgb(34, 37, 44));
+    nk_stroke_rect(cv, b, 5, 1.2f, hover || lit ? nk_rgb(223, 178, 86) : nk_rgb(58, 51, 32));
+    struct nk_color ink = can ? nk_rgb(223, 178, 86) : nk_rgb(90, 86, 78);
+    struct nk_rect pic = nk_rect(b.x + 8, b.y + 7, 34, 26);
+    nk_stroke_rect(cv, pic, 3, 1.5f, ink);
+    if (picture == PI_TV) {
+        nk_fill_rect(cv, nk_rect(pic.x + 4, pic.y + 4, 20, 18), 2, can ? nk_rgb(60, 90, 140) : nk_rgb(50, 50, 54));
+        nk_fill_circle(cv, nk_rect(pic.x + 27, pic.y + 6, 4, 4), ink);
+        nk_fill_circle(cv, nk_rect(pic.x + 27, pic.y + 14, 4, 4), ink);
+    } else if (picture == PI_DRIVE) {
+        nk_fill_rect(cv, nk_rect(pic.x + 5, pic.y + 11, 24, 4), 1, ink);        /* the disk slot */
+        nk_fill_circle(cv, nk_rect(pic.x + 6, pic.y + 19, 3, 3), ink);
+    } else {
+        nk_fill_rect(cv, nk_rect(pic.x + 5, pic.y + 6, 12, 14), 1, ink);        /* the module on its board */
+        nk_fill_circle(cv, nk_rect(pic.x + 23, pic.y + 16, 4, 4), ink);
+    }
+    text_at(cv, ctx, b.x + 50, b.y + 20, 0, name, can ? COL_TEXT : COL_DIMTEXT);
+    if (!can) return 0;
+    if (hover && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT)) pressed_on = id;
+    if (pressed_on != id) return 0;
+    if (!nk_input_is_mouse_down(in, NK_BUTTON_LEFT)) {
+        pressed_on = -1;
+        return hover ? 1 : 0;
+    }
+    if (!nk_input_is_mouse_hovering_rect(in, b)) {
+        pressed_on = -1;
+        return 2;
+    }
+    return 0;
+}
+
+/* A kind of set: clicked, one is put down beside the computer; dragged, it lands where it is let
+ * go. Either way it arrives with its cable loose. With four sets out, none can be taken. */
+static void palette_set_item(struct nk_context *ctx, int standard, const char *name) {
+    int n = 0;
+    for (int i = 0; i < MAX_DISPLAYS; i++) n += DISP[i].used;
+    int got = palette_item(ctx, 10 + standard, PI_TV, name, n < MAX_DISPLAYS, false);
+    if (got == 1) disp_add(standard, CABLE_NONE);
+    else if (got == 2) { GRAB.kind = OBJ_SET; GRAB.how = GRAB_NEW; GRAB.port = standard; }
+}
+
+/* The Devices window remembers whether it was open and where it stood. */
+static void palette_track(struct nk_context *ctx, bool open, struct nk_rect r) {
+    bool moved = open && (fabsf(r.x - PAL_PLACE.x) > 0.5f || fabsf(r.y - PAL_PLACE.y) > 0.5f);
+    if (PAL_PLACE.known && open == PAL_PLACE.open && !moved) return;
+    if (nk_input_is_mouse_down(&ctx->input, NK_BUTTON_LEFT)) return;       /* still being dragged */
+    PAL_PLACE.known = true; PAL_PLACE.open = open;
+    if (open) { PAL_PLACE.x = r.x; PAL_PLACE.y = r.y; }
+    layout_save();
+}
+
 /* The palette: what is on the bench and what can be put on it. */
 static void palette_window(struct nk_context *ctx, float right_edge) {
-    if (!U.palette) return;
+    if (!U.palette) { PAL_RECT = nk_rect(0, 0, 0, 0); palette_track(ctx, false, PAL_RECT); return; }
     atari800_t *a = U.a;
-    struct nk_rect r = nk_rect(right_edge - 390, TOOLBAR_H + 6, 384, 500);
+    (void)right_edge;
+    struct nk_rect r = nk_rect(8, TOOLBAR_H + 6, 384, 470);     /* first launch: at the left, clear of the set */
+    if (PAL_PLACE.known && PAL_PLACE.x > -300 && PAL_PLACE.y >= 0 && PAL_PLACE.x < right_edge - 60) { r.x = PAL_PLACE.x; r.y = PAL_PLACE.y; }
     if (nk_begin(ctx, "Devices", r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_CLOSABLE)) {
+        PAL_RECT = nk_window_get_bounds(ctx);
+        palette_track(ctx, true, PAL_RECT);
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "Atari computers", NK_TEXT_LEFT, COL_GOLD);
         static const char *const mnames[3] = { "800", "800XL", "130XE" };
@@ -2154,17 +2700,22 @@ static void palette_window(struct nk_context *ctx, float right_edge) {
         }
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "On the SIO bus", NK_TEXT_LEFT, COL_GOLD);
-        nk_layout_row_dynamic(ctx, 24, 2);
+        /* drag one onto the desk, or click it: lit while it is on the bus, and a click then takes it off */
+        nk_layout_row_dynamic(ctx, 40, 2);
         bool drive = atari800_drive_attached(a), fn = bench_fujinet_attached(a);
-        if (nk_button_label(ctx, drive ? "Remove 810 drive" : "Add 810 drive")) bench_set_drive_attached(a, !drive);
-        if (nk_button_label(ctx, fn ? "Remove FujiNet" : "Add FujiNet")) bench_fujinet_set_attached(a, !fn);
+        int got = palette_item(ctx, 1, PI_DRIVE, "810 drive", true, drive);
+        if (got == 1) bench_set_drive_attached(a, !drive);
+        else if (got == 2 && !drive) { GRAB.kind = OBJ_VIEW; GRAB.how = GRAB_NEW; GRAB.port = 0; }
+        got = palette_item(ctx, 2, PI_FUJINET, "FujiNet", true, fn);
+        if (got == 1) bench_fujinet_set_attached(a, !fn);
+        else if (got == 2 && !fn) { GRAB.kind = OBJ_VIEW; GRAB.how = GRAB_NEW; GRAB.port = 1; }
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "Displays", NK_TEXT_LEFT, COL_GOLD);
-        nk_layout_row_dynamic(ctx, 24, 2);
-        if (nk_button_label(ctx, "Add NTSC TV") && disp_add(TV_STD_NTSC) < 0)
-            snprintf(U.status, sizeof(U.status), "The bench holds four displays");
-        if (nk_button_label(ctx, "Add PAL TV") && disp_add(TV_STD_PAL) < 0)
-            snprintf(U.status, sizeof(U.status), "The bench holds four displays");
+        /* The kinds of set: press one and drag it onto the desk, or click it to have it put down
+         * beside the computer. It arrives with its cable loose. With four sets out, none can be taken. */
+        nk_layout_row_dynamic(ctx, 40, 2);
+        palette_set_item(ctx, TV_STD_NTSC, "NTSC TV");
+        palette_set_item(ctx, TV_STD_PAL, "PAL TV");
         static const char *const cables[] = { "unplugged", "RF out", "monitor jack" };
         for (int i = 0; i < MAX_DISPLAYS; i++) {
             display_t *d = &DISP[i];
@@ -2173,7 +2724,7 @@ static void palette_window(struct nk_context *ctx, float right_edge) {
             nk_layout_row_push(ctx, 0.22f);
             nk_label_colored(ctx, d->title, NK_TEXT_LEFT, COL_TEXT);
             nk_layout_row_push(ctx, 0.40f);
-            d->cable = nk_combo(ctx, cables, 3, d->cable, 22, nk_vec2(170, 90));
+            disp_set_cable(d, nk_combo(ctx, cables, 3, disp_cable(d), 22, nk_vec2(170, 90)));
             nk_layout_row_push(ctx, 0.17f);
             if (nk_button_label(ctx, "Knobs")) d->panel = !d->panel;
             nk_layout_row_push(ctx, 0.21f);
@@ -2260,57 +2811,6 @@ static void cable_panel_window(struct nk_context *ctx, float right_edge) {
         U.cable_panel = -1;
     }
     nk_end(ctx);
-}
-
-static float monitor_window(struct nk_context *ctx, float x, float y, float rw, float max_h) {
-    tv_update();
-    int dock = disp_docked();
-    display_t *dd = dock >= 0 ? &DISP[dock] : NULL;
-    bool direct = U.tv_off || !dd;       /* no set on the bench: the picture as GTIA made it */
-    if (direct) {
-        atari800_monitor(U.a, U.monitor);
-        size_t bytes = (size_t)GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t);
-        sg_update_image(U.img, &(sg_image_data){ .mip_levels[0] = { U.monitor, bytes } });
-    } else {
-        size_t bytes = (size_t)TV_W * TV_H * sizeof(uint32_t);
-        sg_update_image(dd->img, &(sg_image_data){ .mip_levels[0] = { tv_image(&dd->tv), bytes } });
-    }
-
-    float avail_w = rw - 22.0f;
-    float avail_h = fminf((float)MON_H, fmaxf(130.0f, max_h - 64.0f));
-    float sw = (float)GTIA_SCREEN_W, sh = (float)GTIA_SCREEN_H;
-    float scale = fminf(avail_w / sw, avail_h / sh);
-    float w = sw * scale, h = sh * scale;
-
-    float total_h = h + 64.0f;
-    struct nk_rect r = nk_rect(x, y, rw, total_h);
-    nk_window_set_bounds(ctx, "Picture", r);
-    if (nk_begin_titled(ctx, "Picture", direct ? "Direct picture" : dd->title, r,
-                        NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
-        nk_layout_row_begin(ctx, NK_STATIC, h, 2);
-        nk_layout_row_push(ctx, fmaxf(0.0f, (avail_w - w) / 2.0f));
-        nk_spacing(ctx, 1);
-        nk_layout_row_push(ctx, w);
-        if (direct) nk_image(ctx, nk_image_handle(snk_nkhandle(U.snk_img)));
-        else nk_image(ctx, nk_subimage_handle(snk_nkhandle(dd->snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)dd->tv.rows)));
-        nk_layout_row_end(ctx);
-        char st[96];
-        bool good = true;
-        if (!dd) snprintf(st, sizeof(st), "No display on the bench: GTIA's colors directly");
-        else if (direct) snprintf(st, sizeof(st), "Direct GTIA colors (no TV)");
-        else good = disp_status(dd, st, sizeof(st));
-        nk_layout_row_begin(ctx, NK_DYNAMIC, 22, 3);
-        nk_layout_row_push(ctx, 0.56f);
-        nk_label_colored(ctx, st, NK_TEXT_LEFT, good ? COL_DIMTEXT : COL_FAULT);
-        nk_layout_row_push(ctx, 0.18f);
-        nk_bool on = !U.tv_off;
-        if (dd && nk_checkbox_label(ctx, "TV", &on)) U.tv_off = !on;
-        nk_layout_row_push(ctx, 0.26f);
-        if (dd && nk_button_label(ctx, dd->panel ? "Close knobs" : "TV knobs")) dd->panel = !dd->panel;
-        nk_layout_row_end(ctx);
-    }
-    nk_end(ctx);
-    return total_h;
 }
 
 static const int timebase_cycles[] = { 16, 64, 140, 256, 1024, 4096, 16384 };
@@ -2772,6 +3272,24 @@ static bool tb_button(struct nk_context *ctx, int icon, const char *label, bool 
     else if (hover) nk_fill_rect(cv, b, 4, nk_rgb(44, 48, 56));
     struct nk_color c = on ? nk_rgb(243, 207, 126) : hover ? nk_rgb(240, 240, 235) : nk_rgb(200, 204, 200);
     draw_icon(cv, icon, b.x + b.w / 2, b.y + 14, 0.72f, c);
+    /* A label never runs into its neighbor's: where the button is narrower than its label, the
+     * short form is shown, and that is cut to the button if it is still too wide. The tooltip
+     * has the whole of it. */
+    static const char *const shorter[][2] = {
+        { "810 drive", "810" }, { "Fuji BASIC", "FujiB" }, { "Load file", "Load" }, { "Break it", "Break" },
+        { "Fit view", "Fit" }, { "Stop paste", "Stop" }, { "Cart out", "Eject" }, { "FujiNet", "FNet" },
+        { "Devices", "Parts" }, { "Resume", "Run" },
+    };
+    char cut[24];
+    float room = b.w + 2;               /* the buttons stand 2 apart */
+    if (text_width(ctx, label) > room)
+        for (size_t i = 0; i < sizeof shorter / sizeof shorter[0]; i++)
+            if (!strcmp(label, shorter[i][0])) { label = shorter[i][1]; break; }
+    if (text_width(ctx, label) > room) {
+        snprintf(cut, sizeof cut, "%s", label);
+        for (size_t n = strlen(cut); n > 1 && text_width(ctx, cut) > room; ) cut[--n] = 0;
+        label = cut;
+    }
     text_centered(cv, ctx, nk_rect(b.x - 4, b.y + 26, b.w + 8, 16), label, c);
     if (hover && tip) nk_tooltip(ctx, tip);
     return hover && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
@@ -2983,7 +3501,7 @@ static void toolbar_window(struct nk_context *ctx, float w) {
             atari800_power_on(a);
             select_scope_pin(a->scope_pin);
             /* The sets on the bench stay as they are: a PAL computer on an NTSC set looks the way it does. */
-            for (int i = 0; i < MAX_DISPLAYS; i++) DISP[i].link.ready = false;
+            for (int i = 0; i < MAX_DISPLAYS; i++) if (DISP[i].used) monitor_catch_up(DISP[i].blk);
         }
         if (tb_button(ctx, IC_WAVE, paste_busy(&PASTE) ? "Stop paste" : "Paste", paste_busy(&PASTE),
                       "Type the clipboard on the computer's keyboard (Ctrl+Shift+V). Each key waits until the computer has taken the one before."))
@@ -3812,7 +4330,6 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
     U.snk_img = snk_make_image(&(snk_image_desc_t){ .texture_view = U.view, .sampler = U.smp });
 
     if (getenv("A800HW_TV_OFF")) U.tv_off = true;
-    if (getenv("A800HW_PALETTE")) U.palette = true;
     sg_sampler tv_smp = sg_make_sampler(&(sg_sampler_desc){
         .min_filter = SG_FILTER_LINEAR,
         .mag_filter = SG_FILTER_LINEAR,
@@ -3834,19 +4351,37 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
      * ("ntsc,pal:mon", or "none"). */
     {
         const char *spec = getenv("A800HW_DISPLAYS");
-        if (!spec) disp_add(atari800_pal_fitted(a) ? TV_STD_PAL : TV_STD_NTSC);
+        if (!spec) disp_add(atari800_pal_fitted(a) ? TV_STD_PAL : TV_STD_NTSC, CABLE_RF);
         else for (const char *q = spec; *q; ) {
-            int slot = !strncmp(q, "pal", 3) ? disp_add(TV_STD_PAL) : !strncmp(q, "ntsc", 4) ? disp_add(TV_STD_NTSC) : -1;
+            int slot = !strncmp(q, "pal", 3) ? disp_add(TV_STD_PAL, CABLE_RF) : !strncmp(q, "ntsc", 4) ? disp_add(TV_STD_NTSC, CABLE_RF) : -1;
             while (*q && *q != ',' && *q != ':') q++;
-            if (*q == ':' && slot >= 0) {            /* its cable: rf (default), mon, none */
-                if (!strncmp(q + 1, "mon", 3)) { DISP[slot].cable = CABLE_MONITOR; DISP[slot].tv.input = TV_IN_MONITOR; }
-                else if (!strncmp(q + 1, "none", 4)) DISP[slot].cable = CABLE_NONE;
+            if (*q == ':' && slot >= 0) {            /* its cable: rf (default), mon, none; or off: cabled, mains switch off */
+                if (!strncmp(q + 1, "mon", 3)) { disp_set_cable(&DISP[slot], CABLE_MONITOR); DTV(&DISP[slot])->input = TV_IN_MONITOR; }
+                else if (!strncmp(q + 1, "none", 4)) disp_set_cable(&DISP[slot], CABLE_NONE);
+                else if (!strncmp(q + 1, "off", 3)) DISP[slot].blk->cls->power(DISP[slot].blk, false);
             }
             while (*q && *q != ',') q++;
             if (*q == ',') q++;
         }
         int dk = disp_docked();
         if (dk >= 0 && getenv("A800HW_TV_PANEL")) DISP[dk].panel = true;
+        /* where the user left things; A800HW_TV_PLACE="X,Y,W" (bench mm) puts the first set somewhere
+         * for a test, and A800HW_TV_FULL=1 starts with its picture filling the window */
+        layout_load();
+        for (int i = 0; i < MAX_DISPLAYS; i++) {
+            char key[32];
+            set_key(&DISP[i], key);
+            int at = place_find(key);
+            if (!DISP[i].used || at < 0) continue;
+            DISP[i].x = PLACE[at].x; DISP[i].y = PLACE[at].y; DISP[i].w = fmaxf(PLACE[at].w, 20.0f); DISP[i].placed = true;
+        }
+        float px, py, pw;
+        if (dk >= 0 && getenv("A800HW_TV_PLACE") && sscanf(getenv("A800HW_TV_PLACE"), "%f,%f,%f", &px, &py, &pw) == 3) {
+            DISP[dk].x = px; DISP[dk].y = py; DISP[dk].w = fmaxf(pw, 20.0f); DISP[dk].placed = true;
+        }
+        if (dk >= 0 && getenv("A800HW_TV_FULL")) full_slot = dk;
+        U.palette = PAL_PLACE.known ? PAL_PLACE.open : true;        /* open on the first launch */
+        if (getenv("A800HW_PALETTE")) U.palette = strcmp(getenv("A800HW_PALETTE"), "0") != 0;
     }
 
     file_browser_init();
@@ -3892,7 +4427,7 @@ static void test_report(void) {
     tv_lock();
     int dk = disp_docked(), nd = 0;
     for (int i = 0; i < MAX_DISPLAYS; i++) nd += DISP[i].used;
-    const tv_t *t0 = dk >= 0 ? &DISP[dk].tv : NULL;
+    const tv_t *t0 = dk >= 0 ? DTV(&DISP[dk]) : NULL;
     printf("FBTEST machine=%s pal=%d vbxe=%d speed=%.0f fps=%.0f tv_pal=%d h=%d v=%d color=%d thread=%d displays=%d",
            names[machine_index(U.a)], atari800_pal_fitted(U.a), atari800_vbxe_fitted(U.a),
            U.speed * 100.0, U.ui_fps, t0 && t0->standard == TV_STD_PAL,
@@ -3900,9 +4435,9 @@ static void test_report(void) {
     /* every set after the docked one: its standard, cable and what it locked to */
     for (int i = 0, k = 2; i < MAX_DISPLAYS; i++) {
         if (!DISP[i].used || i == dk) continue;
-        const tv_t *t = &DISP[i].tv;
+        const tv_t *t = DTV(&DISP[i]);
         printf(" tv%d=%s/%s/h%d/v%d/c%d", k++, t->standard == TV_STD_PAL ? "pal" : "ntsc",
-               DISP[i].cable == CABLE_NONE ? "none" : DISP[i].cable == CABLE_RF ? "rf" : "mon",
+               disp_cable(&DISP[i]) == CABLE_NONE ? "none" : disp_cable(&DISP[i]) == CABLE_RF ? "rf" : "mon",
                t->h_locked, t->v_locked, t->color_on);
     }
     printf(" cpu=%.0f\n", cpu_total_pct);
@@ -3919,7 +4454,9 @@ void wasm_test_report(void) { test_report(); }
 EMSCRIPTEN_KEEPALIVE
 int wasm_bench_add_display(int standard) {
     tv_lock();
-    int i = disp_add(standard ? TV_STD_PAL : TV_STD_NTSC);
+    lock_board();
+    int i = disp_add(standard ? TV_STD_PAL : TV_STD_NTSC, CABLE_RF);
+    unlock_board();
     tv_unlock();
     return i;
 }
@@ -3928,7 +4465,7 @@ EMSCRIPTEN_KEEPALIVE
 void wasm_bench_display_cable(int slot, int cable) {
     if (slot < 0 || slot >= MAX_DISPLAYS || cable < 0 || cable > 2) return;
     tv_lock();
-    DISP[slot].cable = cable;
+    if (DISP[slot].used) disp_set_cable(&DISP[slot], cable);
     tv_unlock();
 }
 /* Type text on the computer's keyboard, as the Paste button does. */
@@ -3995,6 +4532,8 @@ void ui_switch_machine(void) {
     atari800_move_devices(U.a, machines[to]);
     if (fuji) bench_fujinet_set_attached(machines[to], true);
     bench_cart_move(U.a, machines[to]);
+    for (int i = 0; i < MAX_DISPLAYS; i++)          /* each set's video cable goes into the same jack of the next computer */
+        if (DISP[i].used) { bench_monitor_move(DISP[i].blk, U.a, machines[to]); monitor_catch_up(DISP[i].blk); }
     if (la_dock_open()) la_dock_set_open(U.a, false);
     inspector_open(U.a, -1);
     hexedit_close_all();
@@ -4010,7 +4549,7 @@ void ui_switch_machine(void) {
     U.dragging = U.drag_moved = U.mid_dragging = false;
     U.fitted = false;
     U.view_set = false;
-    for (int i = 0; i < MAX_DISPLAYS; i++) { DISP[i].link.ready = false; DISP[i].idle = 0; }
+    for (int i = 0; i < MAX_DISPLAYS; i++) DISP[i].idle = 0;
     snprintf(U.status, sizeof(U.status), "%s", machine_names[machine_index(U.a)]);
     tv_unlock();
     unlock_board();
@@ -4115,6 +4654,14 @@ void ui_frame(void) {
         last_bh = board_h;
     }
 
+    if (full_slot >= 0 && !DISP[full_slot].used) full_slot = -1;
+    if (full_slot >= 0) {
+        /* A picture fills the window: the bench stays as it is underneath and takes no pointer. */
+        struct nk_mouse *m = &ctx->input.mouse;
+        m->pos = m->prev = nk_vec2(-10000, -10000);
+        m->delta = m->scroll_delta = nk_vec2(0, 0);
+        for (int i = 0; i < NK_BUTTON_MAX; i++) m->buttons[i].down = m->buttons[i].clicked = 0;
+    }
     board_window(ctx, bw, board_h);
     la_window(ctx, U.a, nk_rect(0, board_h, bw, dock_h));
     tv_lock();
@@ -4123,8 +4670,9 @@ void ui_frame(void) {
     scene_floppy_poll();
     if (UX.reset_frames > 0) UX.reset_frames--;
     tv_lock();
-    float mon_total_h = monitor_window(ctx, bw, 0, right_w, H * 0.34f);
+    tv_update();
     tv_unlock();
+    float mon_total_h = 0;              /* the sets are on the desk; the column is chip state, controls and the scope */
     float scope_h = fminf((float)SCOPE_H, fmaxf(140.0f, H * 0.24f));
     float state_h = fminf(330.0f, fmaxf(190.0f, H * 0.26f));
     float ctrl_h = fmaxf(160.0f, H - mon_total_h - state_h - scope_h);
@@ -4133,7 +4681,6 @@ void ui_frame(void) {
     scope_window(ctx, bw, mon_total_h + state_h + ctrl_h, right_w, scope_h);
     tv_lock();
     for (int i = 0; i < MAX_DISPLAYS; i++) {
-        display_window(ctx, bw, board_h, i);
         tv_panel_window(ctx, bw, i);
     }
     lock_board();
@@ -4141,6 +4688,7 @@ void ui_frame(void) {
     unlock_board();
     tv_unlock();
     cable_panel_window(ctx, bw);
+    views_restore_places();
 
     int clicked = inspector_window(ctx, U.a, U.net_state, nk_rect(0, 0, bw, H));
     diskview_window(ctx, U.a, nk_rect(0, 0, bw, H));
@@ -4166,6 +4714,11 @@ void ui_frame(void) {
     hint_window(ctx, bw, board_h);
     start_window(ctx, bw, board_h);
     fault_menu(ctx);
+    if (full_slot >= 0) {
+        tv_lock();
+        if (DISP[full_slot].used) fullscreen_window(ctx, W, H);
+        tv_unlock();
+    }
     unlock_board();
 
     for (int i = 0; i < nviews; i++)
@@ -4358,6 +4911,14 @@ void ui_event(const sapp_event *ev) {
             return;
         }
     }
+    /* F11: the first set's picture fills the window, or gives it back; Esc gives it back too. The
+     * computer keeps running and every other key still goes to it. */
+    if (ev->type == SAPP_EVENTTYPE_KEY_DOWN && (ev->key_code == SAPP_KEYCODE_F11 || (ev->key_code == SAPP_KEYCODE_ESCAPE && full_slot >= 0))) {
+        if (!ev->key_repeat) full_slot = full_slot >= 0 ? -1 : disp_docked();
+        unlock_board();
+        return;
+    }
+    if (full_slot >= 0 && ev->type == SAPP_EVENTTYPE_KEY_UP && ev->key_code == SAPP_KEYCODE_ESCAPE) { unlock_board(); return; }
     snk_handle_event(ev);
     if (ev->type == SAPP_EVENTTYPE_FILES_DROPPED && sapp_get_num_dropped_files() > 0) {
 #ifdef __EMSCRIPTEN__
@@ -4462,9 +5023,9 @@ void ui_pin_card(const char *ref) {
 void ui_browse(void) { file_browser_open(); }
 
 bool ui_board_theme(const char *name) {
-    for (int i = 0; i < NTHEMES; i++)
-        if (!strcasecmp(THEMES[i].name, name)) { board_theme = i; return true; }
-    return false;
+    int i = theme_find(name);
+    if (i >= 0) board_theme = i;
+    return i >= 0;
 }
 
 void ui_live_nets(bool on) { U.live_traces = on; }

@@ -18,6 +18,7 @@
 #include "core/block.h"
 #include "links/atari_cart.h"
 #include "links/atari_sio.h"
+#include "links/video.h"
 #include "sio_disk.h"
 #include "logic.h"
 #include "sio_cable.h"
@@ -254,7 +255,10 @@ typedef struct atari800 {
      * another block, reached only through the slot's pins. Its SIO jack is a port too, after
      * the slots in ports[]. */
     block_t blk;
-    port_t  ports[4];
+    port_t  ports[6];
+    /* The two video jacks, after the SIO ports in ports[]: signal outputs (links/video.h). */
+    port_t *video_port[2];              /* [0] the RF jack, [1] the monitor jack */
+    video_jack_t video_jack[2];
     port_t *sio_port;                   /* the SIO jack, or NULL on a board without one */
     /* TEMPORARY, until the 810 is a block of its own: the 810's chain jack (D1_J108) as a second
      * SIO port of the computer block, since the 810's boards are still part of this simulation. */
@@ -374,6 +378,10 @@ port_t     *atari800_sio_port(atari800_t *a);
 /* TEMPORARY, until the 810 is a block: the 810's chain jack as a port. It is where the next
  * device goes while the 810's cable is in the computer's jack. */
 port_t     *atari800_sio_chain_port(atari800_t *a);
+/* The computer's video jacks as signal output ports: "RF" of family "tv-rf" and "MONITOR" of
+ * family "composite-video" (links/video.h). A set's input of the same family is linked to one. */
+port_t     *atari800_rf_port(atari800_t *a);
+port_t     *atari800_monitor_port(atari800_t *a);
 /* Something was pushed into or pulled out of a slot, or its contents changed. */
 void        atari800_slot_changed(atari800_t *a);
 /* The byte a cartridge slot answers at $8000-$BFFF, if one holds that window. */

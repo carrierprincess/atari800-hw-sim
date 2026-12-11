@@ -16,7 +16,8 @@ bool graph_add(graph_t *g, block_t *b) {
 }
 
 void graph_remove(graph_t *g, block_t *b) {
-    for (int i = 0; i < b->nports; i++) graph_unlink(g, &b->ports[i]);
+    for (int i = 0; i < b->nports; i++)
+        while (b->ports[i].link) graph_unlink(g, &b->ports[i]);
     for (int i = 0; i < g->nblocks; i++) {
         if (g->blocks[i] != b) continue;
         memmove(&g->blocks[i], &g->blocks[i + 1], (size_t)(g->nblocks - i - 1) * sizeof g->blocks[0]);
@@ -34,12 +35,15 @@ port_t *block_port(block_t *b, const char *name) {
 const char *link_refusal(const port_t *a, const port_t *b) {
     if (!a || !b) return "no such port";
     if (a == b) return "a port cannot be joined to itself";
-    if (a->link || b->link) return "something is already plugged in there";
     if (a->kind != b->kind) return "the two ports are different kinds of connector";
     if (strcmp(a->family, b->family)) return "the plug does not fit that socket";
     if (a->kind == PORT_WIRES && a->npins != b->npins) return "the connectors have different pin counts";
     if (a->kind == PORT_SIGNAL && !((a->dir == PORT_OUT && b->dir == PORT_IN) || (a->dir == PORT_IN && b->dir == PORT_OUT)))
         return "a signal goes from an output to an input";
+    /* one plug to a socket, but a signal output may be shared out among several inputs */
+    if ((a->link && !(a->kind == PORT_SIGNAL && a->dir == PORT_OUT)) ||
+        (b->link && !(b->kind == PORT_SIGNAL && b->dir == PORT_OUT)))
+        return "something is already plugged in there";
     return NULL;
 }
 
@@ -47,7 +51,7 @@ static void port_let_go(port_t *p) {
     p->link = NULL;
     if (p->kind == PORT_WIRES && p->in)
         for (int i = 0; i <= p->npins; i++) p->in[i] = DRV_Z;
-    if (p->kind == PORT_SIGNAL && p->dir == PORT_IN) p->sig = NULL;
+    if (p->kind == PORT_SIGNAL && p->dir == PORT_IN) { p->sig = NULL; p->src = NULL; }
     if (p->owner && p->owner->cls->plugged) p->owner->cls->plugged(p->owner, p);
 }
 
@@ -60,10 +64,18 @@ link_t *graph_link(graph_t *g, port_t *a, port_t *b) {
     if (a->kind == PORT_SIGNAL) {
         port_t *src = a->dir == PORT_OUT ? a : b, *dst = src == a ? b : a;
         dst->sig = src->sig;
+        dst->src = src->src;
     }
     if (a->owner->cls->plugged) a->owner->cls->plugged(a->owner, a);
     if (b->owner->cls->plugged) b->owner->cls->plugged(b->owner, b);
     return l;
+}
+
+/* A signal output that feeds several inputs names any one of its links; this finds one. */
+static link_t *link_of(graph_t *g, const port_t *p) {
+    for (int i = 0; i < g->nlinks; i++)
+        if (g->links[i].a == p || g->links[i].b == p) return &g->links[i];
+    return NULL;
 }
 
 void graph_unlink(graph_t *g, port_t *p) {
@@ -74,8 +86,10 @@ void graph_unlink(graph_t *g, port_t *p) {
     /* the links are kept packed: the last one takes the freed place */
     g->links[at] = g->links[--g->nlinks];
     if (at < g->nlinks) g->links[at].a->link = g->links[at].b->link = &g->links[at];
-    port_let_go(a);
-    port_let_go(b);
+    /* a shared signal output still has its other links, and nothing has left it */
+    link_t *la = a->kind == PORT_SIGNAL ? link_of(g, a) : NULL, *lb = b->kind == PORT_SIGNAL ? link_of(g, b) : NULL;
+    if (la) a->link = la; else port_let_go(a);
+    if (lb) b->link = lb; else port_let_go(b);
 }
 
 static bool carry_one(link_t *l, ps_t now) {
@@ -178,6 +192,13 @@ bool port_init_signal(port_t *p, block_t *owner, const char *name, const char *f
     p->sig->buf = calloc(size, sizeof *p->sig->buf);
     p->sig->size = size; p->sig->rate = rate;
     return p->sig->buf != NULL;
+}
+
+bool port_init_source(port_t *p, block_t *owner, const char *name, const char *family, void *src) {
+    memset(p, 0, sizeof *p);
+    p->name = name; p->family = family; p->kind = PORT_SIGNAL; p->dir = PORT_OUT; p->owner = owner;
+    p->src = src;
+    return src != NULL;
 }
 
 void port_free(port_t *p) {

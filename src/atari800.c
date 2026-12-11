@@ -694,6 +694,30 @@ static void sio_port_setup(atari800_t *a, int jack_part, int chain_jack_part) {
     }
 }
 
+static uint32_t jack_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn sink, void *to, uint32_t max_backlog) {
+    atari800_t *a = j->ctx;
+    return vidlink_read(rd, a, j == &a->video_jack[0], sink, to, max_backlog);
+}
+
+/* Makes the computer's two video jacks ports. Called once the SIO ports are set up: they follow. */
+static void video_ports_setup(atari800_t *a) {
+    if (a->video_port[0]) return;
+    a->blk.cls = &ATARI_COMPUTER_BLOCK;
+    a->blk.self = a;
+    if (!a->blk.name[0]) snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
+    a->blk.ports = a->ports;
+    static const char *const names[2] = { "RF", "MONITOR" }, *const fams[2] = { VIDEO_RF_FAMILY, VIDEO_COMPOSITE_FAMILY };
+    for (int i = 0; i < 2; i++) {
+        a->video_jack[i] = (video_jack_t){ .ctx = a, .read = jack_read };
+        port_t *pt = &a->ports[a->blk.nports];
+        port_init_source(pt, &a->blk, names[i], fams[i], &a->video_jack[i]);
+        a->video_port[i] = pt;
+        a->blk.nports++;
+    }
+}
+
+port_t *atari800_rf_port(atari800_t *a) { return a->video_port[0]; }
+port_t *atari800_monitor_port(atari800_t *a) { return a->video_port[1]; }
 port_t *atari800_sio_port(atari800_t *a) { return a->sio_port; }
 port_t *atari800_sio_chain_port(atari800_t *a) { return a->chain_port; }
 
@@ -2535,6 +2559,7 @@ atari800_t *atari800_create(bool with_basic) {
     slot_setup(a, a->p_left_cart, "LEFT CARTRIDGE", left, CARTP_S4, CARTP_S5, CARTP_RD4, CARTP_RD5);
     slot_setup(a, a->p_right_cart, "RIGHT CARTRIDGE", right, CARTP_S5, 0, CARTP_RD5, 0);
     sio_port_setup(a, a->p_jack[0], a->p_jack[2]);
+    video_ports_setup(a);
     (void)with_basic;       /* whoever sets up the bench pushes a cartridge in */
     reset_left_cart_sockets(a);
 

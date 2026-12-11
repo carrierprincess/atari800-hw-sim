@@ -83,6 +83,16 @@ int main(void) {
     CHECK(graph_link(&g, &c->ports[1], &l->ports[1]) != NULL, "an output joins an input");
     CHECK(l->ports[1].sig && l->ports[1].sig->wr == c->count, "the reader sees every sample written");
 
+    /* a signal output is shared out: a second reader joins it, and leaves without disturbing the first */
+    toy_t *l2 = toy(&LATCH, 0, false);
+    graph_add(&g, &l2->b);
+    CHECK(link_refusal(&c->ports[1], &l2->ports[1]) == NULL && graph_link(&g, &c->ports[1], &l2->ports[1]) != NULL,
+          "a signal output feeds a second input");
+    CHECK(link_refusal(&c->ports[1], &l->ports[1]) != NULL, "an input takes one plug");
+    graph_remove(&g, &l2->b);
+    CHECK(l2->ports[1].sig == NULL && l->ports[1].sig && c->ports[1].link == l->ports[1].link && g.nblocks == 2,
+          "the first reader stays plugged in");
+
     /* unplug: the latch's inputs let go; the same latch then works with another counter */
     graph_unlink(&g, &l->ports[0]);
     CHECK(l->ports[0].link == NULL && c->ports[0].link == NULL && DRV_STRENGTH(l->ports[0].in[1]) == S_Z, "unplugging frees both ports");

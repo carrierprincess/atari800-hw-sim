@@ -63,8 +63,11 @@ struct port {
     drive_t *out;                       /* what this block puts on each pin */
     drive_t *in;                        /* what the link presents to this block on each pin */
 
-    /* PORT_SIGNAL */
+    /* PORT_SIGNAL. An output may feed several inputs, each reader keeping its own place. */
     signal_t *sig;                      /* PORT_OUT: the block's own; PORT_IN: the link's, or NULL */
+    /* A signal whose samples are made for each reader as it asks (a video jack): the writer's
+     * source, of the type the family's header in links/ gives. PORT_IN: the link's, or NULL. */
+    void *src;
 
     /* PORT_MEDIA */
     void *media;
@@ -157,6 +160,8 @@ void     graph_run(graph_t *g, ps_t until);
 bool     port_init_wires(port_t *p, block_t *owner, const char *name, const char *family, int npins);
 bool     port_init_signal(port_t *p, block_t *owner, const char *name, const char *family, port_dir_t dir,
                           double rate, uint32_t size);
+/* A signal output with a source in place of a sample buffer (see port.src). */
+bool     port_init_source(port_t *p, block_t *owner, const char *name, const char *family, void *src);
 void     port_free(port_t *p);
 
 #endif

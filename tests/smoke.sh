@@ -54,6 +54,10 @@ for m in "--800" "--xl" "--xe"; do
     start "TV over RF, $m" "$LOCKED" "" -- $BIN $m --headless 200 --tv-shot "$OUT/tv$n.png"
     start "TV on the monitor jack, $m" "$LOCKED" "" -- $BIN $m --headless 200 --tv-monitor --tv-shot "$OUT/tvm$n.png"
 done
+# wrong looks wrong: with the video cable out, in the other jack, or the set off, there is no picture
+start "TV with its video cable unplugged has no picture" "NOT locked.*ROLLING.*color killed" "$LOCKED" -- $BIN --xl --headless 200 --tv-cable none --tv-shot "$OUT/tvnone.png"
+start "TV on the antenna input, cable in the monitor jack" "NOT locked.*ROLLING" "$LOCKED" -- $BIN --xl --headless 200 --tv-cable monitor --tv-shot "$OUT/tvwrong.png"
+start "TV switched off" "NOT locked.*ROLLING" "$LOCKED" -- $BIN --xl --headless 200 --tv-off --tv-shot "$OUT/tvoff.png"
 start "PAL 130XE on a PAL set" "$LOCKED" "" -- $BIN --xe --pal --tv pal --headless 200 --tv-shot "$OUT/tvp.png"
 start "PAL 130XE on an NTSC set has no color" "TV (" "color on" -- $BIN --xe --pal --tv ntsc --headless 200 --tv-shot "$OUT/tvx.png"
 finish
@@ -144,6 +148,8 @@ if [ -z "${SMOKE_NO_WINDOW:-}" ] && command -v xvfb-run > /dev/null; then
         "ntsc,pal,pal:mon,ntsc:none" "h=1 v=1 color=1 .*displays=4 tv2=pal/rf/h./v0/c0 tv3=pal/mon/h./v0/c0 tv4=ntsc/none/h0/v0/c0"
     wintv "PAL 130XE on the monitor jack: PAL set locks, NTSC set does not" "--xe --pal" \
         "ntsc:mon,pal:mon" "v=0 color=0 .*displays=2 tv2=pal/mon/h1/v1/c1"
+    wintv "one set with its video cable unplugged: no lock, no color" "--xl" "ntsc:none" "h=0 v=0 color=0 .*displays=1"
+    wintv "one set switched off, cabled: no lock" "--xl" "ntsc:off" "h=0 v=0 color=0 .*displays=1"
     wintv "no displays on the bench: the computer still runs" "--xl" "none" "displays=0"
 fi
 

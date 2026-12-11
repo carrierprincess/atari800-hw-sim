@@ -1,0 +1,109 @@
+/* monitor_test.c - the television block: its two inputs, its video cable as a link on the bench
+ * graph, and what it shows when the cable, the selector or the mains switch is wrong. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "atari800.h"
+#include "bench_cart.h"
+#include "bench_monitor.h"
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+/* Runs the computer and the set for some frames, the set fed the way the bench feeds it. */
+static void run(atari800_t *a, block_t *m, int frames) {
+    for (int f = 0; f < frames; f++) {
+        atari800_run(a, atari800_frame_cycles(a));
+        if (!monitor_run(m, 0, 0)) monitor_run_dead(m, (double)atari800_frame_cycles(a) / atari800_cpu_hz(a));
+    }
+}
+
+static bool locked(block_t *m) {
+    const tv_t *tv = monitor_tv(m);
+    return tv->h_locked && tv->v_locked;
+}
+
+int main(void) {
+    atari800_t *a = atari800_create_xl(true);
+    port_t *rf = atari800_rf_port(a), *mon = atari800_monitor_port(a);
+
+    /* the computer's jacks and the set's inputs are ports */
+    CHECK(rf && rf->kind == PORT_SIGNAL && rf->dir == PORT_OUT && !strcmp(rf->family, VIDEO_RF_FAMILY));
+    CHECK(mon && mon->kind == PORT_SIGNAL && mon->dir == PORT_OUT && !strcmp(mon->family, VIDEO_COMPOSITE_FAMILY));
+    CHECK(block_port(&a->blk, "RF") == rf && block_port(&a->blk, "MONITOR") == mon);
+    block_t *m = bench_monitor_add(TV_STD_NTSC);
+    CHECK(m && m->nports == 2 && !strcmp(m->cls->type, "tv"));
+    port_t *ant = block_port(m, "ANTENNA"), *vin = block_port(m, "VIDEO IN");
+    CHECK(ant && ant->kind == PORT_SIGNAL && ant->dir == PORT_IN && vin && vin->dir == PORT_IN);
+    CHECK(monitor_powered(m) && monitor_tv(m)->input == TV_IN_RF);
+
+    /* each plug fits the input of its own kind and nothing else */
+    CHECK(link_refusal(rf, ant) == NULL && link_refusal(mon, vin) == NULL);
+    CHECK(link_refusal(rf, vin) != NULL && link_refusal(mon, ant) != NULL);
+    CHECK(link_refusal(atari800_sio_port(a), ant) != NULL && link_refusal(ant, vin) != NULL);
+
+    /* no cable: no picture lock, and the screen is not blank either (it is noise) */
+    CHECK(bench_monitor_cable(m, a) == VCABLE_NONE && !ant->link && !ant->src);
+    run(a, m, 150);
+    CHECK(!locked(m));
+
+    /* the cable from the RF jack to the antenna input is a link on the bench graph */
+    int links = bench_graph()->nlinks;
+    bench_monitor_set_cable(m, a, VCABLE_RF);
+    CHECK(bench_graph()->nlinks == links + 1 && ant->link && ant->link == rf->link && ant->src == rf->src);
+    CHECK(bench_monitor_cable(m, a) == VCABLE_RF);
+    run(a, m, 150);
+    CHECK(locked(m) && monitor_tv(m)->color_on);
+
+    /* the selector on the other input: the cable is still in, the set shows nothing of it */
+    monitor_tv(m)->input = TV_IN_MONITOR;
+    run(a, m, 150);
+    CHECK(!locked(m) && bench_monitor_cable(m, a) == VCABLE_RF);
+    /* the cable moved to the monitor jack and the video input: a picture again */
+    bench_monitor_set_cable(m, a, VCABLE_MONITOR);
+    CHECK(vin->link && !ant->link && !ant->src && bench_graph()->nlinks == links + 1);
+    run(a, m, 150);
+    CHECK(locked(m));
+
+    /* switched off: a dark screen and no locks; on again it finds the picture */
+    m->cls->power(m, false);
+    run(a, m, 30);
+    CHECK(!locked(m) && !monitor_powered(m));
+    const uint32_t *px = monitor_image(m);
+    bool dark = true;
+    for (int i = 0; i < TV_W * monitor_rows(m); i++) dark &= (px[i] & 0xFFFFFF) == 0;
+    CHECK(dark);
+    m->cls->power(m, true);
+    run(a, m, 150);
+    CHECK(locked(m));
+
+    /* a second set shares the monitor jack; pulling one cable leaves the other in */
+    block_t *m2 = bench_monitor_add(TV_STD_NTSC);
+    monitor_tv(m2)->input = TV_IN_MONITOR;
+    CHECK(bench_monitor_cable(m2, a) == VCABLE_NONE);   /* a set arrives with no cable, whatever the others have */
+    bench_monitor_set_cable(m2, a, VCABLE_MONITOR);
+    CHECK(bench_graph()->nlinks == links + 2 && bench_monitor_cable(m2, a) == VCABLE_MONITOR);
+    run(a, m, 10);
+    for (int f = 0; f < 150; f++) {
+        atari800_run(a, atari800_frame_cycles(a));
+        monitor_run(m, 0, 0);
+        monitor_run(m2, 0, 0);
+    }
+    CHECK(locked(m) && locked(m2));
+    bench_monitor_set_cable(m, a, VCABLE_NONE);
+    CHECK(mon->link && bench_monitor_cable(m2, a) == VCABLE_MONITOR && !vin->src);
+    run(a, m, 150);
+    CHECK(!locked(m));
+
+    /* the cable follows the bench to another computer; taking the set off pulls it */
+    atari800_t *b = atari800_create_xe(true);
+    bench_monitor_move(m2, a, b);
+    CHECK(bench_monitor_cable(m2, b) == VCABLE_MONITOR && bench_monitor_cable(m2, a) == VCABLE_NONE && !mon->link);
+    bench_monitor_remove(m2);
+    bench_monitor_remove(m);
+    CHECK(bench_graph()->nlinks == links && !atari800_monitor_port(b)->link);
+
+    printf(fails ? "monitor: %d check(s) failed\n" : "monitor: ports, cable link, unplugged, wrong input, off and shared jack behave%.0d\n", fails);
+    return fails != 0;
+}

@@ -54,10 +54,10 @@ typedef struct {
 double vidlink_carrier_hz(bool pal);
 
 struct atari800;
-struct tv_s;
-/* Send everything the board's video pins have done since the last call into the set's selected
- * input. `max_backlog` (in fields, 0 = never) is how far behind the reader may fall before whole
- * fields are dropped. Returns the color clocks sent. */
-uint32_t vidlink_run(vidlink_t *l, struct atari800 *a, struct tv_s *tv, uint32_t max_backlog);
+typedef void (*vidlink_sink_fn)(void *to, const float *cv, const rf_iq_t *iq, size_t n, double fs, double center_hz);
+/* Hand `sink` everything the board's video pins have done since the last call, as it leaves the
+ * RF jack (`rf`) or the monitor jack. `max_backlog` (in fields, 0 = never) is how far behind the
+ * reader may fall before whole fields are dropped. Returns the color clocks sent. */
+uint32_t vidlink_read(vidlink_t *l, struct atari800 *a, bool rf, vidlink_sink_fn sink, void *to, uint32_t max_backlog);
 
 #endif
