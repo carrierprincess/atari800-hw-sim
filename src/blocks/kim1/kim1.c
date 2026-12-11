@@ -1387,6 +1387,7 @@ static void kim_params(block_t *b, void (*put)(void *ctx, const char *key, const
     char ohms[32];
     snprintf(ohms, sizeof ohms, "%.17g", self(b)->tape.vr1);
     put(ctx, "vr1", ohms);
+    put(ctx, "box", self(b)->closed ? "closed" : "open");
 }
 
 const block_class_t KIM1_BLOCK = {

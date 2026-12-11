@@ -73,6 +73,7 @@ static bool build(graph_t *g) {
     graph_add(g, kim);
     graph_add(g, hook);
     if (!graph_link(g, kim1_application_port(kim), block_port(hook, "EDGE"))) return false;
+    block_set(kim, "box", "open");      /* saved open, it must load open (a KIM-1 is built closed) */
     start(kim);
     return true;
 }
@@ -89,11 +90,13 @@ static uint32_t pc(graph_t *g) {
     return r.pc;
 }
 
-/* the display as the eye sees it: each segment's brightness */
+/* the display as the eye sees it: each segment's brightness; and whether the box is open */
 static uint64_t picture(graph_t *g) {
-    float bright[6][7];
-    kim1_display(find(g, "kim1"), bright);
-    return proof_fnv(bright, sizeof bright);
+    struct { float bright[6][7]; int closed; } p;
+    memset(&p, 0, sizeof p);
+    kim1_display(find(g, "kim1"), p.bright);
+    p.closed = kim1_closed(find(g, "kim1"));
+    return proof_fnv(&p, sizeof p);
 }
 
 static void power(graph_t *g, bool on) {
