@@ -232,7 +232,7 @@ def _readme():
           "1.8 V, so they need a 1.8 V bank or level shifters; not drawn.\n",
           "### Open points on this sheet\n",
           "- The +3V3 this sheet can draw (about 5 A at the limits set) is more than the board's 2 A +3V3 converter gives.",
-          "- 116 board-FPGA pins are asked for (104 at 3.3 V, 12 LVDS), plus one transceiver lane.",
+          "- 118 board-FPGA pins are asked for (106 at 3.3 V, 12 LVDS), plus one transceiver lane with its reference clock.",
           "- No pull resistors on the card side of the bus; a riser sets its own idle levels.",
           "- Nothing here was simulated or built."]
     return w
