@@ -78,5 +78,21 @@
     )
     (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "6"))))
   )
+  (sheet
+    (at 40 190)
+    (size 70 20)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 0 0 0 0.0000))
+    (uuid "a8dc1b20-4656-50dd-9087-89ad1683307d")
+    (property "Sheetname" "Service controller"
+      (at 40 189.3 0)
+      (effects (font (size 1.27 1.27)) (justify left bottom))
+    )
+    (property "Sheetfile" "jezebel-svc.kicad_sch"
+      (at 40 210.6 0)
+      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
+    )
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "7"))))
+  )
   (sheet_instances (path "/" (page "1")))
 )

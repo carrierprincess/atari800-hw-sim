@@ -76,6 +76,19 @@ LCSC = {
     "SMBJ20A":           ("C364296",  152279),
     "SRP4020TA-1R0M":    ("C913245",  1405),
     "TYPE-C 16PIN 2MD(073)": ("C2765186", 1066783),
+    "RP2040":            ("C2040",    71446),
+    "LMR51420XDDCR":     ("C5246146", 19736),
+    "X322512MOB4SI":     ("C70565",   119641),
+    "USBLC6-2SC6-ES":    ("C5180249", 97917),
+    "74HC4052PW,118":    ("C5646",    7777),
+    "TCA9535PWR":        ("C130204",  7117),
+    "MB85RC64TAPNF-G-BDERE1": ("C189804", 14663),
+    "DS3231MZ":          ("C107410",  17339),
+    "XDCR-2032-603":     ("C7498148", 28515),
+    "TM1650-SOP16-TA1809D": ("C52200315", 52553),
+    "FJ3261AH":          ("C10694",   1484),
+    "TF-01A":            ("C91145",   90798),
+    "2N7002":            ("C8545",    5125658),
 }
 UNCONFIRMED = {
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
@@ -83,6 +96,7 @@ UNCONFIRMED = {
     "XT60PW-M": "searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801)",
     "oscillator 50MHz": "searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found",
     "oscillator 14.31818MHz": "searches for 14.31818MHz and 14.318 found nothing",
+    "L 8.2uH": "searches for 8.2uH found no 8.2 uH part",
     "L 7.2uH": "searches for 7.2uH and 'SRP1038' found nothing; 6.8 uH parts found are too small (MS1350-6R8M C380073 is 10 A, 333 in stock, a different footprint)",
 }
 
@@ -228,7 +242,8 @@ def resolve(ref, sdef, pins):
 # ------------------------------------------------------------------------------------------
 # The circuit
 # ------------------------------------------------------------------------------------------
-SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA"), ("power", "Power")]
+SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA"), ("power", "Power"),
+          ("svc", "Service controller")]
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
 NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0}
 
@@ -419,7 +434,13 @@ def mixer():
          {"1": "MIX_A", "2": "MIX_SUM", "3": "MIX_VREF", "4": "GND", "5": "MIX_VREF", "6": "MIX_INV", "7": "MIX_B", "8": "+5C"},
          bom="LMH6643MMX/NOPB")
 
+# Module pins the service controller reaches: the module's JTAG chain, its power-on reset and DONE, and
+# two bank 34 (3.3 V) FPGA pins for a console, since the table shows no processor UART brought out by name.
+SOM_SERVICE = {"FPGA_TCK/F9": "ZQ_TCK", "FPGA_TMS/J6": "ZQ_TMS", "FPGA_TDI/G6": "ZQ_TDI", "FPGA_TDO/F6": "ZQ_TDO",
+               "PS_POR_B/C7": "ZQ_POR_B", "FPGA_DONE/R11": "ZQ_DONE", "IO34_L10P/V15": "ZQ_CON_RX", "IO34_L10N/W15": "ZQ_CON_TX"}
+
 def venus():
+    found = set()
     for ref, key in (("J29", "J29"), ("J30", "J30")):
         ent = SOM_PINS[key]
         if len(ent) != 120: sys.exit("%s: %d pins" % (key, len(ent)))
@@ -430,8 +451,10 @@ def venus():
             pins[str(i + 1)] = {"VCC5V": "+5V", "GND": "GND", "VCCIO_34": "VCCIO_34", "VCCIO_35": "VCCIO_35"}.get(e)
             m = re.match(r"IO35_L(\d+)([PN])/", e)
             if m and int(m.group(1)) in LINK_SOM: pins[str(i + 1)] = "%s_%s" % (LINK_SOM[int(m.group(1))], m.group(2))
+            if e in SOM_SERVICE: pins[str(i + 1)] = SOM_SERVICE[e]; found.add(e)
         part("venus", ref, box_symbol("AC7Z020_" + key, names, ref="J", rows="pairs"), "AC7Z020 " + key,
              OWN + "Panasonic_AXK6A2337YG_2x60_P0.5mm", pins, bom="AXK6A2337YG")
+    if found != set(SOM_SERVICE): sys.exit("module pins not found: %s" % sorted(set(SOM_SERVICE) - found))
     # banks 34 and 35 take their supply from this board through a link each: 3.3 V for bank 34, and 2.5 V
     # for bank 35, which carries the differential link to the board FPGA
     part("venus", "R600", "Device:R", "0R", R0603, {"1": "+3V3", "2": "VCCIO_34"}, bom="R 0R")
@@ -515,7 +538,7 @@ LINK_FPGA = {14: "ZL_A2Z_CLK", 1: "ZL_A2Z_D0", 2: "ZL_A2Z_D1", 3: "ZL_A2Z_D2",
              12: "ZL_Z2A_CLK", 4: "ZL_Z2A_D0", 5: "ZL_Z2A_D1", 6: "ZL_Z2A_D2"}
 BANK_SUPPLY = {"0": "+3V3", "13": "+3V3", "14": "+3V3", "15": "+3V3", "16": "+2V5", "34": "+3V3", "35": "+3V3",
                "12": "+3V3", "33": "+3V3"}        # 12 and 33 have supply balls but no I/O on the 100T
-BANK_USE = {"13": "bus bridge overflow, power monitor bus; the rest free", "14": "configuration flash, 50 MHz clock; the rest free",
+BANK_USE = {"13": "bus bridge overflow, service controller (console, heartbeats); the rest free", "14": "configuration flash, 50 MHz clock; the rest free",
             "15": "bus bridge", "16": "link to the module (LVDS_25); the rest free", "34": "free", "35": "free"}
 FPGA_SYM = "FPGA_Xilinx_Artix7:XC7A100T-FGG676"
 
@@ -563,7 +586,7 @@ def fpga():
     plain = lambda nm: "MRCC" not in nm and "SRCC" not in nm
     free15 = sum(1 for e in io["15"] if plain(e[2]))
     for i, net in enumerate(nets): give("15" if i < free15 else "13", plain, net)
-    for net in ("PWR_SCL", "PWR_SDA", "VIN_PG"): give("13", plain, net)
+    for net in ("A7_CON_TX", "A7_CON_RX", "A7_HB", "SVC_HB"): give("13", plain, net)      # the service controller
     # the link to the module
     for n, base in sorted(LINK_FPGA.items()):
         for pn in "PN":
@@ -602,9 +625,13 @@ def fpga():
     r("1k", "CFG_DONE", "CFG_LED"); part("fpga", "D800", "Device:LED", "DONE", "LED_SMD:LED_0603_1608Metric", {"A": "CFG_LED", "K": "GND"}, bom="LED 0603")
     part("fpga", "SW800", "Switch:SW_Push", "PROGRAM", "Button_Switch_SMD:SW_SPST_TL3342", {"1": "CFG_PROGRAM_B", "2": "GND"}, bom="TS-1187A-B-A-B")
     part("fpga", "U61", "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
-         {"~{CS}": "CFG_FCS_B", "DO/IO_{1}": "CFG_D1", "~{WP}/IO_{2}": "CFG_D2", "GND": "GND", "DI/IO_{0}": "CFG_D0",
+         {"~{CS}": "CFG_FCS_B", "DO/IO_{1}": "CFG_D1", "~{WP}/IO_{2}": "CFG_WP", "GND": "GND", "DI/IO_{0}": "CFG_D0",
           "CLK": "CFG_CCLK", "~{HOLD}/~{RESET}/IO_{3}": "CFG_D3", "VCC": "+3V3"}, bom="W25Q128JVSIQ")
-    r("4k7", "CFG_FCS_B", "+3V3"); r("4k7", "CFG_D2", "+3V3"); r("4k7", "CFG_D3", "+3V3"); c("100nF", "+3V3")
+    r("4k7", "CFG_FCS_B", "+3V3"); r("4k7", "CFG_WP", "+3V3"); r("4k7", "CFG_D3", "+3V3"); c("100nF", "+3V3")
+    # write protect: the jumper grounds the flash's WP pin; the FPGA's D2 reaches it through 1k, so the jumper wins
+    r("1k", "CFG_D2", "CFG_WP")
+    part("fpga", "JP60", "Jumper:Jumper_2_Open", "FLASH WP", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+         {"A": "CFG_WP", "B": "GND"}, bom="header 1x2")
     # JTAG: the 2 x 7, 2 mm header AMD's cables use (odd pins ground, 2 reference, 4 TMS, 6 TCK, 8 TDO, 10 TDI)
     jt = {str(i): "GND" for i in range(1, 15, 2)}
     jt.update({"2": "+3V3", "4": "JTAG_TMS", "6": "JTAG_TCK", "8": "JTAG_TDO", "10": "JTAG_TDI", "12": None, "14": None})
@@ -615,7 +642,6 @@ def fpga():
         part("fpga", ref, "Oscillator:ASE-xxxMHz", value, "Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm",
              {"EN": "+3V3", "GND": "GND", "OUT": net, "Vdd": "+3V3"}, bom="oscillator " + value)
         c("100nF", "+3V3")
-    r("4k7", "PWR_SCL", "+3V3"); r("4k7", "PWR_SDA", "+3V3"); r("100k", "VIN_PG", "+3V3")
 
 # ------------------------------------------------------------------------------------------
 # Power
@@ -624,8 +650,12 @@ def fpga():
 # The upper resistor is the data sheet's RH = (out - 0.6 V) x RL / 0.6 V with RL = 100k, to the nearest 1 % value:
 # 66k5 gives 0.999 V, 200k 1.800 V, 453k 3.318 V, 316k 2.496 V, 100k 1.200 V.
 LOW_RAILS = [("+1V0", "1.0", "U75", "66k5", "20mR", "EN_1V0"), ("+1V8", "1.8", "U76", "200k", "20mR", "EN_1V8"),
-             ("+3V3", "3.3", "U77", "453k", "20mR", "EN_IO"), ("+2V5", "2.5", "U78", "316k", "20mR", "EN_IO"),
-             ("+1V2", "1.2", "U79", "100k", None, "EN_IO")]
+             ("+3V3", "3.3", "U77", "453k", "20mR", "EN_3V3"), ("+2V5", "2.5", "U78", "316k", "20mR", "EN_2V5"),
+             ("+1V2", "1.2", "U79", "100k", None, "EN_1V2")]
+# What the service controller can hold off: (hold net, the enable node its transistor pulls low, what stops)
+HOLDS = [("HOLD_VIN", "EF_UV", "the fuse: everything after VIN"), ("HOLD_5V", "BUCK_EN", "+5V and all below it"),
+         ("HOLD_1V0", "EN_1V0", "+1V0"), ("HOLD_1V8", "EN_1V8", "+1V8"), ("HOLD_3V3", "EN_3V3", "+3V3"),
+         ("HOLD_2V5", "EN_2V5", "+2V5"), ("HOLD_1V2", "EN_1V2", "+1V2")]
 RAILS_NOTE = [
     ("VIN", "6.4 to 22.6 V", "XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse", "4.45 A limit (R(ILM) 750 ohm, data sheet table)", "limit from the data sheet; the load is not added up"),
     ("+5V", "5.0 V", "TPS54560, the data sheet's 5 V 5 A example at 400 kHz", "5 A converter rating", "values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A"),
@@ -718,7 +748,7 @@ def power():
     # 1.2, 1.8 and 3.3 V out; the formula L = Vout (1 - Vout/Vin) / (1.5 MHz x 2 A x 40 %) gives 0.67 uH
     # (1.0 V) to 0.94 uH (3.3 V) from 5 V. At least 10 uF at IN; 22 pF across the upper feedback
     # resistor as in its typical circuit. EN is high above 1.2 V and must not float.
-    sy = box_symbol("SY8089A1", [(1, "EN"), (2, "GND"), (3, "LX"), (5, "FB"), (4, "IN")])
+    sy = box_symbol("SY8089A1", [(1, "EN"), (2, "GND"), (3, "LX"), (4, "IN"), (5, "FB")])
     for net, volts, u, upper, shunt, en in LOW_RAILS:
         reg, sw, fb = (net + "_REG") if shunt else net, "%s_SW" % u, "%s_FB" % u
         part("power", u, sy, "SY8089A1", "Package_TO_SOT_SMD:SOT-23-5",
@@ -733,7 +763,13 @@ def power():
     r("10k", "+1V0", "SEQ_B1"); r("100k", "+5V", "SEQ_A"); r("100k", "SEQ_A", "SEQ_B2"); r("100k", "+5V", "EN_1V8")
     part("power", "Q52", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B1", "E": "GND", "C": "SEQ_A"})
     part("power", "Q53", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B2", "E": "GND", "C": "EN_1V8"})
-    r("10k", "+1V8", "EN_IO"); c("100nF", "EN_IO")
+    for en in ("EN_3V3", "EN_2V5", "EN_1V2"): r("10k", "+1V8", en); c("100nF", en)
+    # Holds: one N-channel FET on each enable node, its gate pulled low by 100k. With the gate low or
+    # open (no controller, a blank one, one in reset) the FET is off and the chain above starts the
+    # rails by itself in the same order as before. A high on a hold net stops that rail.
+    for i, (hold, node, what) in enumerate(HOLDS):
+        part("power", "Q%d" % (54 + i), "Transistor_FET:2N7002", "2N7002", SOT23, {"G": hold, "S": "GND", "D": node}, bom="2N7002")
+        r("100k", hold, "GND")
     # supervisor: holds the FPGA unconfigured (and so the bus bridge off) until 3.3 V is good. TPS3839L30
     # (TI data sheet): trips at 2.63 V falling (2.564 to 2.669 V), 26 mV hysteresis, push-pull output,
     # which is why it reaches PROGRAM_B through 1k: anything else may pull that line low.
@@ -741,18 +777,171 @@ def power():
     r("1k", "nPOR", "CFG_PROGRAM_B"); c("100nF", "+3V3")
     # current and voltage monitors, three rails each, on the FPGA's power monitor bus
     for u, a0, chans in (("U81", "GND", [("VIN_FUSED", "VIN"), ("+5V_REG", "+5V"), ("+3V3_REG", "+3V3")]),
-                         ("U82", "+3V3", [("+1V0_REG", "+1V0"), ("+1V8_REG", "+1V8"), ("+2V5_REG", "+2V5")])):
-        pins = {"GND": "GND", "VS": "+3V3", "A0": a0, "SCL": "PWR_SCL", "SDA": "PWR_SDA", "WARNING": None, "CRITICAL": None,
-                "PV": None, "TC": None, "VPU": "+3V3", "EP": "GND"}
+                         ("U82", "+3V3_AON", [("+1V0_REG", "+1V0"), ("+1V8_REG", "+1V8"), ("+2V5_REG", "+2V5")])):
+        pins = {"GND": "GND", "VS": "+3V3_AON", "A0": a0, "SCL": "SVC_SCL", "SDA": "SVC_SDA", "WARNING": None, "CRITICAL": None,
+                "PV": "PV_A" if u == "U81" else "PV_B", "TC": None, "VPU": "+3V3_AON", "EP": "GND"}
         for i, (hi, lo) in enumerate(chans): pins["IN+%d" % (i + 1)], pins["IN-%d" % (i + 1)] = hi, lo
         part("power", u, "Power_Management:INA3221", "INA3221", "Package_DFN_QFN:Texas_RGV0016A_VQFN-16-1EP_4x4mm_P0.65mm_EP2.1x2.1mm", pins, bom="INA3221AIRGVR")
-        c("100nF", "+3V3")
+        c("100nF", "+3V3_AON")
 
+
+# ------------------------------------------------------------------------------------------
+# Service controller: an RP2040 on its own supply, taken from the input ahead of the fuse
+# ------------------------------------------------------------------------------------------
+# (GPIO, net, what it is). The pin functions are those of the RP2040's function table: UART0 on GPIO0/1,
+# I2C0 on GPIO4/5, SPI0 on GPIO18 (SCK), 19 (TX), 20 (RX), 21 (CSn), the converter on GPIO26-29.
+SVC_GPIO = [
+    (0, "SVC_TX", "console out, to the selector"), (1, "SVC_RX", "console in, from the selector"),
+    (2, "SVC_SEL0", "console select"), (3, "SVC_SEL1", "console select"),
+    (4, "SVC_SDA", "service bus data"), (5, "SVC_SCL", "service bus clock"),
+    (6, "SVC_A7_TCK", "board FPGA JTAG clock"), (7, "SVC_A7_TMS", "board FPGA JTAG mode"),
+    (8, "SVC_A7_TDI", "board FPGA JTAG data in"), (9, "SVC_A7_TDO", "board FPGA JTAG data out (read)"),
+    (10, "SVC_ZQ_TCK", "module JTAG clock"), (11, "SVC_ZQ_TMS", "module JTAG mode"),
+    (12, "SVC_ZQ_TDI", "module JTAG data in"), (13, "SVC_ZQ_TDO", "module JTAG data out (read)"),
+    (14, "SVC_PROG", "high pulls the board FPGA's PROGRAM_B low"), (15, "SVC_INIT", "board FPGA INIT_B: read, or held low"),
+    (16, "SVC_DONE", "board FPGA DONE (read)"), (17, "SVC_POR", "high pulls the module's PS_POR_B low"),
+    (18, "SD_SCK", "recovery card clock"), (19, "SD_MOSI", "recovery card data out"),
+    (20, "SD_MISO", "recovery card data in"), (21, "SD_CS", "recovery card select"),
+    (22, "SVC_HB_R", "heartbeat to the board FPGA"), (23, "A7_HB_R", "heartbeat from the board FPGA"),
+    (24, "BTN_RECOVERY", "recovery button"), (25, "BTN_RESET", "reset button"),
+    (26, "SENSE_1V2", "+1V2 level (converter input 0)"), (27, "SVC_XINT", "port expander interrupt"),
+    (28, "SVC_ALIVE", "controller-alive light"), (29, "SENSE_VIN", "input voltage ahead of the fuse, 1/11 (converter input 3)"),
+]
+# The port expander (TCA9535, address 0x20): slow lines. Its pins are inputs at power-on, with no pull-ups inside.
+SVC_EXP = [("P00", "HOLD_VIN"), ("P01", "HOLD_5V"), ("P02", "HOLD_1V0"), ("P03", "HOLD_1V8"), ("P04", "HOLD_3V3"),
+           ("P05", "HOLD_2V5"), ("P06", "HOLD_1V2"), ("P07", "SD_DET"), ("P10", "VIN_PG"), ("P11", "PV_A"), ("P12", "PV_B"),
+           ("P13", "USBC_FAULT_R"), ("P14", "ZQ_DONE_R"), ("P15", None), ("P16", None), ("P17", None)]
+SVC_BUS = [("0x20", "U93 TCA9535", "holds, power-good lines, card detect"), ("0x24-0x27, 0x34-0x37", "U96 TM1650", "start-up code display"),
+           ("0x40", "U81 INA3221", "VIN, +5V, +3V3"), ("0x41", "U82 INA3221", "+1V0, +1V8, +2V5"),
+           ("0x50", "U94 MB85RC64TA", "event log, 64 kbit FRAM"), ("0x68", "U95 DS3231M", "clock, coin cell")]
+SVC_LIGHTS = ["VIN", "+5V", "+3V3", "+2V5", "+1V8", "+1V2", "+1V0"]
+
+def svc():
+    AON = "+3V3_AON"
+    n = {"R": 1000, "C": 1000, "D": 900, "Q": 900}
+    def r(value, a, b): part("svc", "R%d" % n["R"], "Device:R", value, R0603, {"1": a, "2": b}, bom="R " + value); n["R"] += 1
+    def c(value, a, b="GND", count=1, fp=None):
+        for _ in range(count):
+            part("svc", "C%d" % n["C"], "Device:C", value, fp or (C0805 if "u" in value else C0603), {"1": a, "2": b}, bom="C " + value); n["C"] += 1
+    def led(name, a, k):
+        part("svc", "D%d" % n["D"], "Device:LED", name, "LED_SMD:LED_0603_1608Metric", {"A": a, "K": k}, bom="LED 0603"); n["D"] += 1
+    def button(ref, name, net):
+        part("svc", ref, "Switch:SW_Push", name, "Button_Switch_SMD:SW_SPST_TL3342", {"1": net, "2": "GND"}, bom="TS-1187A-B-A-B")
+    C1206 = "Capacitor_SMD:C_1206_3216Metric"
+    # Always-on 3.3 V from VIN_OR, the joined inputs ahead of the fuse: LMR51420 (TI data sheet, table 9-1,
+    # 500 kHz, 3.3 V: 8.2 uH, 2 x 22 uF, RFBT 100k, RFBB 22.1k; 0.1 uF bootstrap; two 4.7 uF at the input).
+    # It runs from 4.5 V, so the controller is alive on a 5 V source that cannot start the board.
+    part("svc", "U97", box_symbol("LMR51420", [(1, "GND"), (2, "SW"), (3, "VIN"), (4, "FB"), (5, "EN"), (6, "CB")]), "LMR51420X",
+         "Package_TO_SOT_SMD:SOT-23-6", {"GND": "GND", "SW": "SVC_SW", "VIN": "VIN_OR", "FB": "SVC_FB", "EN": "SVC_EN", "CB": "SVC_CB"},
+         bom="LMR51420XDDCR")
+    r("100k", "VIN_OR", "SVC_EN"); c("4.7uF", "VIN_OR", count=2, fp=C1206); c("100nF", "SVC_CB", "SVC_SW")
+    part("svc", "L90", "Device:L", "8.2uH", "Inductor_SMD:L_Bourns_SRN6045TA", {"1": "SVC_SW", "2": AON}, bom="L 8.2uH")
+    r("100k", AON, "SVC_FB"); r("22k1", "SVC_FB", "GND"); c("22uF", AON, count=2)
+    # the controller
+    pins = {"IOVDD": AON, "USB_VDD": AON, "ADC_AVDD": AON, "VREG_VIN": AON, "VREG_VOUT": "SVC_1V1", "DVDD": "SVC_1V1",
+            "GND": "GND", "TESTEN": "GND", "XIN": "SVC_XIN", "XOUT": "SVC_XOUT", "SWCLK": "SVC_SWCLK", "SWDIO": "SVC_SWDIO",
+            "RUN": "SVC_RUN", "USB_DP": "SVC_USB_DP", "USB_DM": "SVC_USB_DM", "QSPI_SCLK": "SVC_Q_CLK", "QSPI_SD0": "SVC_Q_D0",
+            "QSPI_SD1": "SVC_Q_D1", "QSPI_SD2": "SVC_Q_D2", "QSPI_SD3": "SVC_Q_D3", "~{QSPI_SS}": "SVC_Q_CS"}
+    for g, net, use in SVC_GPIO: pins["GPIO%d" % g if g < 26 else "GPIO%d/ADC%d" % (g, g - 26)] = net
+    part("svc", "U90", "MCU_RaspberryPi:RP2040", "RP2040", "Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm", pins, bom="RP2040")
+    c("100nF", AON, count=8); c("1uF", AON); c("1uF", "SVC_1V1"); c("100nF", "SVC_1V1", count=2)
+    part("svc", "Y90", "Device:Crystal_GND24", "12MHz", "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm",
+         {"1": "SVC_XIN", "3": "SVC_XOUT_X", "G": "GND"}, bom="X322512MOB4SI")
+    c("15pF", "SVC_XIN"); c("15pF", "SVC_XOUT_X"); r("1k", "SVC_XOUT", "SVC_XOUT_X")
+    part("svc", "U91", "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
+         {"~{CS}": "SVC_Q_CS", "DO/IO_{1}": "SVC_Q_D1", "~{WP}/IO_{2}": "SVC_Q_WP", "GND": "GND", "DI/IO_{0}": "SVC_Q_D0",
+          "CLK": "SVC_Q_CLK", "~{HOLD}/~{RESET}/IO_{3}": "SVC_Q_D3", "VCC": AON}, bom="W25Q128JVSIQ")
+    c("100nF", AON); r("10k", AON, "SVC_Q_CS"); r("1k", "SVC_Q_CS", "SVC_BOOT"); button("SW90", "SVC BOOT", "SVC_BOOT")
+    r("1k", "SVC_Q_D2", "SVC_Q_WP"); r("4k7", AON, "SVC_Q_WP")
+    part("svc", "JP90", "Jumper:Jumper_2_Open", "SVC WP", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+         {"A": "SVC_Q_WP", "B": "GND"}, bom="header 1x2")
+    r("10k", AON, "SVC_RUN"); button("SW91", "SVC RUN", "SVC_RUN")
+    part("svc", "J91", "Connector_Generic:Conn_01x03", "SWD", "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+         {"1": "SVC_SWCLK", "2": "GND", "3": "SVC_SWDIO"}, bom="header 1x3")
+    # debug port: USB 2.0 device only. Its 5 V powers nothing on the board.
+    part("svc", "J90", "Connector:USB_C_Receptacle_USB2.0_16P", "DEBUG", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+         {"GND": "GND", "VBUS": "VBUS_DBG", "CC1": "DBG_CC1", "CC2": "DBG_CC2", "D+": "DBG_DP", "D-": "DBG_DM",
+          "SBU1": None, "SBU2": None, "SHIELD": "GND"}, bom="TYPE-C 16PIN 2MD(073)")
+    r("5k1", "DBG_CC1", "GND"); r("5k1", "DBG_CC2", "GND"); c("100nF", "VBUS_DBG")
+    part("svc", "U98", "Power_Protection:USBLC6-2SC6", "USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6",
+         {"1": "DBG_DP", "6": "DBG_DP", "3": "DBG_DM", "4": "DBG_DM", "2": "GND", "5": "VBUS_DBG"}, bom="USBLC6-2SC6-ES")
+    r("27R", "SVC_USB_DP", "DBG_DP"); r("27R", "SVC_USB_DM", "DBG_DM")
+    # JTAG: two chains, one per device, so a dead device cannot break the other's chain. 100 ohm in each
+    # line. The board FPGA's chain is the same four nets as the J60 header: the controller leaves its
+    # pins as inputs unless it is using the chain, and a cable on J60 then works as before.
+    for g, net, use in SVC_GPIO[6:14]:
+        r("100R", net, {"SVC_A7": "JTAG", "SVC_ZQ": "ZQ"}[net[:6]] + net[6:])
+    r("10k", "ZQ_TMS", "+3V3"); r("10k", "ZQ_TDI", "+3V3"); r("10k", "ZQ_TCK", "GND")
+    # configuration and reset lines: a FET pulls each low, so the controller can only add a low to what the
+    # supervisor, the button and the module's own reset circuit do. INIT_B and DONE come back through 1k.
+    for gate, node in (("SVC_PROG", "CFG_PROGRAM_B"), ("SVC_POR", "ZQ_POR_B")):
+        part("svc", "Q%d" % n["Q"], "Transistor_FET:2N7002", "2N7002", SOT23, {"G": gate, "S": "GND", "D": node}, bom="2N7002"); n["Q"] += 1
+        r("100k", gate, "GND")
+    r("1k", "SVC_INIT", "CFG_INIT_B"); r("1k", "SVC_DONE", "CFG_DONE")
+    # heartbeats, each way, 1k in line (the FPGA's bank may be off while the controller is on)
+    r("1k", "SVC_HB_R", "SVC_HB"); r("1k", "A7_HB_R", "A7_HB"); r("100k", "A7_HB_R", "GND")
+    # console selector: one UART to four places through a dual 4-way analog switch
+    mux = box_symbol("74HC4052", [(1, "2Y0"), (2, "2Y2"), (3, "2Z"), (4, "2Y3"), (5, "2Y1"), (6, "~{E}"), (7, "VEE"), (8, "GND"),
+                                  (9, "S1"), (10, "S0"), (11, "1Y3"), (12, "1Y0"), (13, "1Z"), (14, "1Y1"), (15, "1Y2"), (16, "VCC")])
+    part("svc", "U92", mux, "74HC4052", "Package_SO:TSSOP-16_4.4x5mm_P0.65mm",
+         {"1Z": "SVC_TX", "1Y0": "CON0_TX", "1Y1": "CON1_TX", "1Y2": "CON2_TX", "1Y3": "CON3_TX",
+          "2Z": "SVC_RX", "2Y0": "CON0_RX", "2Y1": "CON1_RX", "2Y2": "CON2_RX", "2Y3": "CON3_RX",
+          "S0": "SVC_SEL0", "S1": "SVC_SEL1", "~{E}": "GND", "VEE": "GND", "GND": "GND", "VCC": AON}, bom="74HC4052PW,118")
+    c("100nF", AON); r("100k", AON, "SVC_RX")
+    r("1k", "CON0_TX", "A7_CON_RX"); r("1k", "CON0_RX", "A7_CON_TX"); r("1k", "CON1_TX", "ZQ_CON_RX"); r("1k", "CON1_RX", "ZQ_CON_TX")
+    part("svc", "J93", "Connector_Generic:Conn_01x06", "Spare consoles", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+         {"1": "CON2_TX", "2": "CON2_RX", "3": "GND", "4": "CON3_TX", "5": "CON3_RX", "6": "GND"}, bom="header 1x6")
+    # service bus: both power monitors (on the Power sheet), the port expander, the log memory, the clock, the display
+    r("4k7", AON, "SVC_SDA"); r("4k7", AON, "SVC_SCL")
+    pins = {"VCC": AON, "GND": "GND", "A0": "GND", "A1": "GND", "A2": "GND", "SCL": "SVC_SCL", "SDA": "SVC_SDA", "~{INT}": "SVC_XINT"}
+    pins.update(dict(SVC_EXP))
+    part("svc", "U93", "Interface_Expansion:TCA9535DBR", "TCA9535", TSSOP24, pins, bom="TCA9535PWR")
+    c("100nF", AON); r("10k", AON, "SVC_XINT")
+    for net in ("VIN_PG", "PV_A", "PV_B"): r("100k", AON, net)
+    r("10k", "USBC_FAULT", "USBC_FAULT_R"); r("10k", "ZQ_DONE", "ZQ_DONE_R"); r("100k", "ZQ_DONE_R", "GND")
+    part("svc", "U94", "Memory_NVRAM:FM24C64B", "MB85RC64TA", SOIC8,
+         {"A0": "GND", "A1": "GND", "A2": "GND", "VSS": "GND", "SDA": "SVC_SDA", "SCL": "SVC_SCL", "WP": "GND", "VDD": AON},
+         bom="MB85RC64TAPNF-G-BDERE1")
+    c("100nF", AON)
+    part("svc", "U95", "Timer_RTC:DS3231MZ", "DS3231MZ", SOIC8,
+         {"32KHZ": None, "VCC": AON, "~{INT}/SQW": None, "~{RST}": None, "GND": "GND", "VBAT": "RTC_VBAT", "SDA": "SVC_SDA", "SCL": "SVC_SCL"},
+         bom="DS3231MZ")
+    c("100nF", AON); c("100nF", "RTC_VBAT")
+    part("svc", "BT90", "Device:Battery_Cell", "CR2032", OWN + "BatteryHolder_XDCR-2032-603", {"+": "RTC_VBAT", "-": "GND"}, bom="XDCR-2032-603")
+    # start-up code: two digits on a TM1650 display driver, which sits on the service bus (no extra pins)
+    tm = box_symbol("TM1650", [(1, "DIG1"), (2, "SCL"), (3, "SDA"), (4, "GND"), (5, "DIG2"), (6, "DIG3"), (7, "DIG4"), (8, "A"),
+                               (9, "B"), (10, "VDD"), (11, "C"), (12, "D"), (13, "E"), (14, "F"), (15, "G"), (16, "DP")])
+    seg = ["A", "B", "C", "D", "E", "F", "G", "DP"]
+    tpins = {"DIG1": "CODE_DIG1", "DIG2": "CODE_DIG2", "DIG3": None, "DIG4": None, "SCL": "SVC_SCL", "SDA": "SVC_SDA", "GND": "GND", "VDD": AON}
+    tpins.update({x: "CODE_" + x for x in seg})
+    part("svc", "U96", tm, "TM1650", SOIC16, tpins, bom="TM1650-SOP16-TA1809D"); c("100nF", AON)
+    disp = box_symbol("DISPLAY_2DIGIT", [(1, "E"), (2, "D"), (3, "C"), (4, "G"), (5, "DP"), (6, "A"), (7, "B"), (8, "DIG2"), (9, "F"), (10, "DIG1")], ref="DS")
+    dpins = {x: "CODE_" + x for x in seg}; dpins.update({"DIG1": "CODE_DIG1", "DIG2": "CODE_DIG2"})
+    part("svc", "DS90", disp, "FJ3261AH", OWN + "Display_2x7seg_0.36in_10pin", dpins, bom="FJ3261AH")
+    # recovery card
+    part("svc", "J92", "Connector:Micro_SD_Card_Det1", "RECOVERY CARD", OWN + "microSD_TF-01A",
+         {"DAT2": None, "DAT3/CD": "SD_CS", "CMD": "SD_MOSI", "VDD": AON, "CLK": "SD_SCK", "VSS": "GND", "DAT0": "SD_MISO", "DAT1": None,
+          "DET": "SD_DET", "SHIELD": "GND"}, bom="TF-01A")
+    c("10uF", AON); c("100nF", AON); r("10k", AON, "SD_CS"); r("10k", AON, "SD_MISO"); r("100k", AON, "SD_DET")
+    # buttons and sensing
+    for ref, name, net in (("SW92", "RECOVERY", "BTN_RECOVERY"), ("SW93", "RESET", "BTN_RESET")):
+        r("10k", AON, net); c("100nF", net); button(ref, name, net)
+    r("10k", "+1V2", "SENSE_1V2"); r("100k", "VIN_OR", "SENSE_VIN"); r("10k", "SENSE_VIN", "GND"); c("100nF", "SENSE_VIN")
+    # lights: the controller's own, the always-on supply, and one per rail. A rail's light is a transistor
+    # switched by the rail itself, so it shows the rail is present (above about 0.7 V) with no controller
+    # at all; whether a rail is in range is what the monitors report.
+    r("1k", "SVC_ALIVE", "LED_ALIVE"); led("ALIVE", "LED_ALIVE", "GND")
+    r("1k", AON, "LED_AON"); led("+3V3_AON", "LED_AON", "GND")
+    for rail in SVC_LIGHTS:
+        t = rail.replace("+", "")
+        r("100k" if rail == "VIN" else "10k", rail, "LED_%s_B" % t); r("1k", AON, "LED_%s_A" % t)
+        led(rail, "LED_%s_A" % t, "LED_%s_K" % t)
+        part("svc", "Q%d" % n["Q"], "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "LED_%s_B" % t, "E": "GND", "C": "LED_%s_K" % t}); n["Q"] += 1
 
 POWER_FLAGS = [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"), ("core", "U20G_VCC"),
                ("core", "U22_VCC"), ("venus", "VCCIO_34"), ("venus", "VCCIO_35"),
                ("fpga", "MGTAVCC"), ("fpga", "MGTAVTT"), ("fpga", "VCCADC"), ("fpga", "MGTRREF_213"), ("fpga", "MGTRREF_216"),
-               ("power", "HUSB_VDD"),
+               ("power", "HUSB_VDD"), ("svc", "+3V3_AON"), ("svc", "VBUS_DBG"), ("svc", "RTC_VBAT"),
                ("power", "+5V"), ("power", "+3V3"), ("power", "+1V0"), ("power", "+1V8"), ("power", "+2V5"), ("power", "+1V2"),
                ("power", "VIN"), ("power", "VIN_OR"), ("power", "VIN_FUSED"), ("power", "VBUS_C"), ("power", "VBAT")]
 
@@ -860,7 +1049,7 @@ def make_sheet(out, key, page_title, root, sheet_uuid, resolved):
     return n
 
 def make_schematic(out):
-    core(); venus(); bridge(); fpga(); power()
+    core(); venus(); bridge(); fpga(); power(); svc()
     nets, resolved = netlist()
     d = os.path.dirname(os.path.abspath(out))
     root = str(uuid.uuid5(NS, "root"))
@@ -959,6 +1148,47 @@ def write_readme(path, counts, nets):
              "6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.\n")
     w.append("Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor\n"
              "sequencer's resistor values; the decoupling counts at the FPGA.\n")
+    w.append("## Service controller\n")
+    w.append("U90 is an RP2040 (C2040) with its own flash and 12 MHz crystal. It was picked because it is cheap and well\n"
+             "stocked, has a USB device port and a ROM loader that takes firmware over USB with a blank flash (hold SVC BOOT\n"
+             "while it starts), and open debug-probe firmware for JTAG, SWD and serial already exists for it. It runs from\n"
+             "`+3V3_AON`, a small converter (U97) fed from `VIN_OR`, the joined inputs ahead of the fuse, so it stays up\n"
+             "when the fuse or any rail is off, and needs neither FPGA.\n")
+    w.append("| Pin | Net | Use |\n| --- | --- | --- |")
+    for g, net, use in SVC_GPIO: w.append("| GPIO%d | `%s` | %s |" % (g, net, use))
+    w.append("\nAll 30 pins are used. The slower lines are on a port expander:\n\n| Expander pin | Net |\n| --- | --- |")
+    for p, net in SVC_EXP: w.append("| %s | %s |" % (p, "`%s`" % net.replace("_R", "") if net else "free"))
+    w.append("\nService bus (I2C, 3.3 V, always on):\n\n| Address | Part | Use |\n| --- | --- | --- |")
+    for row in SVC_BUS: w.append("| %s | %s | %s |" % row)
+    w.append("\n**What it can hold off.** Each hold net drives a transistor that pulls one enable low:\n\n| Hold | Stops |\n| --- | --- |")
+    for hold, node, what in HOLDS: w.append("| `%s` | %s |" % (hold, what))
+    w.append("\n**With no controller.** Every hold gate has 100k to ground and the expander's pins are inputs at power-on, so\n"
+             "with U90 or U93 missing, blank or in reset no hold is active and the rails start by themselves in the order\n"
+             "above, from the same chain as before (the three last rails now have an enable each, all fed from +1V8). The\n"
+             "PROGRAM_B and PS_POR_B transistors are off the same way, JTAG belongs to the J60 header, and the board FPGA\n"
+             "configures from its flash. Lost without the controller: the console selector, the start-up code, the log,\n"
+             "the clock, recovery from the card and the power report. The rail lights still work.\n")
+    w.append("**With a controller.** It can stop any rail or the whole board, let them go in any order no faster than\n"
+             "the chain allows, and power-cycle one rail. It cannot start a rail the chain is not ready to start.\n")
+    w.append("**Power good.** The SY8089A1 has no power-good pin. The controller reads the fuse's PG (`VIN_PG`), each power\n"
+             "monitor's power-valid output (`PV_A`: VIN, +5V, +3V3; `PV_B`: +1V0, +1V8, +2V5; limits set over the bus), every\n"
+             "monitored voltage and current over the bus, `+1V2` and the input voltage on its own converter inputs. The\n"
+             "monitors moved to the always-on supply and are no longer on the board FPGA, which learns of power through\n"
+             "the controller.\n")
+    w.append("**JTAG.** Two chains, one per device, so a dead device cannot break the other's. The board FPGA's is shared\n"
+             "with J60 through 100 ohm. The module's goes to its connector's JTAG pins.\n")
+    w.append("**Console.** One UART through a 74HC4052 to: 0 the board FPGA (two bank 13 pins), 1 the module (FPGA pins V15\n"
+             "and W15 in bank 34, since the module's table names no processor UART; they carry a console only once the\n"
+             "module's FPGA is loaded to pass one through), 2 and 3 the J93 header for later processors.\n")
+    w.append("**Write protect.** JP60 grounds the WP pin of the board FPGA's flash, JP90 that of the controller's. The WP pin\n"
+             "only locks the flash's status register when the flash is not in four-line mode; see the open points.\n")
+    w.append("**Lights.** One per rail, switched by the rail itself: lit means present, not in range. Plus the always-on\n"
+             "supply and a controller-alive light.\n")
+    w.append("Estimated on this sheet, not from a data sheet read today: everything around the RP2040 (crystal load\n"
+             "capacitors, 1k in the crystal line, 27 ohm USB resistors, decoupling, the 1k boot resistor: Raspberry Pi's\n"
+             "reference design as remembered); the 74HC4052, TM1650 and display pin numbers (FJ3261AH's pin order in\n"
+             "particular is a guess); the bus addresses; the TCA9535's power-on state; all series and pull resistor values.\n"
+             "From data sheets read today: the LMR51420 values (TI, table 9-1) and the INA3221's open-drain PV pin.\n")
     w.append("## Open points\n")
     for line in OPEN_POINTS: w.append("- " + line)
     w.append("\n## Supplier numbers\n\nFrom a search of JLCPCB's parts list on 2026-12-11.\n\n| Part | LCSC | Stock that day |\n| --- | --- | --- |")
@@ -988,8 +1218,17 @@ OPEN_POINTS = [
     "The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.",
     "The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is "
     "a draft, not what AMD recommends for a transceiver supply.",
-    "Sequencing is by enable chaining with two transistors, not by measured power-good signals; +1V8 enabling the "
-    "last three converters leaves little margin on their enable threshold.",
+    "Sequencing by default is still enable chaining with two transistors, not measured power-good signals. +1V8 "
+    "enables the last three converters, whose enable is high above 1.2 V (data sheet).",
+    "Write-protect jumpers: the W25Q128JVSIQ fitted in both places has its four-line bit set for good (as remembered "
+    "of Winbond's IQ parts, not re-read), and then its WP pin does nothing. The jumpers need the IM version, which "
+    "the search did not find at JLCPCB, and firmware and a bitstream that read the flash on one or two lines.",
+    "The module's PS_POR_B is pulled low by a transistor here; ALINX's schematic was not checked for what else drives it.",
+    "Lines from the always-on controller into parts on switched rails have 100 ohm or 1k in line and no isolating "
+    "buffer; the firmware must leave them low or as inputs while that rail is off.",
+    "The always-on converter's 8.2 uH inductor has no supplier number.",
+    "The debug port's 5 V powers nothing, so the controller cannot be reached with no input power on the board.",
+    "The module's processor console: no UART pin is known on the module's connectors; two FPGA pins stand in.",
     "The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.",
     "The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.",
     "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.",

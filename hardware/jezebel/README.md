@@ -11,10 +11,11 @@ Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). T
 | Sheet | File | Parts | Nets |
 | --- | --- | --- | --- |
 | Atari core | `jezebel-core.kicad_sch` | 273 | 242 |
-| Venus module | `jezebel-venus.kicad_sch` | 8 | 22 |
+| Venus module | `jezebel-venus.kicad_sch` | 8 | 30 |
 | Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
-| Board FPGA | `jezebel-fpga.kicad_sch` | 105 | 107 |
-| Power | `jezebel-power.kicad_sch` | 111 | 64 |
+| Board FPGA | `jezebel-fpga.kicad_sch` | 104 | 109 |
+| Power | `jezebel-power.kicad_sch` | 129 | 76 |
+| Service controller | `jezebel-svc.kicad_sch` | 141 | 141 |
 
 ## 130XE parts left out
 
@@ -127,13 +128,13 @@ XC7A100T-2FGG676I, from KiCad's symbol for this device and package: 300 I/O pins
 
 | Bank | Supply | Pins | Used | Free | Use |
 | --- | --- | --- | --- | --- | --- |
-| 13 | +3V3 | 50 | 19 | 31 | bus bridge overflow, power monitor bus; the rest free |
+| 13 | +3V3 | 50 | 20 | 30 | bus bridge overflow, service controller (console, heartbeats); the rest free |
 | 14 | +3V3 | 50 | 7 | 43 | configuration flash, 50 MHz clock; the rest free |
 | 15 | +3V3 | 50 | 44 | 6 | bus bridge |
 | 16 | +2V5 | 50 | 16 | 34 | link to the module (LVDS_25); the rest free |
 | 34 | +3V3 | 50 | 0 | 50 | free |
 | 35 | +3V3 | 50 | 0 | 50 | free |
-| all | | 300 | 86 | 214 | |
+| all | | 300 | 87 | 213 | |
 
 The link to the module is eight differential pairs (LVDS_25): a clock and three data pairs each way, the
 clock received on a clock-capable pair at both ends. That is the fewest pairs that give each direction its
@@ -183,6 +184,126 @@ is the TPS259474L fuse, recommended to 23 V and rated 28 V absolute. That is a d
 Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor
 sequencer's resistor values; the decoupling counts at the FPGA.
 
+## Service controller
+
+U90 is an RP2040 (C2040) with its own flash and 12 MHz crystal. It was picked because it is cheap and well
+stocked, has a USB device port and a ROM loader that takes firmware over USB with a blank flash (hold SVC BOOT
+while it starts), and open debug-probe firmware for JTAG, SWD and serial already exists for it. It runs from
+`+3V3_AON`, a small converter (U97) fed from `VIN_OR`, the joined inputs ahead of the fuse, so it stays up
+when the fuse or any rail is off, and needs neither FPGA.
+
+| Pin | Net | Use |
+| --- | --- | --- |
+| GPIO0 | `SVC_TX` | console out, to the selector |
+| GPIO1 | `SVC_RX` | console in, from the selector |
+| GPIO2 | `SVC_SEL0` | console select |
+| GPIO3 | `SVC_SEL1` | console select |
+| GPIO4 | `SVC_SDA` | service bus data |
+| GPIO5 | `SVC_SCL` | service bus clock |
+| GPIO6 | `SVC_A7_TCK` | board FPGA JTAG clock |
+| GPIO7 | `SVC_A7_TMS` | board FPGA JTAG mode |
+| GPIO8 | `SVC_A7_TDI` | board FPGA JTAG data in |
+| GPIO9 | `SVC_A7_TDO` | board FPGA JTAG data out (read) |
+| GPIO10 | `SVC_ZQ_TCK` | module JTAG clock |
+| GPIO11 | `SVC_ZQ_TMS` | module JTAG mode |
+| GPIO12 | `SVC_ZQ_TDI` | module JTAG data in |
+| GPIO13 | `SVC_ZQ_TDO` | module JTAG data out (read) |
+| GPIO14 | `SVC_PROG` | high pulls the board FPGA's PROGRAM_B low |
+| GPIO15 | `SVC_INIT` | board FPGA INIT_B: read, or held low |
+| GPIO16 | `SVC_DONE` | board FPGA DONE (read) |
+| GPIO17 | `SVC_POR` | high pulls the module's PS_POR_B low |
+| GPIO18 | `SD_SCK` | recovery card clock |
+| GPIO19 | `SD_MOSI` | recovery card data out |
+| GPIO20 | `SD_MISO` | recovery card data in |
+| GPIO21 | `SD_CS` | recovery card select |
+| GPIO22 | `SVC_HB_R` | heartbeat to the board FPGA |
+| GPIO23 | `A7_HB_R` | heartbeat from the board FPGA |
+| GPIO24 | `BTN_RECOVERY` | recovery button |
+| GPIO25 | `BTN_RESET` | reset button |
+| GPIO26 | `SENSE_1V2` | +1V2 level (converter input 0) |
+| GPIO27 | `SVC_XINT` | port expander interrupt |
+| GPIO28 | `SVC_ALIVE` | controller-alive light |
+| GPIO29 | `SENSE_VIN` | input voltage ahead of the fuse, 1/11 (converter input 3) |
+
+All 30 pins are used. The slower lines are on a port expander:
+
+| Expander pin | Net |
+| --- | --- |
+| P00 | `HOLD_VIN` |
+| P01 | `HOLD_5V` |
+| P02 | `HOLD_1V0` |
+| P03 | `HOLD_1V8` |
+| P04 | `HOLD_3V3` |
+| P05 | `HOLD_2V5` |
+| P06 | `HOLD_1V2` |
+| P07 | `SD_DET` |
+| P10 | `VIN_PG` |
+| P11 | `PV_A` |
+| P12 | `PV_B` |
+| P13 | `USBC_FAULT` |
+| P14 | `ZQ_DONE` |
+| P15 | free |
+| P16 | free |
+| P17 | free |
+
+Service bus (I2C, 3.3 V, always on):
+
+| Address | Part | Use |
+| --- | --- | --- |
+| 0x20 | U93 TCA9535 | holds, power-good lines, card detect |
+| 0x24-0x27, 0x34-0x37 | U96 TM1650 | start-up code display |
+| 0x40 | U81 INA3221 | VIN, +5V, +3V3 |
+| 0x41 | U82 INA3221 | +1V0, +1V8, +2V5 |
+| 0x50 | U94 MB85RC64TA | event log, 64 kbit FRAM |
+| 0x68 | U95 DS3231M | clock, coin cell |
+
+**What it can hold off.** Each hold net drives a transistor that pulls one enable low:
+
+| Hold | Stops |
+| --- | --- |
+| `HOLD_VIN` | the fuse: everything after VIN |
+| `HOLD_5V` | +5V and all below it |
+| `HOLD_1V0` | +1V0 |
+| `HOLD_1V8` | +1V8 |
+| `HOLD_3V3` | +3V3 |
+| `HOLD_2V5` | +2V5 |
+| `HOLD_1V2` | +1V2 |
+
+**With no controller.** Every hold gate has 100k to ground and the expander's pins are inputs at power-on, so
+with U90 or U93 missing, blank or in reset no hold is active and the rails start by themselves in the order
+above, from the same chain as before (the three last rails now have an enable each, all fed from +1V8). The
+PROGRAM_B and PS_POR_B transistors are off the same way, JTAG belongs to the J60 header, and the board FPGA
+configures from its flash. Lost without the controller: the console selector, the start-up code, the log,
+the clock, recovery from the card and the power report. The rail lights still work.
+
+**With a controller.** It can stop any rail or the whole board, let them go in any order no faster than
+the chain allows, and power-cycle one rail. It cannot start a rail the chain is not ready to start.
+
+**Power good.** The SY8089A1 has no power-good pin. The controller reads the fuse's PG (`VIN_PG`), each power
+monitor's power-valid output (`PV_A`: VIN, +5V, +3V3; `PV_B`: +1V0, +1V8, +2V5; limits set over the bus), every
+monitored voltage and current over the bus, `+1V2` and the input voltage on its own converter inputs. The
+monitors moved to the always-on supply and are no longer on the board FPGA, which learns of power through
+the controller.
+
+**JTAG.** Two chains, one per device, so a dead device cannot break the other's. The board FPGA's is shared
+with J60 through 100 ohm. The module's goes to its connector's JTAG pins.
+
+**Console.** One UART through a 74HC4052 to: 0 the board FPGA (two bank 13 pins), 1 the module (FPGA pins V15
+and W15 in bank 34, since the module's table names no processor UART; they carry a console only once the
+module's FPGA is loaded to pass one through), 2 and 3 the J93 header for later processors.
+
+**Write protect.** JP60 grounds the WP pin of the board FPGA's flash, JP90 that of the controller's. The WP pin
+only locks the flash's status register when the flash is not in four-line mode; see the open points.
+
+**Lights.** One per rail, switched by the rail itself: lit means present, not in range. Plus the always-on
+supply and a controller-alive light.
+
+Estimated on this sheet, not from a data sheet read today: everything around the RP2040 (crystal load
+capacitors, 1k in the crystal line, 27 ohm USB resistors, decoupling, the 1k boot resistor: Raspberry Pi's
+reference design as remembered); the 74HC4052, TM1650 and display pin numbers (FJ3261AH's pin order in
+particular is a guess); the bus addresses; the TCA9535's power-on state; all series and pull resistor values.
+From data sheets read today: the LMR51420 values (TI, table 9-1) and the INA3221's open-drain PV pin.
+
 ## Open points
 
 - PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).
@@ -195,7 +316,13 @@ sequencer's resistor values; the decoupling counts at the FPGA.
 - No oscillator for PAL (14.187576 MHz and 4.433619 MHz).
 - The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.
 - The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is a draft, not what AMD recommends for a transceiver supply.
-- Sequencing is by enable chaining with two transistors, not by measured power-good signals; +1V8 enabling the last three converters leaves little margin on their enable threshold.
+- Sequencing by default is still enable chaining with two transistors, not measured power-good signals. +1V8 enables the last three converters, whose enable is high above 1.2 V (data sheet).
+- Write-protect jumpers: the W25Q128JVSIQ fitted in both places has its four-line bit set for good (as remembered of Winbond's IQ parts, not re-read), and then its WP pin does nothing. The jumpers need the IM version, which the search did not find at JLCPCB, and firmware and a bitstream that read the flash on one or two lines.
+- The module's PS_POR_B is pulled low by a transistor here; ALINX's schematic was not checked for what else drives it.
+- Lines from the always-on controller into parts on switched rails have 100 ohm or 1k in line and no isolating buffer; the firmware must leave them low or as inputs while that rail is off.
+- The always-on converter's 8.2 uH inductor has no supplier number.
+- The debug port's 5 V powers nothing, so the controller cannot be reached with no input power on the board.
+- The module's processor console: no UART pin is known on the module's connectors; two FPGA pins stand in.
 - The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.
 - The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.
 - Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.
@@ -208,20 +335,27 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | Part | LCSC | Stock that day |
 | --- | --- | --- |
 | 1N4148WS | C2128 | 4910075 |
+| 2N7002 | C8545 | 5125658 |
+| 74HC4052PW,118 | C5646 | 7777 |
 | AON7544 | C315567 | 61500 |
 | AXK6A2337YG | C2843222 | 3298 |
 | B560C-13-F | C85100 | 47800 |
 | BLM18PG121SN1D | C14709 | 1314760 |
 | CD4050BDR | C352821 | 4203 |
 | CD4051BM96 | C21379 | 98622 |
+| DS3231MZ | C107410 | 17339 |
+| FJ3261AH | C10694 | 1484 |
 | HUSB238A-BB001-QN16R | C24833806 | 6125 |
 | INA3221AIRGVR | C181255 | 4031 |
 | LM358DR2G | C7950 | 187291 |
 | LM74700QDBVRQ1 | C2941042 | 2789 |
 | LMH6643MMX/NOPB | C478382 | 13698 |
+| LMR51420XDDCR | C5246146 | 19736 |
+| MB85RC64TAPNF-G-BDERE1 | C189804 | 14663 |
 | MMBT3904 | C7420353 | 6889880 |
 | MMBTA56LT1G | C85394 | 115499 |
 | NE555DR | C7593 | 174420 |
+| RP2040 | C2040 | 71446 |
 | SMBJ20A | C364296 | 152279 |
 | SMBJ24A | C123819 | 43153 |
 | SN74AHCT245PWR | C10910 | 3879 |
@@ -230,16 +364,23 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | SN74LVC8T245PWR | C27643 | 50660 |
 | SRP4020TA-1R0M | C913245 | 1405 |
 | SY8089A1AAC | C479074 | 123095 |
+| TCA9535PWR | C130204 | 7117 |
+| TF-01A | C91145 | 90798 |
+| TM1650-SOP16-TA1809D | C52200315 | 52553 |
 | TPS259474LRPWR | C2864845 | 8691 |
 | TPS3839L30DBZR | C702205 | 408 |
 | TPS54560BDDAR | C1850354 | 20675 |
 | TS-1187A-B-A-B | C318884 | 393235 |
 | TYPE-C 16PIN 2MD(073) | C2765186 | 1066783 |
+| USBLC6-2SC6-ES | C5180249 | 97917 |
 | W25Q128JVSIQ | C97521 | 69118 |
+| X322512MOB4SI | C70565 | 119641 |
 | XC7A100T-2FGG676I | C1521803 | 197 |
+| XDCR-2032-603 | C7498148 | 28515 |
 | 74HCT08 | unconfirmed | no 74HCT08 found in the search; any SOIC-14 74HCT08 fits |
 | DIP-40 socket | unconfirmed | not looked up |
 | L 7.2uH | unconfirmed | searches for 7.2uH and 'SRP1038' found nothing; 6.8 uH parts found are too small (MS1350-6R8M C380073 is 10 A, 333 in stock, a different footprint) |
+| L 8.2uH | unconfirmed | searches for 8.2uH found no 8.2 uH part |
 | XT60PW-M | unconfirmed | searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801) |
 | oscillator 14.31818MHz | unconfirmed | searches for 14.31818MHz and 14.318 found nothing |
 | oscillator 50MHz | unconfirmed | searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found |
