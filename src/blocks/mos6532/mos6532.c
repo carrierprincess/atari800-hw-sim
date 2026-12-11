@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum { P_VSS = 1, P_VCC = 20, P_IRQ = 25, P_RES = 34, P_RW = 35, P_RS = 36, P_CS2 = 37, P_CS1 = 38, P_PHI2 = 39 };
 static const int addr_pins[7] = { 7, 6, 5, 4, 3, 2, 40 };
@@ -97,7 +99,18 @@ static void riot_destroy(block_t *b) {
 
 const riot6532_t *mos6532_state(const block_t *b) { return &self(b)->riot; }
 
+/* Save states: the RAM, ports, timer and edge detector, and the access under way. */
+static void riot_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "6532", b->self, offsetof(riot_t, riot), sizeof(riot_t), NULL, 0);
+}
+
+static const char *riot_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "6532", b->self, offsetof(riot_t, riot), sizeof(riot_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t MOS6532_BLOCK = {
     .type = "mos6532", .title = "6532 RAM-I/O-timer",
     .create = mos6532_create, .destroy = riot_destroy, .settle = riot_settle,
+    .state_version = 1, .save = riot_save, .load = riot_load,
 };

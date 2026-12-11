@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <stddef.h>
+#include "graph/state.h"
 
 enum { S_2K, S_4K, S_F8, S_F6, S_F4 };
 static const struct { const char *name; size_t size; int banks; uint16_t hot; } schemes[] = {
@@ -162,8 +164,32 @@ static void cart_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the cartridge as plugged: its ROM image, bank scheme, RAM and the bank selected. */
+static const state_keep_t save_keep[] = { STATE_KEEP(cart_t, rom) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void cart_save(block_t *b, state_out_t *o) {
+    const cart_t *c = self(b);
+    state_put_struct(o, "2600 cartridge", c, offsetof(cart_t, rom), sizeof *c, save_keep, SAVE_NKEEP);
+    state_blob(o, c->rom, c->rom ? c->size : 0);
+}
+
+static const char *cart_load(block_t *b, state_in_t *in) {
+    cart_t *c = self(b);
+    state_get_struct(in, "2600 cartridge", c, offsetof(cart_t, rom), sizeof *c, save_keep, SAVE_NKEEP);
+    size_t n = 0;
+    uint8_t *rom = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return NULL;
+    free(c->rom);
+    c->rom = n ? rom : NULL;
+    if (!n) free(rom);
+    if (c->rom && n != c->size) return "its ROM is damaged in the state file";
+    return NULL;
+}
+
 const block_class_t ATARI2600_CART_BLOCK = {
     .type = "atari2600-cart", .title = "2600 cartridge",
     .create = atari2600_cart_create, .destroy = cart_destroy, .settle = cart_settle,
     .plugged = cart_plugged, .set = cart_set,
+    .state_version = 1, .save = cart_save, .load = cart_load,
 };

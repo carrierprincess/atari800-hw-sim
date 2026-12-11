@@ -9,6 +9,7 @@
 #include "board_data.h"
 #include "ic_models.h"
 #include "net_sim.h"
+#include "net_sim_state.h"
 #include "links/chip_pins.h"
 #include "links/video.h"
 #include "links/atari2600_cart.h"
@@ -17,6 +18,8 @@
 #include "blocks/mos6532/mos6532.h"
 #include "blocks/atari_tia/atari_tia.h"
 #include "blocks/cd4050/cd4050.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 extern const board_data_t bd_atari2600;
 
@@ -585,7 +588,45 @@ static block_t *create_default(void) {
     return atari2600_create(msg, sizeof msg);
 }
 
+/* ---- save states ----
+ *
+ * The board's own record: its solver, what its connectors last saw, the clock, the power switch,
+ * the reset networks, the switch board and the video stage with the records a set may still
+ * read. Its chips are blocks seated on its parts, saved by the graph in their own records. A set
+ * reading the RF lead takes up its place again at its first read. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(vcs_t, cpu), STATE_KEEP(vcs_t, tia), STATE_KEEP(vcs_t, riot), STATE_KEEP(vcs_t, ring),
+    STATE_KEEP(vcs_t, rf), STATE_KEEP(vcs_t, readers[0].who), STATE_KEEP(vcs_t, readers[1].who),
+    STATE_KEEP(vcs_t, readers[2].who), STATE_KEEP(vcs_t, readers[3].who) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void vcs_save(block_t *b, state_out_t *o) {
+    vcs_t *v = self(b);
+    net_sim_save(&v->sim, o);
+    for (int i = 0; i < 3; i++) state_blob(o, v->conn[i].seen, sizeof v->conn[i].seen);
+    state_put_struct(o, "Atari 2600 board", v, offsetof(vcs_t, osc_part), sizeof *v, save_keep, SAVE_NKEEP);
+    state_blob(o, v->ring, (size_t)RING * sizeof *v->ring);
+}
+
+static const char *vcs_load(block_t *b, state_in_t *in) {
+    vcs_t *v = self(b);
+    if (!net_sim_load(&v->sim, in)) return NULL;
+    for (int i = 0; i < 3; i++) state_get_blob(in, v->conn[i].seen, sizeof v->conn[i].seen);
+    state_get_struct(in, "Atari 2600 board", v, offsetof(vcs_t, osc_part), sizeof *v, save_keep, SAVE_NKEEP);
+    for (int i = 0; i < 4; i++) v->readers[i].who = NULL;
+    state_get_blob(in, v->ring, (size_t)RING * sizeof *v->ring);
+    return NULL;
+}
+
+static block_t *vcs_child(block_t *b, int i, const char **where) {
+    vcs_t *v = self(b);
+    if (i < 0 || i >= v->nchips) return NULL;
+    if (where) *where = v->sim.parts[v->part[i]].ref;
+    return v->chip[i];
+}
+
 const block_class_t ATARI2600_BLOCK = {
     .type = "atari2600", .title = "Atari 2600",
     .create = create_default, .destroy = vcs_destroy, .step = vcs_step, .settle = vcs_settle, .set = vcs_set, .sim = vcs_sim, .power = vcs_power,
+    .state_version = 1, .save = vcs_save, .load = vcs_load, .child = vcs_child,
 };

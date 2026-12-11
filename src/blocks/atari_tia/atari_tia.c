@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_VSS = 1, P_SYNC = 2, P_RDY = 3, P_PHI0 = 4, P_LUM1 = 5, P_BLK = 6, P_LUM2 = 7, P_LUM0 = 8,
@@ -157,7 +159,36 @@ static void tia_destroy(block_t *b) {
 
 const tia_t *atari_tia_chip(const block_t *b) { return &self(b)->chip; }
 
+/* Save states: the chip's registers, objects and counters, its clocks and the access under way,
+ * and the frame being drawn and the last one finished (none while the chip has no supply). */
+static const state_keep_t save_keep[] = { STATE_KEEP(tia_block_t, chip.frame), STATE_KEEP(tia_block_t, chip.done) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+#define FRAME_BYTES ((size_t)TIA_FRAME_LINES * TIA_WIDTH)
+
+static void tia_save(block_t *b, state_out_t *o) {
+    const tia_block_t *t = b->self;
+    state_put_struct(o, "TIA", t, offsetof(tia_block_t, chip), sizeof *t, save_keep, SAVE_NKEEP);
+    state_u8(o, t->chip.frame && t->chip.done);
+    if (t->chip.frame && t->chip.done) {
+        state_blob(o, t->chip.frame, FRAME_BYTES);
+        state_blob(o, t->chip.done, FRAME_BYTES);
+    }
+}
+
+static const char *tia_load(block_t *b, state_in_t *in) {
+    tia_block_t *t = b->self;
+    state_get_struct(in, "TIA", t, offsetof(tia_block_t, chip), sizeof *t, save_keep, SAVE_NKEEP);
+    if (!state_get_u8(in)) return NULL;
+    if (!t->chip.frame) t->chip.frame = calloc(FRAME_BYTES, 1);
+    if (!t->chip.done) t->chip.done = calloc(FRAME_BYTES, 1);
+    if (!t->chip.frame || !t->chip.done) return "out of memory";
+    state_get_blob(in, t->chip.frame, FRAME_BYTES);
+    state_get_blob(in, t->chip.done, FRAME_BYTES);
+    return NULL;
+}
+
 const block_class_t ATARI_TIA_BLOCK = {
     .type = "atari-tia", .title = "TIA",
     .create = atari_tia_create, .destroy = tia_destroy, .settle = tia_settle,
+    .state_version = 1, .save = tia_save, .load = tia_load,
 };
