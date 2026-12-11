@@ -4,15 +4,17 @@ Our 130XE-compatible main board: the five large chips in sockets, the 130XE's ow
 controller, SIO, cartridge and ECI circuits, and an FPGA module in place of the RAM, ROM, decoding
 and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.
 
-Stage 1 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.
+Stage 2 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.
 
 ## Sheets
 
 | Sheet | File | Parts | Nets |
 | --- | --- | --- | --- |
-| Atari core | `jezebel-core.kicad_sch` | 260 | 236 |
-| Venus module | `jezebel-venus.kicad_sch` | 8 | 5 |
-| Bus bridge | `jezebel-bridge.kicad_sch` | 32 | 113 |
+| Atari core | `jezebel-core.kicad_sch` | 273 | 242 |
+| Venus module | `jezebel-venus.kicad_sch` | 8 | 22 |
+| Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
+| Board FPGA | `jezebel-fpga.kicad_sch` | 105 | 107 |
+| Power | `jezebel-power.kicad_sch` | 101 | 61 |
 
 ## 130XE parts left out
 
@@ -38,6 +40,7 @@ The netlist is `data/atari130xe_board.json` (C070067).
 
 Through-hole parts became surface-mount ones of the same value; the 2N3904s became MMBT3904, the MPSA55
 an MMBTA56, the 74LS08 a 74HCT08. J9 is new: a header with the RF modulator's five pins and ground.
+SALLY's pin 38 is named VSS: it is ground in the netlist and in the bench's pin table.
 
 ## Pins left open
 
@@ -99,22 +102,82 @@ None: no kept pin was left alone on a net once the parts above were gone.
 | U46 | `D1xx` | `VD1xx` | driven |
 | U46 | `S4` | `VS4` | driven |
 | U47 | `S5` | `VS5` | driven |
+| U47 | `RST_TRIG` | `VRST_TRIG` | driven |
 | U48 | `/IRQ` | `VnIRQ_PULL` | pulled low |
 | U48 | `/NMI` | `VnNMI_PULL` | pulled low |
 | U48 | `RDY` | `VRDY_PULL` | pulled low |
 
 `VD_DIR` high sends the 3.3 V side onto the data bus; `VD_OEn` and `VOUT_OEn` are pulled high, so the bridge
-drives nothing until the 3.3 V logic is running. 58 signals cross it.
+drives nothing until the FPGA is running. 59 signals cross it, all on the board FPGA.
+
+## Composite video
+
+The 130XE makes composite inside its RF modulator can: luma with sync goes in on the can's pin 2 (Q3's
+emitter), chroma on pin 3, and composite comes out on pin 5 to the monitor jack (traced in the netlist).
+With the can gone, U50 (LMH6643) and R900-R907 do that job. **This mixer is ours, not Atari's.** Its two
+gains are set from the 130XE's own output resistors so the composite pin carries the same share of luma
+and chroma as the luma and chroma pins do (0.60 and 0.33 into 75 ohms). The 2.0 V reference is estimated
+from signal levels worked out from the resistor ladder, not measured. Take R907 off to use a modulator
+on J9 instead.
+
+## Board FPGA pins
+
+XC7A100T-2FGG676I, from KiCad's symbol for this device and package: 300 I/O pins in six banks and
+8 transceivers (two quads). All of its banks are of the 3.3 V-capable kind.
+
+| Bank | Supply | Pins | Used | Free | Use |
+| --- | --- | --- | --- | --- | --- |
+| 13 | +3V3 | 50 | 19 | 31 | bus bridge overflow, power monitor bus; the rest free |
+| 14 | +3V3 | 50 | 7 | 43 | configuration flash, 50 MHz clock; the rest free |
+| 15 | +3V3 | 50 | 44 | 6 | bus bridge |
+| 16 | +2V5 | 50 | 16 | 34 | link to the module (LVDS_25); the rest free |
+| 34 | +3V3 | 50 | 0 | 50 | free |
+| 35 | +3V3 | 50 | 0 | 50 | free |
+| all | | 300 | 86 | 214 | |
+
+The link to the module is eight differential pairs (LVDS_25): a clock and three data pairs each way, the
+clock received on a clock-capable pair at both ends. That is the fewest pairs that give each direction its
+own clock and more than one data lane; the protocol is not designed. The module's bank 35 runs at 2.5 V for it.
+
+Clocks the FPGA makes in place of the dropped oscillators: `COLOR_OSC` (GTIA's oscillator input, 3.579545 MHz
+on NTSC, a quarter of Y61) and `PAL` (GTIA pin 16). GTIA still makes the fast clock for ANTIC, and ANTIC the
+processor clock, as on the 130XE. The PAL frequencies (3.546894 and 4.433619 MHz) have no oscillator yet.
+
+Reset: `RST_TRIG` recharges the 130XE's own reset timer through D700, so the NE555 resets the machine and
+lets it go on its usual timing.
+
+## Power rails
+
+| Rail | Voltage | Source | Limit | Load |
+| --- | --- | --- | --- | --- |
+| `VIN` | 7 to 23 V | XT60 or USB-C through an ideal diode each, then the fuse | 4.45 A limit (R(ILM) 750 ohm, data sheet table) | limit from the data sheet; the load is not added up |
+| `+5V` | 5.0 V | TPS54560, the data sheet's 5 V 5 A example at 400 kHz | 5 A converter rating | values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A |
+| `+1V0` | 1.0 V | SY8089A1 from +5V | 2 A converter rating | FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess |
+| `+1V8` | 1.8 V | SY8089A1 from +5V, after +1V0 | 2 A rating | FPGA auxiliary and XADC; a guess of under 0.3 A |
+| `+3V3` | 3.3 V | SY8089A1 from +5V, after +1V8 | 2 A rating | FPGA banks, flash, oscillators, bus bridge, module bank 34; a guess of under 1 A in this stage |
+| `+2V5` | 2.5 V | SY8089A1 from +5V, after +1V8 | 2 A rating | the link banks at both ends; a guess of under 0.2 A |
+| `+1V2` | 1.2 V | SY8089A1 from +5V, after +1V8 | 2 A rating | transceiver termination supply; unused in this stage |
+
+Order: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together. Values taken from data sheets read on
+2026-12-11: the 5 V converter (TI's example design), the fuse's thresholds and limit table, the ideal
+diode's charge pump capacitor. Values from memory, to be checked: the SY8089A1's pin order, 0.6 V reference,
+inductor and capacitors; the fuse's overvoltage threshold (taken as 1.20 V, like its other two); the
+supervisor's threshold; the decoupling counts at the FPGA.
 
 ## Open points
 
-- The 3.3 V side of the bus bridge ends in labels. No FPGA is attached: the module has 120 FPGA pins, too few for everything, and a second FPGA on this board is the likely owner of the 5 V bus.
-- No module pin has a job yet. Banks 34 and 35 are fed 3.3 V through R600 and R601; the module wants that supply to rise after its 5 V, which the power sheet has to arrange.
-- Composite video left the 130XE through the RF modulator (its pin 5). With the modulator gone, the monitor jack's composite pin has a signal only when a modulator is on J9. Luma, chroma and audio are as on the 130XE.
-- /RST is driven by the NE555 as on the 130XE. The 3.3 V logic reads it and cannot yet pull it.
-- The +3V3, +5V and VCCIO rails have no source in this stage; the power sheet comes later.
-- The netlist puts A0 on PIA pin 35 and A1 on pin 36. The 6520 data sheet names pin 36 RS0 and pin 35 RS1, which would make that swapped. The symbol shows the data sheet's names and the netlist's nets; to be checked against the 130XE schematic.
-- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI and module connectors) are still to be drawn.
+- PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).
+- GTIA luminance pins: the generator and the netlist have L0 on pin 31 and L1-L3 on pins 22-24. The bench's own table (IC_GTIA in src/blocks/atari800/atari800.c) names pins 22, 23, 24, 31 LUM0-LUM3. No data sheet is on disk to settle which numbering is Atari's.
+- The USB-C sink controller's two setting resistors (R for voltage and current) are marked 'see data sheet': Hynetek's table was not read. Until they are chosen the USB-C input cannot run the board.
+- The input range is 7 to 23 V, not 26 V: the TPS25947 fuse is rated to 23 V. A six-cell battery is too much for it.
+- No oscillator for PAL (14.187576 MHz and 4.433619 MHz); stock for the two fitted oscillators was not found by the search.
+- The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.
+- The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is a draft, not what AMD recommends for a transceiver supply.
+- Sequencing is by enable chaining with two transistors, not by measured power-good signals; +1V8 enabling the last three converters leaves little margin on their enable threshold.
+- The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.
+- No input protection (TVS diodes, fuse for a reversed battery beyond the ideal diode's rating) is drawn.
+- The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.
+- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.
 - Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to the remaining chips one by one.
 
 ## Supplier numbers
@@ -124,10 +187,17 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | Part | LCSC | Stock that day |
 | --- | --- | --- |
 | 1N4148WS | C2128 | 4910075 |
+| AON7544 | C315567 | 61500 |
 | AXK6A2337YG | C2843222 | 3298 |
+| B560C-13-F | C85100 | 47800 |
+| BLM18PG121SN1D | C14709 | 1314760 |
 | CD4050BDR | C352821 | 4203 |
 | CD4051BM96 | C21379 | 98622 |
+| HUSB238A-BB001-QN16R | C24833806 | 6125 |
+| INA3221AIRGVR | C181255 | 4031 |
 | LM358DR2G | C7950 | 187291 |
+| LM74700QDBVRQ1 | C2941042 | 2789 |
+| LMH6643MMX/NOPB | C478382 | 13698 |
 | MMBT3904 | C7420353 | 6889880 |
 | MMBTA56LT1G | C85394 | 115499 |
 | NE555DR | C7593 | 174420 |
@@ -135,5 +205,16 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | SN74LVC07APWR | C7809 | 5724 |
 | SN74LVC245APWR | C7848 | 47133 |
 | SN74LVC8T245PWR | C27643 | 50660 |
+| SY8089A1AAC | C479074 | 123095 |
+| TPS259474LRPWR | C2864845 | 8691 |
+| TPS3839L30DBZR | C702205 | 408 |
+| TPS54560BDDAR | C1850354 | 20675 |
+| TS-1187A-B-A-B | C318884 | 393235 |
+| W25Q128JVSIQ | C97521 | 69118 |
+| XC7A100T-2FGG676I | C1521803 | 197 |
 | 74HCT08 | unconfirmed | no 74HCT08 found in the search; any SOIC-14 74HCT08 fits |
 | DIP-40 socket | unconfirmed | not looked up |
+| USB-C receptacle | unconfirmed | not looked up |
+| XT60PW-M | unconfirmed | the search shows only the female XT60PW-F (C428722); the board wants the male part |
+| oscillator 14.31818MHz | unconfirmed | the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part |
+| oscillator 50MHz | unconfirmed | the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part |

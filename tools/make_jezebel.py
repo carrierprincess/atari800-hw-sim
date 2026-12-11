@@ -3,8 +3,9 @@
 chips and a plug-in FPGA module, as a KiCad project of generated sheets.
 
 usage: make_jezebel.py sch hardware/jezebel/jezebel.kicad_sch
+       make_jezebel.py render <outdir>     one dark SVG and PNG per sheet
 
-This is stage 1 of the schematic: three sheets under a root sheet, joined by global labels.
+This is stage 2 of the schematic: five sheets under a root sheet, joined by global labels.
 
   Atari core     the SALLY, ANTIC, GTIA, POKEY and PIA sockets and the parts of the Atari 130XE main
                  board (C070067) that stay: video, keyboard, joystick, SIO, cartridge and ECI circuits
@@ -12,8 +13,13 @@ This is stage 1 of the schematic: three sheets under a root sheet, joined by glo
                  this runs, so the sockets carry the 130XE's own wiring.
   Venus module   the two 120-pin connectors that take an ALINX AC7Z020 module (Zynq-7020), named
                  from the module's pin table (SOM_PINS below). No module pin is given a job yet.
-  Bus bridge     the level shifters between the 5 V Atari bus and 3.3 V logic. The 3.3 V side ends
-                 in named labels (VA0, VD0 and so on): the part that owns the bus is not chosen.
+  Bus bridge     the level shifters between the 5 V Atari bus and 3.3 V logic. The 3.3 V side (VA0,
+                 VD0 and so on) goes to the board FPGA.
+  Board FPGA     an Artix-7 XC7A100T in the FGG676 package with its supplies, decoupling, configuration
+                 flash, oscillators and JTAG header. It owns the bus bridge and a link of eight
+                 differential pairs to the module. Every other pin is still free.
+  Power          XT60 and USB-C inputs, an ideal diode on each, an electronic fuse, the 5 V converter,
+                 the low rails in the order the FPGA wants them, a supervisor and two current monitors.
 
 The 3.3 V logic takes the place of the 130XE's sixteen 4164 RAMs, FREDDIE, the MMU and EMMU, the two ROMs,
 the address decoder and both oscillators: it is to serve memory on the bus and drive the clocks and chip
@@ -24,7 +30,7 @@ Symbols are KiCad's where it has one; the sockets, the Atari connectors and the 
 drawn here as plain rectangles with the real pin names (hardware/jezebel/jezebel.kicad_sym). The
 board, routing and fabrication outputs are not part of this stage. Every output is the same bytes on
 every run."""
-import json, os, re, sys, uuid
+import json, os, re, shutil, subprocess, sys, uuid
 
 SYMS = "/usr/share/kicad/symbols"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,10 +58,28 @@ LCSC = {
     "MMBT3904":          ("C7420353", 6889880),
     "MMBTA56LT1G":       ("C85394",   115499),
     "1N4148WS":          ("C2128",    4910075),
+    "XC7A100T-2FGG676I": ("C1521803", 197),
+    "W25Q128JVSIQ":      ("C97521",   69118),
+    "LMH6643MMX/NOPB":   ("C478382",  13698),
+    "HUSB238A-BB001-QN16R": ("C24833806", 6125),
+    "LM74700QDBVRQ1":    ("C2941042", 2789),
+    "AON7544":           ("C315567",  61500),
+    "TPS259474LRPWR":    ("C2864845", 8691),
+    "TPS54560BDDAR":     ("C1850354", 20675),
+    "B560C-13-F":        ("C85100",   47800),
+    "SY8089A1AAC":       ("C479074",  123095),
+    "TPS3839L30DBZR":    ("C702205",  408),
+    "INA3221AIRGVR":     ("C181255",  4031),
+    "BLM18PG121SN1D":    ("C14709",   1314760),
+    "TS-1187A-B-A-B":    ("C318884",  393235),
 }
 UNCONFIRMED = {
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
     "DIP-40 socket": "not looked up",
+    "XT60PW-M": "the search shows only the female XT60PW-F (C428722); the board wants the male part",
+    "oscillator 50MHz": "the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part",
+    "oscillator 14.31818MHz": "the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part",
+    "USB-C receptacle": "not looked up",
 }
 
 # ------------------------------------------------------------------------------------------
@@ -200,9 +224,9 @@ def resolve(ref, sdef, pins):
 # ------------------------------------------------------------------------------------------
 # The circuit
 # ------------------------------------------------------------------------------------------
-SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge")]
+SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA"), ("power", "Power")]
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
-NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": []}
+NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0}
 
 def part(sheet, ref, sym, value, fp, pins, bom=None):
     PARTS.append((sheet, ref, sym, value, fp, pins, bom if bom is not None else value))
@@ -232,9 +256,10 @@ def _bus(prefix, first_bit, last_bit):
     return ["%s%d" % (prefix, i) for i in range(first_bit, last_bit + step, step)]
 
 CHIP_PINS = {
-    # 6502C "SALLY" (C014806). Pins 5 and 34 are not connected on the 130XE; 38 is grounded there.
+    # 6502C "SALLY" (C014806). Pins 5 and 34 are not connected on the 130XE. Pin 38 is ground there and in
+    # the bench's own pin table (src/blocks/atari800/atari800xl.c), so it is named VSS, not the 6502's SO.
     "U8": ("SALLY", ["VSS", "RDY", "PHI1", "~{IRQ}", "NC", "~{NMI}", "SYNC", "VCC"] + _bus("A", 0, 11) + ["VSS"]
-           + _bus("A", 12, 15) + _bus("D", 7, 0) + ["NC", "~{HALT}", "R/~{W}", "PHI0", "SO", "PHI2", "~{RES}"]),
+           + _bus("A", 12, 15) + _bus("D", 7, 0) + ["NC", "~{HALT}", "R/~{W}", "PHI0", "VSS", "PHI2", "~{RES}"]),
     # ANTIC (C021697 NTSC, C021698 PAL)
     "U7": ("ANTIC", ["VSS", "AN0", "AN1", "~{LP}", "AN2", "~{RNMI}", "~{NMI}", "~{REF}", "~{HALT}", "A3", "A2", "A1", "A0",
                      "R/~{W}", "RDY", "A10", "A12", "A13", "A14", "A15", "VCC", "A11", "A9", "A8", "A7", "A6", "A5", "A4",
@@ -270,7 +295,7 @@ _drop("power jack and switch (power input is a later sheet)", "J7 SW1")
 
 RENAME = {"SW1_B": "+5V"}                       # the switched 5 V input becomes the board's 5 V rail
 # Nets whose 130XE driver is dropped and that the 3.3 V logic drives through the bus bridge:
-DRIVEN = ["COLOR_OSC", "PAL", "GTIAsel", "/POKEYCS", "/PIACS", "/CCTL", "D1xx", "S4", "S5"]
+DRIVEN = ["COLOR_OSC", "PAL", "GTIAsel", "/POKEYCS", "/PIACS", "/CCTL", "D1xx", "S4", "S5", "RST_TRIG"]
 # Nets the 3.3 V logic reads through the bus bridge:
 READ = (["A%d" % i for i in range(16)] + ["R//W", "PHI2", "HALT", "/REF", "/RST", "/IRQ", "/NMI", "RDY"]
         + ["PB0", "PB1", "PB2", "PB3", "PB4", "PB5", "PB7", "RD4", "RD5", "/MPD", "/EXTSEL"])
@@ -363,6 +388,32 @@ def core():
     # J9: the modulator's pins on a header, for an external modulator
     part("core", "J9", "Connector_Generic:Conn_01x06", "RF modulator", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
          {"1": "A1_1", "2": "Q3_E", "3": "A1_3", "4": "A1_Vcc", "5": "A1_5", "6": "GND"}, bom="header 1x6")
+    mixer()
+
+def mixer():
+    """Composite video. On the 130XE the modulator can takes luma with sync on its pin 2 (Q3's emitter)
+    and chroma on pin 3 and gives composite on pin 5, which goes to the monitor jack. This is our own
+    circuit in its place, not Atari's: an inverting summer and an inverter (one dual video amplifier)
+    add Q3's emitter and Q2's emitter and drive the jack through 75 ohms (R907). The gains are set so
+    the jack sees the same share of each signal as the 130XE's own luma and chroma pins do:
+      luma    R904/R902 = 1.2, halved by 75 into 75 ohms = 0.60 (the luma pin: 75/(47+75) = 0.61)
+      chroma  R904/R903 = 0.67, halved = 0.33            (the chroma pin: 75/(150+75) = 0.33)
+    Estimated, not measured: the 2.0 V reference (R900/R901), chosen from the luma levels worked out
+    from the 130XE's resistor ladder (sync 0.7 V, black 1.4 V, white 2.7 V at Q3's emitter with a
+    0.65 V base-emitter drop), which keeps both stages between 0.4 V and 3.6 V on the 5 V supply.
+    Take R907 off to use a modulator on J9, whose pin 5 drives the same net."""
+    def r(n, value, a, b): part("core", "R%d" % n, "Device:R", value, R0603, {"1": a, "2": b}, bom="R " + value)
+    def c(n, value, a, b="GND"): part("core", "C%d" % n, "Device:C", value, C0805 if "u" in value else C0603, {"1": a, "2": b}, bom="C " + value)
+    r(900, "3k", "+5C", "MIX_VREF"); r(901, "2k", "MIX_VREF", "GND"); c(900, "10uF", "MIX_VREF"); c(901, "100nF", "MIX_VREF")
+    r(902, "1k", "Q3_E", "MIX_SUM")                         # luma with sync
+    c(902, "100nF", "Q2_E", "MIX_C"); r(903, "1k8", "MIX_C", "MIX_SUM")   # chroma, AC coupled into the virtual ground
+    r(904, "1k2", "MIX_SUM", "MIX_A")
+    r(905, "1k", "MIX_A", "MIX_INV"); r(906, "1k", "MIX_INV", "MIX_B")
+    r(907, "75R", "MIX_B", "A1_5")
+    c(903, "100nF", "+5C")
+    part("core", "U50", "Amplifier_Operational:LM358", "LMH6643", "Package_SO:MSOP-8_3x3mm_P0.65mm",
+         {"1": "MIX_A", "2": "MIX_SUM", "3": "MIX_VREF", "4": "GND", "5": "MIX_VREF", "6": "MIX_INV", "7": "MIX_B", "8": "+5C"},
+         bom="LMH6643MMX/NOPB")
 
 def venus():
     for ref, key in (("J29", "J29"), ("J30", "J30")):
@@ -373,11 +424,14 @@ def venus():
             sig = e.replace("/", "_")
             names.append((i + 1, sig))
             pins[str(i + 1)] = {"VCC5V": "+5V", "GND": "GND", "VCCIO_34": "VCCIO_34", "VCCIO_35": "VCCIO_35"}.get(e)
+            m = re.match(r"IO35_L(\d+)([PN])/", e)
+            if m and int(m.group(1)) in LINK_SOM: pins[str(i + 1)] = "%s_%s" % (LINK_SOM[int(m.group(1))], m.group(2))
         part("venus", ref, box_symbol("AC7Z020_" + key, names, ref="J", rows="pairs"), "AC7Z020 " + key,
              OWN + "Panasonic_AXK6A2337YG_2x60_P0.5mm", pins, bom="AXK6A2337YG")
-    # banks 34 and 35 take their supply from this board: 3.3 V through a link each, so one can be changed
+    # banks 34 and 35 take their supply from this board through a link each: 3.3 V for bank 34, and 2.5 V
+    # for bank 35, which carries the differential link to the board FPGA
     part("venus", "R600", "Device:R", "0R", R0603, {"1": "+3V3", "2": "VCCIO_34"}, bom="R 0R")
-    part("venus", "R601", "Device:R", "0R", R0603, {"1": "+3V3", "2": "VCCIO_35"}, bom="R 0R")
+    part("venus", "R601", "Device:R", "0R", R0603, {"1": "+2V5", "2": "VCCIO_35"}, bom="R 0R")    # the link bank: LVDS_25
     for i, net in enumerate(("VCCIO_34", "VCCIO_35", "+5V", "+5V")):
         part("venus", "C%d" % (600 + i), "Device:C", "100nF" if i < 2 else "10uF", C0603 if i < 2 else C0805, {"1": net, "2": "GND"},
              bom="C 100nF" if i < 2 else "C 10uF")
@@ -426,6 +480,12 @@ def bridge():
                 pins["A%d" % i], pins["B%d" % i] = "GND", None
         part("bridge", ref, "74xx:74HC245", "74AHCT245", TSSOP20, pins, bom="SN74AHCT245PWR"); decouple("+5A")
     pull("VOUT_OEn", "+3V3")
+    # Reset: the 130XE's NE555 holds /RST low while its threshold pin (C200 to +5 V, R200 to ground) is
+    # high, as at power-on. A high on RST_TRIG recharges that node through a diode, so the 555 itself
+    # resets the machine and releases it on its own timing; low or released, the diode is off.
+    part("bridge", "D700", "Device:D", "1N4148WS", SOD323, {"A": "RST_TRIG", "K": "RST_TRIG_K"}, bom="1N4148WS")
+    part("bridge", "R%d" % _r[0], "Device:R", "1k", R0603, {"1": "RST_TRIG_K", "2": "U19_THR"}, bom="R 1k"); _r[0] += 1
+    part("bridge", "R%d" % _r[0], "Device:R", "10k", R0603, {"1": "VRST_TRIG", "2": "GND"}, bom="R 10k"); _r[0] += 1
     for net in ("GTIAsel", "/POKEYCS", "/PIACS", "/CCTL", "D1xx", "S4", "S5"): pull(net, "+5A")     # selects idle high
     # wired-OR lines: 74LVC07 open-drain buffers at 3.3 V (outputs stand 5 V); a low input pulls the line low
     gates = [("1", "2"), ("3", "4"), ("5", "6"), ("9", "8"), ("11", "10"), ("13", "12")]
@@ -439,8 +499,224 @@ def bridge():
             pins[a], pins[y] = "+3V3", None
     part("bridge", "U48", "74xx:74LS07", "74LVC07A", TSSOP14, pins, bom="SN74LVC07APWR"); decouple("+3V3")
 
-POWER_FLAGS = [("core", "+5V"), ("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"), ("core", "U20G_VCC"),
-               ("core", "U22_VCC"), ("bridge", "+3V3")]
+# ------------------------------------------------------------------------------------------
+# Board FPGA: Artix-7 XC7A100T-2FGG676I (KiCad's own symbol, FPGA_Xilinx_Artix7:XC7A100T-FGG676)
+# ------------------------------------------------------------------------------------------
+# The link to the module: eight differential pairs, a clock and three data pairs each way, LVDS_25.
+# Both ends are 2.5 V banks (the FPGA's bank 16, the module's bank 35) and both receive their clock
+# on a clock-capable pair. Pair number on each side -> net.
+LINK_SOM = {12: "ZL_A2Z_CLK", 16: "ZL_A2Z_D0", 17: "ZL_A2Z_D1", 19: "ZL_A2Z_D2",
+            14: "ZL_Z2A_CLK", 20: "ZL_Z2A_D0", 21: "ZL_Z2A_D1", 22: "ZL_Z2A_D2"}
+LINK_FPGA = {14: "ZL_A2Z_CLK", 1: "ZL_A2Z_D0", 2: "ZL_A2Z_D1", 3: "ZL_A2Z_D2",
+             12: "ZL_Z2A_CLK", 4: "ZL_Z2A_D0", 5: "ZL_Z2A_D1", 6: "ZL_Z2A_D2"}
+BANK_SUPPLY = {"0": "+3V3", "13": "+3V3", "14": "+3V3", "15": "+3V3", "16": "+2V5", "34": "+3V3", "35": "+3V3",
+               "12": "+3V3", "33": "+3V3"}        # 12 and 33 have supply balls but no I/O on the 100T
+BANK_USE = {"13": "bus bridge overflow, power monitor bus; the rest free", "14": "configuration flash, 50 MHz clock; the rest free",
+            "15": "bus bridge", "16": "link to the module (LVDS_25); the rest free", "34": "free", "35": "free"}
+FPGA_SYM = "FPGA_Xilinx_Artix7:XC7A100T-FGG676"
+
+def bridge_nets():
+    return ([vname(n) for n in READ] + ["VD%d" % i for i in range(8)] + ["VD_DIR", "VD_OEn"]
+            + [vname(n) for n in DRIVEN] + ["VOUT_OEn"] + [vname(n) + "_PULL" for n in PULLED])
+
+def fpga():
+    sp = symbol_pins(symbol_def(FPGA_SYM))
+    pins, io = {}, {}
+    for unit, number, name, *_ in sp:
+        m = re.fullmatch(r"IO_(?:L(\d+)([PN])_)?.*_(\d+)", name)
+        if m: io.setdefault(m.group(3), []).append((int(m.group(1) or 0), m.group(2) or "", name, number)); pins[number] = None
+        elif name.startswith("VCCO_"): pins[number] = BANK_SUPPLY[name[5:]]
+        elif name in ("VCCINT", "VCCBRAM"): pins[number] = "+1V0"
+        elif name == "VCCAUX": pins[number] = "+1V8"
+        elif name in ("GND", "GNDADC_0", "VCCBATT_0", "VP_0", "VN_0", "VREFP_0", "VREFN_0"): pins[number] = "GND"
+        elif name == "VCCADC_0": pins[number] = "VCCADC"
+        elif name.startswith("MGTAVCC"): pins[number] = "MGTAVCC"
+        elif name.startswith("MGTAVTT"): pins[number] = "MGTAVTT"
+        elif name.startswith("MGTRREF"): pins[number] = name
+        elif name.startswith("MGT") or name in ("DXP_0", "DXN_0"): pins[number] = None
+        else:
+            pins[number] = {"CCLK_0": "CFG_CCLK", "CFGBVS_0": "+3V3", "DONE_0": "CFG_DONE", "INIT_B_0": "CFG_INIT_B",
+                            "PROGRAM_B_0": "CFG_PROGRAM_B", "M0_0": "CFG_M0", "M1_0": "GND", "M2_0": "GND",
+                            "TCK_0": "JTAG_TCK", "TDI_0": "JTAG_TDI", "TDO_0": "JTAG_TDO", "TMS_0": "JTAG_TMS"}[name]
+    for b in io: io[b].sort()
+    def take(bank, test):
+        for e in io[bank]:
+            if test(e[2]) and pins[e[3]] is None and e[3] not in taken: taken.add(e[3]); return e[3]
+        sys.exit("bank %s: no pin left" % bank)
+    taken = set()
+    used = {b: [] for b in io}
+    def give(bank, test, net):
+        n = take(bank, test); pins[n] = net; used[bank].append(net)
+    # configuration: master SPI from a quad flash in bank 14 (M[2:0] = 001), pull-ups off while configuring
+    for tag, net in (("_D00_MOSI_", "CFG_D0"), ("_D01_DIN_", "CFG_D1"), ("_D02_", "CFG_D2"), ("_D03_", "CFG_D3"),
+                     ("_FCS_B_", "CFG_FCS_B"), ("_PUDC_B_", "CFG_PUDC_B")):
+        give("14", lambda nm, t=tag: t in nm, net)
+    give("14", lambda nm: "L12P_T1_MRCC" in nm, "CLK50")
+    # the bus bridge: PHI2 and the color-clock oscillator on clock-capable pins of bank 15
+    nets = bridge_nets()
+    give("15", lambda nm: "L12P_T1_MRCC" in nm, "VPHI2"); nets.remove("VPHI2")
+    give("15", lambda nm: "L13P_T2_MRCC" in nm, "CLK14")
+    plain = lambda nm: "MRCC" not in nm and "SRCC" not in nm
+    free15 = sum(1 for e in io["15"] if plain(e[2]))
+    for i, net in enumerate(nets): give("15" if i < free15 else "13", plain, net)
+    for net in ("PWR_SCL", "PWR_SDA", "VIN_PG"): give("13", plain, net)
+    # the link to the module
+    for n, base in sorted(LINK_FPGA.items()):
+        for pn in "PN":
+            give("16", lambda nm, n=n, pn=pn: nm.startswith("IO_L%d%s_" % (n, pn)), "%s_%s" % (base, pn))
+    part("fpga", "U60", FPGA_SYM, "XC7A100T-2FGG676I", "Package_BGA:Xilinx_FGG676", pins, bom="XC7A100T-2FGG676I")
+    NOTES["budget"] = [(b, len(io[b]), len(used[b]), BANK_SUPPLY[b], BANK_USE[b]) for b in sorted(io, key=int)]
+    NOTES["gtp"] = sum(1 for u, nb, nm, *_ in sp if nm.startswith("MGTPTXP"))
+
+    n = {"R": 800, "C": 800}
+    def r(value, a, b): part("fpga", "R%d" % n["R"], "Device:R", value, R0603, {"1": a, "2": b}, bom="R " + value); n["R"] += 1
+    def c(value, a, count=1, fp=None):
+        for _ in range(count):
+            part("fpga", "C%d" % n["C"], "Device:C_Polarized" if fp == CELEC else "Device:C", value,
+                 fp or (C0805 if "u" in value and not value.startswith("0.") else C0603),
+                 {"1": a, "2": "GND"}, bom=("CP " if fp == CELEC else "C ") + value); n["C"] += 1
+    # Decoupling, per supply: one bulk, mid and high-frequency capacitors. The counts follow the scheme of
+    # AMD's UG483 (7 Series PCB design guide) as remembered, not re-read: to be checked against its table
+    # for the XC7A100T before the board is laid out.
+    c("330uF", "+1V0", 1, CELEC); c("4.7uF", "+1V0", 4); c("0.47uF", "+1V0", 8)
+    c("47uF", "+1V8", 1, C0805); c("4.7uF", "+1V8", 2); c("0.47uF", "+1V8", 4)
+    for bank in ("13", "14", "15", "16", "34", "35"):
+        c("47uF", BANK_SUPPLY[bank], 1, C0805); c("4.7uF", BANK_SUPPLY[bank], 2); c("0.47uF", BANK_SUPPLY[bank], 4)
+    c("4.7uF", "+3V3"); c("0.47uF", "+3V3")                                    # bank 0
+    # XADC supply through a bead; its inputs and reference pins are grounded (the converter is not used)
+    part("fpga", "L800", "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V8", "2": "VCCADC"}, bom="BLM18PG121SN1D")
+    c("0.47uF", "VCCADC"); c("100nF", "VCCADC")
+    # Transceiver supplies: 1.0 V and 1.2 V through a bead each, and each quad's 100 ohm calibration
+    # resistor to MGTAVTT. All eight transceivers are powered and none is wired yet.
+    part("fpga", "L801", "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V0", "2": "MGTAVCC"}, bom="BLM18PG121SN1D")
+    part("fpga", "L802", "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V2", "2": "MGTAVTT"}, bom="BLM18PG121SN1D")
+    c("4.7uF", "MGTAVCC", 2); c("100nF", "MGTAVCC", 4); c("4.7uF", "MGTAVTT", 2); c("100nF", "MGTAVTT", 4)
+    r("100R", "MGTRREF_213", "MGTAVTT"); r("100R", "MGTRREF_216", "MGTAVTT")
+    # configuration
+    r("1k", "CFG_M0", "+3V3"); r("1k", "CFG_PUDC_B", "GND")
+    r("4k7", "CFG_PROGRAM_B", "+3V3"); r("4k7", "CFG_INIT_B", "+3V3"); r("330R", "CFG_DONE", "+3V3")
+    r("1k", "CFG_DONE", "CFG_LED"); part("fpga", "D800", "Device:LED", "DONE", "LED_SMD:LED_0603_1608Metric", {"A": "CFG_LED", "K": "GND"}, bom="LED 0603")
+    part("fpga", "SW800", "Switch:SW_Push", "PROGRAM", "Button_Switch_SMD:SW_SPST_TL3342", {"1": "CFG_PROGRAM_B", "2": "GND"}, bom="TS-1187A-B-A-B")
+    part("fpga", "U61", "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
+         {"~{CS}": "CFG_FCS_B", "DO/IO_{1}": "CFG_D1", "~{WP}/IO_{2}": "CFG_D2", "GND": "GND", "DI/IO_{0}": "CFG_D0",
+          "CLK": "CFG_CCLK", "~{HOLD}/~{RESET}/IO_{3}": "CFG_D3", "VCC": "+3V3"}, bom="W25Q128JVSIQ")
+    r("4k7", "CFG_FCS_B", "+3V3"); r("4k7", "CFG_D2", "+3V3"); r("4k7", "CFG_D3", "+3V3"); c("100nF", "+3V3")
+    # JTAG: the 2 x 7, 2 mm header AMD's cables use (odd pins ground, 2 reference, 4 TMS, 6 TCK, 8 TDO, 10 TDI)
+    jt = {str(i): "GND" for i in range(1, 15, 2)}
+    jt.update({"2": "+3V3", "4": "JTAG_TMS", "6": "JTAG_TCK", "8": "JTAG_TDO", "10": "JTAG_TDI", "12": None, "14": None})
+    part("fpga", "J60", "Connector_Generic:Conn_02x07_Odd_Even", "JTAG", "Connector_PinHeader_2.00mm:PinHeader_2x07_P2.00mm_Vertical", jt, bom="header 2x7 2mm")
+    # oscillators: 50 MHz for the logic, and the 130XE's 14.31818 MHz master, a quarter of which is the
+    # NTSC color clock the dropped oscillator fed to GTIA (COLOR_OSC)
+    for ref, value, net in (("Y60", "50MHz", "CLK50"), ("Y61", "14.31818MHz", "CLK14")):
+        part("fpga", ref, "Oscillator:ASE-xxxMHz", value, "Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm",
+             {"EN": "+3V3", "GND": "GND", "OUT": net, "Vdd": "+3V3"}, bom="oscillator " + value)
+        c("100nF", "+3V3")
+    r("4k7", "PWR_SCL", "+3V3"); r("4k7", "PWR_SDA", "+3V3"); r("100k", "VIN_PG", "+3V3")
+
+# ------------------------------------------------------------------------------------------
+# Power
+# ------------------------------------------------------------------------------------------
+# Rails: (net, volts, converter, upper feedback resistor with 100k below it, shunt, what enables it)
+LOW_RAILS = [("+1V0", "1.0", "U75", "66k5", "20mR", "EN_1V0"), ("+1V8", "1.8", "U76", "200k", "20mR", "EN_1V8"),
+             ("+3V3", "3.3", "U77", "453k", "20mR", "EN_IO"), ("+2V5", "2.5", "U78", "316k", "20mR", "EN_IO"),
+             ("+1V2", "1.2", "U79", "100k", None, "EN_IO")]
+RAILS_NOTE = [
+    ("VIN", "7 to 23 V", "XT60 or USB-C through an ideal diode each, then the fuse", "4.45 A limit (R(ILM) 750 ohm, data sheet table)", "limit from the data sheet; the load is not added up"),
+    ("+5V", "5.0 V", "TPS54560, the data sheet's 5 V 5 A example at 400 kHz", "5 A converter rating", "values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A"),
+    ("+1V0", "1.0 V", "SY8089A1 from +5V", "2 A converter rating", "FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess"),
+    ("+1V8", "1.8 V", "SY8089A1 from +5V, after +1V0", "2 A rating", "FPGA auxiliary and XADC; a guess of under 0.3 A"),
+    ("+3V3", "3.3 V", "SY8089A1 from +5V, after +1V8", "2 A rating", "FPGA banks, flash, oscillators, bus bridge, module bank 34; a guess of under 1 A in this stage"),
+    ("+2V5", "2.5 V", "SY8089A1 from +5V, after +1V8", "2 A rating", "the link banks at both ends; a guess of under 0.2 A"),
+    ("+1V2", "1.2 V", "SY8089A1 from +5V, after +1V8", "2 A rating", "transceiver termination supply; unused in this stage"),
+]
+
+def power():
+    n = {"R": 500, "C": 500}
+    def r(value, a, b, fp=R0603): part("power", "R%d" % n["R"], "Device:R", value, fp, {"1": a, "2": b}, bom="R " + value); n["R"] += 1
+    def c(value, a, b="GND", count=1, fp=None):
+        for _ in range(count):
+            part("power", "C%d" % n["C"], "Device:C", value, fp or (C0805 if "u" in value else C0603), {"1": a, "2": b}, bom="C " + value); n["C"] += 1
+    C1206 = "Capacitor_SMD:C_1206_3216Metric"
+    R2512 = "Resistor_SMD:R_2512_6332Metric"
+    # inputs
+    part("power", "J50", box_symbol("XT60", [(1, "+"), (2, "-")], ref="J"), "XT60 male", OWN + "XT60PW-M", {"1": "VBAT", "2": "GND"}, bom="XT60PW-M")
+    part("power", "J51", "Connector:USB_C_Receptacle_USB2.0_16P", "USB-C", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+         {"GND": "GND", "VBUS": "VBUS_C", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "D+": "USBC_DP", "D-": "USBC_DM",
+          "SBU1": None, "SBU2": None, "SHIELD": "GND"}, bom="USB-C receptacle")
+    # USB-C sink controller. The two resistors that pick the requested voltage and current are not
+    # chosen: their table is in Hynetek's data sheet, which was not read. Until they are, the part asks
+    # for nothing above 5 V, which is too low for the 5 V converter.
+    part("power", "U70", "Interface_USB:HUSB238A-xxxxx-QN16R", "HUSB238A", "Package_DFN_QFN:WQFN-16-1EP_3x3mm_P0.5mm_EP1.75x1.75mm",
+         {"D+": "USBC_DP", "D-": "USBC_DM", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "VDD": "HUSB_VDD", "~{DEBUG}": None,
+          "EN_HVDCP/OUT1": None, "ADDR/ORIENT": None, "SDA/SNK_VSET": "HUSB_VSET", "SCL/SNK_ISET": "HUSB_ISET", "~{INT}": None,
+          "~{EN}": "GND", "FAULT/OUT2": None, "FLGIN": None, "GATE": None, "VBUS": "VBUS_C", "GND": "GND"}, bom="HUSB238A-BB001-QN16R")
+    c("1uF", "HUSB_VDD"); c("10uF", "VBUS_C", fp=C1206)
+    r("see data sheet", "HUSB_VSET", "GND"); r("see data sheet", "HUSB_ISET", "GND")
+    # an ideal diode on each input: LM74700 driving an N-channel FET, source at the input
+    for u, q, src in (("U71", "Q50", "VBAT"), ("U72", "Q51", "VBUS_C")):
+        gate, cap = "%s_GATE" % u, "%s_VCAP" % u
+        part("power", u, "Power_Management:LM74700", "LM74700-Q1", "Package_TO_SOT_SMD:SOT-23-6",
+             {"VCAP": cap, "GND": "GND", "EN": src, "CATHODE": "VIN_OR", "GATE": gate, "ANODE": src}, bom="LM74700QDBVRQ1")
+        part("power", q, "Device:Q_NMOS", "AON7544", "Package_DFN_QFN:DFN-8-1EP_3x3mm_P0.65mm_EP1.55x2.4mm", {"D": "VIN_OR", "G": gate, "S": src}, bom="AON7544")
+        c("100nF", cap, src)                                    # charge pump capacitor, VCAP to ANODE (data sheet: 0.1 uF)
+    c("10uF", "VBAT", fp=C1206); c("10uF", "VIN_OR", fp=C1206)
+    # electronic fuse: on above 6.4 V, off above 22.6 V, 4.45 A limit (thresholds 1.20 V rising, data sheet)
+    part("power", "U73", box_symbol("TPS259474", [(1, "EN/UVLO"), (2, "OVLO"), (3, "PG"), (4, "PGTH"), (5, "IN"), (6, "OUT"), (7, "DVDT"),
+                                                 (8, "GND"), (9, "ILM"), (10, "ITIMER")]), "TPS259474L", OWN + "Texas_RPW0010A_VQFN-HR-10_2x2mm",
+         {"1": "EF_UV", "2": "EF_OV", "3": "VIN_PG", "4": "EF_PGTH", "5": "VIN_OR", "6": "VIN_FUSED", "7": "EF_DVDT", "8": "GND",
+          "9": "EF_ILM", "10": None}, bom="TPS259474LRPWR")
+    r("430k", "VIN_OR", "EF_UV"); r("100k", "EF_UV", "GND")
+    r("1M", "VIN_OR", "EF_OV"); r("56k", "EF_OV", "GND")
+    r("430k", "VIN_FUSED", "EF_PGTH"); r("100k", "EF_PGTH", "GND")
+    r("750R", "EF_ILM", "GND"); c("10nF", "EF_DVDT")
+    r("10mR", "VIN_FUSED", "VIN", R2512)
+    # 5 V: the TPS54560 data sheet's own example (7 to 60 V in, 5 V at 5 A, 400 kHz), part for part
+    part("power", "U74", "Regulator_Switching:TPS54560BDDA", "TPS54560B", "Package_SO:Texas_R-PDSO-G8_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias",
+         {"BOOT": "BUCK_BOOT", "VIN": "VIN", "EN": "BUCK_EN", "RT/CLK": "BUCK_RT", "FB": "BUCK_FB", "COMP": "BUCK_COMP", "GND": "GND", "SW": "BUCK_SW"},
+         bom="TPS54560BDDAR")
+    c("2.2uF", "VIN", count=4, fp=C1206); c("100nF", "BUCK_BOOT", "BUCK_SW")
+    r("442k", "VIN", "BUCK_EN"); r("90k9", "BUCK_EN", "GND"); r("243k", "BUCK_RT", "GND")
+    r("16k9", "BUCK_COMP", "BUCK_COMP_C"); c("4.7nF", "BUCK_COMP_C"); c("47pF", "BUCK_COMP")
+    r("53k6", "+5V_REG", "BUCK_FB"); r("10k2", "BUCK_FB", "GND")
+    part("power", "D50", "Device:D_Schottky", "B560C", "Diode_SMD:D_SMC", {"K": "BUCK_SW", "A": "GND"}, bom="B560C-13-F")
+    part("power", "L50", "Device:L", "7.2uH", "Inductor_SMD:L_Bourns_SRP1038C_10.0x10.0mm", {"1": "BUCK_SW", "2": "+5V_REG"}, bom="L 7.2uH")
+    c("47uF", "+5V_REG", count=3, fp=C1206)
+    r("10mR", "+5V_REG", "+5V", R2512)
+    # low rails: SY8089A1 (0.6 V reference; out = 0.6 x (1 + upper/100k)), each enabled by the rail before it
+    for net, volts, u, upper, shunt, en in LOW_RAILS:
+        reg, sw, fb = (net + "_REG") if shunt else net, "%s_SW" % u, "%s_FB" % u
+        part("power", u, "Regulator_Switching:TLV62569DBV", "SY8089A1", "Package_TO_SOT_SMD:SOT-23-5",
+             {"EN": en, "GND": "GND", "SW": sw, "VIN": "+5V", "FB": fb}, bom="SY8089A1AAC")
+        part("power", "L%d" % (50 + int(u[1:]) - 74), "Device:L", "2.2uH", "Inductor_SMD:L_Coilcraft_XFL4020", {"1": sw, "2": reg}, bom="L 2.2uH")
+        c("10uF", "+5V"); c("22uF", reg, count=2)
+        r(upper, reg, fb); r("100k", fb, "GND")
+        if shunt: r(shunt, reg, net, R2512)
+    # sequence: +1V0 when 5 V is up; +1V8 when +1V0 is above a base-emitter drop; the rest when +1V8 is up.
+    # That is the FPGA's order (core, auxiliary, banks), and the module's bank supplies follow its 5 V.
+    r("100k", "+5V", "EN_1V0"); r("100k", "EN_1V0", "GND")
+    r("10k", "+1V0", "SEQ_B1"); r("100k", "+5V", "SEQ_A"); r("100k", "SEQ_A", "SEQ_B2"); r("100k", "+5V", "EN_1V8")
+    part("power", "Q52", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B1", "E": "GND", "C": "SEQ_A"})
+    part("power", "Q53", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B2", "E": "GND", "C": "EN_1V8"})
+    r("10k", "+1V8", "EN_IO"); c("100nF", "EN_IO")
+    # supervisor: holds the FPGA unconfigured (and so the bus bridge off) until 3.3 V is good
+    part("power", "U80", "Power_Supervisor:TPS3839DBZ", "TPS3839L30", SOT23, {"GND": "GND", "~{RESET}": "nPOR", "VDD": "+3V3"}, bom="TPS3839L30DBZR")
+    r("1k", "nPOR", "CFG_PROGRAM_B"); c("100nF", "+3V3")
+    # current and voltage monitors, three rails each, on the FPGA's power monitor bus
+    for u, a0, chans in (("U81", "GND", [("VIN_FUSED", "VIN"), ("+5V_REG", "+5V"), ("+3V3_REG", "+3V3")]),
+                         ("U82", "+3V3", [("+1V0_REG", "+1V0"), ("+1V8_REG", "+1V8"), ("+2V5_REG", "+2V5")])):
+        pins = {"GND": "GND", "VS": "+3V3", "A0": a0, "SCL": "PWR_SCL", "SDA": "PWR_SDA", "WARNING": None, "CRITICAL": None,
+                "PV": None, "TC": None, "VPU": "+3V3", "EP": "GND"}
+        for i, (hi, lo) in enumerate(chans): pins["IN+%d" % (i + 1)], pins["IN-%d" % (i + 1)] = hi, lo
+        part("power", u, "Power_Management:INA3221", "INA3221", "Package_DFN_QFN:Texas_RGV0016A_VQFN-16-1EP_4x4mm_P0.65mm_EP2.1x2.1mm", pins, bom="INA3221AIRGVR")
+        c("100nF", "+3V3")
+
+
+POWER_FLAGS = [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"), ("core", "U20G_VCC"),
+               ("core", "U22_VCC"), ("venus", "VCCIO_34"), ("venus", "VCCIO_35"),
+               ("fpga", "MGTAVCC"), ("fpga", "MGTAVTT"), ("fpga", "VCCADC"), ("fpga", "MGTRREF_213"), ("fpga", "MGTRREF_216"),
+               ("power", "HUSB_VDD"),
+               ("power", "+5V"), ("power", "+3V3"), ("power", "+1V0"), ("power", "+1V8"), ("power", "+2V5"), ("power", "+1V2"),
+               ("power", "VIN"), ("power", "VIN_OR"), ("power", "VIN_FUSED"), ("power", "VBUS_C"), ("power", "VBAT")]
 
 def netlist():
     """{net: {(ref, pin number)}} for the whole circuit, and each part's resolved pins."""
@@ -464,7 +740,7 @@ def supplier(key):
 def title_block(page_title):
     return ["title_block", ["title", Q(TITLE)], ["rev", Q(REV)], ["company", Q("fujibench.com")],
             ["comment", "1", Q(page_title)],
-            ["comment", "2", Q("Jezebel, stage 1 of the schematic; see hardware/jezebel/README.md")],
+            ["comment", "2", Q("Jezebel, stage 2 of the schematic; see hardware/jezebel/README.md")],
             ["comment", "3", Q("Generated by tools/make_jezebel.py")]]
 
 def make_sheet(out, key, page_title, root, sheet_uuid, resolved):
@@ -546,7 +822,7 @@ def make_sheet(out, key, page_title, root, sheet_uuid, resolved):
     return n
 
 def make_schematic(out):
-    core(); venus(); bridge()
+    core(); venus(); bridge(); fpga(); power()
     nets, resolved = netlist()
     d = os.path.dirname(os.path.abspath(out))
     root = str(uuid.uuid5(NS, "root"))
@@ -564,7 +840,7 @@ def make_schematic(out):
                        ["uuid", Q(su)],
                        ["property", Q("Sheetname"), Q(page_title), ["at", "40", num(y - 0.7), "0"], hidden_no],
                        ["property", Q("Sheetfile"), Q(fname), ["at", "40", num(y + 20.6), "0"],
-                        ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", "left", "top"]]],
+                        ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", "left", "top"], ["hide", "yes"]]],
                        ["instances", ["project", Q(NAME), ["path", Q("/" + root), ["page", Q(str(i + 2))]]]]])
     sch = ["kicad_sch", ["version", "20231120"], ["generator", Q("fujibench")], ["generator_version", Q("1")],
            ["uuid", Q(root)], ["paper", Q("A4")], title_block("Sheets"), ["lib_symbols"]] + sheets + [
@@ -577,7 +853,9 @@ def make_schematic(out):
         '(sym_lib_table\n  (version 7)\n  (lib (name "%s")(type "KiCad")(uri "${KIPRJMOD}/%s.kicad_sym")'
         '(options "")(descr "Sockets and connectors drawn by tools/make_jezebel.py"))\n)\n' % (NAME, NAME))
     open(os.path.join(d, NAME + ".kicad_pro"), "w").write(
-        json.dumps({"meta": {"filename": NAME + ".kicad_pro", "version": 3}}, indent=2) + "\n")
+        json.dumps({"meta": {"filename": NAME + ".kicad_pro", "version": 3},
+                    "schematic": {"page_layout_descr_file": "fujibench.kicad_wks"}}, indent=2) + "\n")
+    shutil.copyfile(os.path.join(ROOT, "hardware", "atari800xl", "fujibench.kicad_wks"), os.path.join(d, "fujibench.kicad_wks"))
     write_readme(os.path.join(d, "README.md"), counts, nets)
     for page_title, fname, n, m in counts: print("%s (%s): %d parts, %d nets" % (page_title, fname, n, m))
     print("%s: %d parts, %d nets" % (out, len(PARTS), len(nets)))
@@ -588,7 +866,7 @@ def write_readme(path, counts, nets):
     w.append("Our 130XE-compatible main board: the five large chips in sockets, the 130XE's own video, keyboard,\n"
              "controller, SIO, cartridge and ECI circuits, and an FPGA module in place of the RAM, ROM, decoding\n"
              "and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.\n")
-    w.append("Stage 1 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.\n")
+    w.append("Stage 2 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.\n")
     w.append("## Sheets\n\n| Sheet | File | Parts | Nets |\n| --- | --- | --- | --- |")
     for t, f, n, m in counts: w.append("| %s | `%s` | %d | %d |" % (t, f, n, m))
     w.append("\n## 130XE parts left out\n\nThe netlist is `data/atari130xe_board.json` (C070067).\n\n| Parts | Why |\n| --- | --- |")
@@ -598,7 +876,8 @@ def write_readme(path, counts, nets):
     w.append("\n## 130XE parts kept\n\n%d parts, with the 130XE's reference numbers and nets: %s.\n" % (
         len(NOTES["kept"]), ", ".join(r for r, _ in NOTES["kept"])))
     w.append("Through-hole parts became surface-mount ones of the same value; the 2N3904s became MMBT3904, the MPSA55\n"
-             "an MMBTA56, the 74LS08 a 74HCT08. J9 is new: a header with the RF modulator's five pins and ground.\n")
+             "an MMBTA56, the 74LS08 a 74HCT08. J9 is new: a header with the RF modulator's five pins and ground.\n"
+             "SALLY's pin 38 is named VSS: it is ground in the netlist and in the bench's pin table.\n")
     w.append("## Pins left open\n")
     if NOTES["orphans"]:
         w.append("These pins sat alone on a net once the parts above were gone, and are marked not connected:\n")
@@ -608,7 +887,36 @@ def write_readme(path, counts, nets):
     w.append("## Bus bridge\n\n| Part | 5 V net | 3.3 V net | Use |\n| --- | --- | --- | --- |")
     for row in NOTES["bridge"]: w.append("| %s | `%s` | `%s` | %s |" % row)
     w.append("\n`VD_DIR` high sends the 3.3 V side onto the data bus; `VD_OEn` and `VOUT_OEn` are pulled high, so the bridge\n"
-             "drives nothing until the 3.3 V logic is running. %d signals cross it.\n" % (len(NOTES["bridge"]) + 3))
+             "drives nothing until the FPGA is running. %d signals cross it, all on the board FPGA.\n" % (len(NOTES["bridge"]) + 3))
+    w.append("## Composite video\n")
+    w.append("The 130XE makes composite inside its RF modulator can: luma with sync goes in on the can's pin 2 (Q3's\n"
+             "emitter), chroma on pin 3, and composite comes out on pin 5 to the monitor jack (traced in the netlist).\n"
+             "With the can gone, U50 (LMH6643) and R900-R907 do that job. **This mixer is ours, not Atari's.** Its two\n"
+             "gains are set from the 130XE's own output resistors so the composite pin carries the same share of luma\n"
+             "and chroma as the luma and chroma pins do (0.60 and 0.33 into 75 ohms). The 2.0 V reference is estimated\n"
+             "from signal levels worked out from the resistor ladder, not measured. Take R907 off to use a modulator\n"
+             "on J9 instead.\n")
+    w.append("## Board FPGA pins\n\nXC7A100T-2FGG676I, from KiCad's symbol for this device and package: %d I/O pins in six banks and\n"
+             "%d transceivers (two quads). All of its banks are of the 3.3 V-capable kind.\n" % (sum(b[1] for b in NOTES["budget"]), NOTES["gtp"]))
+    w.append("| Bank | Supply | Pins | Used | Free | Use |\n| --- | --- | --- | --- | --- | --- |")
+    for b, total, used, supply, use in NOTES["budget"]: w.append("| %s | %s | %d | %d | %d | %s |" % (b, supply, total, used, total - used, use))
+    w.append("| all | | %d | %d | %d | |" % (sum(b[1] for b in NOTES["budget"]), sum(b[2] for b in NOTES["budget"]),
+                                             sum(b[1] - b[2] for b in NOTES["budget"])))
+    w.append("\nThe link to the module is eight differential pairs (LVDS_25): a clock and three data pairs each way, the\n"
+             "clock received on a clock-capable pair at both ends. That is the fewest pairs that give each direction its\n"
+             "own clock and more than one data lane; the protocol is not designed. The module's bank 35 runs at 2.5 V for it.\n")
+    w.append("Clocks the FPGA makes in place of the dropped oscillators: `COLOR_OSC` (GTIA's oscillator input, 3.579545 MHz\n"
+             "on NTSC, a quarter of Y61) and `PAL` (GTIA pin 16). GTIA still makes the fast clock for ANTIC, and ANTIC the\n"
+             "processor clock, as on the 130XE. The PAL frequencies (3.546894 and 4.433619 MHz) have no oscillator yet.\n")
+    w.append("Reset: `RST_TRIG` recharges the 130XE's own reset timer through D700, so the NE555 resets the machine and\n"
+             "lets it go on its usual timing.\n")
+    w.append("## Power rails\n\n| Rail | Voltage | Source | Limit | Load |\n| --- | --- | --- | --- | --- |")
+    for row in RAILS_NOTE: w.append("| `%s` | %s | %s | %s | %s |" % row)
+    w.append("\nOrder: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together. Values taken from data sheets read on\n"
+             "2026-12-11: the 5 V converter (TI's example design), the fuse's thresholds and limit table, the ideal\n"
+             "diode's charge pump capacitor. Values from memory, to be checked: the SY8089A1's pin order, 0.6 V reference,\n"
+             "inductor and capacitors; the fuse's overvoltage threshold (taken as 1.20 V, like its other two); the\n"
+             "supervisor's threshold; the decoupling counts at the FPGA.\n")
     w.append("## Open points\n")
     for line in OPEN_POINTS: w.append("- " + line)
     w.append("\n## Supplier numbers\n\nFrom a search of JLCPCB's parts list on 2026-12-11.\n\n| Part | LCSC | Stock that day |\n| --- | --- | --- |")
@@ -617,22 +925,54 @@ def write_readme(path, counts, nets):
     open(path, "w").write("\n".join(w) + "\n")
 
 OPEN_POINTS = [
-    "The 3.3 V side of the bus bridge ends in labels. No FPGA is attached: the module has 120 FPGA pins, too few for "
-    "everything, and a second FPGA on this board is the likely owner of the 5 V bus.",
-    "No module pin has a job yet. Banks 34 and 35 are fed 3.3 V through R600 and R601; the module wants that supply "
-    "to rise after its 5 V, which the power sheet has to arrange.",
-    "Composite video left the 130XE through the RF modulator (its pin 5). With the modulator gone, the monitor jack's "
-    "composite pin has a signal only when a modulator is on J9. Luma, chroma and audio are as on the 130XE.",
-    "/RST is driven by the NE555 as on the 130XE. The 3.3 V logic reads it and cannot yet pull it.",
-    "The +3V3, +5V and VCCIO rails have no source in this stage; the power sheet comes later.",
-    "The netlist puts A0 on PIA pin 35 and A1 on pin 36. The 6520 data sheet names pin 36 RS0 and pin 35 RS1, "
-    "which would make that swapped. The symbol shows the data sheet's names and the netlist's nets; to be checked "
-    "against the 130XE schematic.",
-    "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI and module connectors) are still to be drawn.",
+    "PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts "
+    "the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the "
+    "control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).",
+    "GTIA luminance pins: the generator and the netlist have L0 on pin 31 and L1-L3 on pins 22-24. The bench's own "
+    "table (IC_GTIA in src/blocks/atari800/atari800.c) names pins 22, 23, 24, 31 LUM0-LUM3. No data sheet is on disk "
+    "to settle which numbering is Atari's.",
+    "The USB-C sink controller's two setting resistors (R for voltage and current) are marked 'see data sheet': "
+    "Hynetek's table was not read. Until they are chosen the USB-C input cannot run the board.",
+    "The input range is 7 to 23 V, not 26 V: the TPS25947 fuse is rated to 23 V. A six-cell battery is too much for it.",
+    "No oscillator for PAL (14.187576 MHz and 4.433619 MHz); stock for the two fitted oscillators was not found by the search.",
+    "The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.",
+    "The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is "
+    "a draft, not what AMD recommends for a transceiver supply.",
+    "Sequencing is by enable chaining with two transistors, not by measured power-good signals; +1V8 enabling the "
+    "last three converters leaves little margin on their enable threshold.",
+    "The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.",
+    "No input protection (TVS diodes, fuse for a reversed battery beyond the ideal diode's rating) is drawn.",
+    "The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.",
+    "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.",
     "Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to "
     "the remaining chips one by one.",
 ]
 
+def render(outdir):
+    """One picture per sheet in the bench's dark schematic look (the theme and page frame the other boards
+    use), as SVG and PNG, named 1-sheets, 2-core and so on."""
+    sys.path.insert(0, HERE)
+    import tempfile
+    from render_atari800xl_schematic import theme, STYLES
+    hw = os.path.join(ROOT, "hardware", NAME)
+    os.makedirs(outdir, exist_ok=True)
+    names = {NAME: "1-sheets"}
+    names.update({"%s-%s" % (NAME, title): "%d-%s" % (i + 2, key) for i, (key, title) in enumerate(SHEETS)})
+    with tempfile.TemporaryDirectory() as cfg:
+        colors = os.path.join(cfg, "kicad", "10.0", "colors"); os.makedirs(colors)
+        json.dump(theme("dark"), open(os.path.join(colors, "fujibench-dark.json"), "w"), indent=1)
+        env = dict(os.environ, KICAD_CONFIG_HOME=os.path.join(cfg, "kicad"), XDG_CONFIG_HOME=cfg)
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["kicad-cli", "sch", "export", "svg", "--theme", "fujibench-dark", "-o", tmp,
+                            os.path.join(hw, NAME + ".kicad_sch")], env=env, check=True, capture_output=True)
+            for f in sorted(os.listdir(tmp)):
+                stem = names[f[:-4]]
+                shutil.copyfile(os.path.join(tmp, f), os.path.join(outdir, stem + ".svg"))
+                subprocess.run(["rsvg-convert", "-w", "6000", "-b", STYLES["dark"][0], "-o", os.path.join(outdir, stem + ".png"),
+                                os.path.join(tmp, f)], check=True)
+                print(os.path.join(outdir, stem + ".png"))
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "sch": make_schematic(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "render": render(sys.argv[2])
     else: sys.exit(__doc__)
