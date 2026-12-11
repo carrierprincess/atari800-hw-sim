@@ -320,7 +320,7 @@ static uint8_t sync_flags(const vic_t *v, int hpos) {
         return f | VIDEO_BLANK | (sync ? VIDEO_SYNC : 0);
     }
     if (hpos >= 10 && hpos < 48) return f | VIDEO_SYNC | VIDEO_BLANK;
-    if (hpos >= 52 && hpos < 70) return f | VIDEO_BURST | VIDEO_BLANK;
+    if (hpos >= 52 && hpos < 88) return f | VIDEO_BURST | VIDEO_BLANK;     /* 20 periods; see BURST_IRE */
     if (hpos < 90 || hpos >= vis_end) return f | VIDEO_BLANK;
     return f;
 }
@@ -473,20 +473,30 @@ const block_class_t MOS656X_BLOCK = {
 /* The analog outputs                                                        */
 /* ------------------------------------------------------------------------ */
 
-/* Luma: the nine levels measured on the S/LUM pin of a 6569R3 and a 6567R8 (Marko Makela's
- * measurements, as listed in VICE's vicii-color.c), in millivolts, and which level each of the
- * sixteen colors uses. Black is the blanking level. */
-static const float lum_mv_pal[9] = { 700, 1020, 1090, 1180, 1300, 1340, 1480, 1620, 1850 };
+/* Luma: nine levels, and which each of the sixteen colors uses; black is the blanking level.
+ * PAL: pepto's levels for the common chips ("mc", https://www.pepto.de/projects/colorvic/),
+ * from his measurements of the picture, in 32nds of black to white. NTSC: Marko Makela's
+ * voltages measured on a 6567R8's S/LUM pin (as listed in VICE's vicii-color.c), for which no
+ * such picture measurement is at hand. (Marko's 6569R3 pin voltages put the middle levels
+ * 2-9 % of black-to-white higher than pepto's picture: 1020, 1090, 1180, 1300, 1340, 1480 and
+ * 1620 mV between 700 and 1850.) */
+static const float lum_pal[9] = { 0, 8, 10, 12, 15, 16, 20, 24, 32 };
 static const float lum_mv_ntsc[9] = { 590, 860, 950, 1030, 1160, 1210, 1380, 1560, 1825 };
 static const uint8_t lum_level[16] = { 0, 8, 2, 6, 3, 5, 1, 7, 3, 1, 5, 2, 4, 7, 4, 6 };
-/* Chroma: the angle in the U/V plane and whether the color has chroma (Philip Timmermann's
- * analysis as VICE uses it: red 112.5, green -112.5, blue 0, orange -45, brown 157.5 degrees,
- * the second color of each pair 180 degrees round). Saturation is VICE's: 48 of 256 of the
- * black-to-white range. */
-static const float chroma_deg[16] = { 0, 0, 112.5f, 112.5f + 180, -112.5f + 180, -112.5f, 0, 180,
-                                      -45 + 180, 157.5f, 112.5f, 0, 0, -112.5f, 0, 0 };
-static const uint8_t has_chroma[16] = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0 };
-#define SAT_IRE (48.0f / 256.0f * 100.0f)
+/* Chroma: Philip Timmermann's ("pepto") model of the VIC-II's colors, from his measurements
+ * of real chips (https://www.pepto.de/projects/colorvic/, "colodore"): eight hues on a wheel of
+ * sixteen sectors of 22.5 degrees, at 11.25 + 22.5 * k degrees in the U/V plane as a PAL set
+ * decodes it (from +U toward +V), and one saturation for all, 40 on a scale where black to white
+ * is 256 (his default setting, 50, less his screen factor of 1/5). The grays and black and white
+ * have no chroma. The sector of each color: */
+static const int8_t chroma_sector[16] = { -1, -1, 4, 12, 2, 10, 15, 7, 5, 6, 4, -1, -1, 10, 15, -1 };
+#define SAT_IRE (40.0f / 256.0f * 100.0f)
+/* The burst: none of the references here measured a C64's, so it is the PAL standard's (ITU-R
+ * BT.470: 300 mV peak to peak against a 700 mV picture, so 150/700 of black to white, at 135
+ * and 225 degrees from +U on alternate lines). It starts 52 dots into the line, as the VIC-II
+ * Kawari's composite output has it, and lasts 20 subcarrier periods, which the Kawari's author
+ * found the original chip sends rather than the standard's 10 (hdl/comp_sync.v). */
+#define BURST_IRE (150.0f / 700.0f * 100.0f)
 
 double mos656x_sample_hz(const block_t *b) { return self(b)->pal ? 17734475.0 : 14318180.0; }
 
@@ -494,7 +504,7 @@ size_t mos656x_lum_color(const block_t *b, mos656x_reader_t *r, float *lum, floa
     const vic_t *v = self(b);
     uint64_t wr = __atomic_load_n(&v->wr, __ATOMIC_ACQUIRE);
     if (!r->ready || wr - r->rd > MOS656X_RING / 2) { r->rd = wr; r->ready = true; }
-    const float *mv = v->pal ? lum_mv_pal : lum_mv_ntsc;
+    const float *mv = v->pal ? lum_pal : lum_mv_ntsc;
     const float span = mv[8] - mv[0];
     /* dots per sample: 4/9 (PAL, 2.25 samples a dot) or 4/7 (NTSC, 1.75) */
     const unsigned num = 4, den = v->pal ? 9 : 7;
@@ -518,13 +528,13 @@ size_t mos656x_lum_color(const block_t *b, mos656x_reader_t *r, float *lum, floa
             else if (rec & VIDEO_BLANK) {
                 y = 0;
                 if (rec & VIDEO_BURST) {
-                    if (v->pal) ch = 20.0f * 0.70710678f * (-SIN4[k] + sw * COS4[k]);
-                    else ch = -20.0f * SIN4[k];
+                    if (v->pal) ch = BURST_IRE * 0.70710678f * (-SIN4[k] + sw * COS4[k]);
+                    else ch = -20.0f * SIN4[k];     /* NTSC: SMPTE 170M's 40 IRE peak to peak */
                 }
             } else {
                 y = (mv[lum_level[c]] - mv[0]) / span * 100.0f;
-                if (has_chroma[c]) {
-                    float a = chroma_deg[c] * 0.017453293f;
+                if (chroma_sector[c] >= 0) {
+                    float a = (11.25f + 22.5f * chroma_sector[c]) * 0.017453293f;
                     ch = SAT_IRE * (cosf(a) * SIN4[k] + sw * sinf(a) * COS4[k]);
                 }
             }
