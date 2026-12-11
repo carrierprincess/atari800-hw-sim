@@ -50,6 +50,8 @@ int main(void) {
     block_t *fn = fujinet2600_create();
     const char *why = block_set(fn, "u1", u1);
     if (why) { printf("FAIL: %s: %s\n", u1, why); return 1; }
+    if (getenv("FN2600_SD") && (why = block_set(fn, "sd", getenv("FN2600_SD")))) { printf("FAIL: sd: %s\n", why); return 1; }
+    const char *boot = getenv("FN2600_EXPECT_BOOT");
     block_t *tv = monitor_create(TV_STD_NTSC);
     graph_t g;
     graph_init(&g);
@@ -93,6 +95,14 @@ int main(void) {
            s.reg[0x10], s.status[0x00], s.status[0x02], s.status[0x03], s.status[0x04] | s.status[0x05] << 8,
            s.status[0x09], s.status[0x0A], s.ignored, e.packets, e.acks, e.naks, e.bad, e.last_dev, e.last_cmd,
            chip->frames);
+    printf("boot: state $%02X, error %u, game %s%s%s; ESP32-S3: %u MOUNT_IMAGE done, %u image bytes pushed\n",
+           s.boot_state, s.boot_err, s.game ? "booted on " : "not booted", s.board, "", e.mounts, e.pushed);
+    if (boot) {
+        /* CONFIG mounted a game from the SD folder and booted it: the cart now serves it on its board */
+        CHECK(s.game && !strcmp(s.board, boot) && e.mounts >= 1 && e.pushed > 0);
+        printf(fails ? "FAIL: %d checks\n" : "PASS: CONFIG booted a game through MOUNT_IMAGE and the swap\n", fails);
+        return fails != 0;
+    }
     CHECK(s.running && s.armed && s.link_up);
     CHECK(s.launches >= 1 && s.replies >= 1 && e.packets >= 1 && e.bad == 0);
     CHECK(s.status[0x02] == 0 && (s.status[0x03] == 0x06 || s.status[0x03] == 0x15));

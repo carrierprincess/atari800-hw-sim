@@ -398,10 +398,14 @@ static void take_frame(rp_t *r) {
         unsigned sum = 0;
         for (int i = 0; i < n; i++) { sum += i == 4 ? 0 : p[i]; sum = (sum & 0xFF) + (sum >> 8); }
         if ((uint8_t)sum == p[4]) {
-            int at = 6, d = p[5];
-            while ((d & 0x80) && at < n) d = p[at++];
-            dbc(r, p[1], p + at, n - at);
-            return;
+            /* the descriptors, then their parameter values (a push's OPEN names its segment),
+             * then the data, as fujibus.c takes a frame apart */
+            uint8_t descr[8];
+            int nd = 0, at = 6;
+            descr[nd++] = p[5];
+            while ((descr[nd - 1] & 0x80) && nd < 8 && at < n) descr[nd++] = p[at++];
+            for (int i = 0; i < nd; i++) at += field_size[descr[i] & 7] * field_count[descr[i] & 7];
+            if (at <= n) { dbc(r, p[1], p + at, n - at); return; }
         }
     }
     if (r->waiting && !r->link_wait) take_reply(r);
@@ -714,6 +718,10 @@ void fn2600_rp_state(const block_t *rp, fn2600_rp_state_t *out) {
     memcpy(out->reg, r->reg, sizeof out->reg);
     memcpy(out->status, r->status, sizeof out->status);
     memcpy(out->reply, r->reply, sizeof out->reply);
+    out->game = r->game;
+    snprintf(out->board, sizeof out->board, "%s", r->game ? vcsmap_name(r->map.kind) : "");
+    out->boot_state = r->status[C_BOOT_STATE];
+    out->boot_err = r->status[C_BOOT_ERR];
 }
 
 static void *fn2600_create(void) {

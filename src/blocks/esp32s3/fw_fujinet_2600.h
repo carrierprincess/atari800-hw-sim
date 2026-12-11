@@ -15,13 +15,18 @@
  * GET_WIFISTATUS ($FA), GET_WIFI_ENABLED ($EA), STATUS ($53), DEVICE_READY ($00), READ_HOST_SLOTS
  * ($F4), WRITE_HOST_SLOTS ($F3), READ_DEVICE_SLOTS ($F2), MOUNT_HOST ($F9), UNMOUNT_HOST ($E6),
  * OPEN_DIRECTORY ($F7), READ_DIR_ENTRY ($F6), CLOSE_DIRECTORY ($F5), GET/SET_DIRECTORY_POSITION
- * ($E5/$E4), RANDOM_NUMBER ($D3). On the network devices $71-$78 (src/fn_netio.c): NET_OPEN
+ * ($E5/$E4), RANDOM_NUMBER ($D3), SET_DEVICE_FULLPATH ($E2) and MOUNT_IMAGE ($F8). MOUNT_IMAGE
+ * does what the firmware's Cartridge::mount() does for a .bin or .a26 (sizes as Atari2600ROM.cpp
+ * takes them): it pushes the image's .cfg sibling, when there is one, then the image to the
+ * cartridge's RP on device $FF (OPEN with stream and size, WRITEs of 512 bytes, CLOSE; each
+ * waits for the RP's ACK, a failed WRITE is closed with 01) and answers when the push is done.
+ * Without a .cfg the firmware reads the board off the image's code (Atari2600Mapper.cpp); that is
+ * not modeled, so the cart picks the board by size. On the network devices $71-$78 (src/fn_netio.c): NET_OPEN
  * ('O': mode, translation; payload the N: devicespec, TCP://host:port/ and HTTP(S):// GET),
  * NET_STATUS ('S' -> avail, connected, 1 / 136 EOF / 207 never opened), NET_READ ('R', a word
  * count, up to 512), NET_WRITE ('W') and NET_CLOSE ('C', the first of a session a NAK);
  * translation turns CR, LF or CR LF into the line ending asked for. Every other command, and
- * every other device, is answered with a NAK: telnet, the parsers, disks, mounting and booting an
- * image are not modeled yet. Hosts are TNFS servers (src/tnfs.c) or "SD", a folder on this computer (parameter "sd"; "" for no card).
+ * every other device, is answered with a NAK: telnet, the parsers and disks are not modeled yet. Hosts are TNFS servers (src/tnfs.c) or "SD", a folder on this computer (parameter "sd"; "" for no card).
  * The radio is the computer's own network: the adapter reports itself connected. */
 #ifndef BLOCKS_ESP32S3_FW_FUJINET_2600_H
 #define BLOCKS_ESP32S3_FW_FUJINET_2600_H
@@ -38,6 +43,7 @@ typedef struct {
     uint32_t packets, acks, naks, bad;
     uint8_t  last_dev, last_cmd;
     uint32_t ssid_sets;                 /* SET_SSID packets taken */
+    uint32_t mounts, pushed;            /* MOUNT_IMAGEs done; image bytes pushed */
     char     ssid[33];
 } fn2600_state_t;
 void fn2600_state(const block_t *module, fn2600_state_t *out);

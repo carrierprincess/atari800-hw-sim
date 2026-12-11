@@ -93,6 +93,9 @@ typedef struct {
     bool     k36_on, fwdata;
     uint8_t  planes[0x300];
     uint8_t  k36_text[14][36];
+    bool     game;                      /* a game booted: served on its board, the mailbox gone */
+    char     board[8];                  /* its board, as vcsmap.h names it */
+    uint8_t  boot_state, boot_err;      /* the push: BOOT_STATE and BOOT_ERR */
 } fn2600_rp_state_t;
 void fn2600_rp_state(const block_t *rp, fn2600_rp_state_t *out);
 

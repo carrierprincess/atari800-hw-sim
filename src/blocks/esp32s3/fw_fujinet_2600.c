@@ -72,6 +72,15 @@ typedef struct {
     unit_t   net[8];
     char     ssid[33], pass[65];
     uint32_t ssid_sets;
+    /* MOUNT_IMAGE's push to the cartridge's RP (device $FF), one frame per ACK */
+    struct {
+        bool     on;
+        uint8_t  dev, cmd;              /* the MOUNT_IMAGE it answers when done */
+        uint8_t *img, *cfg;
+        size_t   img_len, cfg_len, off;
+        int      stage;
+    } push;
+    uint32_t mounts, pushed;            /* MOUNT_IMAGEs answered ACK; image bytes pushed */
 } s3_t;
 
 
@@ -252,6 +261,152 @@ static void fit_name(const char *src, char *dst, int n) {
     dst[left + 3 + right] = 0;
 }
 
+/* ---- MOUNT_IMAGE: the image and its .cfg pushed to the cartridge ---- */
+
+/* The whole file at `path` on host h, up to `max` bytes; false if it is not there or bigger. */
+static bool host_read(s3_t *s, int h, const char *path, size_t max, uint8_t **data, size_t *len) {
+    *data = NULL;
+    *len = 0;
+    if (h < 0 || h >= HOSTS || !s->mounted[h]) return false;
+    if (host_is_sd(s, h)) {
+        if (!s->sd_root[0]) return false;
+        char lp[2048];
+        snprintf(lp, sizeof lp, "%s%s%s", s->sd_root, path[0] == '/' ? "" : "/", path);
+        FILE *fp = fopen(lp, "rb");
+        if (!fp) return false;
+        struct stat st;
+        if (fstat(fileno(fp), &st) != 0 || !S_ISREG(st.st_mode) || (size_t)st.st_size > max) { fclose(fp); return false; }
+        *data = malloc((size_t)st.st_size + 1);
+        *len = *data ? fread(*data, 1, (size_t)st.st_size, fp) : 0;
+        fclose(fp);
+        if (!*data || *len != (size_t)st.st_size) { free(*data); *data = NULL; return false; }
+        return true;
+    }
+    return s->tnfs[h] && tnfs_read_file(s->tnfs[h], path, max, data, len) == 0;
+}
+
+/* Atari2600ROM.cpp's attach(): the sizes the cart maps (or an ELF or ACE image) */
+static bool a2600_size_ok(const uint8_t *img, size_t n) {
+    static const size_t fixed[] = { 2048, 4096, 8192, 8192 + 3, 12288, 16384, 29696, 32768, 65536, 131072, 262144 };
+    for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++) if (n == fixed[i]) return true;
+    if (n >= 10240 && n <= 10240 + 256) return true;
+    if (n % 8448 == 0 && n <= 65536) return true;
+    if (n % 1024 == 0 && n <= 65536) return true;
+    if (n >= 4 && !memcmp(img, "\x7F" "ELF", 4)) return true;
+    return n >= 8 && (!memcmp(img, "ACE-UF00", 8) || !memcmp(img, "ACE-PC00", 8) || !memcmp(img, "ACE-UC00", 8));
+}
+
+enum { PS_CFG_OPEN, PS_CFG_WRITE, PS_CFG_CLOSE, PS_IMG_OPEN, PS_IMG_WRITE, PS_IMG_CLOSE, PS_ABORT };
+#define PUSH_BLOCK 512                  /* Cartridge.h's BLOCK_SIZE */
+
+/* One FujiBus packet to device $FF, sent at once: no field, or the segment (one 16-bit field). */
+static void push_send(s3_t *s, uint8_t cmd, bool segment, const uint8_t *data, size_t n) {
+    uint8_t pkt[6 + 2 + PUSH_BLOCK + 8];
+    int len = 0;
+    pkt[len++] = 0xFF;
+    pkt[len++] = cmd;
+    len += 2;
+    pkt[len++] = 0;
+    pkt[len++] = segment ? 5 : 0;
+    if (segment) { pkt[len++] = 0; pkt[len++] = 0; }  /* ROM_IMAGE_SEGMENT */
+    if (n) memcpy(pkt + len, data, n);
+    len += (int)n;
+    pkt[2] = (uint8_t)len;
+    pkt[3] = (uint8_t)(len >> 8);
+    unsigned sum = 0;
+    for (int i = 0; i < len; i++) { sum += pkt[i]; sum = (sum & 0xFF) + (sum >> 8); }
+    pkt[4] = (uint8_t)sum;
+    usb_cdc_put(s->end, SLIP_END);
+    for (int i = 0; i < len; i++) {
+        if (pkt[i] == SLIP_END) { usb_cdc_put(s->end, SLIP_ESC); usb_cdc_put(s->end, SLIP_ESC_END); }
+        else if (pkt[i] == SLIP_ESC) { usb_cdc_put(s->end, SLIP_ESC); usb_cdc_put(s->end, SLIP_ESC_ESC); }
+        else usb_cdc_put(s->end, pkt[i]);
+    }
+    usb_cdc_put(s->end, SLIP_END);
+}
+
+/* OPEN's data for a console cart: 1 for the .cfg (0 the image), then the size, little-endian */
+static void push_open(s3_t *s, bool cfg, size_t size) {
+    uint8_t d[5] = { cfg ? 1 : 0, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24) };
+    s->push.stage = cfg ? PS_CFG_OPEN : PS_IMG_OPEN;
+    push_send(s, 'O', !cfg, d, 5);
+}
+
+static void push_write(s3_t *s, const uint8_t *buf, size_t len, int stage) {
+    size_t n = len - s->push.off < PUSH_BLOCK ? len - s->push.off : PUSH_BLOCK;
+    s->push.stage = stage;
+    push_send(s, 'W', false, buf + s->push.off, n);
+    s->push.off += n;
+    if (stage == PS_IMG_WRITE) s->pushed += (uint32_t)n;
+}
+
+static void push_done(s3_t *s, bool ok) {
+    free(s->push.img);
+    free(s->push.cfg);
+    s->push.img = s->push.cfg = NULL;
+    s->push.on = false;
+    s->last_dev = s->push.dev;
+    s->last_cmd = s->push.cmd;
+    if (ok) s->mounts++;
+    answer(s, ok, NULL, 0);
+}
+
+/* The cartridge answered the last packet: Cartridge::mount() goes on, or stops. A failed WRITE
+ * still sends CLOSE, with 01 so the cart does not take what it got. */
+static void push_next(s3_t *s, bool ok) {
+    int st = s->push.stage;
+    if (!ok) {
+        if (st == PS_CFG_WRITE || st == PS_IMG_WRITE) { s->push.stage = PS_ABORT; push_send(s, 'C', false, (const uint8_t *)"\x01", 1); }
+        else push_done(s, false);
+        return;
+    }
+    switch (st) {
+    case PS_CFG_OPEN: s->push.off = 0; /* fall through */
+    case PS_CFG_WRITE:
+        if (s->push.off < s->push.cfg_len) push_write(s, s->push.cfg, s->push.cfg_len, PS_CFG_WRITE);
+        else { s->push.stage = PS_CFG_CLOSE; push_send(s, 'C', false, NULL, 0); }
+        return;
+    case PS_CFG_CLOSE: push_open(s, false, s->push.img_len); return;
+    case PS_IMG_OPEN: s->push.off = 0; /* fall through */
+    case PS_IMG_WRITE:
+        if (s->push.off < s->push.img_len) push_write(s, s->push.img, s->push.img_len, PS_IMG_WRITE);
+        else { s->push.stage = PS_IMG_CLOSE; push_send(s, 'C', false, NULL, 0); }
+        return;
+    case PS_IMG_CLOSE: push_done(s, true); return;
+    default: push_done(s, false); return;
+    }
+}
+
+/* MOUNT_IMAGE for slot n: fujiDevice::mount_media() with the cartridge's ROM media. A .bin or
+ * .a26 is pushed, its .cfg sibling first when there is one; anything else is mounted as a disk
+ * the cartridge never reads. */
+static void mount_image(s3_t *s, unsigned slot) {
+    if (slot >= SLOTS || s->slots[slot].host >= HOSTS || !s->slots[slot].path[0]) { answer(s, false, NULL, 0); return; }
+    int h = s->slots[slot].host;
+    const char *path = s->slots[slot].path, *dot = strrchr(path, '.'), *sl = strrchr(path, '/');
+    if (dot && sl && dot < sl) dot = NULL;
+    if (!host_mount(s, h)) { answer(s, false, NULL, 0); return; }
+    uint8_t *img;
+    size_t n;
+    if (!host_read(s, h, path, 1u << 20, &img, &n)) { answer(s, false, NULL, 0); return; }
+    if (!dot || (strcasecmp(dot, ".bin") && strcasecmp(dot, ".a26"))) { free(img); answer(s, true, NULL, 0); return; }
+    if (!n || !a2600_size_ok(img, n)) { free(img); answer(s, false, NULL, 0); return; }
+    char sib[PATH_LEN + 8];
+    int base = (int)(dot - path);
+    uint8_t *cfg = NULL;
+    size_t cn = 0;
+    snprintf(sib, sizeof sib, "%.*s.cfg", base, path);
+    if (!host_read(s, h, sib, 16384, &cfg, &cn)) {
+        snprintf(sib, sizeof sib, "%.*s.CFG", base, path);
+        host_read(s, h, sib, 16384, &cfg, &cn);
+    }
+    s->push = (typeof(s->push)){ .on = true, .dev = s->last_dev, .cmd = s->last_cmd, .img = img, .img_len = n,
+                                 .cfg = cfg, .cfg_len = cn };
+    if (cfg && cn) push_open(s, true, cn);
+    else if (cfg) { push_done(s, false); }          /* an empty .cfg: "mapper info is empty" */
+    else push_open(s, false, n);
+}
+
 /* ---- the Fuji device ---- */
 
 static void fuji(s3_t *s, uint8_t cmd, const uint32_t *f, int nf, const uint8_t *pay, int np) {
@@ -316,6 +471,17 @@ static void fuji(s3_t *s, uint8_t cmd, const uint32_t *f, int nf, const uint8_t 
         }
         answer(s, true, buf, 304);
         return;
+    case 0xE2: {                                                        /* SET_DEVICE_FULLPATH */
+        if (P(0) >= SLOTS || P(1) >= HOSTS) { answer(s, false, NULL, 0); return; }
+        int n = np < PATH_LEN - 1 ? np : PATH_LEN - 1;
+        memcpy(s->slots[P(0)].path, pay, (size_t)n);
+        s->slots[P(0)].path[n] = 0;
+        s->slots[P(0)].host = s->slots[P(0)].path[0] ? (uint8_t)P(1) : 0xFF;
+        s->slots[P(0)].mode = (uint8_t)P(2);
+        answer(s, true, NULL, 0);
+        return;
+    }
+    case 0xF8: mount_image(s, (unsigned)P(0)); return;                 /* MOUNT_IMAGE */
     case 0xF9: answer(s, P(0) < HOSTS && host_mount(s, (int)P(0)), NULL, 0); return;
     case 0xE6:                                                          /* UNMOUNT_HOST */
         if (P(0) >= HOSTS || !s->mounted[P(0)]) { answer(s, false, NULL, 0); return; }
@@ -527,6 +693,10 @@ static void take_packet(s3_t *s) {
             f[nf++] = v;
         }
     }
+    if (p[0] == 0xFF) {                 /* the cartridge answering a push packet */
+        if (s->push.on) push_next(s, p[1] == FB_ACK);
+        return;
+    }
     s->packets++;
     s->last_dev = p[0];
     s->last_cmd = p[1];
@@ -584,6 +754,8 @@ void fn2600_state(const block_t *module, fn2600_state_t *out) {
     out->last_dev = s->last_dev;
     out->last_cmd = s->last_cmd;
     out->ssid_sets = s->ssid_sets;
+    out->mounts = s->mounts;
+    out->pushed = s->pushed;
     memcpy(out->ssid, s->ssid, sizeof out->ssid);
 }
 
@@ -606,6 +778,8 @@ static void fw_destroy(void *fw) {
     for (int i = 0; i < HOSTS; i++) if (s->tnfs[i]) tnfs_umount(s->tnfs[i]);
     for (int i = 0; i < 8; i++) net_close(&s->net[i]);
     free(s->dir);
+    free(s->push.img);
+    free(s->push.cfg);
     free(s);
 }
 
