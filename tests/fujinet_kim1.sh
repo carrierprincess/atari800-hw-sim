@@ -32,9 +32,10 @@ if ! { for f in $OWN; do gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -fsyntax-
     echo "FAIL  build   (see $OUT/build.log)"; exit 1
 fi
 # the board table is the generator's output
-if python3 -I tools/gen_fujinet_kim1_board.py | cmp -s - src/blocks/fujinet_kim1/board_data.c
-then echo "PASS  board-table   (src/blocks/fujinet_kim1/board_data.c is the generator's output)"
-else echo "FAIL  board-table   (src/blocks/fujinet_kim1/board_data.c differs from tools/gen_fujinet_kim1_board.py's output)"; fail=$((fail + 1)); fi
+if python3 -I tools/gen_board_from_kicad.py hardware/fujinet-kim1/fujinet-kim1.kicad_pcb bd_fujinet_kim1 \
+       --title "FUJINET KIM-1" --ref-prefix FNK_ --net-prefix 'FNK$' 2> /dev/null | cmp -s - src/blocks/fujinet_kim1/board_data.c
+then echo "PASS  board-table   (src/blocks/fujinet_kim1/board_data.c is generated from hardware/fujinet-kim1/fujinet-kim1.kicad_pcb)"
+else echo "FAIL  board-table   (src/blocks/fujinet_kim1/board_data.c differs from the KiCad board's table)"; fail=$((fail + 1)); fi
 
 # the program: our own, on the FujiNet's SD card
 mkdir -p "$OUT/sd"

@@ -41,7 +41,7 @@ typedef struct {
     conn_t    app_conn;
     int       jp_part[NJP];
     bool      jp_closed[NJP];
-    int       opto_ptr, opto_kbd, ldo, r_en;
+    int       opto_ptr, opto_kbd, ldo, r_en, r_io0, d_kim, d_usb;
 } fnk_t;
 
 static fnk_t *self(const block_t *b) { return b->self; }
@@ -193,7 +193,15 @@ static void ldo_eval(net_sim_t *s, sim_part_t *p) {
     net_sim_drive(s, part_pin(p, 2), on ? DRIVE(S_SUPPLY, 1) : DRV_Z);
 }
 
-/* R3: EN pulled up to +3V3 while +3V3 is there. */
+/* D1, D2: the Schottky diodes from the KIM-1's +5 V and from USB-C's VBUS to V5. The cathode is
+ * held up while the anode has a supply. */
+static void diode_eval(net_sim_t *s, sim_part_t *p) {
+    drive_t a = net_rest(s, part_pin(p, 2));
+    bool on = DRV_STRENGTH(a) >= S_STRONG && DRV_LEVEL(a);
+    net_sim_drive(s, part_pin(p, 1), on ? DRIVE(S_STRONG, 1) : DRV_Z);
+}
+
+/* R3, R4: EN and IO0 pulled up to +3V3 while +3V3 is there. */
 static void pull_eval(net_sim_t *s, sim_part_t *p) {
     drive_t sup = net_rest(s, part_pin(p, 1));
     bool on = DRV_STRENGTH(sup) >= S_STRONG && DRV_LEVEL(sup);
@@ -225,9 +233,9 @@ static int kind_of(const char *ref) {
     const char *r = !strncmp(ref, "FNK_", 4) ? ref + 4 : ref;
     if (!strcmp(r, "R2")) return PART_LINK;
     if (!strcmp(r, "R1")) return PART_RESISTOR;
-    if (r[0] == 'U') return PART_IC;
-    if (r[0] == 'J' && r[1] != 'P') return PART_CONNECTOR;
-    return PART_OTHER;
+    if (r[0] == 'U' && r[1] >= '1' && r[1] <= '4' && !r[2]) return PART_IC;
+    if (!strcmp(r, "J1")) return PART_CONNECTOR;
+    return PART_OTHER;       /* parts with nothing to do here: J2 (no USB plugged in), U5, SW1/2 (not pressed), R5/6, C */
 }
 
 /* ------------------------------------------------------------------------ */
@@ -332,6 +340,10 @@ block_t *fujinet_kim1_create(void) {
     v->opto_kbd = own_part(v, "FNK_U4", opto_kbd_eval, opto_kbd_fl, 4);
     v->ldo = own_part(v, "FNK_U2", ldo_eval, ldo_fl, 3);
     v->r_en = own_part(v, "FNK_R3", pull_eval, pull_fl, 2);
+    v->r_io0 = own_part(v, "FNK_R4", pull_eval, pull_fl, 2);
+    static const uint8_t diode_fl[2] = { PIN_OUT, PIN_SENSE | PIN_IN };
+    v->d_kim = own_part(v, "FNK_D1", diode_eval, diode_fl, 2);
+    v->d_usb = own_part(v, "FNK_D2", diode_eval, diode_fl, 2);
 
     if (!port_init_wires(&v->app, &v->blk, "APPLICATION", KIM1_APP_FAMILY, KIM1_EDGE_PINS)) { free(v); return NULL; }
     v->app.tight = true;
@@ -341,7 +353,8 @@ block_t *fujinet_kim1_create(void) {
     for (int i = 0; i < s->nparts; i++) net_sim_update_part_power(s, i);
     /* The parts above check their own supplies (the module its 3V3 and EN, the regulator its
      * input), so the solver never counts them dead. */
-    int own[] = { v->mcu_part, v->jp_part[0], v->jp_part[1], v->opto_ptr, v->opto_kbd, v->ldo, v->r_en, v->app_conn.part };
+    int own[] = { v->mcu_part, v->jp_part[0], v->jp_part[1], v->opto_ptr, v->opto_kbd, v->ldo, v->r_en, v->r_io0, v->d_kim, v->d_usb,
+                  v->app_conn.part };
     for (size_t i = 0; i < sizeof own / sizeof own[0]; i++) { s->parts[own[i]].power = PWR_OK; s->parts[own[i]].dead = false; }
     for (int i = 0; i < s->nparts; i++) if (s->parts[i].eval) net_sim_mark_dirty(s, i);
     net_sim_settle(s);
