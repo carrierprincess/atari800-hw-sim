@@ -8,9 +8,10 @@
  * device select addresses: four stepper phases, the motor, drive select, and Q6 and Q7. Reading
  * and writing are done by a state machine: a 74LS174 holds four state bits, the P6 PROM maps
  * state, Q6, Q7, the data register's top bit and the read pulse to the next state and a command
- * for the 74LS323 data register, on every rising edge of the slot's Q3 clock (2 MHz). The P5
- * PROM is the boot code at the slot's I/O select addresses. A 556 holds the selected drive's
- * /ENABLE low for about a second after the program turns the motor off. RD DATA and WR PROT are
+ * for the 74LS323 data register, on every falling edge of the slot's Q3 clock (2 MHz) while the
+ * motor is on: the sequencer's clock is Q3 gated by the motor, and with the motor off the state
+ * is held clear. The P5 PROM is the boot code at the slot's I/O select addresses. A 556 holds the
+ * selected drive's /ENABLE low for about a second after the program turns the motor off. RD DATA and WR PROT are
  * one line each, shared by the two drive headers; each drive drives them only while enabled.
  *
  * Everything the card knows comes from the slot's pins: it runs from the slot's +5 V and passes

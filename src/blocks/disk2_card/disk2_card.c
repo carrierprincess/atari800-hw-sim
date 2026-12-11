@@ -105,8 +105,12 @@ static void supply_header(port_t *h, const port_t *slot) {
     h->out[A2DISK_M12V] = slot->in[A2SLOT_M12V];
 }
 
-/* One rising edge of Q3: the 556 counts, each drive header carries this clock's lines and its
- * drive takes a step, and the sequencer moves on what came back. RD DATA and WR PROT are one
+/* One falling edge of Q3: the 556 counts, each drive header carries this clock's lines and its
+ * drive takes a step, and the sequencer moves on what came back. The sequencer's clock (the
+ * 74LS174 and the 74LS323's Cp) is a 74LS132 gate's NAND of Q3 and the 556's motor output
+ * (050-0005-01), so it rises as Q3 falls, and only while the motor is on; with the motor off
+ * the same 556 output holds the 74LS174's /MR low, clearing the state and the read pulse
+ * synchronizer, and the data register keeps what it had. RD DATA and WR PROT are one
  * line each on the card, shared by both headers: a drive drives them only while its /ENABLE is
  * low (Sather, Understanding the Apple II, p. 9-13: the enable "enables ... control of the read
  * pulse and write protect inputs to the controller"). A line low at either header is low; an
@@ -134,6 +138,7 @@ static void lss_clock(d2card_t *c) {
      * this clock's sample and Q3 the one before; the 74LS132 gate takes Q3 and Q4 through a
      * 74LS05 inverter, and its output is the P6's /pulse input. A pulse is a high that went
      * low: the card acts on RD DATA's falling edge. */
+    if (!c->motor) { c->state = 0; c->rd_was = false; return; }
     bool pulse = !rd && c->rd_was;
     c->rd_was = rd;
     uint8_t b = c->lss[c->state << 4 | (c->q7 ? 8 : 0) | (c->q6 ? 4 : 0) | (c->reg >> 7) << 1 | (pulse ? 0 : 1)];
@@ -204,7 +209,7 @@ static void card_settle(block_t *b) {
     }
     c->devsel_was = devsel;
     bool q3 = ttl(s, A2SLOT_Q3);
-    if (q3 && !c->q3_was) lss_clock(c);
+    if (!q3 && c->q3_was) lss_clock(c);
     c->q3_was = q3;
     /* the data bus: the boot PROM on I/O select, the data register on an even device select read */
     int drive = -1;
