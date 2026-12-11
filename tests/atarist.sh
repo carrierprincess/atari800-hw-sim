@@ -71,5 +71,7 @@ chiptest wd1772 tests/blocks/wd1772_test.c src/chips/wd1772.c src/blocks/wd1772/
 chiptest atarist_dma tests/blocks/atarist_dma_test.c src/blocks/atarist_dma/atarist_dma.c src/blocks/wd1772/wd1772.c src/chips/wd1772.c
 chiptest st_glue tests/blocks/st_glue_test.c src/blocks/st_glue/st_glue.c src/blocks/atarist_dma/atarist_dma.c src/blocks/wd1772/wd1772.c src/chips/wd1772.c
 chiptest st_mmu tests/blocks/st_mmu_test.c src/blocks/st_mmu/st_mmu.c
+chiptest hd6301 tests/blocks/hd6301_test.c src/chips/hd6301.c src/blocks/hd6301/hd6301.c
+chiptest atarist_keyboard tests/blocks/atarist_keyboard_test.c src/chips/hd6301.c src/blocks/hd6301/hd6301.c src/blocks/atarist_keyboard/atarist_keyboard.c
 
 exit $fail
