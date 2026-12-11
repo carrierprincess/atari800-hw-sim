@@ -12,6 +12,8 @@
 #include "board_data.h"
 #include "ic_models.h"
 #include "net_sim.h"
+#include "links/atari_controller.h"
+#include "links/atarist_keyboard.h"
 #include "links/atarist_monitor.h"
 #include "links/chip_pins.h"
 #include "links/chip_socket.h"
@@ -59,7 +61,7 @@ typedef struct {
     drive_t     seen[CONN_MAX_PINS + 1];
 } conn_t;
 
-enum { CONN_MONITOR, CONN_U2, CONN_U3, CONN_U4, CONN_U5, CONN_U6, CONN_U7, NCONN };
+enum { CONN_MONITOR, CONN_U2, CONN_U3, CONN_U4, CONN_U5, CONN_U6, CONN_U7, CONN_KEYBOARD, CONN_MOUSE, CONN_JOY1, NCONN };
 
 /* A capacitor charging through its resistor from the supply, read by the parts on its net as
  * a logic level: low until its voltage passes the threshold that matters on that net, then let
@@ -74,6 +76,7 @@ typedef struct {
 enum { RC_POR, RC_PULSE, RC_TRIGGER, NRC };
 
 #define VRING (1u << 20)                /* samples kept on the monitor jack */
+#define Y1_HZ 2457600.0                 /* Y1, the MFP's crystal */
 
 typedef struct st {
     block_t   blk;
@@ -84,6 +87,8 @@ typedef struct st {
     uint64_t  edges;
     bool      osc;
     int       osc_part;
+    int       y1_part;                  /* the MFP's 2.4576 MHz crystal */
+    bool      y1;
     int       nchips;
     block_t  *chip[MAX_CHIPS];
     int       part[MAX_CHIPS];
@@ -384,6 +389,13 @@ static void setup_passives(st_t *c) {
 static void osc_eval(net_sim_t *s, sim_part_t *p) {
     st_t *c = p->user;
     net_sim_drive(s, part_pin(p, 1), DRV_BIT(c->on && c->osc));
+}
+
+/* Y1, 2.4576 MHz, with the MFP's own inverter between XTAL1 and XTAL2 (and C10, C11 30 pF):
+ * the oscillation is on XTAL1 while the chip has its supply. */
+static void y1_eval(net_sim_t *s, sim_part_t *p) {
+    st_t *c = p->user;
+    net_sim_drive(s, part_pin(p, 1), c->on ? DRV_BIT(c->y1) : DRV_Z);
 }
 
 static ps_t rc_time(const rc_t *r) {
@@ -746,6 +758,8 @@ static ps_t st_step(block_t *b) {
     rc_check(c);
     conn_check(c);
     net_sim_mark_dirty(&c->sim, c->osc_part);
+    bool y1 = (uint64_t)((double)c->now * (2.0 * Y1_HZ * 1e-12)) & 1;
+    if (y1 != c->y1) { c->y1 = y1; net_sim_mark_dirty(&c->sim, c->y1_part); }
     net_sim_settle(&c->sim);
     if (c->osc) video_sample(c);
     return c->now;
@@ -861,6 +875,14 @@ block_t *atarist_create(const atarist_params_t *prm, char *msg, size_t msglen) {
         int pin = part_pin(p, 1);
         if (pin >= 0) c->sim.pins[pin].flags = PIN_OUT;
     }
+    c->y1_part = net_sim_find_part(&c->sim, "ST_Y1");
+    if (c->y1_part >= 0) {
+        sim_part_t *p = &c->sim.parts[c->y1_part];
+        p->eval = y1_eval;
+        p->user = c;
+        int pin = part_pin(p, 1);
+        if (pin >= 0) c->sim.pins[pin].flags = PIN_OUT;
+    }
     c->reset_sw_part = net_sim_find_part(&c->sim, "ST_SW2");
     if (c->reset_sw_part >= 0) {
         sim_part_t *p = &c->sim.parts[c->reset_sw_part];
@@ -875,7 +897,7 @@ block_t *atarist_create(const atarist_params_t *prm, char *msg, size_t msglen) {
     bool rcs = rc_seat(c, RC_POR, "ST_C50", 12e3, 22e-6, 2.0 / 3.0) &&
                rc_seat(c, RC_PULSE, "ST_C55", 12e3, 22e-6, 2.0 / 3.0) &&
                rc_seat(c, RC_TRIGGER, "ST_C70", 12e3, 0.1e-6, 1.0 / 3.0);
-    if (c->osc_part < 0 || c->reset_sw_part < 0 || !rcs) { snprintf(msg, msglen, "the board lacks its clock or reset parts"); return NULL; }
+    if (c->osc_part < 0 || c->y1_part < 0 || c->reset_sw_part < 0 || !rcs) { snprintf(msg, msglen, "the board lacks its clock or reset parts"); return NULL; }
 
     bool wired = port_init_wires(&c->ports[ST_PORT_MONITOR], &c->blk, "MONITOR", ATARIST_MONITOR_FAMILY, ATARIST_MONITOR_PINS);
     c->jack = (atarist_video_jack_t){ .ctx = c, .read = jack_read };
@@ -888,6 +910,12 @@ block_t *atarist_create(const atarist_params_t *prm, char *msg, size_t msglen) {
                 conn_seat(c, &c->conn[CONN_U2 + i], ref, &c->ports[ST_PORT_U2 + i], NULL);
         c->ports[ST_PORT_U2 + i].tight = true;
     }
+    wired = wired && port_init_wires(&c->ports[ST_PORT_KEYBOARD], &c->blk, "KEYBOARD", STKBD_FAMILY, STKBD_PINS) &&
+            conn_seat(c, &c->conn[CONN_KEYBOARD], "ST_J12", &c->ports[ST_PORT_KEYBOARD], NULL) &&
+            port_init_wires(&c->ports[ST_PORT_MOUSE], &c->blk, "MOUSE", CTRL_FAMILY, CTRL_PINS) &&
+            conn_seat(c, &c->conn[CONN_MOUSE], "ST_J11", &c->ports[ST_PORT_MOUSE], NULL) &&
+            port_init_wires(&c->ports[ST_PORT_JOY1], &c->blk, "JOY 1", CTRL_FAMILY, CTRL_PINS) &&
+            conn_seat(c, &c->conn[CONN_JOY1], "ST_J10", &c->ports[ST_PORT_JOY1], NULL);
     if (!wired) { snprintf(msg, msglen, "a connector could not be wired"); return NULL; }
     c->ports[ST_PORT_MONITOR].src = &c->jack;   /* conn_seat leaves the port as it is; the jack stays */
 

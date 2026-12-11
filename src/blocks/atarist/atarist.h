@@ -14,6 +14,11 @@
  *   "U2".."U7"  the six 28 pin ROM sockets (family "dip-28"). They come empty: the TOS ROMs are
  *               chips plugged into them, as on the real board. U2/U5, U3/U6 and U4/U7 are the
  *               high and low bytes of the three 64K ROM banks GLUE selects with ROM0..ROM2.
+ *   "KEYBOARD"  J12, the keyboard lead's header (links/atarist_keyboard.h).
+ *   "MOUSE"     J11, the 9 pin mouse / joystick 0 port, and "JOY 1" J10, the joystick 1 port
+ *               (family "atari-controller": the same jack and pins as the Atari 8-bit
+ *               computers', with pin 9 the right mouse button on J11). Their lines go through
+ *               the board to J12 and the keyboard's processor reads them.
  *
  * Parameters ("set"): "power" on/off (the power switch SW1), "reset" press/release (SW2, the
  * reset button), "standard" PAL/NTSC (which crystal Y2 is: 32.084988 or 32.0424 MHz).
@@ -37,7 +42,8 @@ typedef struct {
 
 block_t *atarist_create(const atarist_params_t *prm, char *msg, size_t msglen);
 
-enum { ST_PORT_MONITOR, ST_PORT_U2, ST_PORT_U3, ST_PORT_U4, ST_PORT_U5, ST_PORT_U6, ST_PORT_U7, ST_NPORTS };
+enum { ST_PORT_MONITOR, ST_PORT_U2, ST_PORT_U3, ST_PORT_U4, ST_PORT_U5, ST_PORT_U6, ST_PORT_U7,
+       ST_PORT_KEYBOARD, ST_PORT_MOUSE, ST_PORT_JOY1, ST_NPORTS };
 port_t *atarist_port(block_t *b, int which);
 
 /* Runs the machine for n cycles of the 68000's 8 MHz clock. */
