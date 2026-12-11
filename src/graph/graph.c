@@ -263,7 +263,10 @@ void ports_exchange(port_t *const *ps, int n) {
         while (k < nfar && far[k] != f) k++;
         if (k == nfar && nfar < GRAPH_MAX_LINKS) far[nfar++] = f;
     }
-    for (int k = 0; k < nfar; k++) far[k]->cls->settle(far[k]);
+    for (int k = 0; k < nfar; k++) {
+        if (n && far[k]->now < ps[0]->owner->now) far[k]->now = ps[0]->owner->now;   /* it settles at this moment */
+        far[k]->cls->settle(far[k]);
+    }
     for (int i = 0; i < n; i++)
         if (ps[i]->link && ps[i]->kind == PORT_WIRES) carry_one(ps[i]->link, ps[i]->link->at);
 }
