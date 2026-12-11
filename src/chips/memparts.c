@@ -104,6 +104,7 @@ static const mempart_t PARTS[] = {
     MASK("CO14599B", "Atari", "Atari 800 OS card A401: OS $F000, 4K mask ROM", 24, 4096, PIN_2332_HL),
     MASK("CO61598B", "Atari", "Atari XL/XE OS, 16K mask ROM", 28, 16384, PIN_23128),
     MASK("CO24947A", "Atari", "Atari BASIC rev C, 8K mask ROM", 24, 8192, PIN_2364),
+    MASK("CO19156", "Atari", "Atari 5200 BIOS, 2K mask ROM", 24, 2048, PIN_2316_HLH),
     MASK("251913-01", "Commodore", "C64 KERNAL and BASIC, 16K mask ROM", 28, 16384, PIN_23128),
     MASK("901225-01", "Commodore", "C64 character ROM, 4K mask ROM", 24, 4096, PIN_2332_HL),
     MASK("901226-01", "Commodore", "C64 BASIC, 8K mask ROM", 24, 8192, PIN_2364),
