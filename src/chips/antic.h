@@ -59,8 +59,13 @@ typedef struct {
 
     /* Display List execution state */
     uint8_t ir;             /* current Display List instruction byte */
-    int     mode_line;      /* current scanline within the mode row (0..height-1) */
-    int     mode_height;    /* total scanlines in current mode row */
+    int     mode_line;      /* the row counter (4 bits): scanline within the mode row, from VSCROL
+                             * on the first row of a vertically scrolled region */
+    int     mode_height;    /* scanlines in the mode row; the row ends at row mode_height - 1 */
+    bool    row_first;      /* this scanline took a new Display List instruction */
+    bool    row_stop_vs;    /* the row after a scrolled region: it ends at row VSCROL instead */
+    uint8_t vs_latch;       /* VSCROL as the row-end check sees it (writes from cycle 109 on count
+                             * from the next scanline) */
     bool    dlist_wait_vbl; /* JVB (0x41) waiting for next frame */
     bool    need_dlist;     /* fetch next Display List instruction on this scanline */
     bool    need_lms;       /* current IR has LMS (bit 6): fetch 2-byte MSC */

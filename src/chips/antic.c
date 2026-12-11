@@ -216,12 +216,14 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
         a->dlist_wait_vbl = false;
         a->mode_line = 0;
         a->mode_height = 0;
+        a->row_stop_vs = false;
+        a->row_first = true;
     }
 
     /* Start of scanline setup (cycle 0) */
     if (cx == 0) {
         bool active_y = (y >= 8 && y < 248);
-        if (active_y && (a->dmactl & 0x20) && !a->dlist_wait_vbl && a->mode_line == 0) {
+        if (active_y && (a->dmactl & 0x20) && !a->dlist_wait_vbl && a->row_first) {
             a->need_dlist = true;
         } else {
             a->need_dlist = false;
@@ -243,8 +245,10 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
         if (y == 248) {
             antic_trigger_nmi(a, 0x40, 0x40);   /* VBI */
         } else if (y >= 8 && y < 248 && (a->ir & 0x80)) {
-            if (a->mode_height > 0 && a->mode_line == a->mode_height - 1)
-                antic_trigger_nmi(a, 0x80, 0x80);   /* DLI on last line of mode row */
+            /* DLI on the last line of the mode row, judged with VSCROL as it is now */
+            int stop = a->row_stop_vs ? a->vscrol : ((a->mode_height - 1) & 15);
+            if (a->mode_height > 0 && a->mode_line == stop)
+                antic_trigger_nmi(a, 0x80, 0x80);
         }
     }
 
@@ -292,7 +296,7 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
         /* On line 0 of a mode row, fetch playfield/char names into line_chars[] on even offsets;
          * for character modes, fetch font glyphs on odd offsets (every scanline of the row). */
         if (mode_is_char(mode)) {
-            if (a->mode_line == 0 && (rel % (2 * a->pf_step)) == 0 && a->pf_fetch_idx < a->pf_cols) {
+            if (a->row_first && (rel % (2 * a->pf_step)) == 0 && a->pf_fetch_idx < a->pf_cols) {
                 a->dma_kind = ANTIC_DMA_PF;
                 a->dma_addr = a->msc;
                 a->msc = (a->msc & 0xF000u) | ((a->msc + 1) & 0x0FFFu);
@@ -327,8 +331,8 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
             }
         skip_ch_dma:;
         } else {
-            /* Bitmap modes: fetch only on line 0 of the mode row. */
-            if (a->mode_line == 0 && (rel % (2 * a->pf_step)) == 0 && a->pf_fetch_idx < a->pf_cols) {
+            /* Bitmap modes: fetch only on the first scanline of the mode row. */
+            if (a->row_first && (rel % (2 * a->pf_step)) == 0 && a->pf_fetch_idx < a->pf_cols) {
                 a->dma_kind = ANTIC_DMA_PF;
                 a->dma_addr = a->msc;
                 a->msc = (a->msc & 0xF000u) | ((a->msc + 1) & 0x0FFFu);
@@ -355,6 +359,7 @@ void antic_begin_cycle(antic_t *a, int rnmi_pin, int lp_pin) {
 void antic_complete_dma(antic_t *a, uint8_t data) {
     switch (a->dma_kind) {
     case ANTIC_DMA_DLIST: {
+        uint8_t prev = a->ir;
         a->ir = data;
         int low = data & 0x0F;
         if (low == 0) {
@@ -379,6 +384,14 @@ void antic_complete_dma(antic_t *a, uint8_t data) {
             a->pf_cols = (a->pf_step > 0) ? (base_cols / a->pf_step) : 0;
             a->pf_start_cyc = pf_dma_start(a);
             a->row_msc = a->msc;
+        }
+        /* Vertical scrolling: a mode row whose VSCROL bit differs from the row before. Entering a
+         * region, the row counter starts at VSCROL; leaving one, the row ends at row VSCROL.
+         * Blank lines and jumps count as unscrolled. */
+        uint8_t sp = (prev & 0x0F) < 2 ? 0 : prev, sc = low < 2 ? 0 : data;
+        if ((sp ^ sc) & 0x20) {
+            if (sc & 0x20) a->mode_line = a->vscrol;
+            else a->row_stop_vs = true;
         }
         break;
     }
@@ -425,12 +438,21 @@ bool antic_end_cycle(antic_t *a) {
     if (++a->cycle_x < 114) return false;
     a->cycle_x = 0;
 
+    /* End of the scanline: the row counter counts on (4 bits, wrapping) until it reaches the
+     * row's last row, then the next scanline takes a new instruction. */
+    a->row_first = a->mode_height == 0;    /* no instruction yet (DL DMA off): try again */
     if (a->scan_y >= 8 && a->scan_y < 248 && !a->dlist_wait_vbl && a->mode_height > 0) {
-        if (++a->mode_line >= a->mode_height) {
+        int stop = a->row_stop_vs ? a->vs_latch : ((a->mode_height - 1) & 15);
+        if (a->mode_line != stop) {
+            a->mode_line = (a->mode_line + 1) & 15;
+        } else {
             a->mode_line = 0;
             a->mode_height = 0;
+            a->row_stop_vs = false;
+            a->row_first = true;
         }
     }
+    a->vs_latch = a->vscrol;
 
     if (++a->scan_y >= a->lines) {
         a->scan_y = 0;
@@ -456,7 +478,10 @@ void antic_write(antic_t *a, uint8_t addr, uint8_t data) {
     case 0x02: a->dlist = (a->dlist & 0xFF00u) | data; break;
     case 0x03: a->dlist = ((uint16_t)data << 8) | (a->dlist & 0x00FFu); break;
     case 0x04: a->hscrol = data & 0x0F; break;
-    case 0x05: a->vscrol = data & 0x0F; break;
+    case 0x05:
+        a->vscrol = data & 0x0F;
+        if (a->cycle_x >= 1 && a->cycle_x < 109) a->vs_latch = a->vscrol;
+        break;
     case 0x07: a->pmbase = data; break;
     case 0x09: a->chbase = data; break;
     case 0x0A: a->wsync_halt = true; break;         /* WSYNC */
