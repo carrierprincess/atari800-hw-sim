@@ -3,6 +3,7 @@
  * From the A2Pico project (rallepalaveev/a2pico, A2Pico.v2.6, commit 28c7d9c). */
 #include "a2pico.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,8 @@
 #include "board_data.h"
 #include "ic_models.h"
 #include "net_sim.h"
+#include "net_sim_state.h"
+#include "graph/state.h"
 #include "links/apple_slot.h"
 #include "blocks/rp2040/rp2040.h"
 #include "blocks/sn74f11/sn74f11.h"
@@ -327,9 +330,35 @@ block_t *a2pico_create(void) {
     return &v->blk;
 }
 
+/* ---- save states ----
+ *
+ * The board's own record: its solver's state (every net and pin as they stand), then J1's
+ * setting, the faults as last worked out and what J4 last saw. The chips are saved by the graph
+ * as blocks of their own (child). */
+static void a2p_save(block_t *b, state_out_t *o) {
+    a2p_t *v = self(b);
+    net_sim_save(&v->sim, o);
+    state_put_struct(o, "A2Pico board", v, offsetof(a2p_t, usb_power), sizeof *v, NULL, 0);
+}
+
+static const char *a2p_load(block_t *b, state_in_t *in) {
+    a2p_t *v = self(b);
+    if (!net_sim_load(&v->sim, in)) return NULL;
+    state_get_struct(in, "A2Pico board", v, offsetof(a2p_t, usb_power), sizeof *v, NULL, 0);
+    return NULL;
+}
+
+static block_t *a2p_child(block_t *b, int i, const char **where) {
+    a2p_t *v = self(b);
+    if (i < 0 || i >= NCHIPS) return NULL;
+    if (where) *where = v->sim.parts[v->chip[i].part].ref;
+    return v->chip[i].chip;
+}
+
 const block_class_t A2PICO_BLOCK = {
     .type = "a2pico", .title = "A2Pico (softSP)",
     .create = a2pico_create, .destroy = a2p_destroy, .settle = a2p_settle,
     .plugged = a2p_plugged, .set = a2p_set, .params = a2p_params,
     .board = a2p_board, .sim = a2p_sim, .board_file = a2p_board_file,
+    .state_version = 1, .save = a2p_save, .load = a2p_load, .child = a2p_child,
 };

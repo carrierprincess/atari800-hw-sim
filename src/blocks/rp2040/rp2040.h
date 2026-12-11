@@ -26,8 +26,19 @@
  * firmware's sources. The magic picks the firmware model that runs (rp2040_fw_t): "FB2040-SOFTSP"
  * softSP on the A2Pico (softsp/fw_softsp.h). A blank flash, or one with no layout this block
  * knows, runs nothing: the boot ROM finds no second-stage boot loader and waits as a USB mass
- * storage device, every GPIO let go. Starting is taken as immediate; the time the boot ROM and the
- * SDK's start-up take on the real part is not modeled.
+ * storage device, every GPIO let go.
+ *
+ * Starting takes time (RP2040_BOOT_PS), counted from the moment the module has its supply and
+ * RUN is released; until then every GPIO is let go. Of what the chip does in that time, two
+ * steps have documented lengths and are counted: the power-on reset's assertion delay
+ * (tPOR.ASSERT, typically 3 us; RP2040 datasheet, table 194) and the crystal oscillator's start-up
+ * wait in the SDK's clocks_init. That wait is STARTUP.DELAY units of 256 crystal periods (RP2040
+ * datasheet 2.16.3 and table 263), which pico-sdk 2.3.1's xosc_init sets to
+ * ((12 MHz / 1 kHz + 128) / 256) * PICO_XOSC_STARTUP_DELAY_MULTIPLIER (6, the SDK's default; the
+ * a2pico board header does not change it) = 282: 282 * 256 / 12 MHz = 6.016 ms. The boot ROM on
+ * the ring oscillator (loading and checking the flash second stage), the second stage, the SDK's
+ * other start-up code and the PLL lock have no documented length and are not counted, so the
+ * real chip starts somewhat later than this.
  *
  * Each settle the firmware runs on the pins as they stand until it waits on them again (its PIO
  * state machines stalled on a pin or a FIFO, core 1 idle) or until its outputs have changed;
@@ -50,6 +61,9 @@ extern const block_class_t RP2040_PICO_BLOCK;
 enum { PICO_PADS = 40, PICO_RUN = 30, PICO_3V3 = 36, PICO_3V3_EN = 37, PICO_VSYS = 39, PICO_VBUS = 40 };
 enum { RP2040_NGPIO = 30 };
 #define RP2040_FLASH_SIZE (2u << 20)
+#define RP2040_TPOR_PS    3000000ull                            /* tPOR.ASSERT, typical */
+#define RP2040_XOSC_PS    (282ull * 256 * 1000000000000ull / 12000000)  /* 6.016 ms */
+#define RP2040_BOOT_PS    (RP2040_TPOR_PS + RP2040_XOSC_PS)
 
 /* The module's pads as a "NAME:K" list for a board's ic_bind_type (chips/ic_models.h). */
 extern const char PICO_PIN_LIST[];
@@ -72,6 +86,10 @@ typedef struct rp2040_fw {
     /* The pins as they stand at `now`: what it drives. True while it is still busy (it will act
      * again on these same inputs). */
     bool        (*pins)(void *fw, ps_t now, const drive_t in[RP2040_NGPIO], drive_t out[RP2040_NGPIO]);
+    /* Save states (graph/state.h): everything the running firmware holds; load returns false
+     * (in->why says why) when the state is not this firmware's. */
+    void        (*save)(const void *fw, struct state_out *o);
+    bool        (*load)(void *fw, struct state_in *in);
 } rp2040_fw_t;
 
 block_t *rp2040_pico_create(void);
@@ -82,6 +100,7 @@ const char *rp2040_seat_record(block_t *b, const uint8_t *rec, size_t len);
 
 /* For the board it sits on, the bench window and tests. */
 bool rp2040_running(const block_t *b);          /* a firmware runs */
+bool rp2040_starting(const block_t *b);         /* powered, not yet through its start-up */
 bool rp2040_busy(const block_t *b);             /* it has more to do on the pins as they stand */
 const rp2040_fw_t *rp2040_fw(const block_t *b);
 void *rp2040_firmware(const block_t *b);

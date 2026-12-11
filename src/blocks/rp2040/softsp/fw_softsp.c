@@ -4,6 +4,7 @@
  * A2Pico library (oliverschmidt/a2pico, a2pico.c, a2pico1.c, a2pico1.pio and a2pico.h, commit
  * d7e5416). MIT License, Copyright (c) 2022, 2024 Oliver Schmidt (https://a2retro.de/). */
 #include "fw_softsp.h"
+#include "graph/state.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -277,7 +278,18 @@ void softsp_status(const void *fw, softsp_status_t *st) {
     st->fall_to_sample = f->fall_to_sample;
 }
 
+/* Save states: the whole of it (the PIO, the image and its RAM copy, the window, the reset
+ * handler, the chip's own time); it holds no pointers. */
+static void sp_save(const void *fw, state_out_t *o) {
+    state_put_struct(o, "softSP", fw, 0, sizeof(softsp_t), NULL, 0);
+}
+
+static bool sp_load(void *fw, state_in_t *in) {
+    return state_get_struct(in, "softSP", fw, 0, sizeof(softsp_t), NULL, 0);
+}
+
 const rp2040_fw_t FW_SOFTSP = {
     .name = "softSP", .magic = "FB2040-SOFTSP",
     .create = sp_create, .destroy = sp_destroy, .boot = sp_boot, .start = sp_start, .pins = sp_pins,
+    .save = sp_save, .load = sp_load,
 };

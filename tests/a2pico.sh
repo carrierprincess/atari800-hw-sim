@@ -7,6 +7,9 @@
 #   pio          a2pico1.pio as pioasm assembles it (only when PIOASM names a pioasm binary)
 #   a2pico       tests/blocks/a2pico_test.c: the SmartPort ID bytes through the slot, autostart
 #                on a cold start, the card unpowered (its +5 V finger open)
+#   a2pico-state the save state proof (tests/blocks/savestate_a2pico_test.c): the II Plus with the
+#                card saved before its slot scan, loaded in a fresh process, into the same bench and
+#                after a power cycle; every frame after must match
 #   a2pico-blank the ROM image missing: tools/softsp_firmware_data.sh writes no flash, and a card
 #                whose Pico has a blank flash does not answer
 #
@@ -70,7 +73,7 @@ fi
 SRC="src/blocks/apple2/apple2.c src/chips/chips_impl.c src/graph/graph.c src/graph/state.c
   src/blocks/a2pico/a2pico.c src/blocks/a2pico/board_data.c src/blocks/rp2040/rp2040.c src/blocks/rp2040/softsp/fw_softsp.c
   src/pio.c src/blocks/sn74lvc245/sn74lvc245.c src/blocks/sn74f11/sn74f11.c src/chips/chip_record.c
-  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c"
+  src/net_sim.c src/net_sim_state.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c"
 build() {
     gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/t.o" tests/blocks/a2pico_test.c &&
     for f in src/blocks/a2pico/a2pico.c src/blocks/rp2040/rp2040.c src/blocks/rp2040/softsp/fw_softsp.c; do
@@ -84,6 +87,11 @@ if build > "$OUT/build.log" 2>&1; then
        A2PICO_FLASH=$(ls "$OUT"/chips/w25q16jv-*.chip) A2PICO_CASE="${A2PICO_CASE:-}" timeout 900 "$OUT/a2pico_test" > "$OUT/a2pico.out" 2>&1
     then echo "PASS  a2pico   ($(grep '^softsp_firmware_data: ROM' "$OUT/fw.log"); $(grep -E '^(id|autostart|timing|unpowered|blank)' "$OUT/a2pico.out" | tr '\n' ';'))"
     else echo "FAIL  a2pico   (see $OUT/fw.log and $OUT/a2pico.out)"; grep -E "FAIL|not run" "$OUT/a2pico.out" | head -8; fail=$((fail + 1)); fi
+    if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/st.o" tests/blocks/savestate_a2pico_test.c > "$OUT/state.log" 2>&1 &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/savestate_a2pico" "$OUT/st.o" $SRC -lm -lpthread >> "$OUT/state.log" 2>&1 &&
+       (cd "$OUT" && A2PICO_FLASH=$(ls "$OUT"/chips/w25q16jv-*.chip) SAVESTATE_DIR="$OUT" timeout 900 ./savestate_a2pico) > "$OUT/state.out" 2>&1
+    then echo "PASS  a2pico-state   ($(grep -m1 'frames in' "$OUT/state.out"))"
+    else echo "FAIL  a2pico-state   (see $OUT/state.log and $OUT/state.out)"; grep -E "FAIL|differ|refused" "$OUT/state.out" | head -8; fail=$((fail + 1)); fi
     # the ROM image missing: no flash is written, and the card's Pico keeps its blank one
     if ! tools/softsp_firmware_data.sh "$OUT/no-such-rom.bin" "$OUT/none" > "$OUT/fw-missing.log" 2>&1 &&
        [ -z "$(ls "$OUT"/none/*.chip 2>/dev/null)" ] &&

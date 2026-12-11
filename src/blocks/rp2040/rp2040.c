@@ -5,7 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <stddef.h>
+
 #include "chips/chip_record.h"
+#include "graph/state.h"
 #include "links/chip_pins.h"
 #include "softsp/fw_softsp.h"
 
@@ -27,7 +30,7 @@ const char PICO_PIN_LIST[] =
 
 int pico_gpio_pad(int n) { return n >= 0 && n < RP2040_NGPIO ? gpio_pads[n] : 0; }
 
-enum { ST_OFF, ST_RUN, ST_DEAD };
+enum { ST_OFF, ST_START, ST_RUN, ST_DEAD };
 
 typedef struct {
     block_t  blk;
@@ -35,6 +38,7 @@ typedef struct {
     uint8_t *flash;                     /* the module's W25Q16JV */
     int      state;
     bool     busy;
+    ps_t     ready_at;                  /* ST_START: when its start-up is done */
     const rp2040_fw_t *fw;
     void    *fw_state;
 } pico_t;
@@ -82,7 +86,7 @@ static void boot(pico_t *c, const drive_t in[RP2040_NGPIO]) {
     }
     if (!c->fw_state || !fw->boot(c->fw_state, c->flash, RP2040_FLASH_SIZE)) { c->state = ST_DEAD; return; }
     c->state = ST_RUN;
-    fw->start(c->fw_state, c->blk.now, in);
+    fw->start(c->fw_state, c->ready_at, in);
 }
 
 static void pico_settle(block_t *b) {
@@ -95,9 +99,11 @@ static void pico_settle(block_t *b) {
     if (supplied(p, PICO_VBUS)) p->out[PICO_VSYS] = DRIVE(S_SUPPLY, 1);     /* the VBUS diode */
     if (reg) p->out[PICO_3V3] = DRIVE(S_SUPPLY, 1);
     if (!reg || !not_held_low(p, PICO_RUN)) { c->state = ST_OFF; return; }
+    if (c->state == ST_OFF) { c->state = ST_START; c->ready_at = b->now + RP2040_BOOT_PS; }
+    if (c->state == ST_START && b->now < c->ready_at) return;           /* every GPIO let go */
     drive_t in[RP2040_NGPIO], out[RP2040_NGPIO];
     gpio_in(c, in);
-    if (c->state == ST_OFF) boot(c, in);
+    if (c->state == ST_START) boot(c, in);
     if (c->state != ST_RUN) return;
     for (int i = 0; i < RP2040_NGPIO; i++) out[i] = DRV_Z;
     c->busy = c->fw->pins(c->fw_state, b->now, in, out);
@@ -121,6 +127,7 @@ const char *rp2040_seat_record(block_t *b, const uint8_t *rec, size_t len) {
 }
 
 bool rp2040_running(const block_t *b) { return self(b)->state == ST_RUN; }
+bool rp2040_starting(const block_t *b) { return self(b)->state == ST_START; }
 bool rp2040_busy(const block_t *b) { return self(b)->busy; }
 const rp2040_fw_t *rp2040_fw(const block_t *b) { return self(b)->state == ST_RUN ? self(b)->fw : NULL; }
 void *rp2040_firmware(const block_t *b) { return self(b)->state == ST_RUN ? self(b)->fw_state : NULL; }
@@ -165,7 +172,57 @@ block_t *rp2040_pico_create(void) {
     return &c->blk;
 }
 
+/* ---- save states ----
+ *
+ * The module's own record: where it is in starting (off, starting and until when, running, or
+ * stopped on a flash it cannot run), the flash up to its last written byte (the rest is erased),
+ * then, while a firmware runs, that firmware's name and its own state. */
+static const state_keep_t save_keep[] = { STATE_KEEP(pico_t, flash), STATE_KEEP(pico_t, fw), STATE_KEEP(pico_t, fw_state) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void pico_save(block_t *b, state_out_t *o) {
+    const pico_t *c = self(b);
+    state_put_struct(o, "Pico", c, offsetof(pico_t, flash), sizeof *c, save_keep, SAVE_NKEEP);
+    size_t used = RP2040_FLASH_SIZE;
+    while (used && c->flash[used - 1] == 0xFF) used--;
+    state_u32(o, (uint32_t)used);
+    state_blob(o, c->flash, used);
+    bool fw = c->state == ST_RUN && c->fw && c->fw_state;
+    state_str(o, fw ? c->fw->name : "");
+    if (fw) {
+        if (!c->fw->save) { state_out_fail(o, "the Pico's firmware %s cannot be saved", c->fw->name); return; }
+        c->fw->save(c->fw_state, o);
+    }
+}
+
+static const char *pico_load(block_t *b, state_in_t *in) {
+    pico_t *c = self(b);
+    if (!state_get_struct(in, "Pico", c, offsetof(pico_t, flash), sizeof *c, save_keep, SAVE_NKEEP)) return NULL;
+    uint32_t used = state_get_u32(in);
+    if (state_ok(in) && used > RP2040_FLASH_SIZE) return "its flash is larger than the module's";
+    memset(c->flash, 0xFF, RP2040_FLASH_SIZE);
+    if (!state_get_blob(in, c->flash, used)) return NULL;
+    char name[32];
+    if (!state_get_str(in, name, sizeof name)) return NULL;
+    if (c->fw && c->fw_state) c->fw->destroy(c->fw_state);
+    c->fw = NULL;
+    c->fw_state = NULL;
+    if (!name[0]) {
+        if (c->state == ST_RUN) c->state = ST_OFF;          /* not saved running: start again */
+        return NULL;
+    }
+    for (size_t i = 0; i < sizeof firmwares / sizeof *firmwares; i++)
+        if (!strcmp(firmwares[i]->name, name)) c->fw = firmwares[i];
+    if (!c->fw) { snprintf(in->why, sizeof in->why, "the Pico ran firmware %s, which this build does not have", name); return in->why; }
+    c->fw_state = c->fw->create();
+    if (!c->fw_state) return "out of memory";
+    if (!c->fw->load || !c->fw->load(c->fw_state, in)) return state_ok(in) ? "its firmware cannot be loaded" : NULL;
+    c->state = ST_RUN;
+    return NULL;
+}
+
 const block_class_t RP2040_PICO_BLOCK = {
     .type = "rp2040-pico", .title = "Raspberry Pi Pico (RP2040)",
     .create = rp2040_pico_create, .destroy = pico_destroy, .settle = pico_settle, .set = pico_set,
+    .state_version = 1, .save = pico_save, .load = pico_load,
 };

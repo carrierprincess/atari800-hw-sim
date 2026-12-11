@@ -7,9 +7,11 @@
  * Checked, each on a bench of its own:
  *   id         the II Plus at its monitor, the card put into slot 7: typing C701, C703, C705 and
  *              C707 shows the v6a ROM's SmartPort ID bytes 20 00 03 00, read through the slot
- *   autostart  the card in slot 7 at power-on: the Autostart ROM's slot scan finds a disk
- *              controller's signature at $C701-$C707 ($C707 is $3C, softSP's reset handler's) and
- *              jumps to $C700; the reaction times of the a2pico PIO programs are printed
+ *   autostart  the card in slot 7 at power-on: the Pico is through its start-up (6.02 ms) long
+ *              before the II Plus's power-up reset lets /RES rise (0.24 s); softSP's reset handler
+ *              puts $3C at $C707 then, the Autostart ROM's slot scan finds a disk controller's
+ *              signature at $C701-$C707 and jumps to $C700; the reaction times of the a2pico PIO
+ *              programs are printed
  *   unpowered  the card's +5 V finger open (J4 pad 25): the Pico never runs, nothing answers at
  *              $C7xx, no jump to $C700, the II Plus ends at BASIC
  *   blank      A2PICO_FLASH "": the Pico runs nothing, the same symptom
@@ -97,10 +99,13 @@ static unsigned pc(const bench_t *b) {
 }
 
 /* Runs the II Plus from power-on for up to `cycles`, one cycle at a time: the first cycle at which
- * the 6502 runs from $C700-$C7FF, or -1. */
+ * the 6502 runs from $C700-$C7FF, or -1; and the first at which the Pico's firmware runs. */
+static long pico_up_at;
 static long run_to_slot7(bench_t *b, long cycles) {
+    pico_up_at = -1;
     for (long c = 0; c < cycles; c++) {
         apple2_run(b->a2, 1);
+        if (pico_up_at < 0 && rp2040_running(a2pico_pico(b->card))) pico_up_at = c;
         if ((pc(b) & 0xFF00) == 0xC700) return c;
     }
     return -1;
@@ -150,6 +155,8 @@ int main(void) {
         type(&b, "CALL -151\n");
         CHECK(graph_link(&b.g, block_port(b.a2, "SLOT 7"), block_port(b.card, "EDGE")) != NULL);
         audit(&b);
+        CHECK(rp2040_starting(a2pico_pico(b.card)));          /* plugged in: it starts */
+        frames(&b, 2);
         CHECK(rp2040_running(a2pico_pico(b.card)));
         type(&b, "C701\nC703\nC705\nC707\n");
         show(&b);
@@ -166,8 +173,14 @@ int main(void) {
 
     if (*flash && want("autostart")) {
         bench_up(&b, flash, true);
-        CHECK(rp2040_running(a2pico_pico(b.card)));
+        CHECK(rp2040_starting(a2pico_pico(b.card)));
         long at = run_to_slot7(&b, BOOT_CYCLES);
+        /* the Pico's start-up (RP2040_BOOT_PS) from the moment the slot's +5 V reached it, at the
+         * II Plus's power-on */
+        double up_ms = (pico_up_at + 1) / (APPLE2_CPU_HZ / 1000.0);       /* the time after that cycle */
+        printf("start-up: the Pico's firmware runs from cycle %ld (%.3f ms; its start-up is %.3f ms)\n", pico_up_at,
+               up_ms, RP2040_BOOT_PS / 1e9);
+        CHECK(pico_up_at >= 0 && up_ms * 1e9 >= RP2040_BOOT_PS && up_ms * 1e9 < RP2040_BOOT_PS + 2e6);
         softsp_status_t st;
         status(&b, &st);
         CHECK(at >= 0);

@@ -27,7 +27,10 @@
  * Parameters:
  *   u1         a W25Q16JV chip record (tools/softsp_firmware_data.sh): the Pico's flash. A new card's
  *              Pico has an erased flash and does nothing.
- *   usb-power  "on" or "off" (the default): J1, which feeds the slot's +5 V to the Pico's VBUS. */
+ *   usb-power  "on" or "off" (the default): J1, which feeds the slot's +5 V to the Pico's VBUS.
+ *
+ * Save states: the board's nets and J1, and the five chips as blocks of their own (the Pico with
+ * its flash and the running firmware's state). */
 #ifndef BLOCKS_A2PICO_H
 #define BLOCKS_A2PICO_H
 

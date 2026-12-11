@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include "graph/state.h"
 
 enum { P_GND = 7, P_VCC = 14 };
 static const int gates[3][4] = { { 1, 2, 13, 12 }, { 3, 4, 5, 6 }, { 9, 10, 11, 8 } };    /* A, B, C, Y */
@@ -45,7 +46,12 @@ static void and3_destroy(block_t *b) {
     free(t);
 }
 
+/* Save states: the chip keeps nothing of its own; its pins are saved with its port. */
+static void and3_save(block_t *b, state_out_t *o) { (void)b; (void)o; }
+static const char *and3_load(block_t *b, state_in_t *in) { (void)b; (void)in; return NULL; }
+
 const block_class_t SN74F11_BLOCK = {
     .type = "sn74f11", .title = "74F11 triple 3-input AND",
     .create = sn74f11_create, .destroy = and3_destroy, .settle = and3_settle,
+    .state_version = 1, .save = and3_save, .load = and3_load,
 };

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include "graph/state.h"
 
 enum { P_DIR = 1, P_GND = 10, P_OE = 19, P_VCC = 20 };
 static const int a_pins[8] = { 2, 3, 4, 5, 6, 7, 8, 9 };
@@ -45,7 +46,12 @@ static void x_destroy(block_t *b) {
     free(t);
 }
 
+/* Save states: the chip keeps nothing of its own; its pins are saved with its port. */
+static void x_save(block_t *b, state_out_t *o) { (void)b; (void)o; }
+static const char *x_load(block_t *b, state_in_t *in) { (void)b; (void)in; return NULL; }
+
 const block_class_t SN74LVC245_BLOCK = {
     .type = "sn74lvc245", .title = "74LVC245A octal bus transceiver",
     .create = sn74lvc245_create, .destroy = x_destroy, .settle = x_settle,
+    .state_version = 1, .save = x_save, .load = x_load,
 };
