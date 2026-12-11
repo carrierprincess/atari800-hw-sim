@@ -82,7 +82,8 @@ class FujiEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 60}
 
     def __init__(self, spec, backend="stella", frameskip=4, sticky=0.25, noop_max=30,
-                 max_frames=108000, seed=1, render_mode=None, view=None, backend_kw=None, delay=0):
+                 max_frames=108000, seed=1, render_mode=None, view=None, backend_kw=None, delay=0,
+                 phase=None):
         self.spec = load_spec(spec) if isinstance(spec, str) else spec
         self.b = BACKENDS[backend](self.spec["rom_path"], seed=seed, **(backend_kw or {}))
         self.view = view if view is not None else VIEW.get((backend, self.spec["machine"]))
@@ -90,7 +91,11 @@ class FujiEnv(gym.Env):
         # frames before a decision reaches the stick's switches: a player watching the set sees a
         # frame only after it ends, which on the bench is after the game has read the stick for
         # the next one (the AI stick: its tuner finds the end of a field 4-9 lines into the next)
-        self.delay = delay
+        self.delay = delay              # -1: 0 or 1 at random for each decision
+        # extra single frames after the start, so decisions fall on every phase of the game's own
+        # frame cycles: None draws 0-3 each episode (a stick decides whenever its tuner's fields
+        # fall); a number fixes it
+        self.phase = phase
         self.render_mode = render_mode
         self.actions = [sum(BITS[k] for k in a if k) if a != [0] else 0 for a in self.spec["actions"]]
         self.action_space = gym.spaces.Discrete(len(self.actions))
@@ -145,6 +150,11 @@ class FujiEnv(gym.Env):
             self.b.input(0, 0, 0)
             self.b.run(self.frameskip)
             self.frames += self.frameskip
+        extra = int(self.rng.integers(0, 4)) if self.phase is None else int(self.phase)
+        if extra:
+            self.b.input(0, 0, 0)
+            self.b.run(extra)
+            self.frames += extra
         self.score = self._score()
         g = self.gray()
         return self.obs84(g), {}
@@ -156,8 +166,9 @@ class FujiEnv(gym.Env):
     def step(self, action):
         bits = self.actions[int(action)]
         prev = None
+        delay = int(self.rng.integers(0, 2)) if self.delay < 0 else self.delay
         for i in range(self.frameskip):
-            if i < self.delay:
+            if i < delay:
                 held = self.last_bits
             elif self.sticky and self.rng.random() < self.sticky:
                 held = self.last_bits

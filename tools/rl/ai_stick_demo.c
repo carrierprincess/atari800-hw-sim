@@ -14,7 +14,7 @@
  *
  * STICK_PLAY (sample or best) and STICK_SEED set the stick's parameters of those names.
  *
- * STICK_VIEW_AT=N writes, for frames N to N+7, the 84x84 pictures the stick last decided on
+ * STICK_VIEW_AT=N writes, for frames N to N+7 (STICK_VIEW_N frames: more than 8 logs only when it decided), the 84x84 pictures the stick last decided on
  * (STICK_OUT_view_<frame>.gray) and the set's picture (STICK_OUT_set_<frame>.png).
  *
  * With STICK_UNPLUG=N the cable to the stick's antenna is pulled at frame N: the stick then plays
@@ -70,6 +70,7 @@ int main(void) {
     int shot_every = atoi(env("STICK_SHOT_EVERY", "600"));
     int unplug = atoi(env("STICK_UNPLUG", "-1"));
     int view_at = atoi(env("STICK_VIEW_AT", "-1"));
+    int view_n = atoi(env("STICK_VIEW_N", "8"));
     const char *setup = env("STICK_SETUP", "");
     unsigned done_addr = 0, done_val = 0;
     sscanf(env("STICK_DONE", ""), "%x=%u", &done_addr, &done_val);
@@ -132,7 +133,7 @@ int main(void) {
         for (int line = 0; line < 400; line++) {
             graph_run(&g, g.now + 228 * clock_ps);
             monitor_run(tv, 0, 0);
-            if (view_at >= 0 && f >= view_at && f < view_at + 8 && ai_stick_decisions(stick) != d0) {
+            if (view_at >= 0 && f >= view_at && f < view_at + view_n && ai_stick_decisions(stick) != d0) {
                 printf("frame %d: the stick decided during line %d after the frame began\n", f, line);
                 d0 = ai_stick_decisions(stick);
             }
@@ -144,7 +145,7 @@ int main(void) {
             rgb[3 * i] = img[i] & 255; rgb[3 * i + 1] = (img[i] >> 8) & 255; rgb[3 * i + 2] = (img[i] >> 16) & 255;
         }
         if (vid) fwrite(rgb, 3, (size_t)TV_W * 240, vid);
-        if (view_at >= 0 && f >= view_at && f < view_at + 8) {
+        if (view_at >= 0 && f >= view_at && f < view_at + view_n && view_n <= 8) {
             /* what the stick decided on last, and the set's picture now, for tools/rl/stick_view_check.py */
             snprintf(path, sizeof path, "%s_view_%05d.gray", out, f);
             FILE *fv = fopen(path, "wb");
@@ -167,6 +168,11 @@ int main(void) {
             printf("frame %d: score", f);
             for (int i = 0; i < nscore; i++) { last_score[i] = riot->ram[score_addr[i] & 0x7F]; printf(" %u", last_score[i]); }
             printf(" (stick decisions %llu, holding %02x)\n", (unsigned long long)ai_stick_decisions(stick), ai_stick_held(stick));
+        }
+        if (f == 110 && getenv("STICK_RAM_AT_110")) {
+            printf("frame 110 RAM $80-$AF:");
+            for (int i = 0; i < 0x30; i++) printf(" %02x", riot->ram[i]);
+            printf("\n");
         }
         if (done_addr && f > 120 && riot->ram[done_addr & 0x7F] == done_val) { f++; break; }
     }
