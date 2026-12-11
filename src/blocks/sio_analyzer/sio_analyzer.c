@@ -50,10 +50,10 @@ typedef struct {
 typedef struct {
     block_t  blk;
     port_t   ports[NPORTS];
-    /* what each port presents to a cable: the far side's jack parts, as the wire passes them */
+    /* Each jack's own parts, for a cable's model: none. The jacks hold only the through-wires and
+     * the high-impedance tap. A cable on DEVICES does not yet see through the wires to the
+     * computer's parts beyond them; that needs pass-through support in the graph. */
     sio_jack_parts_t parts[NPORTS];
-    uint32_t far_gen[NPORTS];
-    bool     far_had[NPORTS];
 
     /* ---- state below this line is saved ---- */
     uline_t  line[NLINES];
@@ -375,30 +375,6 @@ static void sample_devices(sioa_t *a, int64_t t) {
 
 /* ---- the wires ---- */
 
-static const port_t *far_port(const port_t *p) {
-    return p->link ? (p->link->a == p ? p->link->b : p->link->a) : NULL;
-}
-
-/* Each side presents what is wired to it through the adapter: the other side's jack parts. */
-static void pass_parts(sioa_t *a) {
-    for (int k = 0; k < NPORTS; k++) {
-        const port_t *f = far_port(&a->ports[k ^ 1]);
-        const sio_jack_parts_t *fp = f ? f->parts : NULL;
-        port_t *p = &a->ports[k];
-        if (!fp) {
-            if (a->far_had[k]) { a->far_had[k] = false; p->parts = NULL; }
-            continue;
-        }
-        if (a->far_had[k] && fp->gen == a->far_gen[k]) continue;
-        uint32_t gen = a->parts[k].gen + 1;
-        a->parts[k] = *fp;
-        a->parts[k].gen = gen;
-        a->far_gen[k] = fp->gen;
-        a->far_had[k] = true;
-        p->parts = &a->parts[k];
-    }
-}
-
 static void pass_down(sioa_t *a) {
     port_t *c = &a->ports[P_COMPUTER], *d = &a->ports[P_DEVICES];
     for (int pin = 1; pin <= SIO_PINS; pin++) d->out[pin] = c->link ? c->in[pin] : DRV_Z;
@@ -413,7 +389,6 @@ static void pass_up(sioa_t *a) {
  * answer comes back. */
 static ps_t sioa_step(block_t *b) {
     sioa_t *a = self(b);
-    pass_parts(a);
     pass_down(a);
     sample_computer(a, (int64_t)b->now);
     ps_t t = b->now + STEP_PS;
@@ -429,7 +404,6 @@ static ps_t sioa_step(block_t *b) {
 
 static void sioa_settle(block_t *b) {
     sioa_t *a = self(b);
-    pass_parts(a);
     pass_down(a);
     sample_computer(a, (int64_t)b->now);
     if (a->ports[P_DEVICES].link) port_exchange(&a->ports[P_DEVICES]);
@@ -593,6 +567,10 @@ block_t *sio_analyzer_create(void) {
         !port_init_wires(&a->ports[P_DEVICES], &a->blk, "DEVICES", SIO_FAMILY, SIO_PINS)) {
         sioa_destroy(&a->blk);
         return NULL;
+    }
+    for (int k = 0; k < NPORTS; k++) {
+        a->parts[k].gen = 1;
+        a->ports[k].parts = &a->parts[k];
     }
     a->blk.ports = a->ports;
     a->blk.nports = NPORTS;
