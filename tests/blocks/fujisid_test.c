@@ -1,6 +1,6 @@
 /* fujisid_test.c - the FujiSID board (blocks/fujisid) with a 6581 (blocks/mos6581) in its socket,
- * driven only through its edge fingers as the computer's slot drives them, and heard at its
- * LINE ports. */
+ * then with the socket empty, driven only through its edge fingers as the computer's slot drives
+ * them, and heard at its LINE ports. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +9,7 @@
 #include "blocks/cart/cart.h"
 #include "blocks/fujisid/fujisid.h"
 #include "blocks/mos6581/mos6581.h"
+#include "blocks/pcm5102a/pcm5102a.h"
 #include "blocks/rp2350/fujisid/fw_fujisid.h"
 #include "blocks/rp2350/rp2350.h"
 #include "blocks/w25q16/w25q16.h"
@@ -96,23 +97,39 @@ static double line_rms(block_t *fs, int which, uint64_t wr0, uint64_t *n_out) {
     return sqrt(q / (double)n);
 }
 
-/* A note on voice 1, filtered or not, at full volume; then rms of LINE L over `ms`. */
-static double play(block_t *fs, bool filtered, double ms, uint64_t *n) {
-    control(0x05, 0x00);                /* attack 0, decay 0 */
-    control(0x06, 0xf0);                /* sustain 15, release 0 */
-    control(0x00, 0x00);
-    control(0x01, 0x10);                /* FREQ $1000: 240 Hz at 985248 Hz */
-    control(0x15, 0x00);
-    control(0x16, 0x20);                /* cutoff $100 */
-    control(0x17, filtered ? 0x01 : 0x00);
-    control(0x18, filtered ? 0x1f : 0x0f);
-    control(0x04, 0x21);                /* sawtooth, gate */
+/* A note on voice 1 of a SID (base $00 SID1, $20 SID2), filtered or not, at full volume; then
+ * rms of a LINE port over `ms`. */
+static double play_on(block_t *fs, unsigned base, int line, bool filtered, double ms, uint64_t *n, double *other) {
+    control(base + 0x05, 0x00);         /* attack 0, decay 0 */
+    control(base + 0x06, 0xf0);         /* sustain 15, release 0 */
+    control(base + 0x00, 0x00);
+    control(base + 0x01, 0x10);         /* FREQ $1000: 240 Hz at 985248 Hz */
+    control(base + 0x15, 0x00);
+    control(base + 0x16, 0x20);         /* cutoff $100 */
+    control(base + 0x17, filtered ? 0x01 : 0x00);
+    control(base + 0x18, filtered ? 0x1f : 0x0f);
+    control(base + 0x04, 0x21);         /* sawtooth, gate */
     run_for(20000 * US);                /* past the coupling's settling: 20 ms */
-    uint64_t wr0 = fs->ports[FUJISID_PORT_LINE_L].sig->wr;
+    uint64_t wr0 = fs->ports[line].sig->wr;
+    int line2 = line == FUJISID_PORT_LINE_L ? FUJISID_PORT_LINE_R : FUJISID_PORT_LINE_L;
+    uint64_t wr2 = fs->ports[line2].sig->wr;
     run_for((ps_t)(ms * 1000 * US));
-    double r = line_rms(fs, FUJISID_PORT_LINE_L, wr0, n);
-    control(0x04, 0x20);                /* gate off */
+    double r = line_rms(fs, line, wr0, n);
+    if (other) *other = line_rms(fs, line2, wr2, NULL);
+    control(base + 0x04, 0x20);         /* gate off */
     return r;
+}
+static double play(block_t *fs, bool filtered, double ms, uint64_t *n) {
+    return play_on(fs, 0x00, FUJISID_PORT_LINE_L, filtered, ms, n, NULL);
+}
+
+/* What the firmware's own SID gives for that note, unfiltered, at a LINE port: its sawtooth is
+ * (2048 x 255 >> 7) x 15 x 65536 / 734220 = 5463 of 32768 (litesid.c, reSID 0.16's scale), the
+ * DAC's full scale is 2.1 V rms (2.97 V peak), R21/R23 (33k) into R22/R24 (10k) pass 10/33 of it,
+ * and R25/R26 (100) into R27/R28 (47k) the rest; a sawtooth's rms is its peak / sqrt 3. */
+static double emulated_saw_rms(void) {
+    double peak = 5463.0 / 32768.0 * PCM5102A_FULL_SCALE_V * (10e3 / 33e3) * (47e3 / 47.1e3);
+    return peak / sqrt(3.0);
 }
 
 int main(void) {
@@ -165,7 +182,7 @@ int main(void) {
     run_for(10000 * US);
     line_rms(fs, FUJISID_PORT_LINE_L, wr0, &n);
     double rate = fs->ports[FUJISID_PORT_LINE_L].sig->rate;
-    printf("  SID clock: %llu samples in 10 ms, rate %.1f Hz\n", (unsigned long long)n, rate);
+    printf("  LINE L: %llu samples in 10 ms, rate %.1f Hz\n", (unsigned long long)n, rate);
     CHECK(n >= 9850 && n <= 9854 && fabs(rate - 985248.0) < 1.0);
 
     /* the map: the SIDs read $33, $D541 and above are not answered */
@@ -195,6 +212,46 @@ int main(void) {
     CHECK(o1 >= 0 && o2 >= 0 && o1 != o2);
     control(0x12, 0x00);
 
+    /* the socket probe found the 6581; the DAC (U5) has locked to the firmware's I2S */
+    block_t *u5 = fs->cls->child(fs, 2, NULL);
+    pcm5102a_state_t ds;
+    pcm5102a_state(u5, &ds);
+    fujisid_state(fujisid_rp(fs), &st);
+    printf("  socket probe: %s; DAC %s at %.1f Hz after %u frames, mute step %d\n", st.sid1_present == 1 ? "a SID" :
+           st.sid1_present == 0 ? "empty" : "not done", ds.locked ? "locked" : "not locked", ds.fs, ds.frames, ds.mute_steps);
+    CHECK(st.sid1_present == 1 && ds.powered && ds.locked && fabs(ds.fs - 44100.0) < 1.0 && ds.mute_steps == 0);
+
+    /* SID2, the firmware's own, on LINE R; LINE L stays SID1's (its DAC word 0) */
+    double left_quiet = 0;
+    double sid2 = play_on(fs, 0x20, FUJISID_PORT_LINE_R, false, 50, NULL, &left_quiet);
+    fujisid_state(fujisid_rp(fs), &st);
+    printf("  SID2 sawtooth at full volume: LINE R %.4f V rms (expected %.4f), LINE L %.4f V rms, left word %d\n",
+           sid2, emulated_saw_rms(), left_quiet, st.dac[0]);
+    CHECK(fabs(sid2 / emulated_saw_rms() - 1.0) < 0.1 && left_quiet < 0.005 && st.dac[0] == 0);
+    /* SID2's OSC3 through $D540, from the emulation */
+    control(0x2e, 0x00); control(0x2f, 0x40); control(0x32, 0x20);     /* SID2 voice 3: sawtooth */
+    control(0x40, 0x3b);
+    o1 = control(0x40, -1);
+    run_for(1000 * US);
+    o2 = control(0x40, -1);
+    printf("  SID2's OSC3 through $D540: $%02X, then $%02X 1 ms later\n", o1 & 0xff, o2 & 0xff);
+    CHECK(o1 >= 0 && o2 >= 0 && o1 != o2);
+    control(0x32, 0x00);
+    /* $D541 holding the SIDs in reset: XSMT low, the DAC ramps down, LINE R silent */
+    control(0x24, 0x21);                /* SID2 sounding again */
+    control(0x41, 0x00);                /* reset (no bits set: even parity) */
+    run_for(200000 * US);               /* C27 (33k x 1 uF) settling from the step: 200 ms */
+    uint64_t rr0 = fs->ports[FUJISID_PORT_LINE_R].sig->wr;
+    run_for(50000 * US);
+    double held = line_rms(fs, FUJISID_PORT_LINE_R, rr0, NULL);
+    pcm5102a_state(u5, &ds);
+    printf("  $D541 reset: LINE R %.4f V rms, DAC mute step %d\n", held, ds.mute_steps);
+    CHECK(held < 0.002 && ds.mute_steps == 104);
+    control(0x41, 0x84);                /* running again: bit 2 and the parity bit */
+    run_for(1000 * US);
+    fujisid_state(fujisid_rp(fs), &st);
+    CHECK(st.sid1_present == 1 && st.config == 0x04);
+
     /* J6 on the 8580's side: 22 nF on a 6581 moves its filter */
     double f470 = play(fs, true, 50, NULL);
     CHECK(fs->cls->set(fs, "J6", "22n") == NULL);
@@ -213,13 +270,26 @@ int main(void) {
     run_for(20000 * US);                /* the chip takes a new supply once it has held 10 ms */
     double nine = play(fs, false, 50, NULL);
     CHECK(fs->cls->set(fs, "J5", "none") == NULL);
-    run_for(5000 * US);
+    run_for(1000000 * US);              /* C23 (15k x 10 uF) settling from the chip's DC going: 1 s */
     double none = play(fs, false, 50, &n);
     printf("  J5 9V: %.3f V rms (12V: %.3f); none: %.4f V rms over %llu samples\n", nine, loud, none, (unsigned long long)n);
     /* 9 V changes what the 6581's analog stages do (its NMOS resistors' Vdd - Vth): it is not the
      * 12 V sound. none: no output at all */
     CHECK(fabs(nine - loud) > 0.01 && nine > 0.01 && (n == 0 || none < 0.01));
     CHECK(fs->cls->set(fs, "J5", "12V") == NULL);
+
+    /* the socket emptied, then the SIDs reset: the probe reads nothing, and SID1's twin plays on
+     * the DAC's left channel, heard on LINE L */
+    graph_unlink(&g, block_port(fs, "U3"));
+    run_for(1000000 * US);              /* C23 (15k x 10 uF) settling from the chip's DC: 1 s */
+    control(0x41, 0x00);
+    control(0x41, 0x84);
+    run_for(1000 * US);
+    fujisid_state(fujisid_rp(fs), &st);
+    double twin = play(fs, false, 50, NULL);
+    printf("  socket empty: probe %s; SID1 sawtooth on LINE L %.4f V rms (expected %.4f)\n",
+           st.sid1_present == 0 ? "empty" : st.sid1_present == 1 ? "a SID" : "not done", twin, emulated_saw_rms());
+    CHECK(st.sid1_present == 0 && fabs(twin / emulated_saw_rms() - 1.0) < 0.1);
 
     /* a cartridge in the pass-through slot answers its window through FujiSID */
     char msg[64];

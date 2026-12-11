@@ -93,4 +93,12 @@ static const sid_scene_t sid_scenes[] = {
 };
 #define SID_NSCENES ((int)(sizeof sid_scenes / sizeof sid_scenes[0]))
 
+/* A scene's writes one a cycle, as a processor makes them: at[k] is the cycle write k is made
+ * in, its own cycle or the one after the write before it. (An 8580 in reSID takes only the last
+ * of several writes made in one cycle.) */
+static inline void sid_scene_spread(const sid_scene_t *sc, uint32_t *at) {
+    for (int k = 0; k < sc->n; k++)
+        at[k] = (k && at[k - 1] >= sc->w[k].cycle) ? at[k - 1] + 1 : sc->w[k].cycle;
+}
+
 #endif

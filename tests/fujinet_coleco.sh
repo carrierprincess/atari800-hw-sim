@@ -31,7 +31,7 @@ if python3 -I tools/gen_board_from_kicad.py "$HW/ColecoVision/FujiNet-ColecoVisi
 then echo "PASS  board-table fujinet-coleco"
 else echo "FAIL  board-table fujinet-coleco   (src/blocks/fujinet_coleco/board_data.c differs from the generator's)"; fail=$((fail + 1)); fi
 
-RP_SRC="src/blocks/rp2350/rp2350.c src/blocks/rp2350/fujisid/fw_fujisid.c firmware/fujisid/slightsid.c src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c
+RP_SRC="src/blocks/rp2350/rp2350.c src/blocks/rp2350/fujisid/fw_fujisid.c firmware/fujisid/slightsid.c firmware/fujisid/litesid.c src/chips/mos6581_waves.c src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c
   src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/fn2600/fw_fn2600.c src/blocks/rp2350/kim1card/fw_kim1card.c
   src/blocks/rp2350/fn5200/fw_fn5200.c src/blocks/rp2350/fn5200/a52map.c src/blocks/rp2350/fn5200/a52map_db.c src/blocks/rp2350/fn5200/fuji_load.c src/blocks/rp2350/fn5200/fuji_crc.c
   src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/blocks/w25q16/w25q16.c src/qspi_link.c

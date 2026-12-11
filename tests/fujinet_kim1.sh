@@ -20,7 +20,7 @@ U2=${KIM1_U2_ROM:-$ROMS/6530-002.bin}
 U3=${KIM1_U3_ROM:-$ROMS/6530-003.bin}
 MAME=${MAME:-mame}
 fail=0
-RP_SRC="src/blocks/rp2350/rp2350.c src/blocks/rp2350/fujisid/fw_fujisid.c firmware/fujisid/slightsid.c src/blocks/rp2350/kim1card/fw_kim1card.c src/blocks/rp2350/fn2600/fw_fn2600.c
+RP_SRC="src/blocks/rp2350/rp2350.c src/blocks/rp2350/fujisid/fw_fujisid.c firmware/fujisid/slightsid.c firmware/fujisid/litesid.c src/chips/mos6581_waves.c src/blocks/rp2350/kim1card/fw_kim1card.c src/blocks/rp2350/fn2600/fw_fn2600.c
   src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/blocks/rp2350/coleco/fw_fujicoleco.c
   src/blocks/rp2350/coleco/colmap.c src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c
   src/blocks/rp2350/fn5200/fw_fn5200.c src/blocks/rp2350/fn5200/a52map.c src/blocks/rp2350/fn5200/a52map_db.c

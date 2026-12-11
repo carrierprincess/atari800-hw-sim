@@ -4,6 +4,8 @@
  *   U1  RP2350B   (blocks/rp2350) the Atari's control page and the SID's bus, running what U2
  *                 holds (firmware model blocks/rp2350/fujisid, register logic firmware/fujisid)
  *   U2  W25Q128JV (blocks/w25q16) U1's flash, on a QSPI link
+ *   U5  PCM5102A  (blocks/pcm5102a) the DAC: I2S from U1 (GP40-42), XSMT from GP43; it works
+ *                 at the board's settles, on the board's time
  *   U3  the DIP-28 socket for the SID: a port, so a 6581 or 8580 (blocks/mos6581) or nothing is
  *       plugged into it
  *
@@ -25,21 +27,30 @@
  *     (links/chip_socket.h, socket_parts_t);
  *   - the dividers R35/R36 (CART5V_SENSE) and R11/R12 (VDD_SENSE) as the levels U1 reads, the
  *     100k pull-downs R2-R9 on the SID's data lines, R10, R15 (XSMT) and R39 (RUN);
- *   - the left channel's analog path: R1 (1k load on AUDIO OUT), C23 (10 uF) into the TLV9062's
- *     inverting summer (R18 15k, R22 10k, about VREF = VSYS / 2 from R16/R17 and C22, the output
- *     clipped at its rails, 0 V and VSYS, and dead with no VSYS), C28 (10 uF), R25 (100) and R27
- *     (47k) to the jack's tip, with R29/R30 (12k each) joining the two channels at J4's pin. The
- *     right channel is the same with no SID: the DAC U5 is not modeled, since the firmware keeps
- *     it muted (fw_fujisid.h).
+ *   - the analog path, stepped at LINE_RATE 200 us behind the board, so the SID's and the DAC's
+ *     runs for a time are in first; between their samples each input holds, and with no run (no
+ *     chip, an unpowered one) it is 0 V. Left: R1 (1k load on AUDIO OUT), C23 (10 uF) into the
+ *     TLV9062's inverting summer (R18 15k, R22 10k, about VREF = VSYS / 2 from R16/R17 and C22,
+ *     the output clipped at its rails, 0 V and VSYS, and dead with no VSYS), and DAC L through
+ *     R19 (470) onto C24 (2.2 nF), C26 (1 uF) and R21 (33k) into the same summer; right: DAC R
+ *     through R20, C25, C27 and R23 (33k) into the other half (R24 10k). Then C28/C29 (10 uF),
+ *     R25/R26 (100) and R27/R28 (47k) to the jack, with R29/R30 (12k each) joining the two
+ *     channels at J4's pin.
+ *
+ * Known model limit, left as it is: on J5 9V the socketed 6581 plays louder than on 12V (0.190
+ * against 0.169 V rms for the test's sawtooth on LINE L). That is what the chip block makes of
+ * the lower supply (mos6581.h: reSID's NMOS model of its filter, mixer and volume stages with
+ * their Vdd - Vth worked out for it); it has not been compared with a real 6581 on 9 V, and it
+ * is not tuned here.
  *
  * Ports:
  *   EDGE    family "atari-cart", J1, plugged into the computer's slot
  *   SLOT    family "atari-cart", J2, the pass-through slot: the same 30 lines, finger for finger
  *   U3      family "dip-28", the SID's socket (links/chip_socket.h), with runs (VDD in, AUDIO OUT
  *           back) and the filter capacitors as its parts
- *   LINE L  family "audio-line", output: J3's tip (SID1), volts, one sample per sample of the
- *           SID's AUDIO OUT run (its clock)
- *   LINE R  family "audio-line", output: J3's ring (SID2, silent until its emulation is written)
+ *   LINE L  family "audio-line", output: J3's tip (SID1: the socketed chip, or the firmware's twin
+ *           of it on the DAC when the socket is empty), volts, at LINE_RATE (985248 Hz)
+ *   LINE R  family "audio-line", output: J3's ring (SID2, the firmware's own, on the DAC)
  * J4, the 2-pin lead to the computer's SIO pin 11, is not a port yet: the lead is made by hand and
  * its far end is a wire into an SIO plug, which needs its own adapter block.
  *

@@ -4,9 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../../../firmware/fujisid/litesid.h"     /* the firmware's own SID */
 #include "../../../../firmware/fujisid/slightsid.h"   /* the firmware's own register logic */
 
 enum { EV_FALL, EV_SETUP, EV_RISE };
+
+#define I2S_FS    44100.0               /* the DAC's sample rate */
+#define I2S_BCKS  32                    /* BCK periods a frame: 16-bit words */
 
 typedef struct {
     slightsid_t core;
@@ -21,6 +25,16 @@ typedef struct {
     slightsid_cycle_t cyc;
     uint8_t  sd_in;                     /* the SID's data lines as last seen */
     uint32_t sid_cycles, sid_writes;
+    /* the firmware's own SIDs: [0] SID1's twin (heard when the socket is empty), [1] SID2 */
+    litesid_t emu[2];
+    uint32_t emu_pending;               /* SID cycles since they last ran */
+    /* the DAC's serial port (PIO) */
+    double   t_bck;                     /* ps, BCK's next edge */
+    bool     bck, lrck, din, bck_falls_next;
+    int      slot;                      /* the BCK period being sent, 0-31 */
+    uint32_t word, prev_word;           /* the frame being sent: left << 16 | right */
+    int16_t  out[2];
+    uint32_t frames;
 } fs_t;
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -38,10 +52,64 @@ static void fs_start(void *fw, ps_t now, usb_cdc_end_t *usb) {
     (void)usb;
     memset(f, 0, sizeof *f);
     slightsid_init(&f->core);
+    litesid_init(&f->emu[0]);
+    litesid_init(&f->emu[1]);
     f->cyc = slightsid_next(&f->core);
     f->phi2 = false;
     f->next_ev = EV_RISE;
     f->t_next = (double)now + 1e12 / (2.0 * slightsid_clock_hz(&f->core));
+    f->t_bck = (double)now + 1e12 / (2.0 * I2S_FS * I2S_BCKS);
+    f->bck_falls_next = true;
+    f->slot = 0;
+}
+
+/* The firmware's own SIDs catch up with the SID clock, then take the writes waiting for them. */
+static void emu_sync(fs_t *f) {
+    if (f->emu_pending) {
+        for (int i = 0; i < 2; i++) litesid_run(&f->emu[i], f->emu_pending);
+        f->emu_pending = 0;
+    }
+    int sid;
+    uint8_t reg, val;
+    while (slightsid_emu_take(&f->core, &sid, &reg, &val)) litesid_write(&f->emu[sid], reg, val);
+    f->core.sid2_osc3 = litesid_read(&f->emu[1], 0x1b);
+    f->core.sid2_env3 = litesid_read(&f->emu[1], 0x1c);
+}
+
+/* the DAC's next frame: SID2 on the right, and SID1's twin on the left when the socket is empty */
+static void next_frame(fs_t *f) {
+    if (slightsid_reset(&f->core)) {
+        litesid_reset(&f->emu[0]);
+        litesid_reset(&f->emu[1]);
+        f->emu_pending = 0;
+        f->out[0] = f->out[1] = 0;
+    } else {
+        emu_sync(f);
+        f->out[0] = f->core.sid1_present == 0 ? (int16_t)f->emu[0].out : 0;
+        f->out[1] = (int16_t)f->emu[1].out;
+    }
+    f->prev_word = f->word;
+    f->word = (uint32_t)(uint16_t)f->out[0] << 16 | (uint16_t)f->out[1];
+    f->frames++;
+}
+
+/* An edge of BCK. I2S: LRCK and DIN change as BCK falls, the DAC takes DIN as it rises; LRCK is
+ * low for the left word, and each word's MSB comes one BCK after LRCK changes. */
+static void bck_edge(fs_t *f) {
+    double half = 1e12 / (2.0 * I2S_FS * I2S_BCKS);
+    if (f->bck_falls_next) {
+        if (f->slot == 0) next_frame(f);
+        int ix = (f->slot + I2S_BCKS - 1) % I2S_BCKS;
+        uint32_t w = f->slot == 0 ? f->prev_word : f->word;
+        f->bck = false;
+        f->lrck = f->slot >= I2S_BCKS / 2;
+        f->din = (w >> (31 - ix)) & 1;
+    } else {
+        f->bck = true;
+        f->slot = (f->slot + 1) % I2S_BCKS;
+    }
+    f->bck_falls_next = !f->bck_falls_next;
+    f->t_bck += half;
 }
 
 static bool high(drive_t d) { return DRV_STRENGTH(d) > S_Z && DRV_LEVEL(d); }
@@ -70,14 +138,23 @@ static void fs_pins(void *fw, ps_t now, usb_cdc_end_t *usb, const drive_t in[RP2
         if (f->acc_write) { if (same) f->acc_data = (uint8_t)data; }
         else if (same) {
             uint8_t d = 0;
+            if (f->acc_addr == 0x40) emu_sync(f);
             if (slightsid_cctl(&f->core, f->acc_addr, &d, false)) answer = d;
         }
     } else if (f->acc_active && f->acc_write) {
+        emu_sync(f);                    /* the write lands at its cycle in the firmware's SIDs */
         slightsid_cctl(&f->core, f->acc_addr, &f->acc_data, true);
+        emu_sync(f);
         f->atari_writes++;
     }
     f->acc_active = active;
     for (int i = 0; i < 8; i++) out[FUJISID_GP_D0 + i] = answer >= 0 ? DRV_BIT((answer >> i) & 1) : DRV_Z;
+
+    /* the DAC: I2S, and XSMT high (un-muted) while the SIDs run */
+    out[FUJISID_GP_I2S_BCK] = DRV_BIT(f->bck);
+    out[FUJISID_GP_I2S_LRCK] = DRV_BIT(f->lrck);
+    out[FUJISID_GP_I2S_DIN] = DRV_BIT(f->din);
+    out[FUJISID_GP_XSMT] = DRV_BIT(!slightsid_reset(&f->core));
 
     /* the SID's bus */
     if (!f->cart5v) return;
@@ -90,14 +167,12 @@ static void fs_pins(void *fw, ps_t now, usb_cdc_end_t *usb, const drive_t in[RP2
     out[FUJISID_GP_LED] = DRV_HI;
 }
 
-/* core0 runs at each edge of the SID's clock (and a quarter cycle after each fall) */
-static bool fs_run(void *fw, ps_t now, usb_cdc_end_t *usb) {
-    fs_t *f = fw;
-    (void)usb;
-    if ((double)now < f->t_next - 0.5) return false;
+/* the SID's clock: at each edge (and a quarter cycle after each fall) */
+static void sid_edge(fs_t *f) {
     double half = 1e12 / (2.0 * slightsid_clock_hz(&f->core));
     switch (f->next_ev) {
     case EV_RISE:
+        f->emu_pending++;               /* the firmware's SIDs keep the same clock */
         f->phi2 = true;
         f->next_ev = EV_FALL;
         f->t_next += half;
@@ -119,12 +194,24 @@ static bool fs_run(void *fw, ps_t now, usb_cdc_end_t *usb) {
         f->t_next += half / 2;
         break;
     }
-    return false;
+}
+
+/* core0 runs at each edge of the SID's clock and of BCK */
+static bool fs_run(void *fw, ps_t now, usb_cdc_end_t *usb) {
+    fs_t *f = fw;
+    (void)usb;
+    for (;;) {
+        bool sid = (double)now >= f->t_next - 0.5, i2s = (double)now >= f->t_bck - 0.5;
+        if (sid && (!i2s || f->t_next <= f->t_bck)) sid_edge(f);
+        else if (i2s) bck_edge(f);
+        else return false;
+    }
 }
 
 static ps_t fs_next(void *fw, ps_t now) {
     fs_t *f = fw;
-    ps_t t = (ps_t)(f->t_next + 0.5);
+    double n = f->t_next < f->t_bck ? f->t_next : f->t_bck;
+    ps_t t = (ps_t)(n + 0.5);
     return t > now ? t : now + 1;
 }
 
@@ -149,6 +236,10 @@ void fujisid_state(const block_t *rp, fujisid_state_t *out) {
     out->sid_writes = f->sid_writes;
     out->dropped = f->core.dropped;
     out->bad_parity = f->core.bad_parity;
+    out->sid1_present = f->core.sid1_present;
+    out->frames = f->frames;
+    out->dac[0] = f->out[0];
+    out->dac[1] = f->out[1];
 }
 
 size_t fujisid_flash_layout(uint8_t *buf, size_t cap) {

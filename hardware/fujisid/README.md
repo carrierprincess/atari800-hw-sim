@@ -204,18 +204,32 @@ Not checked: the EBC15DCAN fit, and the analog parts beyond what the bench block
 ## In fujibench
 
 - `src/blocks/fujisid/`: the board as a block, its table generated from `fujisid.kicad_pcb`
-  (`tests/fujisid.sh` checks it is the generator's). U1 (RP2350B) and U2 (W25Q128JV) are seated
-  chip blocks; U3 is a `dip-28` socket port that a `mos6581` block plugs into. J5 and J6 are the
+  (`tests/fujisid.sh` checks it is the generator's). U1 (RP2350B), U2 (W25Q128JV) and U5
+  (PCM5102A, `src/blocks/pcm5102a/`, from TI SLAS859C) are seated chip blocks; U3 is a `dip-28` socket port that a `mos6581` block plugs into. J5 and J6 are the
   block's parameters: the socket's pin 28 carries the chosen rail's voltage, and the filter
   capacitance the chip sees is worked out from C5-C8 and J6's shunts. The supplies, the dividers
-  and pull-downs, and the left channel's analog path to J3 are modeled (the header says how);
+  and pull-downs, and both channels' analog paths to J3 are modeled (the header says how);
   LINE L and LINE R are its audio ports. J4 is not a port yet.
 - `firmware/fujisid/slightsid.c`: the firmware's register logic (the Slight SID map above), built
   into the firmware model `src/blocks/rp2350/fujisid/` that U1 runs. It replays each SID1 write
-  on the SID's own bus at 985248 Hz or 1022727 Hz and fetches $D540's register from the chip.
-- Not written yet: SID2's emulation and the DAC (the DAC stays muted, LINE R is silent), playing
-  SID1 on the DAC with the socket empty, and the real firmware build for the RP2350B (only its
-  register logic exists, with the bench's model around it).
+  on the SID's own bus at 985248 Hz or 1022727 Hz and fetches $D540's register from the chip. At
+  power-up and at each release of $D541's reset it probes the socket (voice 3 noise read back on
+  OSC3; an empty socket reads 0).
+- `firmware/fujisid/litesid.c`: the firmware's own SID, an 8580, sized for the RP2350B (under 200
+  bytes of state a SID; one 16 KB table, the 8580's combined waveforms). It plays SID2 on the
+  DAC's right channel, and SID1's twin on the left when the probe found the socket empty. The
+  firmware sends I2S at 44.1 kHz (32 BCK a frame, 16-bit) and drives XSMT high while $D541 runs
+  the SIDs. Against reSID 1.0's 8580 (`tests/fujisid.sh`): OSC3 matches on 99.97-100% of cycles
+  with reSID 2-3 cycles later, ENV3 on 99.97% with reSID 3 cycles later, the sound correlates
+  0.96-0.995 except band/high pass and notch (0.74, a linear filter against reSID's op-amp
+  model), at reSID 0.16's level (3.2-3.9 times reSID 1.0's). The rest of the gaps are listed in
+  `litesid.h`.
+- Not written yet: the real firmware build for the RP2350B (the register logic and `litesid` are
+  the firmware's own sources, with the bench's model of the PIO and main loop around them), and
+  anything done with VDD_SENSE.
+- Known model limit: on J5 9V the socketed 6581 plays louder than on 12V (0.190 against 0.169 V
+  rms). That is the chip block's reSID-based model at the lower supply; it is not compared with
+  a real chip and not tuned.
 - Checked (`tests/fujisid.sh`, on wetlab, 2026-12-11): rails 4.70 / 12.06 / 9.00 / 3.30 V, the SID
   clock at 985247.9 Hz, the map's reads, a note through a socketed 6581 on LINE L inside the 6581
   data sheet's range, OSC3 through $D540, J6 22n and none changing the filter, J5 9V changing the
@@ -226,8 +240,8 @@ Not checked: the EBC15DCAN fit, and the analog parts beyond what the bench block
 
 - The EBC15DCAN footprint's fit (above), and the pass-through height: the plugged cartridge's
   center is 6.98 mm above FujiSID.
-- Firmware: the register logic only (above); SID2's emulation must fit the RP2350B (reSID's
-  tables are about 20 MB, so not reSID as the bench's chip block runs it).
+- Firmware: the sources above are not yet built for the RP2350B, so whether `litesid` keeps up
+  with two SIDs at 44.1 kHz on the real chip is not measured.
 - A Slight SID player on the 800XL in fujibench: needs a real player file (atariki lists
   SidPlayer 1.0beta fix, SlightSidPlayer 1.0 and mono's SID Hardware Player); none is on disk.
 - The computer side of the SIO pin 11 lead in fujibench: pin 11 carries a per-pin analog sample

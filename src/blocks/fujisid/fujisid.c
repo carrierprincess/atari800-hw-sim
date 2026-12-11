@@ -14,13 +14,15 @@
 #include "links/chip_pins.h"
 #include "links/chip_socket.h"
 #include "links/qspi.h"
+#include "blocks/pcm5102a/pcm5102a.h"
 #include "blocks/rp2350/rp2350.h"
 #include "blocks/w25q16/w25q16.h"
 
 extern const board_data_t bd_fujisid;
 
 enum { BP_OPEN, BP_IN, BP_OUT, BP_BOTH };
-enum { CH_U1, CH_U2, NCHIPS };
+enum { CH_U1, CH_U2, CH_U5, NCHIPS };
+#define NSTEPPED 2                      /* U1 and U2 run in the board's graph; U5 works at each settle */
 enum { CONN_J1, CONN_J2, CONN_U3, NCONNS };
 
 /* The supplies (see fujisid.h for where each figure comes from). */
@@ -31,8 +33,11 @@ enum { CONN_J1, CONN_J2, CONN_U3, NCONNS };
 #define DROP_78L09  1.7
 #define DROP_1117   1.1
 
-#define LINE_RATE   985248.0            /* LINE L/R's rate until the SID's run gives its own */
+#define LINE_RATE   985248.0            /* LINE L/R's rate: the analog path's step */
 #define LINE_SIZE   (1u << 18)
+#define LAG_PS      200000000ull        /* the analog path runs this far behind the board, so the
+                                         * SID's and the DAC's runs for a time are in before it */
+#define HOLD        2048                /* samples kept of each input */
 
 struct fs;
 
@@ -43,6 +48,16 @@ typedef struct {
     int         part, n;
     struct { uint8_t k, kind; int pin; } pins[96];
 } bridge_t;
+
+/* An input to the analog path: the samples of the runs that came, with their times. Between
+ * samples the level holds; with no run (no chip, an unpowered one) it is 0 V. */
+typedef struct {
+    uint64_t t[HOLD];
+    float    v[HOLD];
+    uint32_t wr, rd, seq;
+    const pin_run_t *src;
+    bool     live;
+} hold_t;
 
 typedef struct {
     port_t  *port;
@@ -64,8 +79,10 @@ typedef struct fs {
     bool      j6_pair[7][7];            /* J6's shunts: pins joined */
     socket_parts_t caps;
     /* the analog path */
-    uint32_t  sid_seq;
-    double    vref, q23, q28, q29;
+    int       net_dac_l, net_dac_r;
+    hold_t    h_sid, h_dac_l, h_dac_r;
+    double    t_a;                      /* ps, the analog path's next step */
+    double    vref, q23, q28, q29, lf, rf, q26, q27;
 } fs_t;
 
 static fs_t *self(const block_t *b) { return b->self; }
@@ -304,6 +321,7 @@ static bool seat(fs_t *v, int which, const char *ref, block_t *chip, const char 
         else if (fl & PIN_OUT) kind = BP_OUT;
         else kind = BP_OPEN;
         pt->in[k] = DRV_Z;
+        if (pt->run && pin >= 0 && kind == BP_OUT) net_sim_pin_run(s, pin, &pt->run[k]);   /* an analog output */
         br->pins[br->n].k = (uint8_t)k;
         br->pins[br->n].kind = kind;
         br->pins[br->n].pin = pin;
@@ -399,22 +417,62 @@ static void line_put(port_t *p, float x, double rate) {
     sg->wr++;
 }
 
-/* Each sample the SID put on AUDIO OUT, through the board's analog path to J3 (fujisid.h). */
+static void hold_feed(hold_t *h, const pin_run_t *r, ps_t now) {
+    if (r && r->n) {
+        if (r == h->src && r->seq == h->seq) return;
+        h->src = r;
+        h->seq = r->seq;
+        h->live = true;
+        for (int i = 0; i < r->n; i++) {
+            h->t[h->wr % HOLD] = r->at + (uint64_t)(i * 1e12 / r->rate);
+            h->v[h->wr % HOLD] = r->v[i];
+            h->wr++;
+        }
+    } else if (h->live) {
+        h->live = false;
+        h->src = NULL;
+        h->t[h->wr % HOLD] = now;
+        h->v[h->wr % HOLD] = 0;
+        h->wr++;
+    }
+    if (h->wr - h->rd > HOLD) h->rd = h->wr - HOLD;
+}
+
+static double hold_at(hold_t *h, double t) {
+    if (h->rd == h->wr) return 0;
+    while (h->rd + 1 != h->wr && (double)h->t[(h->rd + 1) % HOLD] <= t) h->rd++;
+    return (double)h->t[h->rd % HOLD] <= t ? h->v[h->rd % HOLD] : 0;
+}
+
+/* The analog path from AUDIO OUT and the DAC's outputs to J3, a step of LINE_RATE at a time
+ * (fujisid.h). */
 static void audio(fs_t *v) {
-    const pin_run_t *r = port_in_run(&v->ports[FUJISID_PORT_U3], 27);
-    if (!r || r->seq == v->sid_seq) return;
-    v->sid_seq = r->seq;
-    double vsys = vsys_of(v);
-    for (int i = 0; i < r->n; i++) {
-        double dt = 1.0 / r->rate, x = r->v[i];
+    ps_t now = v->blk.now;
+    hold_feed(&v->h_sid, port_in_run(&v->ports[FUJISID_PORT_U3], 27), now);
+    hold_feed(&v->h_dac_l, net_sim_net_run(&v->sim, v->net_dac_l, NULL), now);
+    hold_feed(&v->h_dac_r, net_sim_net_run(&v->sim, v->net_dac_r, NULL), now);
+    if (now < LAG_PS) return;
+    double end = (double)(now - LAG_PS), dt = 1.0 / LINE_RATE, vsys = vsys_of(v);
+    double k_vref = 1.0 - exp(-dt / (5e3 * 10e-6)), k_rc = 1.0 - exp(-dt / (470.0 * 2.2e-9));
+    while (v->t_a <= end) {
+        double x = hold_at(&v->h_sid, v->t_a), dl = hold_at(&v->h_dac_l, v->t_a), dr = hold_at(&v->h_dac_r, v->t_a);
+        v->t_a += 1e12 / LINE_RATE;
         /* VREF: R16/R17 (10k each) from VSYS, C22 10 uF: 5k x 10 uF */
-        v->vref += (vsys / 2 - v->vref) * (1.0 - exp(-dt / (5e3 * 10e-6)));
+        v->vref += (vsys / 2 - v->vref) * k_vref;
+        /* the DAC's outputs through R19/R20 (470) onto C24/C25 (2.2 nF) */
+        v->lf += (dl - v->lf) * k_rc;
+        v->rf += (dr - v->rf) * k_rc;
         double l = 0, rr = 0;
         if (vsys > 0) {
-            /* C23 into R18 at the summer's input, held at VREF */
+            /* C23 into R18 (15k), C26/C27 (1 uF) into R21/R23 (33k), at the summers' inputs held
+             * at VREF; R22/R24 (10k) back from the outputs */
             double i18 = (x - v->q23 - v->vref) / 15e3;
+            double i21 = (v->lf - v->q26 - v->vref) / 33e3, i23 = (v->rf - v->q27 - v->vref) / 33e3;
             v->q23 += i18 * dt / 10e-6;
-            double mix_l = fmin(fmax(v->vref - 10e3 * i18, 0.0), vsys), mix_r = v->vref;
+            v->q26 += i21 * dt / 1e-6;
+            v->q27 += i23 * dt / 1e-6;
+            double mix_l = fmin(fmax(v->vref - 10e3 * (i18 + i21), 0.0), vsys);
+            double mix_r = fmin(fmax(v->vref - 10e3 * i23, 0.0), vsys);
             /* C28/C29, R25/R26 (100) to LINE L/R, R27/R28 (47k) to ground, R29+R30 (24k) between */
             double ol = mix_l - v->q28, or = mix_r - v->q29;
             double g = 1 / 100.0, gg = 1 / 47e3, gx = 1 / 24e3;
@@ -426,11 +484,13 @@ static void audio(fs_t *v) {
         } else {
             /* no supply: the op-amp is dead and the capacitors drain through the load */
             v->q23 *= exp(-dt / (16e3 * 10e-6));
+            v->q26 *= exp(-dt / (33.5e3 * 1e-6));
+            v->q27 *= exp(-dt / (33.5e3 * 1e-6));
             v->q28 *= exp(-dt / (47.1e3 * 10e-6));
             v->q29 *= exp(-dt / (47.1e3 * 10e-6));
         }
-        line_put(&v->ports[FUJISID_PORT_LINE_L], (float)l, r->rate);
-        line_put(&v->ports[FUJISID_PORT_LINE_R], (float)rr, r->rate);
+        line_put(&v->ports[FUJISID_PORT_LINE_L], (float)l, LINE_RATE);
+        line_put(&v->ports[FUJISID_PORT_LINE_R], (float)rr, LINE_RATE);
     }
 }
 
@@ -448,7 +508,7 @@ static void settle_all(fs_t *v) {
 
 static ps_t next_inner(fs_t *v) {
     ps_t t = 0;
-    for (int i = 0; i < NCHIPS; i++) {
+    for (int i = 0; i < NSTEPPED; i++) {
         ps_t n = v->chip[i].chip->now;
         if (!t || n < t) t = n;
     }
@@ -468,7 +528,7 @@ static void fs_settle(block_t *b) { settle_all(self(b)); }
 
 static void fs_plugged(block_t *b, port_t *p) {
     fs_t *v = self(b);
-    if (p == &v->ports[FUJISID_PORT_U3]) v->sid_seq = 0;
+    (void)p;
     for (int i = 0; i < NCONNS; i++) net_sim_mark_dirty(&v->sim, v->conn[i].part);
     net_sim_settle(&v->sim);
 }
@@ -499,7 +559,7 @@ static void fs_params(block_t *b, void (*put)(void *ctx, const char *key, const 
 }
 
 static block_t *fs_child(block_t *b, int i, const char **where) {
-    static const char *const refs[NCHIPS] = { "FS_U1", "FS_U2" };
+    static const char *const refs[NCHIPS] = { "FS_U1", "FS_U2", "FS_U5" };
     if (i < 0 || i >= NCHIPS) return NULL;
     if (where) *where = refs[i];
     return self(b)->chip[i].chip;
@@ -527,10 +587,9 @@ static int rail_of(const char *net) { return !strcmp(net, "GND") ? RAIL_GND : RA
 
 static int kind_of(const char *ref) {
     const char *r = !strncmp(ref, "FS_", 3) ? ref + 3 : ref;
-    if (!strcmp(r, "U1") || !strcmp(r, "U2")) return PART_IC;
+    if (!strcmp(r, "U1") || !strcmp(r, "U2") || !strcmp(r, "U5")) return PART_IC;
     if (!strcmp(r, "J1") || !strcmp(r, "J2") || !strcmp(r, "U3")) return PART_CONNECTOR;
-    /* parts with nothing to do here: the DAC U5 (muted), the op-amp U6 (in the left channel's
-     * sums), the USB-C J7 (no USB), the jack J3 and lead J4 (the LINE ports), the button, the
+    /* parts with nothing to do here: the op-amp U6 (in the channels' sums, audio()), the USB-C J7 (no USB), the jack J3 and lead J4 (the LINE ports), the button, the
      * crystal, the LED, the inductors and the capacitors and resistors not modeled above */
     return PART_OTHER;
 }
@@ -554,10 +613,11 @@ block_t *fujisid_create(void) {
     net_sim_t *s = &v->sim;
 
     /* the chips */
-    block_t *rp = rp2350_create(), *fl = w25q128_create();
+    block_t *rp = rp2350_create(), *fl = w25q128_create(), *dac = pcm5102a_create();
     bool ok = rp && !block_set(rp, "part", "RP2350B") &&
               seat(v, CH_U1, "FS_U1", rp, RP2350_QFN80_PIN_LIST) &&
-              seat(v, CH_U2, "FS_U2", fl, W25Q16_PIN_LIST);
+              seat(v, CH_U2, "FS_U2", fl, W25Q16_PIN_LIST) &&
+              seat(v, CH_U5, "FS_U5", dac, PCM5102A_PIN_LIST);
     link_t *qspi = NULL;
     graph_init(&v->board);
     ok = ok && graph_add(&v->board, rp) && graph_add(&v->board, fl) &&
@@ -601,6 +661,8 @@ block_t *fujisid_create(void) {
     set_j6(v, "470p");
 
     net_sim_rebuild(s);
+    v->net_dac_l = net_sim_find_net(s, "DAC_L");
+    v->net_dac_r = net_sim_find_net(s, "DAC_R");
     for (int i = 0; i < s->nparts; i++) net_sim_update_part_power(s, i);
     /* the chips and parts above check their own supplies, so the solver never counts them dead */
     for (int i = 0; i < s->nparts; i++)

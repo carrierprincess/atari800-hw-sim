@@ -20,16 +20,10 @@ then echo "PASS  waves-table"
 else echo "FAIL  waves-table   (src/chips/mos6581_waves.c differs from tools/gen_mos6581_waves.py on $RESID)"; fail=$((fail + 1)); fi
 
 # reSID, built beside the reference program
-mkdir -p "$OUT/resid" "$OUT/ref"
-if ! { cp "$RESID"/*.cc "$RESID"/*.h "$RESID"/*.dat "$RESID"/samp2src.pl "$OUT/resid/" &&
-       sed -e 's/@RESID_INLINING@/1/; s/@RESID_INLINE@/inline/; s/@RESID_BRANCH_HINTS@/1/; s/@NEW_8580_FILTER@/1/' \
-           -e 's/@HAVE_BOOL@/1/; s/@HAVE_BUILTIN_EXPECT@/1/; s/@HAVE_LOG1P@/1/' "$RESID/siddefs.h.in" > "$OUT/resid/siddefs.h" &&
-       for d in "$OUT"/resid/*.dat; do perl "$OUT/resid/samp2src.pl" "$(basename "$d" .dat)" "$d" "${d%.dat}.h" || exit 1; done &&
-       g++ -O2 -w -DVERSION='"fujibench-test"' -I"$OUT/resid" -Itests/blocks -o "$OUT/ref_prog" \
-           tests/blocks/mos6581_resid_ref.cc "$OUT"/resid/{sid,voice,wave,envelope,filter8580new,dac,extfilt,pot,version}.cc; } \
-     > "$OUT/resid.log" 2>&1; then
+if ! bash tests/resid_ref_build.sh "$OUT"; then
     echo "FAIL  build reSID   (see $OUT/resid.log)"; exit 1
 fi
+mkdir -p "$OUT/ref"
 for m in 6581 8580; do
     for s in waves adsr filter dc; do
         "$OUT/ref_prog" $m $s > "$OUT/ref/$m-$s.bin" 2>> "$OUT/resid.log" || { echo "FAIL  reSID $m $s"; fail=$((fail + 1)); }

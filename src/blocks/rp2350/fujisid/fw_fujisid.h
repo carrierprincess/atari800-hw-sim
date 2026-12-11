@@ -24,9 +24,20 @@
  * Power: the SID's bus is let go (left floating) while CART5V_SENSE reads low, so a FujiSID on
  * USB alone does not drive a SID with no 5 V; the Atari's side is not answered then either.
  *
- * Not written yet, and so not here: SID2's emulation and the DAC (XSMT is left to its pull-down,
- * so the DAC stays muted and the right channel is silent), playing SID1 on the DAC when the
- * socket is empty, and anything the firmware might do with VDD_SENSE.
+ * The firmware's own SIDs (firmware/fujisid/litesid.h): SID2, and a twin of SID1 that gets the
+ * same writes as the socketed chip. Both run on the SID clock's cycles: they catch up at each
+ * DAC frame and at each write, so a write lands at its cycle. The DAC (U5, PCM5102A) gets I2S
+ * from a second PIO state machine: 44.1 kHz, 32 BCK a frame (1.4112 MHz), 16-bit words, LRCK low
+ * for the left word, DIN changing as BCK falls; the frame's words are the two SIDs' outputs at
+ * the frame's start. The right word is SID2; the left is SID1's twin when the socket probe
+ * (slightsid.h) found the socket empty, else 0, so the socketed SID alone is heard on the left
+ * through the board's analog path. XSMT is driven high (un-muted) while $D541 runs the SIDs and
+ * low while it holds them in reset, when both emulations are reset too. The real PIO's divider
+ * from the system clock is not modeled: BCK's edges are at the exact times of 44.1 kHz.
+ *
+ * Not written, and so not here: anything the firmware might do with VDD_SENSE, and a probe at
+ * any other time than power-up and reset (a SID plugged in later is not heard until $D541
+ * resets the SIDs).
  *
  * The flash: the layout rp2350.h describes, magic "FB2350B-FUJISID", no sections. */
 #ifndef BLOCKS_RP2350_FW_FUJISID_H
@@ -42,7 +53,8 @@ extern const rp2350_fw_t FW_FUJISID;
 #define FUJISID_FLASH_MAGIC "FB2350B-FUJISID"     /* 16 bytes with its NUL */
 enum { FUJISID_GP_D0 = 0, FUJISID_GP_A0 = 8, FUJISID_GP_CCTL = 16, FUJISID_GP_RW = 17, FUJISID_GP_PHI2 = 18,
        FUJISID_GP_SD0 = 19, FUJISID_GP_SA0 = 27, FUJISID_GP_SID_CS = 32, FUJISID_GP_SID_RW = 33,
-       FUJISID_GP_SID_PHI2 = 34, FUJISID_GP_SID_RES = 35, FUJISID_GP_LED = 36, FUJISID_GP_XSMT = 43,
+       FUJISID_GP_SID_PHI2 = 34, FUJISID_GP_SID_RES = 35, FUJISID_GP_LED = 36, FUJISID_GP_I2S_BCK = 40,
+       FUJISID_GP_I2S_LRCK = 41, FUJISID_GP_I2S_DIN = 42, FUJISID_GP_XSMT = 43,
        FUJISID_GP_VDD_SENSE = 44, FUJISID_GP_CART5V = 45 };
 
 /* What the firmware has seen, for tests and the bench window. */
@@ -51,6 +63,9 @@ typedef struct {
     uint8_t  config, index, fetched;
     uint8_t  sid[2][32];
     uint32_t atari_writes, sid_cycles, sid_writes, dropped, bad_parity;
+    int      sid1_present;              /* the socket probe: -1 not done, 0 empty, 1 a SID */
+    uint32_t frames;                    /* DAC frames sent */
+    int16_t  dac[2];                    /* the last frame's words: left, right */
 } fujisid_state_t;
 void fujisid_state(const block_t *rp, fujisid_state_t *out);
 
