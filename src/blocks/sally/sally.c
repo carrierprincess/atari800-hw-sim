@@ -4,8 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "chips_common.h"
-#include "m6502.h"
+#include "chips/chips_common.h"
+#include "chips/m6502.h"
 #include "links/chip_pins.h"
 
 enum {

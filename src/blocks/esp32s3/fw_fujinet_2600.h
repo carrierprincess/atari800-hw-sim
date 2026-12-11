@@ -27,7 +27,15 @@
  * count, up to 512), NET_WRITE ('W') and NET_CLOSE ('C', the first of a session a NAK);
  * translation turns CR, LF or CR LF into the line ending asked for. Every other command, and
  * every other device, is answered with a NAK: telnet, the parsers and disks are not modeled yet. Hosts are TNFS servers (src/tnfs.c) or "SD", a folder on this computer (parameter "sd"; "" for no card).
- * The radio is the computer's own network: the adapter reports itself connected. */
+ * The radio is the computer's own network: the adapter reports itself connected.
+ *
+ * Appkeys: OPEN_APPKEY ($DC: creator, app, key, mode, reserved), READ_APPKEY ($DD: the length,
+ * two bytes, and up to 64 bytes), WRITE_APPKEY ($DE) and CLOSE_APPKEY ($DB) on the SD card's
+ * /FujiNet/<creator><app><key>.key, as fujiDevice keeps them.
+ *
+ * Parameter "platform": the cartridge it serves, 2600 (the default) or 5200. For the 5200 (the
+ * fujiversal-atari5200 build) MOUNT_IMAGE pushes a .a52 or .bin of up to 128K, or a .car with
+ * its 16-byte header; the cart plans the mapper itself. */
 #ifndef BLOCKS_ESP32S3_FW_FUJINET_2600_H
 #define BLOCKS_ESP32S3_FW_FUJINET_2600_H
 
@@ -44,6 +52,7 @@ typedef struct {
     uint8_t  last_dev, last_cmd;
     uint32_t ssid_sets;                 /* SET_SSID packets taken */
     uint32_t mounts, pushed;            /* MOUNT_IMAGEs done; image bytes pushed */
+    uint32_t appkey_reads;              /* READ_APPKEYs answered with a key */
     char     ssid[33];
 } fn2600_state_t;
 void fn2600_state(const block_t *module, fn2600_state_t *out);
