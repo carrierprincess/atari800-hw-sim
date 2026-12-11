@@ -13,9 +13,9 @@ Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). T
 | Atari core | `jezebel-core.kicad_sch` | 286 | 242 |
 | Venus module | `jezebel-venus.kicad_sch` | 8 | 30 |
 | Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
-| Board FPGA | `jezebel-fpga.kicad_sch` | 104 | 109 |
-| Power | `jezebel-power.kicad_sch` | 129 | 76 |
-| Service controller | `jezebel-svc.kicad_sch` | 141 | 141 |
+| Board FPGA | `jezebel-fpga.kicad_sch` | 102 | 108 |
+| Power | `jezebel-power.kicad_sch` | 130 | 76 |
+| Service controller | `jezebel-svc.kicad_sch` | 138 | 140 |
 
 ## 130XE parts left out
 
@@ -151,7 +151,7 @@ lets it go on its usual timing.
 
 | Rail | Voltage | Source | Limit | Load |
 | --- | --- | --- | --- | --- |
-| `VIN` | 6.4 to 22.6 V | XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse | 4.45 A limit (R(ILM) 750 ohm, data sheet table) | limit from the data sheet; the load is not added up |
+| `VIN` | 6.4 to 27 V | XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse | 4.5 A limit (R(ILIM) 4.02k, data sheet table) | limit from the data sheet; the load is not added up |
 | `+5V` | 5.0 V | TPS54560, the data sheet's 5 V 5 A example at 400 kHz | 5 A converter rating | values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A |
 | `+1V0` | 1.0 V | SY8089A1 from +5V | 2 A converter rating | FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess |
 | `+1V8` | 1.8 V | SY8089A1 from +5V, after +1V0 | 2 A rating | FPGA auxiliary and XADC; a guess of under 0.3 A |
@@ -168,20 +168,28 @@ Data sheets read on 2026-12-11.
 | Part | Values | Source |
 | --- | --- | --- |
 | U70 HUSB238A | 11k on SNK_VSET = 15 V; 21k on SNK_ISET = 3 A; ADDR open = resistor mode; 900k (910k fitted) from DEBUG_N and EN_HVDCP to ground; 1 uF at VDD | Hynetek HUSB238A data sheet rev 1.2, pin table, tables 8 and 9 |
-| U71, U72 LM74700-Q1 | 100 nF charge pump capacitor from VCAP to ANODE | TI LM74700-Q1 data sheet (read for stage 2) |
-| U73 TPS259474L | 1.20 V rising thresholds on EN/UVLO, OVLO and PGTH: on at 6.36 V, off at 22.6 V; 750 ohm = 4.45 A; 3300 pF on dVdt = 0.61 V/ms at 12 V | TI TPS25947 data sheet, electrical and switching tables, limit table |
+| U71, U72 LM74700-Q1 | 100 nF charge pump capacitor from VCAP to ANODE; ANODE 65 V and CATHODE to ANODE 75 V absolute | TI LM74700-Q1 data sheet, table 6.1 |
+| Q50, Q51 AON7264E | 60 V, 9.5 mR at 10 V gate, gate +-20 V; DFN 3x3 pins: source 1-3, gate 4, drain 5-8 and the pad | Alpha and Omega AON7264E data sheet |
+| U81 INA3221 | inputs 26 V absolute, so it no longer measures VIN; an unused channel has IN- tied to a used rail and IN+ open | TI INA3221 data sheet, table 6.1 and section 7.3.2.3 |
+| U73 TPS16630 (HTSSOP-20) | pins: IN 1-3, P_IN 6, UVLO 7, OVP 8, GND 9, dVdT 10, ILIM 11, MODE 12, SHDN 13, IMON 14, FLT 15, PGOOD 16, OUT 18-20; 4.5 to 60 V, 67 V absolute; UVLO and OVP switch at 1.20 V rising (1.176 to 1.224 V), 1.122 V falling: on at 6.36 V, off above 27.1 V (26.5 V at the low end of the threshold), back on under 25.3 V; I(OL) = 18 / R(ILIM) in kilohms: 4.02k = 4.5 A; t(dVdT) = 20.8e3 x VIN x C: 82 nF = 0.59 V/ms; MODE open = latch off, reset by UVLO; PGOOD open drain, 60 V; IMON 27.9 uA/A | TI TPS1663 data sheet SLVSET9G: pin table 5-1, tables 6.1, 6.3 and 6.5, equations 2 and 6, table 8-1, section 8.3.8 |
 | U74 TPS54560B | every value around it | TI TPS54560B data sheet, the 5 V 5 A 400 kHz example (read for stage 2) |
 | U75-U79 SY8089A1 | pins 1 EN, 2 GND, 3 LX, 4 IN, 5 FB; 0.6 V reference; RL 100k and RH from the formula; 1.0 uH; 10 uF in; 2 x 22 uF out; 22 pF feed-forward | Silergy AN_SY8089A1 rev 0.0, pin table, selection table, application section |
 | U80 TPS3839L30 | 2.63 V falling threshold (2.564 to 2.669 V), 26 mV hysteresis, push-pull output | TI TPS3839 data sheet |
-| D51 SMBJ24A, D52 SMBJ20A | 24 V and 20 V stand-off; 38.9 V and 32.4 V clamp | the JLCPCB stock listing, not a data sheet |
+| D51 SMBJ28A, D52 SMBJ20A | 28 V and 20 V stand-off; 45.4 V and 32.4 V clamp at full pulse current | the JLCPCB stock listing, not a data sheet |
 
-**Input range.** The specification asks for up to 26 V. This board runs from 6.4 to 22.6 V: the limiting part
-is the TPS259474L fuse, recommended to 23 V and rated 28 V absolute. That is a deviation from the specification.
+**Input range.** 6.4 to 27 V: on above 6.36 V, off above 27.1 V (26.5 V at the low end of the fuse's
+threshold), back on under 25.3 V. A full six-cell pack (25.2 V) runs, which meets the specification's 26 V.
+The fuse (TPS16630), the ideal diodes and their FETs and the 5 V converter are 60 V parts or better, above the
+battery surge diode's 45.4 V clamp. The always-on converter is not: see the open points.
+
+**Input current.** The INA3221's inputs are rated 26 V, under this input's range, so the input shunt is gone
+(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.67 V per amp on
+`VIN_IMON`; nothing reads it yet.
 
 **USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's
 6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.
 
-Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor
+Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the 50 V rating written on the input capacitors (chosen for 27 V working, not taken from a part); the two-transistor
 sequencer's resistor values; the decoupling counts at the FPGA.
 
 ## Protection on the outside connectors
@@ -299,7 +307,7 @@ the clock, recovery from the card and the power report. The rail lights still wo
 the chain allows, and power-cycle one rail. It cannot start a rail the chain is not ready to start.
 
 **Power good.** The SY8089A1 has no power-good pin. The controller reads the fuse's PG (`VIN_PG`), each power
-monitor's power-valid output (`PV_A`: VIN, +5V, +3V3; `PV_B`: +1V0, +1V8, +2V5; limits set over the bus), every
+monitor's power-valid output (`PV_A`: +5V, +3V3; `PV_B`: +1V0, +1V8, +2V5; limits set over the bus), every
 monitored voltage and current over the bus, `+1V2` and the input voltage on its own converter inputs. The
 monitors moved to the always-on supply and are no longer on the board FPGA, which learns of power through
 the controller.
@@ -311,8 +319,10 @@ with J60 through 100 ohm. The module's goes to its connector's JTAG pins.
 and W15 in bank 34, since the module's table names no processor UART; they carry a console only once the
 module's FPGA is loaded to pass one through), 2 and 3 the J93 header for later processors.
 
-**Write protect.** JP60 grounds the WP pin of the board FPGA's flash, JP90 that of the controller's. The WP pin
-only locks the flash's status register when the flash is not in four-line mode; see the open points.
+**Write protect.** There is no write-protect jumper. Both flashes are the W25Q128JVSIQ, whose four-line bit
+is fixed at 1 at the factory; the pin is then IO2 and is never a write-protect input (Winbond W25Q128JV data
+sheet, the QE bit and the pin description). Protection is by the flash's status register bits only, set by
+software. A jumper to ground on that pin would also have broken four-line reads.
 
 **Lights.** One per rail, switched by the rail itself: lit means present, not in range. Plus the always-on
 supply and a controller-alive light.
@@ -328,15 +338,17 @@ From data sheets read today: the LMR51420 values (TI, table 9-1) and the INA3221
 - PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).
 - GTIA luminance pins: the generator and the netlist have L0 on pin 31 and L1-L3 on pins 22-24. The bench's own table (IC_GTIA in src/blocks/atari800/atari800.c) names pins 22, 23, 24, 31 LUM0-LUM3. No data sheet is on disk to settle which numbering is Atari's.
 - USB-C: when the source has no offer at or under 15 V with 3 A, the HUSB238A either tries the next lower voltage or asks for 5 V at once, by a factory option (RDO_VOLTAGE_SELECT) the data sheet does not state for the BB001 order code. A 9 V or 12 V result runs the board with less power in hand; a 5 V result leaves it off.
-- The input range is 6.4 to 22.6 V, not the specification's 26 V: the TPS259474L fuse is recommended to 23 V. A six-cell battery is too much for it.
-- Surge diodes: the SMBJ24A clamps at 38.9 V at its full 15.5 A pulse (stock listing figures), above the fuse's 28 V absolute rating; no stocked 600 W part both stands off 23 V and clamps under 28 V. The fuse's input needs a second look (a lower input limit, or a higher-rated fuse) before the board is built.
+- The always-on converter (LMR51420, U97) is fed ahead of the fuse and is rated 36 V working, 38 V absolute (TI data sheet). It is inside its rating at the 27 V working maximum, but the battery surge diode clamps at up to 45.4 V at full pulse current, above that. It needs a 60 V part or its own second clamp before the board is built; neither is drawn. Nothing ahead of the fuse stops a steady input over 36 V from reaching it either.
+- Input current is not read: the fuse's IMON voltage is on `VIN_IMON` with no converter input to take it, and U81's first channel is unused.
+- Surge diode figures (28 V stand-off, 45.4 V clamp; 20 V, 32.4 V) are from the stock listing, not a data sheet.
+- A source between 5 V and 6.4 V, a 5 V USB source included, still does not start the board.
 - The USB-C receptacle's supplier number is a generic 16-pin part (C2765186); the footprint named is still the HRO TYPE-C-31-M-12's and has to be matched to the part bought.
 - Not found in JLCPCB's list: a male XT60, the two oscillators, a 7.2 uH 5 V inductor of the example's size.
 - No oscillator for PAL (14.187576 MHz and 4.433619 MHz).
 - The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.
 - The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is a draft, not what AMD recommends for a transceiver supply.
 - Sequencing by default is still enable chaining with two transistors, not measured power-good signals. +1V8 enables the last three converters, whose enable is high above 1.2 V (data sheet).
-- Write-protect jumpers: the W25Q128JVSIQ fitted in both places has its four-line bit set for good (as remembered of Winbond's IQ parts, not re-read), and then its WP pin does nothing. The jumpers need the IM version, which the search did not find at JLCPCB, and firmware and a bitstream that read the flash on one or two lines.
+- Hardware write protection of the two flashes is not possible with the IQ part fitted (the IM version was not found at JLCPCB); see Write protect above.
 - The module's PS_POR_B is pulled low by a transistor here; ALINX's schematic was not checked for what else drives it.
 - Lines from the always-on controller into parts on switched rails have 100 ohm or 1k in line and no isolating buffer; the firmware must leave them low or as inputs while that rail is off.
 - The always-on converter's 8.2 uH inductor has no supplier number.
@@ -344,7 +356,7 @@ From data sheets read today: the LMR51420 values (TI, table 9-1) and the INA3221
 - The module's processor console: no UART pin is known on the module's connectors; two FPGA pins stand in.
 - The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.
 - The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.
-- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.
+- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60) are still to be drawn.
 - Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to the remaining chips one by one.
 
 ## Supplier numbers
@@ -356,7 +368,7 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | 1N4148WS | C2128 | 4910075 |
 | 2N7002 | C8545 | 5125658 |
 | 74HC4052PW,118 | C5646 | 7777 |
-| AON7544 | C315567 | 61500 |
+| AON7264E | C431191 | 19051 |
 | AXK6A2337YG | C2843222 | 3298 |
 | B560C-13-F | C85100 | 47800 |
 | BLM18PG121SN1D | C14709 | 1314760 |
@@ -377,7 +389,7 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | PESD15VS2UT | C3011176 | 4800 |
 | RP2040 | C2040 | 71446 |
 | SMBJ20A | C364296 | 152279 |
-| SMBJ24A | C123819 | 43153 |
+| SMBJ28A | C383705 | 6157 |
 | SN74AHCT245PWR | C10910 | 3879 |
 | SN74LVC07APWR | C7809 | 5724 |
 | SN74LVC245APWR | C7848 | 47133 |
@@ -387,7 +399,7 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | TCA9535PWR | C130204 | 7117 |
 | TF-01A | C91145 | 90798 |
 | TM1650-SOP16-TA1809D | C52200315 | 52553 |
-| TPS259474LRPWR | C2864845 | 8691 |
+| TPS16630PWPR | C1849461 | 2087 |
 | TPS3839L30DBZR | C702205 | 408 |
 | TPS54560BDDAR | C1850354 | 20675 |
 | TS-1187A-B-A-B | C318884 | 393235 |

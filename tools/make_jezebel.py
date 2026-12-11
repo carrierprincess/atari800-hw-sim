@@ -63,8 +63,8 @@ LCSC = {
     "LMH6643MMX/NOPB":   ("C478382",  13698),
     "HUSB238A-BB001-QN16R": ("C24833806", 6125),
     "LM74700QDBVRQ1":    ("C2941042", 2789),
-    "AON7544":           ("C315567",  61500),
-    "TPS259474LRPWR":    ("C2864845", 8691),
+    "AON7264E":          ("C431191",  19051),
+    "TPS16630PWPR":      ("C1849461", 2087),
     "TPS54560BDDAR":     ("C1850354", 20675),
     "B560C-13-F":        ("C85100",   47800),
     "SY8089A1AAC":       ("C479074",  123095),
@@ -72,7 +72,7 @@ LCSC = {
     "INA3221AIRGVR":     ("C181255",  4031),
     "BLM18PG121SN1D":    ("C14709",   1314760),
     "TS-1187A-B-A-B":    ("C318884",  393235),
-    "SMBJ24A":           ("C123819",  43153),
+    "SMBJ28A":           ("C383705",  6157),
     "SMBJ20A":           ("C364296",  152279),
     "SRP4020TA-1R0M":    ("C913245",  1405),
     "TYPE-C 16PIN 2MD(073)": ("C2765186", 1066783),
@@ -662,13 +662,11 @@ def fpga():
     r("1k", "CFG_DONE", "CFG_LED"); part("fpga", "D800", "Device:LED", "DONE", "LED_SMD:LED_0603_1608Metric", {"A": "CFG_LED", "K": "GND"}, bom="LED 0603")
     part("fpga", "SW800", "Switch:SW_Push", "PROGRAM", "Button_Switch_SMD:SW_SPST_TL3342", {"1": "CFG_PROGRAM_B", "2": "GND"}, bom="TS-1187A-B-A-B")
     part("fpga", "U61", "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
-         {"~{CS}": "CFG_FCS_B", "DO/IO_{1}": "CFG_D1", "~{WP}/IO_{2}": "CFG_WP", "GND": "GND", "DI/IO_{0}": "CFG_D0",
+         {"~{CS}": "CFG_FCS_B", "DO/IO_{1}": "CFG_D1", "~{WP}/IO_{2}": "CFG_D2", "GND": "GND", "DI/IO_{0}": "CFG_D0",
           "CLK": "CFG_CCLK", "~{HOLD}/~{RESET}/IO_{3}": "CFG_D3", "VCC": "+3V3"}, bom="W25Q128JVSIQ")
-    r("4k7", "CFG_FCS_B", "+3V3"); r("4k7", "CFG_WP", "+3V3"); r("4k7", "CFG_D3", "+3V3"); c("100nF", "+3V3")
-    # write protect: the jumper grounds the flash's WP pin; the FPGA's D2 reaches it through 1k, so the jumper wins
-    r("1k", "CFG_D2", "CFG_WP")
-    part("fpga", "JP60", "Jumper:Jumper_2_Open", "FLASH WP", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
-         {"A": "CFG_WP", "B": "GND"}, bom="header 1x2")
+    r("4k7", "CFG_FCS_B", "+3V3"); r("4k7", "CFG_D2", "+3V3"); r("4k7", "CFG_D3", "+3V3"); c("100nF", "+3V3")
+    # No write-protect jumper: the IQ part's four-line bit is fixed at 1 (Winbond W25Q128JV data sheet,
+    # section on the QE bit), which makes this pin IO2 and never a write-protect input.
     # JTAG: the 2 x 7, 2 mm header AMD's cables use (odd pins ground, 2 reference, 4 TMS, 6 TCK, 8 TDO, 10 TDI)
     jt = {str(i): "GND" for i in range(1, 15, 2)}
     jt.update({"2": "+3V3", "4": "JTAG_TMS", "6": "JTAG_TCK", "8": "JTAG_TDO", "10": "JTAG_TDI", "12": None, "14": None})
@@ -694,7 +692,7 @@ HOLDS = [("HOLD_VIN", "EF_UV", "the fuse: everything after VIN"), ("HOLD_5V", "B
          ("HOLD_1V0", "EN_1V0", "+1V0"), ("HOLD_1V8", "EN_1V8", "+1V8"), ("HOLD_3V3", "EN_3V3", "+3V3"),
          ("HOLD_2V5", "EN_2V5", "+2V5"), ("HOLD_1V2", "EN_1V2", "+1V2")]
 RAILS_NOTE = [
-    ("VIN", "6.4 to 22.6 V", "XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse", "4.45 A limit (R(ILM) 750 ohm, data sheet table)", "limit from the data sheet; the load is not added up"),
+    ("VIN", "6.4 to 27 V", "XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse", "4.5 A limit (R(ILIM) 4.02k, data sheet table)", "limit from the data sheet; the load is not added up"),
     ("+5V", "5.0 V", "TPS54560, the data sheet's 5 V 5 A example at 400 kHz", "5 A converter rating", "values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A"),
     ("+1V0", "1.0 V", "SY8089A1 from +5V", "2 A converter rating", "FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess"),
     ("+1V8", "1.8 V", "SY8089A1 from +5V, after +1V0", "2 A rating", "FPGA auxiliary and XADC; a guess of under 0.3 A"),
@@ -705,12 +703,14 @@ RAILS_NOTE = [
 
 POWER_SOURCES = [
     ("U70 HUSB238A", "11k on SNK_VSET = 15 V; 21k on SNK_ISET = 3 A; ADDR open = resistor mode; 900k (910k fitted) from DEBUG_N and EN_HVDCP to ground; 1 uF at VDD", "Hynetek HUSB238A data sheet rev 1.2, pin table, tables 8 and 9"),
-    ("U71, U72 LM74700-Q1", "100 nF charge pump capacitor from VCAP to ANODE", "TI LM74700-Q1 data sheet (read for stage 2)"),
-    ("U73 TPS259474L", "1.20 V rising thresholds on EN/UVLO, OVLO and PGTH: on at 6.36 V, off at 22.6 V; 750 ohm = 4.45 A; 3300 pF on dVdt = 0.61 V/ms at 12 V", "TI TPS25947 data sheet, electrical and switching tables, limit table"),
+    ("U71, U72 LM74700-Q1", "100 nF charge pump capacitor from VCAP to ANODE; ANODE 65 V and CATHODE to ANODE 75 V absolute", "TI LM74700-Q1 data sheet, table 6.1"),
+    ("Q50, Q51 AON7264E", "60 V, 9.5 mR at 10 V gate, gate +-20 V; DFN 3x3 pins: source 1-3, gate 4, drain 5-8 and the pad", "Alpha and Omega AON7264E data sheet"),
+    ("U81 INA3221", "inputs 26 V absolute, so it no longer measures VIN; an unused channel has IN- tied to a used rail and IN+ open", "TI INA3221 data sheet, table 6.1 and section 7.3.2.3"),
+    ("U73 TPS16630 (HTSSOP-20)", "pins: IN 1-3, P_IN 6, UVLO 7, OVP 8, GND 9, dVdT 10, ILIM 11, MODE 12, SHDN 13, IMON 14, FLT 15, PGOOD 16, OUT 18-20; 4.5 to 60 V, 67 V absolute; UVLO and OVP switch at 1.20 V rising (1.176 to 1.224 V), 1.122 V falling: on at 6.36 V, off above 27.1 V (26.5 V at the low end of the threshold), back on under 25.3 V; I(OL) = 18 / R(ILIM) in kilohms: 4.02k = 4.5 A; t(dVdT) = 20.8e3 x VIN x C: 82 nF = 0.59 V/ms; MODE open = latch off, reset by UVLO; PGOOD open drain, 60 V; IMON 27.9 uA/A", "TI TPS1663 data sheet SLVSET9G: pin table 5-1, tables 6.1, 6.3 and 6.5, equations 2 and 6, table 8-1, section 8.3.8"),
     ("U74 TPS54560B", "every value around it", "TI TPS54560B data sheet, the 5 V 5 A 400 kHz example (read for stage 2)"),
     ("U75-U79 SY8089A1", "pins 1 EN, 2 GND, 3 LX, 4 IN, 5 FB; 0.6 V reference; RL 100k and RH from the formula; 1.0 uH; 10 uF in; 2 x 22 uF out; 22 pF feed-forward", "Silergy AN_SY8089A1 rev 0.0, pin table, selection table, application section"),
     ("U80 TPS3839L30", "2.63 V falling threshold (2.564 to 2.669 V), 26 mV hysteresis, push-pull output", "TI TPS3839 data sheet"),
-    ("D51 SMBJ24A, D52 SMBJ20A", "24 V and 20 V stand-off; 38.9 V and 32.4 V clamp", "the JLCPCB stock listing, not a data sheet"),
+    ("D51 SMBJ28A, D52 SMBJ20A", "28 V and 20 V stand-off; 45.4 V and 32.4 V clamp at full pulse current", "the JLCPCB stock listing, not a data sheet"),
 ]
 
 def power():
@@ -741,38 +741,52 @@ def power():
     c("1uF", "HUSB_VDD"); c("10uF", "VBUS_C", fp=C1206)
     r("11k", "HUSB_VSET", "GND"); r("21k", "HUSB_ISET", "GND"); r("910k", "HUSB_DEBUG", "GND"); r("910k", "HUSB_HVDCP", "GND")
     r("100k", "USBC_FAULT", "GND")
-    # Surge diodes at both inputs, ahead of the ideal diodes. SMBJ24A at the battery input: 24 V
-    # stand-off, above the 22.6 V the fuse lets through. SMBJ20A at USB-C: 20 V stand-off, clamping
-    # at 32.4 V, under the sink controller's 33 V limit (figures from the stock listing).
-    part("power", "D51", "Device:D_TVS", "SMBJ24A", "Diode_SMD:D_SMB", {"A1": "VBAT", "A2": "GND"}, bom="SMBJ24A")
+    # Surge diodes at both inputs, ahead of the ideal diodes. SMBJ28A at the battery input: 28 V
+    # stand-off, above the 27 V the fuse lets through, clamping at 45.4 V, under the 60 V and more of
+    # the ideal diode, its FET, the fuse and the 5 V converter. SMBJ20A at USB-C: 20 V stand-off,
+    # clamping at 32.4 V, under the sink controller's 33 V limit (figures from the stock listing).
+    part("power", "D51", "Device:D_TVS", "SMBJ28A", "Diode_SMD:D_SMB", {"A1": "VBAT", "A2": "GND"}, bom="SMBJ28A")
     part("power", "D52", "Device:D_TVS", "SMBJ20A", "Diode_SMD:D_SMB", {"A1": "VBUS_C", "A2": "GND"}, bom="SMBJ20A")
     # an ideal diode on each input: LM74700 driving an N-channel FET, source at the input
+    fet = box_symbol("AON7264E", [(1, "S"), (2, "S"), (3, "S"), (4, "G"), (5, "D"), (6, "D"), (7, "D"), (8, "D"), (9, "D")], ref="Q")
     for u, q, src in (("U71", "Q50", "VBAT"), ("U72", "Q51", "VBUS_C")):
         gate, cap = "%s_GATE" % u, "%s_VCAP" % u
         part("power", u, "Power_Management:LM74700", "LM74700-Q1", "Package_TO_SOT_SMD:SOT-23-6",
              {"VCAP": cap, "GND": "GND", "EN": src, "CATHODE": "VIN_OR", "GATE": gate, "ANODE": src}, bom="LM74700QDBVRQ1")
-        part("power", q, "Device:Q_NMOS", "AON7544", "Package_DFN_QFN:DFN-8-1EP_3x3mm_P0.65mm_EP1.55x2.4mm", {"D": "VIN_OR", "G": gate, "S": src}, bom="AON7544")
+        # AON7264E (60 V; data sheet): source on pins 1-3, gate on 4, drain on 5-8 and the pad
+        part("power", q, fet, "AON7264E", "Package_DFN_QFN:DFN-8-1EP_3x3mm_P0.65mm_EP1.55x2.4mm",
+             {"S": src, "G": gate, "D": "VIN_OR"}, bom="AON7264E")
         c("100nF", cap, src)                                    # charge pump capacitor, VCAP to ANODE (data sheet: 0.1 uF)
-    c("10uF", "VBAT", fp=C1206); c("10uF", "VIN_OR", fp=C1206)
-    # Electronic fuse (TI TPS25947 data sheet). EN/UVLO, OVLO and PGTH all switch at 1.20 V rising
-    # (VUVLO(R), VOV(R), VPGTH(R), each 1.183 to 1.223 V): on above 1.20 x 530k/100k = 6.36 V, off above
-    # 1.20 x 1056k/56k = 22.6 V, power good above 6.36 V at the output. 3300 pF on dVdt is the value of
-    # the data sheet's own table and example: 0.61 V/ms at 12 V in, 0.71 V/ms at 23 V. 750 ohm on ILM
-    # is the limit table's 4.45 A.
-    part("power", "U73", box_symbol("TPS259474", [(1, "EN/UVLO"), (2, "OVLO"), (3, "PG"), (4, "PGTH"), (5, "IN"), (6, "OUT"), (7, "DVDT"),
-                                                 (8, "GND"), (9, "ILM"), (10, "ITIMER")]), "TPS259474L", OWN + "Texas_RPW0010A_VQFN-HR-10_2x2mm",
-         {"1": "EF_UV", "2": "EF_OV", "3": "VIN_PG", "4": "EF_PGTH", "5": "VIN_OR", "6": "VIN_FUSED", "7": "EF_DVDT", "8": "GND",
-          "9": "EF_ILM", "10": None}, bom="TPS259474LRPWR")
+    c("10uF 50V", "VBAT", fp=C1206); c("10uF 50V", "VIN_OR", fp=C1206)
+    # Electronic fuse: TPS16630 in the 20-pin HTSSOP (TI data sheet SLVSET9G, read 2026-12-11). 4.5 to
+    # 60 V, 67 V absolute. UVLO and OVP switch at 1.20 V rising (1.176 to 1.224 V) and 1.122 V falling:
+    # on above 1.20 x 530k/100k = 6.36 V; off above 1.20 x 1046.4k/46.4k = 27.1 V (26.5 V at the low end
+    # of the threshold), so a full six-cell pack at 25.2 V runs; back on under 25.3 V. Equation 6,
+    # I(OL) = 18 / R(ILIM) in kilohms: 4.02k is the table's 4.5 A. Equation 2, t(dVdT) = 20.8e3 x VIN x C:
+    # 82 nF gives 0.59 V/ms (20 ms at 12 V). MODE open: latch off after a fault, as the part before
+    # did; taking UVLO low and high again (the HOLD_VIN transistor) resets it. SHDN open: on (it has
+    # its own pull-up). PGOOD is open drain, pulled up on the service sheet. IMON gives 27.9 uA per
+    # amp: 24k makes 0.67 V/A, 3.0 V at the limit. FLT is not used.
+    part("power", "U73", box_symbol("TPS16630", [(1, "IN"), (2, "IN"), (3, "IN"), (4, "NC"), (5, "NC"), (6, "P_IN"), (7, "UVLO"), (8, "OVP"),
+                                                (9, "GND"), (10, "dVdT"), (11, "ILIM"), (12, "MODE"), (13, "SHDN"), (14, "IMON"),
+                                                (15, "FLT"), (16, "PGOOD"), (17, "NC"), (18, "OUT"), (19, "OUT"), (20, "OUT"), (21, "PAD")]),
+         "TPS16630", "Package_SO:HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm_ThermalVias",
+         {"1": "VIN_OR", "2": "VIN_OR", "3": "VIN_OR", "4": None, "5": None, "6": "VIN_OR", "7": "EF_UV", "8": "EF_OV", "9": "GND",
+          "10": "EF_DVDT", "11": "EF_ILM", "12": None, "13": None, "14": "VIN_IMON", "15": None, "16": "VIN_PG", "17": None,
+          "18": "VIN_FUSED", "19": "VIN_FUSED", "20": "VIN_FUSED", "21": "GND"}, bom="TPS16630PWPR")
     r("430k", "VIN_OR", "EF_UV"); r("100k", "EF_UV", "GND")
-    r("1M", "VIN_OR", "EF_OV"); r("56k", "EF_OV", "GND")
-    r("430k", "VIN_FUSED", "EF_PGTH"); r("100k", "EF_PGTH", "GND")
-    r("750R", "EF_ILM", "GND"); c("3.3nF", "EF_DVDT")
-    r("10mR", "VIN_FUSED", "VIN", R2512)
+    r("1M", "VIN_OR", "EF_OV"); r("46k4", "EF_OV", "GND")
+    r("4k02", "EF_ILM", "GND"); c("82nF", "EF_DVDT"); r("24k", "VIN_IMON", "GND")
+    c("100nF 50V", "VIN_OR"); c("100nF 50V", "VIN_FUSED")
+    # A link where the input shunt was: the INA3221's inputs are rated 26 V, under this input's 27 V,
+    # so the input current is no longer measured there. The fuse's IMON pin gives it as a voltage on
+    # VIN_IMON, which nothing reads yet: the controller has no converter input free.
+    r("0R", "VIN_FUSED", "VIN", R2512)
     # 5 V: the TPS54560 data sheet's own example (7 to 60 V in, 5 V at 5 A, 400 kHz), part for part
     part("power", "U74", "Regulator_Switching:TPS54560BDDA", "TPS54560B", "Package_SO:Texas_R-PDSO-G8_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias",
          {"BOOT": "BUCK_BOOT", "VIN": "VIN", "EN": "BUCK_EN", "RT/CLK": "BUCK_RT", "FB": "BUCK_FB", "COMP": "BUCK_COMP", "GND": "GND", "SW": "BUCK_SW"},
          bom="TPS54560BDDAR")
-    c("2.2uF", "VIN", count=4, fp=C1206); c("100nF", "BUCK_BOOT", "BUCK_SW")
+    c("2.2uF 50V", "VIN", count=4, fp=C1206); c("100nF", "BUCK_BOOT", "BUCK_SW")
     r("442k", "VIN", "BUCK_EN"); r("90k9", "BUCK_EN", "GND"); r("243k", "BUCK_RT", "GND")
     r("16k9", "BUCK_COMP", "BUCK_COMP_C"); c("4.7nF", "BUCK_COMP_C"); c("47pF", "BUCK_COMP")
     r("53k6", "+5V_REG", "BUCK_FB"); r("10k2", "BUCK_FB", "GND")
@@ -812,8 +826,10 @@ def power():
     # which is why it reaches PROGRAM_B through 1k: anything else may pull that line low.
     part("power", "U80", "Power_Supervisor:TPS3839DBZ", "TPS3839L30", SOT23, {"GND": "GND", "~{RESET}": "nPOR", "VDD": "+3V3"}, bom="TPS3839L30DBZR")
     r("1k", "nPOR", "CFG_PROGRAM_B"); c("100nF", "+3V3")
-    # current and voltage monitors, three rails each, on the FPGA's power monitor bus
-    for u, a0, chans in (("U81", "GND", [("VIN_FUSED", "VIN"), ("+5V_REG", "+5V"), ("+3V3_REG", "+3V3")]),
+    # Current and voltage monitors on the service bus. U81's first channel is unused: its inputs are
+    # rated 26 V, under the 27 V input. As the data sheet asks for an unused channel, IN- goes to a
+    # used rail (so the power-valid output still works) and IN+ is left open.
+    for u, a0, chans in (("U81", "GND", [(None, "+5V"), ("+5V_REG", "+5V"), ("+3V3_REG", "+3V3")]),
                          ("U82", "+3V3_AON", [("+1V0_REG", "+1V0"), ("+1V8_REG", "+1V8"), ("+2V5_REG", "+2V5")])):
         pins = {"GND": "GND", "VS": "+3V3_AON", "A0": a0, "SCL": "SVC_SCL", "SDA": "SVC_SDA", "WARNING": None, "CRITICAL": None,
                 "PV": "PV_A" if u == "U81" else "PV_B", "TC": None, "VPU": "+3V3_AON", "EP": "GND"}
@@ -871,7 +887,7 @@ def svc():
     part("svc", "U97", box_symbol("LMR51420", [(1, "GND"), (2, "SW"), (3, "VIN"), (4, "FB"), (5, "EN"), (6, "CB")]), "LMR51420X",
          "Package_TO_SOT_SMD:SOT-23-6", {"GND": "GND", "SW": "SVC_SW", "VIN": "VIN_OR", "FB": "SVC_FB", "EN": "SVC_EN", "CB": "SVC_CB"},
          bom="LMR51420XDDCR")
-    r("100k", "VIN_OR", "SVC_EN"); c("4.7uF", "VIN_OR", count=2, fp=C1206); c("100nF", "SVC_CB", "SVC_SW")
+    r("100k", "VIN_OR", "SVC_EN"); c("4.7uF 50V", "VIN_OR", count=2, fp=C1206); c("100nF", "SVC_CB", "SVC_SW")
     part("svc", "L90", "Device:L", "8.2uH", "Inductor_SMD:L_Bourns_SRN6045TA", {"1": "SVC_SW", "2": AON}, bom="L 8.2uH")
     r("100k", AON, "SVC_FB"); r("22k1", "SVC_FB", "GND"); c("22uF", AON, count=2)
     # the controller
@@ -886,12 +902,9 @@ def svc():
          {"1": "SVC_XIN", "3": "SVC_XOUT_X", "G": "GND"}, bom="X322512MOB4SI")
     c("15pF", "SVC_XIN"); c("15pF", "SVC_XOUT_X"); r("1k", "SVC_XOUT", "SVC_XOUT_X")
     part("svc", "U91", "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
-         {"~{CS}": "SVC_Q_CS", "DO/IO_{1}": "SVC_Q_D1", "~{WP}/IO_{2}": "SVC_Q_WP", "GND": "GND", "DI/IO_{0}": "SVC_Q_D0",
+         {"~{CS}": "SVC_Q_CS", "DO/IO_{1}": "SVC_Q_D1", "~{WP}/IO_{2}": "SVC_Q_D2", "GND": "GND", "DI/IO_{0}": "SVC_Q_D0",
           "CLK": "SVC_Q_CLK", "~{HOLD}/~{RESET}/IO_{3}": "SVC_Q_D3", "VCC": AON}, bom="W25Q128JVSIQ")
     c("100nF", AON); r("10k", AON, "SVC_Q_CS"); r("1k", "SVC_Q_CS", "SVC_BOOT"); button("SW90", "SVC BOOT", "SVC_BOOT")
-    r("1k", "SVC_Q_D2", "SVC_Q_WP"); r("4k7", AON, "SVC_Q_WP")
-    part("svc", "JP90", "Jumper:Jumper_2_Open", "SVC WP", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
-         {"A": "SVC_Q_WP", "B": "GND"}, bom="header 1x2")
     r("10k", AON, "SVC_RUN"); button("SW91", "SVC RUN", "SVC_RUN")
     part("svc", "J91", "Connector_Generic:Conn_01x03", "SWD", "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
          {"1": "SVC_SWCLK", "2": "GND", "3": "SVC_SWDIO"}, bom="header 1x3")
@@ -1182,11 +1195,16 @@ def write_readme(path, counts, nets):
     w.append("\nOrder: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together.\n")
     w.append("### Where the power sheet's values come from\n\nData sheets read on 2026-12-11.\n\n| Part | Values | Source |\n| --- | --- | --- |")
     for row in POWER_SOURCES: w.append("| %s | %s | %s |" % row)
-    w.append("\n**Input range.** The specification asks for up to 26 V. This board runs from 6.4 to 22.6 V: the limiting part\n"
-             "is the TPS259474L fuse, recommended to 23 V and rated 28 V absolute. That is a deviation from the specification.\n")
+    w.append("\n**Input range.** 6.4 to 27 V: on above 6.36 V, off above 27.1 V (26.5 V at the low end of the fuse's\n"
+             "threshold), back on under 25.3 V. A full six-cell pack (25.2 V) runs, which meets the specification's 26 V.\n"
+             "The fuse (TPS16630), the ideal diodes and their FETs and the 5 V converter are 60 V parts or better, above the\n"
+             "battery surge diode's 45.4 V clamp. The always-on converter is not: see the open points.\n")
+    w.append("**Input current.** The INA3221's inputs are rated 26 V, under this input's range, so the input shunt is gone\n"
+             "(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.67 V per amp on\n"
+             "`VIN_IMON`; nothing reads it yet.\n")
     w.append("**USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's\n"
              "6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.\n")
-    w.append("Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor\n"
+    w.append("Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the 50 V rating written on the input capacitors (chosen for 27 V working, not taken from a part); the two-transistor\n"
              "sequencer's resistor values; the decoupling counts at the FPGA.\n")
     w.append("## Protection on the outside connectors\n")
     w.append("D920 and up: one half of a PESD15VS2UT (C3011176; two diodes to ground, 15 V stand-off, 100 nA leakage at\n"
@@ -1225,7 +1243,7 @@ def write_readme(path, counts, nets):
     w.append("**With a controller.** It can stop any rail or the whole board, let them go in any order no faster than\n"
              "the chain allows, and power-cycle one rail. It cannot start a rail the chain is not ready to start.\n")
     w.append("**Power good.** The SY8089A1 has no power-good pin. The controller reads the fuse's PG (`VIN_PG`), each power\n"
-             "monitor's power-valid output (`PV_A`: VIN, +5V, +3V3; `PV_B`: +1V0, +1V8, +2V5; limits set over the bus), every\n"
+             "monitor's power-valid output (`PV_A`: +5V, +3V3; `PV_B`: +1V0, +1V8, +2V5; limits set over the bus), every\n"
              "monitored voltage and current over the bus, `+1V2` and the input voltage on its own converter inputs. The\n"
              "monitors moved to the always-on supply and are no longer on the board FPGA, which learns of power through\n"
              "the controller.\n")
@@ -1234,8 +1252,10 @@ def write_readme(path, counts, nets):
     w.append("**Console.** One UART through a 74HC4052 to: 0 the board FPGA (two bank 13 pins), 1 the module (FPGA pins V15\n"
              "and W15 in bank 34, since the module's table names no processor UART; they carry a console only once the\n"
              "module's FPGA is loaded to pass one through), 2 and 3 the J93 header for later processors.\n")
-    w.append("**Write protect.** JP60 grounds the WP pin of the board FPGA's flash, JP90 that of the controller's. The WP pin\n"
-             "only locks the flash's status register when the flash is not in four-line mode; see the open points.\n")
+    w.append("**Write protect.** There is no write-protect jumper. Both flashes are the W25Q128JVSIQ, whose four-line bit\n"
+             "is fixed at 1 at the factory; the pin is then IO2 and is never a write-protect input (Winbond W25Q128JV data\n"
+             "sheet, the QE bit and the pin description). Protection is by the flash's status register bits only, set by\n"
+             "software. A jumper to ground on that pin would also have broken four-line reads.\n")
     w.append("**Lights.** One per rail, switched by the rail itself: lit means present, not in range. Plus the always-on\n"
              "supply and a controller-alive light.\n")
     w.append("Estimated on this sheet, not from a data sheet read today: everything around the RP2040 (crystal load\n"
@@ -1260,11 +1280,14 @@ OPEN_POINTS = [
     "USB-C: when the source has no offer at or under 15 V with 3 A, the HUSB238A either tries the next lower voltage or "
     "asks for 5 V at once, by a factory option (RDO_VOLTAGE_SELECT) the data sheet does not state for the BB001 order "
     "code. A 9 V or 12 V result runs the board with less power in hand; a 5 V result leaves it off.",
-    "The input range is 6.4 to 22.6 V, not the specification's 26 V: the TPS259474L fuse is recommended to 23 V. A "
-    "six-cell battery is too much for it.",
-    "Surge diodes: the SMBJ24A clamps at 38.9 V at its full 15.5 A pulse (stock listing figures), above the fuse's 28 V "
-    "absolute rating; no stocked 600 W part both stands off 23 V and clamps under 28 V. The fuse's input needs a second "
-    "look (a lower input limit, or a higher-rated fuse) before the board is built.",
+    "The always-on converter (LMR51420, U97) is fed ahead of the fuse and is rated 36 V working, 38 V absolute (TI data "
+    "sheet). It is inside its rating at the 27 V working maximum, but the battery surge diode clamps at up to 45.4 V at "
+    "full pulse current, above that. It needs a 60 V part or its own second clamp before the board is built; neither is "
+    "drawn. Nothing ahead of the fuse stops a steady input over 36 V from reaching it either.",
+    "Input current is not read: the fuse's IMON voltage is on `VIN_IMON` with no converter input to take it, and U81's "
+    "first channel is unused.",
+    "Surge diode figures (28 V stand-off, 45.4 V clamp; 20 V, 32.4 V) are from the stock listing, not a data sheet.",
+    "A source between 5 V and 6.4 V, a 5 V USB source included, still does not start the board.",
     "The USB-C receptacle's supplier number is a generic 16-pin part (C2765186); the footprint named is still the HRO "
     "TYPE-C-31-M-12's and has to be matched to the part bought.",
     "Not found in JLCPCB's list: a male XT60, the two oscillators, a 7.2 uH 5 V inductor of the example's size.",
@@ -1274,9 +1297,8 @@ OPEN_POINTS = [
     "a draft, not what AMD recommends for a transceiver supply.",
     "Sequencing by default is still enable chaining with two transistors, not measured power-good signals. +1V8 "
     "enables the last three converters, whose enable is high above 1.2 V (data sheet).",
-    "Write-protect jumpers: the W25Q128JVSIQ fitted in both places has its four-line bit set for good (as remembered "
-    "of Winbond's IQ parts, not re-read), and then its WP pin does nothing. The jumpers need the IM version, which "
-    "the search did not find at JLCPCB, and firmware and a bitstream that read the flash on one or two lines.",
+    "Hardware write protection of the two flashes is not possible with the IQ part fitted (the IM version was not "
+    "found at JLCPCB); see Write protect above.",
     "The module's PS_POR_B is pulled low by a transistor here; ALINX's schematic was not checked for what else drives it.",
     "Lines from the always-on controller into parts on switched rails have 100 ohm or 1k in line and no isolating "
     "buffer; the firmware must leave them low or as inputs while that rail is off.",
@@ -1285,7 +1307,7 @@ OPEN_POINTS = [
     "The module's processor console: no UART pin is known on the module's connectors; two FPGA pins stand in.",
     "The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.",
     "The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.",
-    "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.",
+    "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60) are still to be drawn.",
     "Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to "
     "the remaining chips one by one.",
 ]
