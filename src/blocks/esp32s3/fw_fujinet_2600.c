@@ -81,6 +81,10 @@ typedef struct {
         int      stage;
     } push;
     uint32_t mounts, pushed;            /* MOUNT_IMAGEs answered ACK; image bytes pushed */
+    int      platform;                  /* the cartridge it serves: 2600 or 5200 */
+    /* the appkey open (OPEN_APPKEY): its file on the SD card, and for what */
+    struct { bool open, write; char path[1100]; } ak;
+    uint32_t appkey_reads;
 } s3_t;
 
 
@@ -377,6 +381,14 @@ static void push_next(s3_t *s, bool ok) {
     }
 }
 
+/* The images the 5200's cart takes (the fujiversal-atari5200 build's Cartridge::mount()): a
+ * .a52 or .bin of up to 128K, or a .car with its 16-byte header in front; the cart's own
+ * a52map plans the mapper. */
+static bool a5200_image(const char *dot, size_t n) {
+    if (!strcasecmp(dot, ".car")) return n > 16 && n <= 131072 + 16;
+    return (!strcasecmp(dot, ".a52") || !strcasecmp(dot, ".bin")) && n > 0 && n <= 131072;
+}
+
 /* MOUNT_IMAGE for slot n: fujiDevice::mount_media() with the cartridge's ROM media. A .bin or
  * .a26 is pushed, its .cfg sibling first when there is one; anything else is mounted as a disk
  * the cartridge never reads. */
@@ -389,8 +401,15 @@ static void mount_image(s3_t *s, unsigned slot) {
     uint8_t *img;
     size_t n;
     if (!host_read(s, h, path, 1u << 20, &img, &n)) { answer(s, false, NULL, 0); return; }
-    if (!dot || (strcasecmp(dot, ".bin") && strcasecmp(dot, ".a26"))) { free(img); answer(s, true, NULL, 0); return; }
-    if (!n || !a2600_size_ok(img, n)) { free(img); answer(s, false, NULL, 0); return; }
+    if (s->platform == 5200) {
+        if (!dot || (strcasecmp(dot, ".a52") && strcasecmp(dot, ".bin") && strcasecmp(dot, ".car"))) {
+            free(img); answer(s, true, NULL, 0); return;
+        }
+        if (!a5200_image(dot, n)) { free(img); answer(s, false, NULL, 0); return; }
+    } else {
+        if (!dot || (strcasecmp(dot, ".bin") && strcasecmp(dot, ".a26"))) { free(img); answer(s, true, NULL, 0); return; }
+        if (!n || !a2600_size_ok(img, n)) { free(img); answer(s, false, NULL, 0); return; }
+    }
     char sib[PATH_LEN + 8];
     int base = (int)(dot - path);
     uint8_t *cfg = NULL;
@@ -405,6 +424,46 @@ static void mount_image(s3_t *s, unsigned slot) {
     if (cfg && cn) push_open(s, true, cn);
     else if (cfg) { push_done(s, false); }          /* an empty .cfg: "mapper info is empty" */
     else push_open(s, false, n);
+}
+
+/* ---- appkeys: fujiDevice's OPEN/READ/WRITE/CLOSE_APPKEY on the SD card's /FujiNet folder ---- */
+
+#define APPKEY_MAX 64                   /* MAX_APPKEY_LEN */
+
+/* OPEN_APPKEY: creator (2 bytes), app, key, mode (0 read, 1 write), reserved. */
+static bool appkey_open(s3_t *s, const uint8_t *pay, int np) {
+    s->ak.open = false;
+    if (np < 6 || !s->sd_root[0] || pay[4] > 1) return false;
+    snprintf(s->ak.path, sizeof s->ak.path, "%s/FujiNet/%04hx%02hhx%02hhx.key", s->sd_root,
+             (unsigned short)(pay[0] | pay[1] << 8), pay[2], pay[3]);
+    s->ak.write = pay[4] == 1;
+    s->ak.open = true;
+    return true;
+}
+
+/* READ_APPKEY: the length (2 bytes, little-endian) and the key's bytes. */
+static void appkey_read(s3_t *s) {
+    uint8_t buf[2 + APPKEY_MAX];
+    FILE *f = s->ak.open && !s->ak.write ? fopen(s->ak.path, "rb") : NULL;
+    if (!f) { answer(s, false, NULL, 0); return; }
+    memset(buf, 0, sizeof buf);
+    size_t n = fread(buf + 2, 1, APPKEY_MAX, f);
+    fclose(f);
+    buf[0] = (uint8_t)n;
+    buf[1] = (uint8_t)(n >> 8);
+    s->appkey_reads++;
+    answer(s, true, buf, (int)sizeof buf);
+}
+
+static bool appkey_write(s3_t *s, const uint8_t *pay, int np) {
+    if (!s->ak.open || !s->ak.write || np > APPKEY_MAX) return false;
+    char dir[1100];
+    snprintf(dir, sizeof dir, "%s/FujiNet", s->sd_root);
+    mkdir(dir, 0755);
+    FILE *f = fopen(s->ak.path, "wb");
+    if (!f) return false;
+    bool ok = fwrite(pay, 1, (size_t)np, f) == (size_t)np;
+    return fclose(f) == 0 && ok;
 }
 
 /* ---- the Fuji device ---- */
@@ -482,6 +541,10 @@ static void fuji(s3_t *s, uint8_t cmd, const uint32_t *f, int nf, const uint8_t 
         return;
     }
     case 0xF8: mount_image(s, (unsigned)P(0)); return;                 /* MOUNT_IMAGE */
+    case 0xDC: answer(s, appkey_open(s, pay, np), NULL, 0); return;    /* OPEN_APPKEY */
+    case 0xDD: appkey_read(s); return;                                  /* READ_APPKEY */
+    case 0xDE: answer(s, appkey_write(s, pay, np), NULL, 0); return;   /* WRITE_APPKEY */
+    case 0xDB: s->ak.open = false; answer(s, true, NULL, 0); return;   /* CLOSE_APPKEY */
     case 0xF9: answer(s, P(0) < HOSTS && host_mount(s, (int)P(0)), NULL, 0); return;
     case 0xE6:                                                          /* UNMOUNT_HOST */
         if (P(0) >= HOSTS || !s->mounted[P(0)]) { answer(s, false, NULL, 0); return; }
@@ -756,6 +819,7 @@ void fn2600_state(const block_t *module, fn2600_state_t *out) {
     out->ssid_sets = s->ssid_sets;
     out->mounts = s->mounts;
     out->pushed = s->pushed;
+    out->appkey_reads = s->appkey_reads;
     memcpy(out->ssid, s->ssid, sizeof out->ssid);
 }
 
@@ -763,6 +827,12 @@ static const char *fw_set(void *fw, const char *key, const char *value) {
     s3_t *s = fw;
     if (!strcmp(key, "sd")) {
         snprintf(s->sd_root, sizeof s->sd_root, "%s", value);
+        return NULL;
+    }
+    if (!strcmp(key, "platform")) {
+        if (!strcmp(value, "2600")) s->platform = 2600;
+        else if (!strcmp(value, "5200")) s->platform = 5200;
+        else return "2600 or 5200";
         return NULL;
     }
     return "unknown parameter";
@@ -787,6 +857,7 @@ static void *fw_create(void) {
     s3_t *s = calloc(1, sizeof *s);
     if (!s) return NULL;
     s->rng = 0x2600F00Dull;
+    s->platform = 2600;
     for (int i = 0; i < 8; i++) s->net[i].sock = -1;
     return s;
 }

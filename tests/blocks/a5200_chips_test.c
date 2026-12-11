@@ -16,7 +16,7 @@
 #include "blocks/gtia/gtia.h"
 #include "blocks/pokey/pokey.h"
 #include "links/chip_pins.h"
-#include "m6502.h"
+#include "chips/m6502.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)

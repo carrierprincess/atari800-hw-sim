@@ -5,11 +5,14 @@
  *
  * The recording is made by an SIO breakout box between the computer's jack and the FujiNet's
  * plug: a block with two SIO ports that passes every line straight through, the device lines
- * held up as the computer's own pull-ups hold them, and decodes the serial bytes on DATA OUT
- * and DATA IN at 19,200 baud. It treats both FujiNets the same.
+ * held up as the computer's own pull-ups hold them, and records the edges on DATA OUT and
+ * DATA IN. Afterwards it decodes them as a logic analyzer with auto-baud does: each burst of
+ * edges (split at a gap of more than ten bits at 19,200 baud) gets the bit time its pulses fit,
+ * so bytes sent at high speed (HSIO) decode too, and are marked with their rate. It treats
+ * both FujiNets the same.
  *
  *   fujinet_referee --block ours|stock --frames N --trace FILE --screen FILE [--shot FILE.png]
- *                   [--sd DIR] [--config FNCONFIG.INI (stock)] [--plug-at FRAME] [--type-at FRAME --type TEXT]...
+ *                   [--sd DIR] [--config FNCONFIG.INI (stock)] [--hsioindex N (ours)] [--plug-at FRAME] [--type-at FRAME --type TEXT]...
  *                   [--echo-port PORT --echo-log FILE] [--no-basic] [--option-at FRAME]
  *                   [--after-typing N]   (stop N frames after the last typed key was taken)
  *
@@ -33,17 +36,18 @@
 #include "paste.h"
 #include "png_out.h"
 
-#define BIT_CYCLES (1789773.0 / 19200.0)
+#define CPU_HZ 1789773.0
+#define BIT_CYCLES (CPU_HZ / 19200.0)
 #define MAX_EV (1 << 22)
+#define MAX_EDGE (1 << 23)
 
 /* ---- the breakout box ---- */
 
-typedef struct { uint64_t cycle; char kind; uint8_t v; bool ok; } ev_t;
+typedef struct { uint64_t cycle; char kind; uint8_t v; bool ok; int baud; } ev_t;
 
-typedef struct {
-    int level_prev, busy, bit;
-    double next;
-    unsigned shift;
+typedef struct {                         /* one data line's edges: cycle << 1 | new level */
+    uint64_t *e;
+    int       n, level_prev;
 } rx_t;
 
 typedef struct {
@@ -57,19 +61,65 @@ typedef struct {
 } tap_t;
 
 static void ev_add(tap_t *t, char kind, uint8_t v, bool ok) {
-    if (t->nev < MAX_EV) t->ev[t->nev++] = (ev_t){ t->cycle, kind, v, ok };
+    if (t->nev < MAX_EV) t->ev[t->nev++] = (ev_t){ t->cycle, kind, v, ok, 0 };
 }
 
-static void rx_cycle(tap_t *t, rx_t *r, int level, char kind) {
-    if (!r->busy) {
-        if (r->level_prev && !level) { r->busy = 1; r->bit = 0; r->shift = 0; r->next = 1.5 * BIT_CYCLES; }
-    } else if (--r->next <= 0) {
-        if (r->bit < 8) r->shift |= (unsigned)level << r->bit;
-        else { r->busy = 0; ev_add(t, kind, (uint8_t)r->shift, level != 0); }
-        r->bit++;
-        r->next += BIT_CYCLES;
-    }
+static void rx_cycle(tap_t *t, rx_t *r, int level) {
+    if (level != r->level_prev && r->n < MAX_EDGE) r->e[r->n++] = t->cycle << 1 | (uint64_t)level;
     r->level_prev = level;
+}
+
+#define E_AT(x) ((double)((x) >> 1))
+#define E_LV(x) ((int)((x) & 1))
+
+/* The line's level at cycle c, from edges [lo, hi) of the burst (high before the first). */
+static int level_at(const uint64_t *e, int lo, int hi, double c) {
+    int lv = 1;
+    for (int i = lo; i < hi && E_AT(e[i]) <= c; i++) lv = E_LV(e[i]);
+    return lv;
+}
+
+/* Decodes one line's edges into bytes, burst by burst. */
+static void rx_decode(tap_t *t, const rx_t *r, char kind) {
+    const double gap = 10.5 * BIT_CYCLES;
+    for (int lo = 0; lo < r->n;) {
+        int hi = lo + 1;
+        while (hi < r->n && !(E_LV(r->e[hi - 1]) == 1 && E_AT(r->e[hi]) - E_AT(r->e[hi - 1]) > gap)) hi++;
+        /* the bit time: the shortest pulse, averaged with the pulses within half a bit of it */
+        double minw = 1e18;
+        for (int i = lo + 1; i < hi; i++) {
+            double w = E_AT(r->e[i]) - E_AT(r->e[i - 1]);
+            if (w < minw) minw = w;
+        }
+        double sum = 0, cnt = 0;
+        for (int i = lo + 1; i < hi; i++) {
+            double w = E_AT(r->e[i]) - E_AT(r->e[i - 1]);
+            if (w < 1.5 * minw) { sum += w; cnt++; }
+        }
+        double bit = cnt ? sum / cnt : BIT_CYCLES;
+        if (bit > 0.9 * BIT_CYCLES) bit = BIT_CYCLES;   /* standard speed, or no short pulse */
+        int baud = bit == BIT_CYCLES ? 0 : (int)(CPU_HZ / bit + 0.5);
+        /* UART: a falling edge from idle starts a byte; sample mid-bit; stop bit at 9.5 bits */
+        int i = lo;
+        while (i < hi) {
+            if (E_LV(r->e[i]) != 0) { i++; continue; }
+            double t0 = E_AT(r->e[i]);
+            unsigned v = 0;
+            for (int b = 0; b < 8; b++) v |= (unsigned)level_at(r->e, lo, hi, t0 + (1.5 + b) * bit) << b;
+            double stop = t0 + 9.5 * bit;
+            bool ok = level_at(r->e, lo, hi, stop) == 1;
+            if (t->nev < MAX_EV) t->ev[t->nev++] = (ev_t){ (uint64_t)t0, kind, (uint8_t)v, ok, baud };
+            while (i < hi && E_AT(r->e[i]) <= stop) i++;
+            if (!ok) while (i < hi && E_LV(r->e[i]) == 0) i++;   /* wait for the line to rise */
+        }
+        lo = hi;
+    }
+}
+
+static int ev_cmp(const void *a, const void *b) {
+    const ev_t *x = a, *y = b;
+    if (x->cycle != y->cycle) return x->cycle < y->cycle ? -1 : 1;
+    return (x->kind == '>' || x->kind == '<') - (y->kind == '>' || y->kind == '<');
 }
 
 static int level_of(drive_t d) { return DRV_STRENGTH(d) == S_Z ? 1 : DRV_LEVEL(d); }
@@ -92,8 +142,8 @@ static ps_t tap_step(block_t *b) {
     if (mtr != t->mtr_prev) { ev_add(t, 'M', (uint8_t)mtr, true); t->mtr_prev = mtr; }
     if (proc != t->proc_prev) { ev_add(t, 'P', (uint8_t)proc, true); t->proc_prev = proc; }
     if (intr != t->int_prev) { ev_add(t, 'I', (uint8_t)intr, true); t->int_prev = intr; }
-    rx_cycle(t, &t->rx_out, level_of(a->in[SIO_DATA_OUT]), '>');
-    rx_cycle(t, &t->rx_in, in, '<');
+    rx_cycle(t, &t->rx_out, level_of(a->in[SIO_DATA_OUT]));
+    rx_cycle(t, &t->rx_in, in);
     t->cycle++;
     return b->now + 558730;
 }
@@ -103,6 +153,8 @@ static const block_class_t TAP = { .type = "sio-breakout", .title = "SIO breakou
 static tap_t *tap_new(void) {
     tap_t *t = calloc(1, sizeof *t);
     t->ev = calloc(MAX_EV, sizeof *t->ev);
+    t->rx_out.e = calloc(MAX_EDGE, sizeof *t->rx_out.e);
+    t->rx_in.e = calloc(MAX_EDGE, sizeof *t->rx_in.e);
     t->blk.cls = &TAP;
     t->blk.self = t;
     snprintf(t->blk.name, sizeof t->blk.name, "Breakout");
@@ -169,7 +221,8 @@ static void usage(void) {
 }
 
 int main(int argc, char **argv) {
-    const char *which = NULL, *trace = NULL, *screen = NULL, *sd = NULL, *elog = NULL, *shot = NULL, *config = NULL;
+    const char *which = NULL, *trace = NULL, *screen = NULL, *sd = NULL, *elog = NULL, *shot = NULL, *config = NULL,
+               *hsioindex = NULL;
     int frames = 0, plug_at = 0, ntype = 0, after = 0, option_at = -1;
     bool basic = true;
     struct { int at; const char *text; } type[16];
@@ -183,6 +236,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--sd") && more) sd = argv[++i];
         else if (!strcmp(a, "--shot") && more) shot = argv[++i];
         else if (!strcmp(a, "--config") && more) config = argv[++i];
+        else if (!strcmp(a, "--hsioindex") && more) hsioindex = argv[++i];
         else if (!strcmp(a, "--plug-at") && more) plug_at = atoi(argv[++i]);
         else if (!strcmp(a, "--type-at") && i + 3 < argc && !strcmp(argv[i + 2], "--type") && ntype < 16) {
             type[ntype].at = atoi(argv[i + 1]);
@@ -219,6 +273,7 @@ int main(int argc, char **argv) {
         if (stock) { const char *why = block_set(fn, "sd", sd); if (why) { fprintf(stderr, "sd: %s\n", why); return 1; } }
         else fujinet_blk_set_sd(fn, sd);
     }
+    if (!stock && hsioindex) { const char *why = block_set(fn, "hsioindex", hsioindex); if (why) { fprintf(stderr, "hsioindex: %s\n", why); return 1; } }
     if (stock && config) { const char *why = block_set(fn, "config", config); if (why) { fprintf(stderr, "config: %s\n", why); return 1; } }
     graph_add(&g, &a->blk);
     graph_add(&g, &t->blk);
@@ -266,10 +321,19 @@ int main(int argc, char **argv) {
         }
     }
 
+    int nlines = t->nev;
+    rx_decode(t, &t->rx_out, '>');
+    rx_decode(t, &t->rx_in, '<');
+    int nbytes = t->nev - nlines;
+    qsort(t->ev, (size_t)t->nev, sizeof *t->ev, ev_cmp);
     FILE *tf = fopen(trace, "w");
     for (int i = 0; i < t->nev; i++) {
         const ev_t *e = &t->ev[i];
-        if (e->kind == '>' || e->kind == '<') fprintf(tf, "%llu %c %02X%s\n", (unsigned long long)e->cycle, e->kind, e->v, e->ok ? "" : " FRAMING");
+        if (e->kind == '>' || e->kind == '<') {
+            fprintf(tf, "%llu %c %02X%s", (unsigned long long)e->cycle, e->kind, e->v, e->ok ? "" : " FRAMING");
+            if (e->baud) fprintf(tf, " @%d", e->baud);
+            fputc('\n', tf);
+        }
         else fprintf(tf, "%llu %c %d\n", (unsigned long long)e->cycle, e->kind, e->v);
     }
     fclose(tf);
@@ -286,7 +350,7 @@ int main(int argc, char **argv) {
     if (shot) png_write_rgba(shot, px, GTIA_SCREEN_W, GTIA_SCREEN_H);
     free(px);
     fclose(sf);
-    printf("%s: %d frames (typing done at %d), %d events, %.1f s wall\n", which, f, done_at, t->nev, since(&wall0));
+    printf("%s: %d frames (typing done at %d), %d events (%d bytes), %.1f s wall\n", which, f, done_at, t->nev, nbytes, since(&wall0));
     if (stock) {
         printf("%s\n", fujinet_stock_status(fn));
         printf("log: %s/fujinet.log\n", fujinet_stock_dir(fn));
