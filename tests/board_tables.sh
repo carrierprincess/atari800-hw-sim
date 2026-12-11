@@ -24,6 +24,8 @@ check vbxe21 src/vbxe_board_data.c hardware/vbxe21/vbxe21.kicad_pcb bd_vbxe \
     --title "VIDEOBOARD XE 2.1" --ref-prefix VB_
 check fujinet src/blocks/fujinet/board_data.c hardware/fujinet/fujinet.kicad_pcb bd_fujinet \
     --title "FUJINET (FN32ROV 1.7.1)" --ref-prefix FN_ --net-prefix 'FN$'
+check fujinet-apple2 src/blocks/fujinet_a2/board_data.c hardware/fujinet-apple2/fujinet-apple2.kicad_pcb bd_fujinet_a2 \
+    --title "FUJIAPPLE (REV 1.1)" --ref-prefix FA_ --net-prefix 'FA$'
 check apple2 src/apple2_board_data.c hardware/apple2/apple2.kicad_pcb bd_apple2 \
     --title "APPLE II MAIN BOARD (REV 0)"
 [ $fail = 0 ] && echo "Summary: all board tables match their board files" || echo "Summary: $fail board table(s) differ"
