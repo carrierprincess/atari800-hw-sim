@@ -9,7 +9,7 @@
 /* Everything the decode looks at changes its outputs at once, so every input wakes the chip. */
 const char ST_GLUE_PIN_LIST[] =
     "VCC:P A14:T A15:T A16:T A17:T A18:T A19:T A20:T A21:T A22:T A23:T /AS:T FC2:T FC1:T FC0:T /VMA:T "
-    "/ROM4:O /ROM3:O /ROM2:O /ROM1:O /ROM0:O /RESET:T /RAM:O /DMA:O /DEV:O /FCS:O /BGI:T RDY:X /VPA:O "
+    "/ROM4:O /ROM3:O /ROM2:O /ROM1:O /ROM0:O /RESET:T /RAM:O /DMA:O /DEV:O /FCS:O /BGI:T /RDY:T /VPA:O "
     "/BERR:O /DTACK:X /IPL1:O /IPL2:O CLK:T GND:P /BLANK:O HSYNC:O VSYNC:O DE:O /BR:X /BGACK:X 6850CS:O "
     "500KHZ:O /MFPINT:T /BGO:O /LDS:T /UDS:T D0:B D1:B /IACK:O /MFPCS:O GND:P /SNDCS:O 2MHZ:O R/W:X "
     "A1:T A2:T A3:T A4:T A5:T A6:T A7:T A8:T A9:T A10:T A11:T A12:T A13:T";
@@ -22,7 +22,7 @@ int st_glue_addr_pin(int n) {
 typedef struct {
     block_t  blk;
     port_t   pins;
-    bool     clk, rdy, reset_low;
+    bool     clk, reset_low;
     unsigned div;               /* CLK's rising edges, for 2MHZ and 500KHZ */
     /* registers */
     bool     pal, ext_sync, mono, mde0, drw;
@@ -37,8 +37,7 @@ typedef struct {
     /* bus */
     unsigned berr;              /* 7-bit count of CLK while the strobe is low */
     bool     snd1, snd2;        /* /SNDCS seen at one and two rising edges */
-    bool     fcsack;
-    bool     p33, br, xdma;     /* gstmcu's p9033 (ready seen between cycles), bus request, DMA held */
+    bool     p33, br, xdma;     /* gstmcu's p9033 (a request seen between cycles), bus request, DMA held */
     bool     sa, sb, sc, sdt;   /* the DMA strobe machine (gstmcu p8001, p8008, p8010) and /DTACK seen */
 } glue_t;
 
@@ -154,12 +153,12 @@ static void glue_settle(block_t *b) {
     if (iack && level == 2) g->hbl = false;
     if (iack && level == 4) g->vbl = false;
     if (!sel_snd) g->snd1 = g->snd2 = false;
-    if (!as) { g->fcsack = false; g->berr = 0; }
+    if (!as) g->berr = 0;
 
-    /* RDY rising during an /FCS access acknowledges it */
-    bool rdy = chip_in(p, GLUE_P_RDY);
-    if (rdy && !g->rdy && sel_fcs && !reset) g->fcsack = true;
-    g->rdy = rdy;
+    /* /RDY low: during a processor's /FCS access, the DMA chip's acknowledge; otherwise its
+     * request for the bus */
+    bool rdy = lo(g, GLUE_P_RDY);
+    bool request = rdy && !sel_fcs;
 
     bool clk = chip_in(p, GLUE_P_CLK);
     if (clk != g->clk) {
@@ -176,7 +175,7 @@ static void glue_settle(block_t *b) {
                 g->p33 = g->br = g->xdma = false;
             } else {
                 bool br_n = !lo(g, GLUE_P_BR), bgack_n = !lo(g, GLUE_P_BGACK), bg_n = !lo(g, GLUE_P_BGI);
-                bool p33 = (rdy && !as) || (g->p33 && as);
+                bool p33 = (request && !as) || (g->p33 && as);
                 bool br = (br_n || g->br) && (bg_n || g->br) && g->p33 && bgack_n;
                 g->p33 = p33;
                 g->br = br;
@@ -214,11 +213,10 @@ static void glue_settle(block_t *b) {
     chip_bit(p, GLUE_P_DEV, !dev);
     chip_bit(p, GLUE_P_MFPCS, !(dev && cpu_as && (lo16 >> 6) == (0xFA00 >> 6)));
     chip_bit(p, GLUE_P_SNDCS, !sel_snd);
-    chip_bit(p, GLUE_P_FCS, !(sel_fcs || reset));
     chip_bit(p, GLUE_P_6850, dev && vma && (lo16 >> 3) == (0xFC00 >> 3));
     chip_bit(p, GLUE_P_VPA, !((dev && cpu_as && (lo16 >> 9) == (0xFC00 >> 9)) || (iack && (level == 2 || level == 4))));
     chip_bit(p, GLUE_P_IACK, !(iack && level == 6));
-    bool dtack = rom0 || rom1 || rom2 || rom3 || rom4 || sel_sync || g->snd2 || g->fcsack;
+    bool dtack = rom0 || rom1 || rom2 || rom3 || rom4 || sel_sync || g->snd2 || (sel_fcs && rdy);
     chip_out(p, GLUE_P_DTACK, dtack ? DRV_LO : DRV_Z);
     chip_bit(p, GLUE_P_BERR, !(g->berr & 64));
 
@@ -241,7 +239,7 @@ static void glue_settle(block_t *b) {
     chip_out(p, GLUE_P_BGACK, dma ? DRV_LO : DRV_Z);
     chip_bit(p, GLUE_P_BGO, g->br || g->p33 ? true : chip_in(p, GLUE_P_BGI));
     chip_bit(p, GLUE_P_DMA, !(dma && aso(g)));
-    chip_out(p, GLUE_P_RDY, dma && aso(g) ? DRV_LO : DRV_Z);
+    chip_bit(p, GLUE_P_FCS, !(sel_fcs || reset || (dma && aso(g))));
     chip_out(p, GLUE_P_RW, dma ? DRV_BIT(g->drw) : DRV_Z);
 }
 

@@ -3,7 +3,7 @@
  * Pins, with the names on Atari's 520ST schematic (C070231 sheet 2, U12):
  *   1 VCC   2-11 A14-A23   12 /AS   13 FC2   14 FC1   15 FC0   16 /VMA   17 /ROM4   18 /ROM3
  *   19 /ROM2   20 /ROM1   21 /ROM0   22 /RESET   23 /RAM   24 /DMA   25 /DEV   26 /FCS   27 /BGI
- *   28 RDY   29 /VPA   30 /BERR   31 /DTACK   32 /IPL1   33 /IPL2   34 CLK (8 MHz)   35 GND
+ *   28 /RDY   29 /VPA   30 /BERR   31 /DTACK   32 /IPL1   33 /IPL2   34 CLK (8 MHz)   35 GND
  *   36 /BLANK   37 HSYNC   38 VSYNC   39 DE   40 /BR   41 /BGACK   42 6850CS   43 500KHZ
  *   44 /MFPINT   45 /BGO   46 /LDS   47 /UDS   48 D0   49 D1   50 /IACK   51 /MFPCS   52 GND
  *   53 /SNDCS   54 2MHZ   55 R/W   56-68 A1-A13
@@ -30,8 +30,8 @@
  *   /VPA   $FFFC00-$FFFDFF, and the interrupt acknowledge of levels 2 (HBL) and 4 (VBL)
  *   /IACK  the interrupt acknowledge of level 6 (the MFP)
  * /DTACK, as an open collector, for the ROM selects (with /AS, no wait state), $FF820A,
- * the sound chip (two rising edges of CLK after /SNDCS) and /FCS (when RDY rises during the
- * access) [G]. Everything else (RAM, the MMU's and the Shifter's registers, the MFP) is
+ * the sound chip (two rising edges of CLK after /SNDCS) [G] and /FCS (while the DMA chip holds
+ * /RDY low during the access [I, see below]). Everything else (RAM, the MMU's and the Shifter's registers, the MFP) is
  * acknowledged by its own chip. /BERR goes low when /AS has been low for 64 rising edges of CLK
  * (8 us) [G] and lets go with /AS.
  *
@@ -68,13 +68,19 @@
  * 2MHZ is CLK divided by 4 and 500KHZ CLK divided by 16, free running [G for the ratios,
  * I for their phase].
  *
- * Bus arbitration and DMA [G; the edges are gstmcu's 8 MHz enables taken as CLK's rising (EN1)
- * and falling (EN2) edges, I]: RDY high is the DMA chip asking to move a word. Between processor
- * cycles that makes the GLUE pull /BR low; when /BGI is low and /AS high it pulls /BGACK low,
- * lets /BR go and runs DMA bus cycles: /DMA low (the strobe the MMU answers) for two clocks or
- * until /DTACK, then high for two, with RDY pulled low while /DMA is low. When RDY is low between
- * strobes the GLUE gives the bus back. /BGO passes /BGI on while the GLUE is not asking [I].
- * /BR, /BGACK and RDY are open collector.
+ * Bus arbitration and DMA. /RDY is one open-collector wire with the board's 1K pull-up (R5),
+ * driven only by the DMA chip; the GLUE only reads it. The protocol is the one the DMA chip
+ * block (src/blocks/atarist_dma) uses [I]: /RDY low during a processor's /FCS access
+ * acknowledges it; /RDY low otherwise asks for the bus. gstmcu has two separate signals here
+ * (RDY_N_I in, RDY_N_O out = its DMA strobe), which one open-collector wire cannot carry, since a
+ * strobe pulled low on a wire the DMA chip already holds low is not seen. So where gstmcu
+ * strobes RDY low for each DMA word, this GLUE strobes /FCS (the DMA chip's only other strobe
+ * input) at the same time as /DMA [I]. The arbitration itself is gstmcu's [G; its 8 MHz enables
+ * taken as CLK's rising (EN1) and falling (EN2) edges, I]: a request seen between processor
+ * cycles makes the GLUE pull /BR low; when /BGI is low and /AS high it pulls /BGACK low, lets /BR
+ * go and runs DMA bus cycles: /DMA and /FCS low (the MMU answers /DMA) for two clocks or until
+ * /DTACK, then high for two. When /RDY is high between strobes the GLUE gives the bus back.
+ * /BGO passes /BGI on while the GLUE is not asking [I]. /BR and /BGACK are open collector.
  *
  * Not done: external sync, the first-frame lengths after /RESET, overscan effects of mode
  * changes inside a line beyond what the rules above give, the GLUE's own wait states for the
