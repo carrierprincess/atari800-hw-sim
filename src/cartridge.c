@@ -1,6 +1,7 @@
 /* cartridge.c - Atari 800 cartridge (.rom / .car) and executable (.xex) inspection & loading. */
 #include "cartridge.h"
 #include "sio_disk.h"
+#include "blocks/cart/cart.h"
 #include "atari800_roms.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,16 +54,19 @@ const char *atari_file_inspect(const char *path, char *info, int info_len, bool 
         uint32_t type = ((uint32_t)hdr[4] << 24) | ((uint32_t)hdr[5] << 16) |
                         ((uint32_t)hdr[6] << 8)  | (uint32_t)hdr[7];
         long payload = sz - 16;
-        if (type == 1 && payload == 8192)
-            snprintf(info, (size_t)info_len, "Standard 8K Left Cartridge ($A000-$BFFF)");
-        else if (type == 2 && payload == 16384)
-            snprintf(info, (size_t)info_len, "Standard 16K Cartridge ($8000-$BFFF)");
-        else if (type == 21 && payload == 8192)
-            snprintf(info, (size_t)info_len, "Right Slot 8K Cartridge ($8000-$9FFF)");
-        else {
+        /* the cartridge block's list says what the bench takes */
+        cart_map_type_t map = payload > 0 ? cart_car_type(type, (size_t)payload) : CART_MAP_NONE;
+        if (map == CART_MAP_NONE) {
             *bad = true;
             snprintf(info, (size_t)info_len, "unsupported .car mapper type %u (%ld bytes)", type, payload);
-        }
+        } else if (type == 1)
+            snprintf(info, (size_t)info_len, "Standard 8K Left Cartridge ($A000-$BFFF)");
+        else if (type == 2)
+            snprintf(info, (size_t)info_len, "Standard 16K Cartridge ($8000-$BFFF)");
+        else if (type == 21)
+            snprintf(info, (size_t)info_len, "Right Slot 8K Cartridge ($8000-$9FFF)");
+        else
+            snprintf(info, (size_t)info_len, "%s cartridge (.car type %u, %ldK)", cart_mapper_name(map), type, payload / 1024);
         return "cartridge";
     }
 

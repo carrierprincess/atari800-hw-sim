@@ -136,7 +136,8 @@ bool cart_set_rom(block_t *b, const uint8_t *rom, size_t size, const char *name)
 }
 
 /* The .car header's type number for each kind of cartridge the board can be. */
-static cart_map_type_t car_type(unsigned t, size_t size) {
+cart_map_type_t cart_car_type(unsigned t, size_t size) {
+    if (size < 0x2000 || size > CART_FLASH_SIZE || (size & (size - 1))) return CART_MAP_NONE;
     switch (t) {
     case 1:  return size == 0x2000 ? CART_MAP_STD_8K : CART_MAP_NONE;
     case 2:  return size == 0x4000 ? CART_MAP_STD_16K : CART_MAP_NONE;
@@ -164,7 +165,7 @@ bool cart_load_file(block_t *b, const char *path, char *msg, int msglen) {
         unsigned t = ((unsigned)buf[4] << 24) | ((unsigned)buf[5] << 16) | ((unsigned)buf[6] << 8) | buf[7];
         rom += 16;
         n -= 16;
-        type = car_type(t, n);
+        type = cart_car_type(t, n);
         if (type == CART_MAP_NONE) {
             snprintf(msg, (size_t)msglen, "unsupported .car type %u (%zu bytes)", t, n);
             free(buf);

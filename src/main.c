@@ -182,9 +182,18 @@ static int run_headless(void) {
         char info[128];
         bool bad = false;
         const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
-        if (kind && !bad && (!strcmp(kind, "cartridge") || !strcmp(kind, "disk"))) {
-            if (!atari800_load_file(board, args.file, false, msg, sizeof(msg)))
-                fprintf(stderr, "%s\n", msg);
+        /* A file that cannot be loaded ends the run: carrying on would test something else. */
+        if (!kind || bad) {
+            fprintf(stderr, "%s: %s\n", args.file, info[0] ? info : "not a kind of file the bench loads");
+            atari800_destroy(board);
+            return 1;
+        }
+        if (!strcmp(kind, "cartridge") || !strcmp(kind, "disk")) {
+            if (!atari800_load_file(board, args.file, false, msg, sizeof(msg))) {
+                fprintf(stderr, "%s: %s\n", args.file, msg);
+                atari800_destroy(board);
+                return 1;
+            }
             if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
         } else {
             autoload_xex = args.file;
@@ -251,8 +260,11 @@ static int run_headless(void) {
         if (autoload_xex && f == ready_frame) {
             if (atari800_load_file(board, autoload_xex, true, msg, sizeof(msg)))
                 printf("%s\n", msg);
-            else
-                fprintf(stderr, "%s\n", msg);
+            else {
+                fprintf(stderr, "%s: %s\n", autoload_xex, msg);
+                atari800_destroy(board);
+                return 1;
+            }
             if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
         }
 

@@ -27,6 +27,10 @@ extern const block_class_t CART_BLOCK;
 bool        cart_set_image(block_t *b, cart_map_type_t type, const uint8_t *data, size_t size, const char *name);
 /* A plain 8K or 16K ROM. */
 bool        cart_set_rom(block_t *b, const uint8_t *rom, size_t size, const char *name);
+/* What the board is set up as for a .car file whose header has this type number and whose image
+ * is this many bytes (a power of two from 8K to 1 MB), or CART_MAP_NONE when the board cannot be
+ * that cartridge. This is the one list of the .car types the bench takes. */
+cart_map_type_t cart_car_type(unsigned type, size_t size);
 /* A raw 8K or 16K image, or a .car file of a type the board can be. */
 bool        cart_load_file(block_t *b, const char *path, char *msg, int msglen);
 cart_map_type_t cart_type(const block_t *b);
