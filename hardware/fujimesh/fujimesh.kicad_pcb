@@ -8838,7 +8838,7 @@
 				)
 			)
 		)
-		(property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+		(property "LCSC status" "confirmed: JLCPCB basic part, 2369902 in stock on 2026-12-11"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)
@@ -27890,13 +27890,24 @@
 	)
 	(embedded_fonts no)
 	(gr_text "fujibench.com"
-		(at 144.700 51.200 0)
+		(at 143.832 50.950 0)
 		(layer "F.SilkS")
 		(uuid "246ff91c-5246-58bb-9c7a-b0aedd621a08")
 		(effects
 			(font
-				(size 1 1)
-				(thickness 0.15)
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
+	(gr_text "Nova"
+		(at 150.291 50.950 0)
+		(layer "F.SilkS")
+		(uuid "22bc62fe-15a9-5bcf-8321-0a9cb3e0c4d0")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
 			)
 		)
 	)

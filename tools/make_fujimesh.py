@@ -763,7 +763,6 @@ def make_board(out, routed=False):
     write_project(out)
 
     subprocess.run([sys.executable, os.path.join(HERE, "stamp_fujibench.py"), "--move", out], check=True)
-    keep_stamp_on_board(out)
     count = [0]
     def stable(m):
         count[0] += 1
@@ -778,21 +777,6 @@ def make_board(out, routed=False):
 # The LoRa module's antenna pad lies between two ground pads in its row, so its line leaves the
 # pad outward, clears the ground pad above it and turns in to the jack (board coordinates, mm).
 RF_DETOUR = {"LORA_ANT": [(57.6, 9.27), (57.6, 5.6), (56.0, 5.6)]}
-
-def keep_stamp_on_board(out, margin=0.5):
-    """The stamp tool can center the text on a spot so near the edge that the text runs off it
-    (here, on the top edge above the radio): the text is moved in until all of it is on the board
-    with `margin` to spare."""
-    text = open(out).read()
-    m = re.search(r'\(gr_text "fujibench\.com"\n\t\t\(at ([-\d.]+) ([-\d.]+)( [-\d.]+)?\)(.*?)\(size ([\d.]+) ([\d.]+)\)', text, re.S)
-    if not m: return
-    x, y, h = float(m.group(1)), float(m.group(2)), float(m.group(6))
-    w = len("fujibench.com") * 0.86 * h
-    x = min(max(x, ORIGIN[0] + margin + w / 2), ORIGIN[0] + BOARD_W - margin - w / 2)
-    y = min(max(y, ORIGIN[1] + margin + h / 2 + 0.2), ORIGIN[1] + BOARD_H - margin - h / 2 - 0.2)
-    at = re.compile(r'(\(gr_text "fujibench\.com"\n\t\t\(at )[-\d.]+ [-\d.]+')
-    text = at.sub(lambda q: q.group(1) + "%.3f %.3f" % (x, y), text, count=1)
-    open(out, "w").write(text)
 
 def rf_lines(board, pcbnew, placed, netinfo, stable_id, mm):
     """The two antenna lines drawn by hand on the top layer, at the RF class's width, before the
