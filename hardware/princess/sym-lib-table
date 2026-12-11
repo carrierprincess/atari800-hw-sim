@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "princess")(type "KiCad")(uri "${KIPRJMOD}/princess.kicad_sym")(options "")(descr "Chips and the relay drawn by tools/make_princess.py"))
+)
