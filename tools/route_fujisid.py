@@ -4,7 +4,7 @@
     python3 tools/route_fujisid.py --jar <freerouting-2.6.0.jar> [--host <ssh host>] [--work <scratch dir>]
 
 Builds the placed board (make_fujisid.py placed), exports it as a Specctra design with the
-board's net classes (power 0.4 mm, the rest 0.15 mm) and keep-outs, runs Freerouting without its
+board's net classes (power 0.4 mm, supplies at the RP2350B 0.25 mm, the rest 0.15 mm) and keep-outs, runs Freerouting without its
 window, and writes the session to hardware/fujisid/fujisid.ses. make_fujisid.py pcb reads
 that session back, so the board itself is rebuilt the same on every run; only this step needs Java
 and Freerouting (https://github.com/freerouting/freerouting, release 2.6.0 was used). With --host,
@@ -32,6 +32,11 @@ def main():
     import pcbnew
     board = pcbnew.LoadBoard(placed)
     gen.set_netclasses(board, pcbnew)
+    ns = board.GetDesignSettings().m_NetSettings      # the router keeps the wider clearance (make_fujisid.py)
+    ns.GetDefaultNetclass().SetClearance(pcbnew.FromMM(gen.ROUTER_CLEARANCE))
+    for name in gen.CLASSES:
+        if name != "Default": ns.GetNetClassByName(name).SetClearance(pcbnew.FromMM(gen.ROUTER_CLEARANCE))
+    ns.RecomputeEffectiveNetclasses()
     dsn = os.path.join(work, "placed.dsn")
     if not pcbnew.ExportSpecctraDSN(board, dsn): sys.exit("Specctra export failed")
     ses = os.path.join(work, "placed.ses")

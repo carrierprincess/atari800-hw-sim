@@ -312,12 +312,18 @@ tp("SWDIO", near=("U1", "34", 4.5))
 tp("RUN", near=("U1", "35", 5.0))
 
 POWER_FLAGS = ["GND", "VSYS", "VBUS", "CART_5V", "+1V1", "VREG_AVDD", "+12V", "SID_VDD"]
-POWER_NETS = ["+3V3", "+1V1", "VSYS", "VBUS", "CART_5V", "GND", "VREG_AVDD", "VREG_LX", "+12V", "+9V",
-              "SID_VDD", "BOOST_SW"]
+# Supply nets: "Power" (0.4 mm) away from the RP2350B; "Supply" (0.25 mm) for the nets that must
+# enter its 0.4 mm-pitch QFN pads (a 0.4 mm track cannot, and Freerouting does not neck down).
+POWER_NETS = ["VSYS", "VBUS", "CART_5V", "+12V", "+9V", "SID_VDD", "BOOST_SW"]
+SUPPLY_NETS = ["+3V3", "+1V1", "GND", "VREG_AVDD", "VREG_LX"]
 
 # --- routing: net classes (width, clearance, via diameter, via drill), as multiserial ---
-CLASSES = {"Default": (0.15, 0.15, 0.45, 0.25), "Power": (0.4, 0.15, 0.8, 0.4)}
-CLASS_OF = {n: "Power" for n in POWER_NETS}
+# Clearance 0.127 mm in every class (5 mil; JLCPCB's 4-layer minimum is 0.09 mm) is what the board is
+# checked against. The router is given ROUTER_CLEARANCE instead (tools/route_fujisid.py), so it keeps
+# 0.15 mm everywhere and the margin covers a wire it necked past a pad, which add_routes widens to 0.1 mm.
+ROUTER_CLEARANCE = 0.15
+CLASSES = {"Default": (0.15, 0.127, 0.45, 0.25), "Supply": (0.25, 0.127, 0.45, 0.25), "Power": (0.4, 0.127, 0.8, 0.4)}
+CLASS_OF = dict([(n, "Power") for n in POWER_NETS] + [(n, "Supply") for n in SUPPLY_NETS])
 SES = os.path.join(ROOT, "hardware", NAME, NAME + ".ses")
 # JLCPCB's multilayer capabilities (jlcpcb.com/capabilities/pcb-capabilities, as multiserial)
 JLC_4LAYER = {"min_clearance": 0.09, "min_track_width": 0.09, "min_via_diameter": 0.25,
@@ -609,18 +615,8 @@ def write_project(path):
         sdef[1] = Q(symname.split(":")[1])
         lib.append(sdef)
     open(os.path.join(d, NAME + ".kicad_sym"), "w").write(dump(lib) + "\n")
-    classes = [{"name": "Default", "clearance": 0.15, "track_width": 0.2, "via_diameter": 0.6, "via_drill": 0.3,
-                "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
-                "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0,
-                "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": 2147483647},
-               {"name": "Power", "clearance": 0.15, "track_width": 0.5, "via_diameter": 0.8, "via_drill": 0.4,
-                "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
-                "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0,
-                "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": 0}]
     pro = {"board": {"design_settings": {"rules": JLC_4LAYER}},
-           "net_settings": {"classes": classes, "meta": {"version": 4},
-                            "netclass_patterns": [{"netclass": "Power", "pattern": n}
-                                                  for n in POWER_NETS]},
+           "net_settings": pro_net_settings(),
            "meta": {"filename": NAME + ".kicad_pro", "version": 3}}
     open(os.path.join(d, NAME + ".kicad_pro"), "w").write(json.dumps(pro, indent=2) + "\n")
 # ------------------------------------------------------------------------------------------
@@ -928,13 +924,18 @@ def make_board(out, routed=False):
         wires, vias = add_routes(board, pcbnew, netinfo, SES, stable_id)
         stitched = stitch(board, pcbnew, netinfo, stable_id, ORIGIN[0], ORIGIN[1], ORIGIN[0] + BOARD_W, ORIGIN[1] + BODY_H - 1.5)
         routing = "; routed: %d segments and %d vias from the session, %d ground vias" % (wires, vias, stitched)
-    for layer, net in ((pcbnew.F_Cu, "GND"), (pcbnew.In1_Cu, "GND"), (pcbnew.In2_Cu, "+3V3"), (pcbnew.B_Cu, "GND")):
+    # The router is given only the ground plane (In1). Pours on the routing layers would be taken by
+    # Freerouting as copper that already joins every pad of their net, and KiCad's fill does not keep
+    # that promise once tracks cut it up; so +3V3 and the outer grounds are routed as wires, and the
+    # pours are added around the finished routes.
+    pours = ((pcbnew.F_Cu, "GND"), (pcbnew.In1_Cu, "GND"), (pcbnew.In2_Cu, "+3V3"), (pcbnew.B_Cu, "GND"))
+    for layer, net in (pours if routed else pours[1:2]):
         z = pcbnew.ZONE(board)
         z.SetLayer(layer)
         z.SetNet(netinfo[net])
         z.SetZoneName(net)
         z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)    # machine assembled: solid joins, as the cartridge board
-        z.SetMinThickness(mm(0.2))
+        z.SetMinThickness(mm(0.1))
         o = z.Outline(); o.NewOutline()
         for a in outline: o.Append(mm(ORIGIN[0] + a[0]), mm(ORIGIN[1] + a[1]))
         board.Add(z)
@@ -1147,6 +1148,9 @@ def add_routes(board, pcbnew, netinfo, path, stable_id):
         for w in find(net, "wire"):
             path_ = first(w, "path")
             layer, width, xy = layers[str(path_[1])], int(round(float(path_[2]) * unit)), path_[3:]
+            # Freerouting necks a wire down to half its width where it squeezes past a pad; JLCPCB's
+            # minimum is 0.09 mm, so such a neck is widened to 0.1 mm (DRC checks the clearance)
+            width = max(width, pcbnew.FromMM(0.1))
             pts = [pt(xy[i], xy[i + 1]) for i in range(0, len(xy), 2)]
             for a, b in zip(pts, pts[1:]):
                 key = (str(net[1]), layer, min((a.x, a.y), (b.x, b.y)), max((a.x, a.y), (b.x, b.y)))

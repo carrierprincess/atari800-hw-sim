@@ -164,8 +164,14 @@ button.
 
 ## Layout
 
-- 80 × 66 mm body with the 39.4 × 13 mm cartridge tab centered below it; 4 layers (signal, ground,
-  3.3 V, signal). Ground pours on the outer layers. No pour and no vias over the tab.
+- 80 × 66 mm body with the 39.4 × 13 mm cartridge tab centered below it; 4 layers: F.Cu signals and
+  ground pour, In1 solid ground, In2 signals with a 3.3 V pour around them, B.Cu signals and ground
+  pour. No pour and no vias over the tab.
+- Tracks 0.15 mm (signals), 0.25 mm (+3V3, +1V1, GND and the RP2350B's regulator nets, which enter
+  its 0.4 mm-pitch pads), 0.4 mm (the other supplies); vias 0.45/0.25 mm (0.8/0.4 mm on supplies).
+  Clearance 0.127 mm on the board (JLCPCB's 4-layer minimum is 0.09 mm); the router keeps 0.15 mm.
+- Freerouting is given only the In1 ground plane: +3V3 and the outer grounds are routed as wires,
+  and the pours are added around them, so no connection depends on a pour that tracks cut up.
 - J2 (the slot) along the top edge, so a cartridge stands behind FujiSID.
 - The socket above the tab; J5, J6 and their labels to the right of the DAC and mixer; the boost
   converter in the top right corner; the jack and the SIO lead on the right edge; USB-C on the
@@ -173,13 +179,20 @@ button.
 
 ## Checks (rev 0.1)
 
+Run on the committed files, 2026-12-11:
+
 - ERC (kicad-cli, all severities, the project's own library tables): 0 findings.
+- Routing: Freerouting 2.6.0 on wetlab, 20 passes: 0 unrouted, 0 violations.
+- DRC (kicad-cli, all severities, zones refilled, schematic parity): 0 errors, 0 unconnected
+  items, 0 parity issues. Two warnings, both on purpose: J1 and J7 differ from their library copies
+  (J1's courtyard closed and its finger letters removed from the gold, as the cartridge board; J7's
+  silkscreen cut back from the board edge).
+- Netlist compare (schematic netlist against the board): 458 pins on 126 nets, 0 different.
 - LCSC stock: every number checked on JLCPCB on 2026-12-11 (BOM Status column).
-- Routing (interim, Freerouting 2.6.0 on wetlab, In2 opened to tracks, 0.15 mm / 0.45 mm vias):
-  DRC finds 28 unconnected items and 6 other findings. The open connections are at the RP2350B:
-  ground pads not reaching the ground plane, the 3.3 V and 1.1 V decoupling pins, QSPI_SS and A2.
-  Cause: the power net class (0.4 mm) was also given to +3V3, +1V1 and GND, which cannot enter the
-  QFN-80's 0.4 mm-pitch pads. Being fixed; this board is not ready to order.
+- fujibench.com and the code name "Siren" are on the front silkscreen (tools/stamp_fujibench.py).
+- Renders: `python3 tools/make_fujisid.py render <folder>` (Fujibench Dark); not kept in the repo.
+
+Not checked: the EBC15DCAN fit, any simulation of the analog parts, and firmware (there is none).
 
 ## Open items
 
