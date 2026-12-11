@@ -258,11 +258,13 @@ typedef struct atari800 {
         int  pin[CART_PINS + 1];        /* its pin for each finger, or -1 */
         int  fin_s4, fin_s5, fin_rd4, fin_rd5;  /* the finger each of the computer's lines is on, or 0 */
         bool driving;
+        bool rd[2];                     /* it holds RD4 / RD5 high */
     } slot[2];
     int nslots;
     /* What the fast path knows of the slots, learned by reading them through their pins. */
     bool    f_rd4, f_rd5;
     uint8_t f_cart[0x4000];             /* $8000-$BFFF as the slots answer it */
+    uint64_t f_valid;                   /* which 256-byte pages of it have been read since the banks last moved */
 
     /* Keyboard matrix switches, console switches, joysticks in ports 1-4 */
     bool keys[AKEY_COUNT];
@@ -360,6 +362,8 @@ bool        atari800_load_file(atari800_t *a, const char *path, bool run, char *
 port_t     *atari800_cart_port(atari800_t *a, int slot);
 /* Something was pushed into or pulled out of a slot, or its contents changed. */
 void        atari800_slot_changed(atari800_t *a);
+/* The byte a cartridge slot answers at $8000-$BFFF, if one holds that window. */
+bool        atari800_cart_peek(const atari800_t *a, uint16_t ad, uint8_t *v);
 const char *atari800_disk1_name(const atari800_t *a);
 void        atari800_eject_disk1(atari800_t *a);
 /* The 810 on the SIO cable: plug it in or take it off (the diskette stays in it). */

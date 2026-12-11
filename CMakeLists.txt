@@ -28,10 +28,10 @@ set(SIM_SRC
   roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c roms/fujinet_autorun.c roms/apple2_roms.c)
 set(APP_SRC
   src/main.c src/ui.c src/ui_logic.c src/inspector.c src/hexedit.c src/diskview.c
-  src/file_browser.c src/chipstate.c src/tv.c src/vidout.c src/pcb_art.c src/pcb_gpu.c src/core/graph.c src/blocks/cart/cart.c src/bench_cart.c)
+  src/file_browser.c src/chipstate.c src/tv.c src/vidout.c src/pcb_art.c src/pcb_gpu.c src/core/graph.c src/blocks/cart/cart.c firmware/cart/mapper.c src/bench_cart.c)
 
 add_executable(fujibench ${SIM_SRC} ${APP_SRC} src/sokol_impl.c)
-target_include_directories(fujibench PRIVATE src chips roms third_party)
+target_include_directories(fujibench PRIVATE src chips roms third_party firmware/cart)
 target_compile_options(fujibench PRIVATE -g -Wall -Wextra -Wno-unused-parameter)
 if(HAVE_LTO)
   set_property(TARGET fujibench PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
