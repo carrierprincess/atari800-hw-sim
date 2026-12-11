@@ -1,0 +1,4 @@
+Comment,Designator,Footprint,LCSC Part #
+"CONNFLY DS1009-28AT1WX-0A2 (28 pin DIP socket, 15.24 mm rows)",U1,DIP-28_W15.24mm_Socket,C72121
+Texas Instruments SN74LS08N,U2,DIP-14_W7.62mm,C2869595
+"Dersonic CC1H104MC1FD3F6C10MF (100 nF 50 V, 5.08 mm leads)","C1,C2",C_Disc_D5.0mm_W2.5mm_P5.00mm,C254085

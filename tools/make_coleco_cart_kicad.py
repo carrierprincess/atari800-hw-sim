@@ -7,6 +7,10 @@ usage: make_coleco_cart_kicad.py sch    hardware/coleco-cart/coleco-cart.kicad_s
        make_coleco_cart_kicad.py placed placed.kicad_pcb       (placed, not routed: for the router)
        make_coleco_cart_kicad.py route  --jar <freerouting-2.6.0.jar>   (writes hardware/coleco-cart/coleco-cart.ses)
        make_coleco_cart_kicad.py table  > src/blocks/coleco_cart/board_data.c   (the simulator's table, from the board)
+       make_coleco_cart_kicad.py rotcheck <cache folder>   (each fitted footprint against JLCPCB's)
+
+The pcb step also writes JLCPCB's files into hardware/coleco-cart/fab: Gerbers, drill file, BOM,
+placement list, and the list of parts fitted by hand.
 
 The circuit. Coleco's own cartridges put one chip on each 8K select (/CS1-/CS4: "Used to select
 separate IC's inside the cartridge", ColecoVision Technical Manual). This board holds one 16K x 8
@@ -66,6 +70,32 @@ part("U2", "74xx:74LS08", "74LS08", "Package_DIP:DIP-14_W7.62mm",
 
 part("C1", "Device:C", "100nF", "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", {"1": "+5V", "2": "GND"}, (29.5, -30.0, 0))
 part("C2", "Device:C", "100nF", "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", {"1": "+5V", "2": "GND"}, (6.0, -12.5, 0))
+
+# Supplier numbers, each read from JLCPCB's parts search on 2026-12-11 with its stock then, by
+# reference: (LCSC number, maker part number, status). "assembled" parts go to JLCPCB's BOM and
+# placement files (JLCPCB fits through-hole parts too); the rest go to fab/coleco-cart-hand-assembled.csv.
+STOCK_DATE = "2026-12-11"
+SUPPLY = {
+    "J1": ("", "edge fingers of the board itself", "not a part"),
+    "U1": ("C72121", "CONNFLY DS1009-28AT1WX-0A2 (28 pin DIP socket, 15.24 mm rows)",
+           "assembled; extended; 1680 in stock"),
+    "U2": ("C2869595", "Texas Instruments SN74LS08N", "assembled; extended; 63 in stock"),
+    "C1": ("C254085", "Dersonic CC1H104MC1FD3F6C10MF (100 nF 50 V, 5.08 mm leads)", "assembled; extended; 246280 in stock"),
+    "C2": ("C254085", "Dersonic CC1H104MC1FD3F6C10MF (100 nF 50 V, 5.08 mm leads)", "assembled; extended; 246280 in stock"),
+}
+# Fitted by hand into U1's socket after it is burned in a programmer; JLCPCB lists no 27C128 in stock
+# (C17325843 and the other 27C128 numbers showed 0 on 2026-12-11).
+HAND = [("U1", "27C128 EPROM, 16K x 8 (27128 pinout), burned with the game", "",
+         "burned in an EPROM programmer, then pushed into the socket; no 27C128 in stock at JLCPCB")]
+
+# The turn (degrees, added to the board's) and the offset (mm, in the footprint's own frame) that take
+# each KiCad footprint to JLCPCB's footprint for the part, found by "make_coleco_cart_kicad.py rotcheck"
+# (tools/jlc_rotcheck.py). The placement list applies them; a fitted part with no line here stops the build.
+JLC_CORRECTION = {   # supplier number: (turn, dx, dy), checked 2026-12-11
+    "C254085": (0, 2.500, -0.000),   # C_Disc_D5.0mm_W2.5mm_P5.00mm: 2 pads within 0.000 mm
+    "C2869595": (270, 3.810, 7.620),   # DIP-14_W7.62mm: 14 pads within 0.000 mm
+    "C72121": (270, 7.620, 16.510),   # DIP-28_W15.24mm_Socket: 28 pads within 0.000 mm
+}
 
 POWER_FLAGS = ["+5V", "GND"]
 POWER_NETS = ["+5V", "GND"]
@@ -268,6 +298,10 @@ def make_board(out, routed=True):
         if fp is None: sys.exit("%s: footprint %s not found" % (ref, fpname))
         fp.SetReference(ref); fp.SetValue(value)
         fp.SetFPID(pcbnew.LIB_ID(lib, name))
+        lcsc, mpn, status = SUPPLY[ref]
+        for fname, text in (("LCSC", lcsc), ("MPN", mpn), ("LCSC status", "%s (JLCPCB, %s)" % (status, STOCK_DATE))):
+            fp.SetField(fname, text)
+            next(f for f in fp.GetFields() if f.GetName() == fname).SetVisible(False)
         table = resolved[ref]
         numbers = {p.GetNumber() for p in fp.Pads()}
         for pnum in table:
@@ -360,6 +394,80 @@ def make_board(out, routed=True):
             return '(uuid "%s")' % uuid.uuid5(NS, "pcb %d" % count[0])
         text = re.sub(r'\(uuid "[0-9a-f-]+"\)', stable, open(out).read())
         open(out, "w").write(text)
+        write_fab(out)
+
+FAB_LAYERS = "F.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
+
+def write_fab(out):
+    """JLCPCB's files, in fab/ beside the board: Gerbers and drill file from kicad-cli with their dates
+    taken out (the same bytes on every run), the BOM and placement lists of the parts JLCPCB fits, in
+    its column names, and the parts fitted by hand."""
+    import csv
+    sys.path.insert(0, HERE)
+    import jlc_rotcheck
+    fab = os.path.join(os.path.dirname(os.path.abspath(out)), "fab")
+    os.makedirs(fab, exist_ok=True)
+    name = os.path.basename(out)[:-len(".kicad_pcb")]
+    run = lambda *a: subprocess.run(["kicad-cli", "pcb"] + list(a), check=True,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run("export", "gerbers", "-l", FAB_LAYERS, "--no-protel-ext", "-o", fab + "/", out)
+    run("export", "drill", "--format", "excellon", "--excellon-units", "mm", "-o", fab + "/", out)
+    pos = os.path.join(fab, "pos.tmp.csv")
+    run("export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", pos, out)
+    for f in sorted(os.listdir(fab)):
+        if f.endswith((".gbr", ".gbrjob", ".drl")):
+            text = open(os.path.join(fab, f)).read()
+            for rx, r in kc.DATED: text = rx.sub(r, text)
+            open(os.path.join(fab, f), "w").write(text)
+    rows = {r["Ref"]: r for r in csv.DictReader(open(pos))}
+    os.remove(pos)
+    import pcbnew
+    board = pcbnew.LoadBoard(out)
+    where = {}
+    for fp in board.GetFootprints():          # through-hole parts are left out of KiCad's placement export
+        p = fp.GetPosition()
+        where[fp.GetReference()] = (pcbnew.ToMM(p.x), -pcbnew.ToMM(p.y), fp.GetOrientationDegrees(),
+                                    "top" if fp.GetLayer() == pcbnew.F_Cu else "bottom")
+    key = lambda r: (re.match(r"[A-Z]+", r).group(), int(re.search(r"\d+", r).group()))
+    fitted = [ref for ref, *_ in PARTS if SUPPLY[ref][2].startswith("assembled")]
+    groups = {}
+    for ref in fitted: groups.setdefault(SUPPLY[ref][:2], []).append(ref)
+    with open(os.path.join(fab, name + "-bom.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for (lcsc, mpn), refs in groups.items():
+            refs = sorted(refs, key=key)
+            fpname = next(fp for r, sym, v, fp, *_ in PARTS if r == refs[0]).split(":")[1]
+            w.writerow([mpn, ",".join(refs), fpname, lcsc])
+    with open(os.path.join(fab, name + "-cpl.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        for ref in sorted(fitted, key=key):
+            x, y, rot, side = (float(rows[ref]["PosX"]), float(rows[ref]["PosY"]), float(rows[ref]["Rot"]),
+                               rows[ref]["Side"]) if ref in rows else where[ref]
+            if side != "top": sys.exit("%s: on the back; the JLCPCB corrections are worked out for the front" % ref)
+            lcsc = SUPPLY[ref][0]
+            if lcsc not in JLC_CORRECTION: sys.exit("%s: part %s has no JLCPCB rotation check (run rotcheck)" % (ref, lcsc))
+            mx, my, r = jlc_rotcheck.placement(x, y, rot, JLC_CORRECTION[lcsc])
+            w.writerow([ref, "%.3fmm" % mx, "%.3fmm" % my, "Top", "%g" % r])
+    with open(os.path.join(fab, name + "-hand-assembled.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Part", "LCSC Part #", "Why"])
+        for row in HAND: w.writerow(row)
+    print("%s: Gerbers, drill, BOM (%d lines), placement (%d parts), %d fitted by hand"
+          % (os.path.relpath(fab, ROOT), len(groups), len(fitted), len(HAND)))
+
+def rotcheck(cache):
+    """Each fitted footprint against JLCPCB's for its part number (tools/jlc_rotcheck.py): prints the
+    lines JLC_CORRECTION holds, and the part numbers it could not check."""
+    import jlc_rotcheck
+    seen = {}
+    for ref, sym, value, fpname, pins, at in PARTS:
+        lcsc, mpn, status = SUPPLY[ref]
+        if status.startswith("assembled"): seen.setdefault(lcsc, fpname)
+    items = [(c, PRETTY if f.split(":")[0] == "coleco-cart" else "%s/%s.pretty" % (kc.FPS, f.split(":")[0]),
+              f.split(":")[1]) for c, f in seen.items()]
+    jlc_rotcheck.check(items, cache)
 
 def route(jar, passes=100):
     work = tempfile.mkdtemp(prefix="route-coleco-cart-")
@@ -393,4 +501,5 @@ if __name__ == "__main__":
         jar = sys.argv[sys.argv.index("--jar") + 1] if "--jar" in sys.argv else sys.exit("route needs --jar")
         route(jar)
     elif cmd == "table": table()
+    elif cmd == "rotcheck": rotcheck(sys.argv[2])
     else: sys.exit(__doc__)

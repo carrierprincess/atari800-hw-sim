@@ -1,0 +1,2 @@
+Designator,Part,LCSC Part #,Why
+U1,"27C128 EPROM, 16K x 8 (27128 pinout), burned with the game",,"burned in an EPROM programmer, then pushed into the socket; no 27C128 in stock at JLCPCB"
