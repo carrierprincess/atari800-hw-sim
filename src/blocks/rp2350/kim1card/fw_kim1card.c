@@ -96,6 +96,7 @@ static void kc_start(void *fw, ps_t now, usb_cdc_end_t *usb) {
     (void)usb;
     memset(k->ram, 0, sizeof k->ram);           /* the firmware clears its SRAM before serving */
     memset(k->window, 0, sizeof k->window);
+    k->reg[R_STATUS] = 0;                       /* from cold: no storage found yet, no bank */
     regs_clear(k);
     k->phi2 = false;
     k->wpend = false;
@@ -184,11 +185,16 @@ static bool r1_good(const kc_t *k) {
     return (k->resp[5] >> 1) == emmc_crc7(k->resp, 5) && !(r1(k) & 0xFDF90000u);    /* no error bits */
 }
 
+/* Takes what came in: CMD bytes into the response, DAT bytes into the block buffer; DAT bytes past
+ * a full block wait in the queue until the block is taken. */
 static void drain(kc_t *k) {
-    int v;
-    while ((v = emmc_get(k->e)) >= 0) {
+    emmc_end_t *e = k->e;
+    while (e->rx_rd != e->rx_wr) {
+        uint16_t v = e->rx[e->rx_rd & (EMMC_QUEUE - 1)];
+        if (!(v & EMMC_CMD) && k->dgot >= (int)sizeof k->data) break;
+        e->rx_rd++;
         if (v & EMMC_CMD) { if (k->rgot < k->rlen) k->resp[k->rgot++] = (uint8_t)v; }
-        else if (k->dgot < (int)sizeof k->data) k->data[k->dgot++] = (uint8_t)v;
+        else k->data[k->dgot++] = (uint8_t)v;
     }
 }
 

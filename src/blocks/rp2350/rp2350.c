@@ -127,6 +127,10 @@ static void start_fw(rp_t *r, const rp2350_fw_t *fw, const uint8_t *flash, size_
     r->state = ST_RUN;
     r->usb.attached = true;
     usb_cdc_flush(&r->usb);
+    emmc_flush(&r->emmc);
+    r->emmc.attached = r->qfn80;        /* the PIO host's pins are live while a firmware runs */
+    r->emmc.clock_hz = 0;
+    r->emmc.width = 1;
     if (fw->emmc) fw->emmc(r->fw_state, r->qfn80 ? &r->emmc : NULL);
     fw->start(r->fw_state, r->blk.now, &r->usb);
     r->next_run = r->blk.now;
