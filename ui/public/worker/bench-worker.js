@@ -1,26 +1,35 @@
 // bench-worker.js - runs the simulator (WebAssembly) off the page's thread.
 //
 // The page sends commands; this worker runs the computer in real time (or as fast as it goes),
-// and sends back each set's picture as a transferable buffer, plus readouts twice a second.
+// draws the sets' screens on the canvases the page handed over (tv-present.js), and sends back
+// readouts twice a second. The page's display clock paces it: at every refresh the page sends a
+// tick, and the worker runs exactly the computer time that has passed since the last one, in
+// clock cycles, so the beam moves on by the same amount at every refresh however fast the
+// display runs. Without ticks (the page hidden) a timer keeps the computer running.
 // Keys are queued and played in order, each held long enough for the keyboard scan to see it,
 // so none is lost however fast they arrive.
 import createCore from "/core/webcore.mjs";
+import { present, pictureCopy, screenAdd, screenOff, screenOn, screensForget, screensLive, screensSweep } from "./tv-present.js";
 
 let M = null;
 let frameMs = 1000 / 60;
 let paused = false;
 let fast = false;
-let epoch = 0;          // wall time the pacing counts from
-let done = 0;           // frames run since epoch
+let epoch = 0;          // wall time (this worker's clock) the pacing counts from
+let done = 0;           // computer clock cycles run since epoch
 let late = 0;           // frames skipped because the simulator fell behind
-let frameNo = 0;        // frames run in all
-let lastImages = 0;
+let frameNo = 0;        // frames completed in all
+let emuMs = 0;          // computer time run in all, ms
+let lastTick = -1e9;    // when the page's display last ticked
 let scopeTarget = 0;
+let logTv = 0;
+let presentLog = null;  // [{ t, emuMs, beam }] while the proof script asks for it
 let lastScope = 0;
 const tvIds = new Set();
 
 // statistics window
-let sFrames = 0, sStart = 0, sWork = 0, sEmu = 0;
+let sFrames = 0, sStart = 0, sWork = 0, sEmu = 0, sShown = 0;
+let shown = 0, lastShown = 0, maxGap = 0;   // refreshes drawn in all, for the page's metrics
 
 const str = (p) => M.UTF8ToString(p);
 function cstr(s) {
@@ -60,18 +69,7 @@ function releaseAllKeys() {
   keyDown.clear();
 }
 
-// ---- pictures and readouts ----
-function postImages() {
-  const w = M._wc_tv_width();
-  for (const id of tvIds) {
-    const rows = M._wc_tv_rows(id);
-    const ptr = M._wc_tv_image(id);
-    if (!ptr || !rows) continue;
-    const px = M.HEAPU8.slice(ptr, ptr + w * rows * 4);     // a copy the page may keep
-    postMessage({ t: "frame", id, w, h: rows, buf: px.buffer, frame: frameNo }, [px.buffer]);
-  }
-}
-
+// ---- readouts ----
 function postScope() {
   if (!scopeTarget) return;
   const size = M._wc_scope_size();
@@ -95,46 +93,80 @@ function postStatus(now) {
   postMessage({
     t: "status",
     status: hasMachine ? status : null,
-    fps: (sFrames * 1000) / wall,
+    fps: (sFrames * 1000) / wall,                   // the computer's video frames a second
+    displayFps: (sShown * 1000) / wall,             // refreshes a second that drew the screens
+    shown, maxGap,
     pct: (sEmu / wall) * 100,                       // Atari time made per wall time
     headroom: sWork > 0 ? (sEmu / sWork) * 100 : 0, // what it could make if it never waited
     late, paused, fast, threads: M._wc_tv_threads(),
     heap: M.HEAPU8.length,
   });
-  sFrames = 0; sWork = 0; sEmu = 0; sStart = now;
+  sFrames = 0; sWork = 0; sEmu = 0; sShown = 0; sStart = now;
 }
 
 let hasMachine = false;
 let machineName = "";                     // the computer's name on the bench
 const COMPUTERS = new Set(["atari800", "atari800xl", "atari130xe"]);
 
-function runOne() {
+/** Runs the computer for `cycles` of its clock. */
+function runCycles(cycles) {
   pumpKeys();
   const t = performance.now();
-  M._wc_run(1);
+  const f = M._wc_run_cycles(cycles);
   sWork += performance.now() - t;
-  sEmu += frameMs;
-  sFrames++;
-  frameNo++;
+  const ms = (cycles * 1000) / M._wc_cpu_hz();
+  sEmu += ms; emuMs += ms;
+  done += cycles;
+  sFrames += f; frameNo += f;
+}
+
+/** Runs the computer up to wall time `t` (this worker's clock), in whole clock cycles. */
+function runTo(t) {
+  if (paused || fast || !hasMachine) return;
+  const hz = M._wc_cpu_hz(), frame = M._wc_frame_cycles();
+  if (!hz) return;
+  const due = Math.floor(((t - epoch) * hz) / 1000);
+  let n = due - done;
+  if (n <= 0) return;
+  if (n > 6 * frame) {                         // fell far behind (a stall): skip, and count it
+    late += Math.floor(n / frame) - 1;
+    done = due - frame;
+    n = frame;
+  }
+  runCycles(n);
+}
+
+/** A refresh of the page's display: `at` is its time on the page's clock (performance.timeOrigin
+ * plus the frame's timestamp), `ts` the same on the page's own performance.now(). */
+function vsync(m) {
+  if (!M) return;
+  const now = performance.now();
+  lastTick = now;
+  // The refresh's own time, not when the message arrived: every refresh then moves the computer
+  // on by exactly the time between refreshes. It is never later than now.
+  runTo(Math.min(now, m.at - performance.timeOrigin));
+  const n = present(M);
+  if (n) {
+    sShown++; shown++;
+    if (lastShown && now - lastShown > maxGap) maxGap = now - lastShown;
+    lastShown = now;
+  }
+  if (presentLog && presentLog.length < 20000)
+    presentLog.push({ t: m.ts, emuMs: hasMachine && !paused ? emuMs : null, beam: M._wc_tv_beam(logTv) });
 }
 
 function tick() {
   const now = performance.now();
-  let ran = 0;
-  if (!paused && hasMachine) {
-    if (fast) {
-      do { runOne(); ran++; } while (performance.now() - now < 12);
-      epoch = performance.now(); done = 0;
-    } else {
-      const due = Math.floor((now - epoch) / frameMs);
-      if (due - done > 6) { late += due - done - 1; done = due - 1; }
-      while (done < due && ran < 2) { runOne(); done++; ran++; }
-    }
+  if (!paused && hasMachine && fast) {
+    const frame = M._wc_frame_cycles();
+    do { runCycles(frame); } while (performance.now() - now < 12);
+    resync();
+  } else if (now - lastTick > 100) {
+    runTo(now);                                // no display ticking (page hidden): keep real time
   }
-  if (ran || now - lastImages > 200) { postImages(); lastImages = now; }
-  if (now - lastScope > 100) { postScope(); lastScope = now; }
+  if (now - lastScope > 100) { postScope(); lastScope = now; screensSweep(now); }
   postStatus(now);
-  setTimeout(tick, fast ? 0 : 2);
+  setTimeout(tick, fast ? 0 : 4);
 }
 
 function resync() { epoch = performance.now(); done = 0; }
@@ -217,7 +249,20 @@ const handlers = {
     postMessage({ t: "reply", rid: m.rid, id });
     postBench();
   },
-  tvRemove(m) { tvIds.delete(m.id); M._wc_tv_remove(m.id); postBench(); },
+  tvRemove(m) { tvIds.delete(m.id); screensForget(m.id); M._wc_tv_remove(m.id); postBench(); },
+  // A set's picture canvas, handed over by the page (key names the page's canvas element).
+  screen(m) { if (m.canvas) screenAdd(m.key, m.tv, m.canvas); else if (!screenOn(m.key, m.tv)) postMessage({ t: "screenLost", key: m.key }); },
+  screenOff(m) { screenOff(m.key, performance.now()); },
+  picture(m) {
+    const p = pictureCopy(M, m.tv);
+    postMessage({ t: "reply", rid: m.rid, ...(p || {}) }, p ? [p.buf] : []);
+  },
+  presentLog(m) {
+    const log = presentLog || [];
+    presentLog = m.start ? [] : null;
+    logTv = m.tv || 0;
+    postMessage({ t: "reply", rid: m.rid, log });
+  },
   tvPower(m) { M._wc_tv_power(m.id, m.on ? 1 : 0); },
   tvInput(m) { M._wc_tv_input(m.id, m.input); },
   plug(m) {
@@ -282,6 +327,7 @@ const handlers = {
 // Commands are handled one at a time, in the order they were sent.
 let chain = Promise.resolve();
 onmessage = (e) => {
+  if (e.data.t === "vsync") { vsync(e.data); return; }       // not queued: it is about now
   const h = handlers[e.data.t];
   if (h) chain = chain.then(() => h(e.data)).catch((err) => postMessage({ t: "error", message: String(err) }));
 };

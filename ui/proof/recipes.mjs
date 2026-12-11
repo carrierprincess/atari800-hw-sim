@@ -22,8 +22,8 @@ const shot = async (name) => { await page.screenshot({ path: `${out}/${name}.png
 const status = () => page.evaluate(() => ({ ...window.__fb.status.last, m: { ...window.__fb.metrics } }));
 const bench = () => page.evaluate(() => window.__fb.bench.last);
 const text = () => page.evaluate(() => window.__fb.screenText());
-const picture = (tv = 0) => page.evaluate((tv) => {
-  const f = window.__fb.frames.get(tv); if (!f) return null;
+const picture = (tv = 0) => page.evaluate(async (tv) => {
+  const f = await window.__fb.picture(tv); if (!f) return null;
   const d = f.image.data; let sum = 0, sq = 0, n = 0;
   for (let i = 0; i < d.length; i += 4 * 37) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sq += v * v; n++; }
   const mean = sum / n; return { w: f.image.width, h: f.image.height, mean: +mean.toFixed(1), sd: +Math.sqrt(sq / n - mean * mean).toFixed(1) };

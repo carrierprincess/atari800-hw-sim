@@ -18,8 +18,8 @@ const text = () => page.evaluate(() => window.__fb.screenText());
 const status = () => page.evaluate(() => ({ ...window.__fb.status.last, m: { ...window.__fb.metrics } }));
 const tvBox = async (i = 0) => (await page.locator(".fb-tv").nth(i).boundingBox());
 // what is on the set's screen, as a few figures: mean level and how much it varies
-const picture = (tv = 0) => page.evaluate((tv) => {
-  const f = window.__fb.frames.get(tv); if (!f) return null;
+const picture = (tv = 0) => page.evaluate(async (tv) => {
+  const f = await window.__fb.picture(tv); if (!f) return null;
   const d = f.image.data; let sum = 0, sq = 0, n = 0;
   for (let i = 0; i < d.length; i += 4 * 37) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sq += v * v; n++; }
   const mean = sum / n; return { mean: +mean.toFixed(1), sd: +Math.sqrt(sq / n - mean * mean).toFixed(1) };

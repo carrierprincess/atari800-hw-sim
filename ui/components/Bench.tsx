@@ -569,7 +569,8 @@ function Desk() {
           <span>{!status ? "Starting" : !st ? "Empty desk" : !st.power ? "Off" : paused ? "Paused" : "Running"}</span>
           <span data-stat="machine">{st ? `${st.machine} ${st.pal ? "PAL" : "NTSC"}, ${st.lines} lines` : ""}</span>
           <span className="fb-note">{note || (hint ? "Double-click a box to open it" : "")}</span>
-          <span data-stat="fps">{status ? status.fps.toFixed(1) : "--"} fps</span>
+          <span data-stat="fps" title="The computer's video frames a second">{status ? status.fps.toFixed(1) : "--"} fps</span>
+          <span data-stat="display-fps" title="Display refreshes a second that drew the screen">{status ? status.displayFps.toFixed(0) : "--"} Hz shown</span>
           <span data-stat="pct">{status ? status.pct.toFixed(0) : "--"}% of real time</span>
           <span>{!st ? "" : st.fast ? "fast path" : "pin level"}</span>
         </footer>

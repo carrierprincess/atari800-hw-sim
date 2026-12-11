@@ -131,24 +131,15 @@ function ComputerNode({ id, data, selected }: NodeProps) {
 
 // ---- the television ----
 
-/** A set's live picture, drawn as it arrives from the simulator. */
+/** A set's live picture. The simulator worker draws it, at every refresh of the display, as the
+ * set's beam has painted it by then (lib/tvpresent.ts); the canvas is handed to it once. */
 export function TvPicture({ tv }: { tv: number }) {
   const { core } = useContext(BenchCtx);
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = ref.current;
     if (!core || !cv) return;
-    const g = cv.getContext("2d", { alpha: false });
-    let pending: ImageData | null = null, raf = 0;
-    const draw = () => {
-      raf = 0;
-      if (!pending || !g) return;
-      if (cv.width !== pending.width || cv.height !== pending.height) { cv.width = pending.width; cv.height = pending.height; }
-      g.putImageData(pending, 0, 0);
-      pending = null;
-    };
-    const off = core.onFrame(tv, (f) => { pending = f.image; if (!raf) raf = requestAnimationFrame(draw); });
-    return () => { off(); if (raf) cancelAnimationFrame(raf); };
+    return core.showTv(tv, cv);
   }, [core, tv]);
   return <canvas ref={ref} className="fb-picture" width={768} height={240} data-tv={tv} />;
 }

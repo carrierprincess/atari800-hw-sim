@@ -1,5 +1,7 @@
 // core.ts - the page's side of the simulator worker.
 
+import { TvPresenter } from "./tvpresent";
+
 export type TvStatus = { id: number; standard: "NTSC" | "PAL"; on: boolean; input: "antenna" | "video"; h_locked: boolean; v_locked: boolean; color: boolean; rows: number; fields: number };
 export type CoreStatus = {
   power: boolean; pc: number; a: number; x: number; y: number; s: number; p: number; fast: boolean;
@@ -9,14 +11,18 @@ export type CoreStatus = {
 };
 export type StatusMsg = {
   status: CoreStatus | null;          // null while the desk has no computer
-  fps: number; pct: number; headroom: number; late: number; paused: boolean;
+  fps: number;                        // the computer's video frames a second
+  displayFps: number;                 // display refreshes a second that drew the screens
+  shown: number; maxGap: number;      // refreshes drawn in all; longest wait between two, ms
+  pct: number; headroom: number; late: number; paused: boolean;
   fast: boolean; threads: number; heap: number;
 };
 export type BenchPort = { name: string; family: string; kind: string; dir: string; pins: number; linked: boolean };
 export type BenchBlock = { name: string; type: string; title: string; detail: string | null; in_graph_blocks: boolean; ports: BenchPort[] };
 export type BenchLink = { a: { block: string; port: string }; b: { block: string; port: string }; family: string; tight: boolean };
 export type BenchJson = { blocks: BenchBlock[]; links: BenchLink[]; by_hand: string[] };
-export type Frame = { image: ImageData; frame: number; at: number };
+export type Picture = { image: ImageData } | null;
+export type PresentRecord = { t: number; emuMs: number | null; beam: number };
 export type ScopeData = { samples: Uint8Array; rate: number };
 
 type Listener<T> = (v: T) => void;
@@ -34,8 +40,9 @@ export class BenchCore {
   private worker: Worker;
   private rid = 1;
   private waiting = new Map<number, (m: Record<string, unknown>) => void>();
-  private frameLs = new Map<number, Set<Listener<Frame>>>();
-  frames = new Map<number, Frame>();
+  private presenter: TvPresenter;
+  /** The set the present record follows (the first set of the bench). */
+  watchTv = 0;
   status = new Emitter<StatusMsg>();
   bench = new Emitter<BenchJson>();
   scopeData = new Emitter<ScopeData>();
@@ -43,31 +50,23 @@ export class BenchCore {
   ready: Promise<{ threads: number; frameMs: number }>;
   /** Figures the proof script reads. */
   metrics = { firstFrameMs: 0, framesSeen: 0, maxGapMs: 0, lastAt: 0, threads: 0 };
-  /** The set whose pictures the metrics count (the first set of the bench). */
-  watchTv = 0;
 
   constructor() {
     this.worker = new Worker("/worker/bench-worker.js", { type: "module" });
+    this.presenter = new TvPresenter((m, transfer) => this.worker.postMessage(m, transfer ?? []));
     let ready!: (v: { threads: number; frameMs: number }) => void;
     this.ready = new Promise((res) => { ready = res; });
     this.worker.onmessage = (e: MessageEvent) => {
       const m = e.data;
       switch (m.t) {
-        case "frame": {
-          const now = performance.now();
-          const f = { image: new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h), frame: m.frame, at: now };
-          this.frames.set(m.id, f);
+        case "status": {
           const mt = this.metrics;
-          if (!mt.firstFrameMs) mt.firstFrameMs = now;
-          if (m.id === this.watchTv) {
-            mt.framesSeen++;
-            if (mt.lastAt && now - mt.lastAt > mt.maxGapMs) mt.maxGapMs = now - mt.lastAt;
-            mt.lastAt = now;
-          }
-          this.frameLs.get(m.id)?.forEach((l) => l(f));
+          if (!mt.firstFrameMs && m.shown > 0) mt.firstFrameMs = performance.now();
+          mt.framesSeen = m.shown; mt.maxGapMs = m.maxGap;
+          this.status.emit(m);
           break;
         }
-        case "status": this.status.emit(m); break;
+        case "screenLost": console.error("simulator: a picture canvas came back after it was dropped"); break;
         case "bench": this.bench.emit(m.bench); break;
         case "scope": this.scopeData.emit({ samples: new Uint8Array(m.buf), rate: m.rate }); break;
         case "ready": this.chars = m.chars; this.metrics.threads = m.threads; ready(m); break;
@@ -77,6 +76,7 @@ export class BenchCore {
     };
     this.worker.onerror = (e) => console.error("simulator worker:", e.message);
     this.send({ t: "init" });
+    this.presenter.start();
   }
 
   private send(m: Record<string, unknown>) { this.worker.postMessage(m); }
@@ -85,13 +85,15 @@ export class BenchCore {
     return new Promise((res) => { this.waiting.set(rid, res as (m: Record<string, unknown>) => void); this.send({ ...m, rid }); });
   }
 
-  onFrame(id: number, l: Listener<Frame>) {
-    if (!this.frameLs.has(id)) this.frameLs.set(id, new Set());
-    this.frameLs.get(id)!.add(l);
-    const f = this.frames.get(id);
-    if (f) l(f);
-    return () => { this.frameLs.get(id)?.delete(l); };
+  /** Shows set `tv` on `canvas` (drawn by the worker) until the returned function is called. */
+  showTv(tv: number, canvas: HTMLCanvasElement) { return this.presenter.attach(tv, canvas); }
+  /** A copy of a set's screen as it is now, or null. */
+  async picture(tv: number): Promise<Picture> {
+    const m = await this.ask<{ w?: number; h?: number; buf?: ArrayBuffer }>({ t: "picture", tv });
+    return m.buf && m.w && m.h ? { image: new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h) } : null;
   }
+  /** What each display refresh drew: start true begins a fresh record, false ends it and returns it. */
+  async presentLog(start: boolean) { return (await this.ask<{ log: PresentRecord[] }>({ t: "presentLog", start, tv: this.watchTv })).log; }
 
   pause(on: boolean) { this.send({ t: "pause", on }); }
   speed(fast: boolean) { this.send({ t: "speed", fast }); }
@@ -103,7 +105,7 @@ export class BenchCore {
   paste(text: string) { this.send({ t: "paste", text }); }
   async tvAdd(standard: "NTSC" | "PAL" = "NTSC") { return (await this.ask<{ id: number }>({ t: "tvAdd", standard })).id; }
   /** Takes everything off the desk. */
-  async clear() { this.frames.clear(); await this.ask({ t: "clear" }); }
+  async clear() { await this.ask({ t: "clear" }); }
   /** Puts a computer down (model 0 Atari 800, 1 800XL, 2 130XE), switched on, nothing cabled. */
   powerCycle() { this.send({ t: "powerCycle" }); }
   /** 1 the built-in BASIC, 2 Fuji BASIC. Resolves to "" or why it was not taken. */
@@ -112,7 +114,7 @@ export class BenchCore {
   async diskInsert(buf: ArrayBuffer, name: string) { return (await this.ask<{ why: string }>({ t: "diskInsert", buf, name })).why; }
   diskEject() { this.send({ t: "diskEject" }); }
   async threads() { return (await this.ask<{ threads: number }>({ t: "threads" })).threads; }
-  tvRemove(id: number) { this.frames.delete(id); this.send({ t: "tvRemove", id }); }
+  tvRemove(id: number) { this.send({ t: "tvRemove", id }); }
   tvPower(id: number, on: boolean) { this.send({ t: "tvPower", id, on }); }
   tvInput(id: number, input: 0 | 1) { this.send({ t: "tvInput", id, input }); }
   /** jack: 0 RF, 1 MONITOR; input: 0 ANTENNA, 1 VIDEO IN. Resolves to "" or the bench's refusal. */
