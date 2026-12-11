@@ -41,10 +41,11 @@ enum {
 static const int ma_pins[8] = { 26, 29, 27, 25, 28, 30, 24, 31 };      /* MA0-MA7 */
 static const int a_pins[16] = { 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 1, 2, 3 };
 
+/* NC pins are joined to nothing inside the part ("N": neither read nor driven). */
 const char MOS251715_PIN_LIST[] =
     "A13:X A14:M A15:M R/W:M LORAM:M HIRAM:M CHAREN:M NMI:O RESTORE:M VA14:M VA15:M /CIA2:O "
-    "/CHAROM:O /BASIC:O /KERNAL:O GND:P /COLOR:O NC:M NC:M NC:M NC:M /CASRAM:O RAMRW:O "
-    "MA6:O MA3:O MA0:X MA2:X MA4:X MA1:X MA5:X MA7:O NC:M GND:P /CIA1:O /CAS:M /RAS:M PHI0:M "
+    "/CHAROM:O /BASIC:O /KERNAL:O GND:P /COLOR:O NC:N NC:N NC:N NC:N /CASRAM:O RAMRW:O "
+    "MA6:O MA3:X MA0:X MA2:X MA4:X MA1:X MA5:X MA7:O NC:N GND:P /CIA1:O /CAS:M /RAS:M PHI0:M "
     "AEC:M BA:M /VIC:O VA6:M VA7:M /SID:O /ROML:O /IO2:O /EXROM:T /GAME:T GND:P /IO1:O /ROMH:O "
     "A0:X A1:X A2:X A3:X A4:X A5:X A6:X A7:X A8:M A9:M A10:M A11:M A12:M VCC:P";
 

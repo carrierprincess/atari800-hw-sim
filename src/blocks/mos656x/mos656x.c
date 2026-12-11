@@ -24,9 +24,11 @@ static const int ma_pins[6] = { 24, 25, 26, 27, 28, 29 };
 static const int hi_pins[6] = { 30, 31, 32, 33, 34, 23 };                       /* A6-A11 */
 
 const char MOS656X_PIN_LIST[] =
-    "D6:X D5:X D4:X D3:X D2:X D1:X D0:X /IRQ:O /LP:T /CS:m R/W:m BA:O VDD:P COLOR:O S/LUM:O AEC:O "
-    "PHI0:O /RAS:O /CAS:O GND:P CCLK:m DOT:M A11:X A0:X A1:X A2:X A3:X A4:X A5:X A6:O A7:O A8:X "
-    "A9:X A10:X D11:m D10:m D9:m D8:m D7:X VCC:P";
+    "D6:B D5:B D4:B D3:B D2:B D1:B D0:B /IRQ:O /LP:T /CS:m R/W:m BA:O VDD:P COLOR:O S/LUM:O AEC:O "
+    "PHI0:O /RAS:O /CAS:O GND:P CCLK:m DOT:M A11:B A0:B A1:B A2:B A3:B A4:B A5:B A6:O A7:O A8:B "
+    "A9:B A10:B D11:m D10:m D9:m D8:m D7:B VCC:P";
+/* Everything the VIC-II does happens on an edge of the dot clock, so only DOT wakes it; the bus
+ * and select lines are read at the dot they matter. */
 
 typedef struct {
     block_t  blk;

@@ -24,6 +24,14 @@ extern const board_data_t bd_c64;
 
 #define MAX_CHIPS 20
 
+/* Each seated chip's pins, sorted once by what the solver does with them. */
+enum { BP_OPEN, BP_IN, BP_OUT, BP_BOTH, BP_POWER };
+typedef struct {
+    block_t *chip;
+    int      n;
+    struct { uint8_t k, kind; int pin; } pins[64];
+} bridge_t;
+
 typedef struct {
     block_t   blk;
     net_sim_t sim;
@@ -32,6 +40,7 @@ typedef struct {
     block_t  *chip[MAX_CHIPS];
     int       part[MAX_CHIPS];
     ic_type_t type[MAX_CHIPS];      /* the chip's pin list, for the solver */
+    bridge_t  bridge[MAX_CHIPS];
     block_t  *cpu, *vic, *clk, *dram[2];
     int       clk_part;
     bool      last_phi2;
@@ -56,28 +65,64 @@ static c64_t *self(const block_t *b) { return b->self; }
  * back onto them. A pin that both reads and drives is given what the rest of its net drives,
  * so a chip never reads back its own output as an input (a bus keeps its last level when no
  * one drives it, as the charge on its wires does). */
-static void chip_eval(net_sim_t *s, sim_part_t *p) {
-    block_t *b = p->user;
-    port_t *pt = &b->ports[0];
-    for (int k = 1; k <= pt->npins; k++) {
+static void bridge_init(net_sim_t *s, sim_part_t *p, bridge_t *br, block_t *chip) {
+    br->chip = chip;
+    br->n = 0;
+    port_t *pt = &chip->ports[0];
+    for (int k = 1; k <= pt->npins && br->n < 64; k++) {
         int pin = part_pin(p, k);
-        if (pin < 0) { pt->in[k] = DRV_Z; continue; }
-        uint8_t fl = s->pins[pin].flags;
-        if ((fl & PIN_IN) && (fl & PIN_OUT)) {
-            drive_t d = net_sim_drive_except(s, pin, pin);
+        uint8_t fl = pin >= 0 ? s->pins[pin].flags : 0, kind;
+        if (pin < 0) kind = BP_OPEN;
+        else if ((fl & PIN_IN) && (fl & PIN_OUT)) kind = BP_BOTH;
+        else if (fl & PIN_POWER) kind = BP_POWER;
+        else if (fl & PIN_IN) kind = BP_IN;
+        else kind = BP_OUT;
+        if (kind == BP_OPEN) pt->in[k] = DRV_Z;
+        br->pins[br->n].k = (uint8_t)k;
+        br->pins[br->n].kind = kind;
+        br->pins[br->n].pin = pin;
+        br->n++;
+    }
+}
+
+static void chip_eval(net_sim_t *s, sim_part_t *p) {
+    bridge_t *br = p->user;
+    block_t *b = br->chip;
+    port_t *pt = &b->ports[0];
+    for (int i = 0; i < br->n; i++) {
+        int k = br->pins[i].k, pin = br->pins[i].pin;
+        switch (br->pins[i].kind) {
+        case BP_BOTH: {
+            /* what the rest of the net drives: while this pin is not driving, that is what the
+             * net resolved to (unless it is fighting, where the solver's own rule decides) */
+            const sim_pin_t *sp = &s->pins[pin];
+            drive_t d;
+            if (sp->eff == DRV_Z && sp->root >= 0 && sp->fault != PF_OPEN && !s->nets[sp->root].contention) {
+                const sim_net_t *n = &s->nets[sp->root];
+                d = n->strength > S_Z ? DRIVE(n->strength, n->level) : DRV_Z;
+            } else {
+                d = net_sim_drive_except(s, pin, pin);
+            }
             pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
-        } else if (fl & PIN_POWER) {
+            break;
+        }
+        case BP_POWER: {
             int root = s->pins[pin].root;
             int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
             pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? 1 : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
-        } else {
+            break;
+        }
+        case BP_IN:
             pt->in[k] = DRIVE(S_STRONG, net_sim_read(s, pin));
+            break;
+        default:
+            break;      /* an output only, or no pad: nothing to read */
         }
     }
     b->cls->settle(b);
-    for (int k = 1; k <= pt->npins; k++) {
-        int pin = part_pin(p, k);
-        if (pin >= 0 && !(s->pins[pin].flags & PIN_POWER)) net_sim_drive(s, pin, pt->out[k]);
+    for (int i = 0; i < br->n; i++) {
+        uint8_t kind = br->pins[i].kind;
+        if (kind != BP_OPEN && kind != BP_POWER) net_sim_drive(s, br->pins[i].pin, pt->out[br->pins[i].k]);
     }
 }
 
@@ -90,7 +135,8 @@ static bool seat(c64_t *c, const char *ref, block_t *chip, const char *pins) {
     c->part[i] = part;
     c->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
     ic_bind_type(&c->sim, part, &c->type[i]);
-    c->sim.parts[part].user = chip;
+    bridge_init(&c->sim, &c->sim.parts[part], &c->bridge[i], chip);
+    c->sim.parts[part].user = &c->bridge[i];
     return true;
 }
 

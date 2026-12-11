@@ -17,9 +17,11 @@ static const int data_pins[8] = { 37, 36, 35, 34, 33, 32, 31, 30 };
 static const int port_pins[6] = { 29, 28, 27, 26, 25, 24 };       /* P0-P5 */
 
 const char MOS6510_PIN_LIST[] =
-    "PHI0:M RDY:M /IRQ:M /NMI:M AEC:M VCC:P A0:O A1:O A2:O A3:O A4:O A5:O A6:O A7:O A8:O A9:O "
-    "A10:O A11:O A12:O A13:O GND:P A14:O A15:O P5:X P4:X P3:X P2:X P1:X P0:X D7:X D6:X D5:X D4:X "
-    "D3:X D2:X D1:X D0:X R/W:O PHI2:O /RES:M";
+    "PHI0:M RDY:m /IRQ:m /NMI:m AEC:M VCC:P A0:O A1:O A2:O A3:O A4:O A5:O A6:O A7:O A8:O A9:O "
+    "A10:O A11:O A12:O A13:O GND:P A14:O A15:O P5:B P4:B P3:B P2:B P1:B P0:B D7:B D6:B D5:B D4:B "
+    "D3:B D2:B D1:B D0:B R/W:O PHI2:O /RES:m";
+/* The processor looks at its inputs only on PHI0's edges, and lets go of the bus when AEC
+ * falls, so only those two wake it ('M'); the rest it reads when they come ('m', 'B'). */
 
 /* Cycles a 1 on an unbonded port bit survives once nobody drives it (VICE's measurements). */
 #define FALL_OFF_6510 350000u

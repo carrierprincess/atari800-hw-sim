@@ -6,8 +6,9 @@
 
 #include "links/chip_pins.h"
 
-const char MOS8701_PIN_LIST[] = "NC:M GND:P NC:M GND:P NC:M DOT:O NC:M COLOR:O GND:P NC:M NC:M VCC:P TRIM:M XTAL:M "
-                                "VCC:P NC:M";
+/* NC pins are joined to nothing inside the part ("N": neither read nor driven). */
+const char MOS8701_PIN_LIST[] = "NC:N GND:P NC:N GND:P NC:N DOT:O NC:N COLOR:O GND:P NC:N NC:N VCC:P TRIM:M XTAL:M "
+                                "VCC:P NC:N";
 
 typedef struct {
     block_t blk;

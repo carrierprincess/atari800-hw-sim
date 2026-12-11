@@ -10,8 +10,10 @@ enum { P_OE = 1, P_WE = 4, P_RAS = 5, P_VCC = 9, P_CAS = 16, P_VSS = 18 };
 static const int addr_pins[8] = { 14, 13, 12, 11, 8, 7, 6, 10 };
 static const int dq_pins[4] = { 2, 3, 15, 17 };
 
-const char DRAM41464_PIN_LIST[] = "/OE:T DQ1:X DQ2:X /WE:T /RAS:T A6:T A5:T A4:T VCC:P A7:T A3:T A2:T A1:T A0:T "
-                                  "DQ3:X /CAS:T DQ4:X VSS:P";
+/* The part acts on the edges of /RAS, /CAS and /WE and on /OE; the address and data lines are
+ * taken at those edges and do not wake it themselves. */
+const char DRAM41464_PIN_LIST[] = "/OE:T DQ1:B DQ2:B /WE:T /RAS:T A6:t A5:t A4:t VCC:P A7:t A3:t A2:t A1:t A0:t "
+                                  "DQ3:B /CAS:T DQ4:B VSS:P";
 
 typedef struct {
     block_t blk;
