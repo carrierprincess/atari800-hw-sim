@@ -66,5 +66,6 @@ chiptest sm124 tests/blocks/sm124_test.c src/blocks/sm124/sm124.c
 chiptest mc68901 tests/blocks/mc68901_test.c src/blocks/mc68901/mc68901.c
 chiptest mc6850 tests/blocks/mc6850_test.c src/blocks/mc6850/mc6850.c
 chiptest ym2149 tests/blocks/ym2149_test.c src/blocks/ym2149/ym2149.c
+chiptest st_shifter tests/blocks/st_shifter_test.c src/blocks/st_shifter/st_shifter.c
 
 exit $fail
