@@ -22,6 +22,8 @@
 
 /* The 130XE (atari130xe.c, compiled after this file) runs through this file's bus cycle. */
 static atari800_t *xl_create_board(bool with_basic, bool xe);
+static void xs_setup(atari800_t *a);
+static void xs_wake(atari800_t *a);
 static bool xe_series_resistor(const char *ref);
 static void xe_rst_step(atari800_t *a, double dt);
 static void xe_input_joins(atari800_t *a);
@@ -555,6 +557,7 @@ static void xl_run_pin(atari800_t *a, int cycles) {
             if (!pin_in(s, &s->parts[rp], 20) || (rst && rst->out_cache != -1))
                 net_sim_mark_dirty(s, rp);
         }
+        xs_wake(a);         /* 130XE sockets: a plug sees the new cycle's address */
         net_sim_settle(s);
         uint16_t cols0 = 0;
         if (!p_gt->dead) {
@@ -602,6 +605,7 @@ static void xl_run_pin(atari800_t *a, int cycles) {
                 }
             }
         }
+        xs_wake(a);
         net_sim_settle(s);
 
         uint16_t cols1 = 0;
@@ -835,6 +839,7 @@ static atari800_t *xl_create_board(bool with_basic, bool xe) {
     sio_jack_bind(a, "J1");
     sio_port_setup(a, a->p_sio_jack);
     video_ports_setup(a);
+    if (xe) xs_setup(a);
 #ifdef HAVE_VBXE
     if (xe) vbxe_board_bind(a);
 #endif

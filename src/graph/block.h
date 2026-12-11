@@ -215,6 +215,10 @@ void     graph_carry(graph_t *g);
 void     port_exchange(port_t *p);
 /* (A far block settled by port_exchange, or by a tight link after a step, is first brought up to
  * the time of the block that asked, so a settle reads `now` as the moment its inputs changed.) */
+/* The same for several of a block's ports at once, as when one plug spans several of them (an
+ * upgrade board in several chip sockets): every link carries, each far block settles once, and
+ * every link carries again. */
+void     ports_exchange(port_t *const *ps, int n);
 /* For a block that sets the pace of what is plugged into one of its ports: the link carries, the
  * far block runs one step of its own on what it then sees, and the link carries again with that
  * step's time gone by. */

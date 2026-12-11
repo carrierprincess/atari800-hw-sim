@@ -250,6 +250,24 @@ void port_exchange(port_t *p) {
     }
 }
 
+void ports_exchange(port_t *const *ps, int n) {
+    block_t *far[GRAPH_MAX_LINKS];
+    int nfar = 0;
+    for (int i = 0; i < n; i++) {
+        link_t *l = ps[i]->link;
+        if (!l || ps[i]->kind != PORT_WIRES) continue;
+        carry_one(l, l->at);
+        block_t *f = (l->a == ps[i] ? l->b : l->a)->owner;
+        if (!l->tight || !f->cls->settle) continue;
+        int k = 0;
+        while (k < nfar && far[k] != f) k++;
+        if (k == nfar && nfar < GRAPH_MAX_LINKS) far[nfar++] = f;
+    }
+    for (int k = 0; k < nfar; k++) far[k]->cls->settle(far[k]);
+    for (int i = 0; i < n; i++)
+        if (ps[i]->link && ps[i]->kind == PORT_WIRES) carry_one(ps[i]->link, ps[i]->link->at);
+}
+
 void port_step_far(port_t *p) {
     link_t *l = p->link;
     if (!l || p->kind != PORT_WIRES) return;
