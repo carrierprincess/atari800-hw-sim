@@ -126,7 +126,11 @@ static void pla_settle(block_t *b) {
     chip_bit(p, P_IO2, !(io && q == 3 && r == 3));
     /* the color RAM answers the processor in $D800-$DBFF, and the VIC-II on every access of its own */
     chip_bit(p, P_COLOR, !((io && q == 2) || !aec));
-    chip_bit(p, P_RAMRW, aec ? rw : true);
+    /* RAM R/W, the write strobe of the DRAMs and the color RAM: low while the processor has the
+     * bus, writes, and CAS is low, as the 906114's GR/W term (CAS, AEC, R/W) made the color RAM's
+     * on the long boards. So a write ends with CAS at the end of PHI2, before the processor's next
+     * address comes; the DRAMs take it as an early write, the strobe falling with their CAS. */
+    chip_bit(p, P_RAMRW, !(aec && !rw && !cas));
 
     /* the DRAM address */
     if (aec) {

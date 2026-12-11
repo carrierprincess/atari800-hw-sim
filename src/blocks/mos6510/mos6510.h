@@ -34,4 +34,16 @@ typedef struct {
 } mos6510_regs_t;
 void mos6510_regs(const block_t *b, mos6510_regs_t *r);
 
+/* After PHI0 falls the ending cycle's address, R/W and write data stay on the pins for the
+ * processor's hold time: until it is woken again with no edge. A board settles the falling edge,
+ * then, while this is true, wakes the processor and settles again. */
+bool mos6510_holding(const block_t *b);
+
+/* For a board running its chips cycle by cycle (a closed box): PHI0 changes to phi0, with data
+ * on the data lines as it falls; every other input is read off the pins as usual. Does what
+ * the pin-level chip does on the same edge, and leaves its pins driven the same way. */
+void mos6510_clock(block_t *b, bool phi0, uint8_t data);
+/* The cycle under way: its address, direction, and the data it writes. */
+void mos6510_bus(const block_t *b, uint16_t *addr, bool *read, uint8_t *data);
+
 #endif

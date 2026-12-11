@@ -33,6 +33,8 @@ typedef struct {
     int      model;
     m6502_t  cpu;
     uint64_t bus;               /* the model's pin word: the cycle under way */
+    uint64_t shown;             /* the word on the pins: bus, or the last cycle's while holding */
+    bool     holding;           /* PHI0 has fallen and the last cycle is still held on the pins */
     bool     phi0;              /* PHI0 as last seen */
     bool     rdy_low;           /* RDY as sampled at the end of this cycle's PHI1 */
     bool     started;
@@ -73,16 +75,63 @@ static void drive_port(cpu_t *c) {
         c->pins.out[port_pins[i]] = (c->ddr >> i) & 1 ? DRV_BIT((c->data >> i) & 1) : DRV_Z;
 }
 
-/* The address, R/W and (on a write in PHI2) the data lines, as AEC allows. */
+/* The address, R/W and (on a write in PHI2) the data lines, as AEC allows. When PHI0 falls the
+ * processor does not change them at once: the data sheet gives the address, R/W and a write's
+ * data a hold time after PHI2 falls (tHA, tHRW, tHW: 10 ns at least), so everything that acts on
+ * PHI2's fall (a register taking a write, a RAM's write strobe ending) sees the cycle that is
+ * ending. On a board that settles in steps of no time, that is one settle: the last cycle stays
+ * on the pins until the board has settled the falling edge and wakes the processor again
+ * (mos6510_holding), and then the new cycle goes out. */
 static void drive_bus(cpu_t *c) {
     port_t *p = &c->pins;
     bool aec = chip_in(p, P_AEC);
-    uint16_t addr = M6502_GET_ADDR(c->bus);
-    bool rw = (c->bus & M6502_RW) != 0;
+    uint64_t w = c->shown;
+    uint16_t addr = M6502_GET_ADDR(w);
+    bool rw = (w & M6502_RW) != 0;
     chip_out_bus(p, addr_pins, 16, addr, aec && c->started);
     p->out[P_RW] = aec && c->started ? DRV_BIT(rw) : DRV_Z;
-    bool write_data = c->started && aec && !rw && c->phi0 && addr > 1;
-    chip_out_bus(p, data_pins, 8, M6502_GET_DATA(c->bus), write_data);
+    bool write_data = c->started && aec && !rw && (c->phi0 || c->holding) && addr > 1;
+    chip_out_bus(p, data_pins, 8, M6502_GET_DATA(w), write_data);
+}
+
+/* PHI0 changing: RDY sampled as it rises, the cycle completed and the next begun as it falls.
+ * data is what the data lines carry at the fall, or -1 to read them off the pins. */
+static void clock_edge(cpu_t *c, bool phi0, int data) {
+    port_t *p = &c->pins;
+    c->phi0 = phi0;
+    /* RDY counts in the first half of a cycle: low then, the cycle's read is not taken and
+     * the cycle is done again. Whatever RDY does during PHI2 belongs to the next cycle. */
+    if (phi0) { c->rdy_low = !chip_in(p, P_RDY); return; }
+    /* the end of PHI2: the cycle's read completes, the next cycle begins */
+    uint16_t addr = M6502_GET_ADDR(c->bus);
+    if (c->started) {
+        if (c->bus & M6502_RW) {
+            uint8_t v = addr <= 1 ? (addr ? port_read(c) : c->ddr)
+                                  : (uint8_t)(data >= 0 ? (unsigned)data : chip_in_bus(p, data_pins, 8));
+            M6502_SET_DATA(c->bus, v);
+        } else if (addr <= 1) {
+            port_write(c, addr, M6502_GET_DATA(c->bus));
+        }
+    }
+    uint64_t in = c->bus & ~(M6502_RDY | M6502_IRQ | M6502_NMI | M6502_RES);
+    if (c->rdy_low) in |= M6502_RDY;
+    if (!chip_in(p, P_IRQ)) in |= M6502_IRQ;
+    if (!chip_in(p, P_NMI)) in |= M6502_NMI;
+    if (!chip_in(p, P_RES)) {
+        in |= M6502_RES;
+        c->ddr = 0;
+    }
+    c->bus = m6502_tick(&c->cpu, in);
+    c->holding = c->started;
+    if (!c->holding) c->shown = c->bus;
+    c->started = true;
+    c->cycles++;
+}
+
+static void drive_all(cpu_t *c) {
+    c->pins.out[P_PHI2] = DRV_BIT(c->phi0);
+    drive_port(c);
+    drive_bus(c);
 }
 
 static void cpu_settle(block_t *b) {
@@ -94,39 +143,31 @@ static void cpu_settle(block_t *b) {
         return;
     }
     bool phi0 = chip_in(p, P_PHI0);
-    if (phi0 != c->phi0) {
-        c->phi0 = phi0;
-        /* RDY counts in the first half of a cycle: low then, the cycle's read is not taken and
-         * the cycle is done again. Whatever RDY does during PHI2 belongs to the next cycle. */
-        if (phi0) c->rdy_low = !chip_in(p, P_RDY);
-        if (!phi0) {
-            /* the end of PHI2: the cycle's read completes, the next cycle begins */
-            uint16_t addr = M6502_GET_ADDR(c->bus);
-            if (c->started) {
-                if (c->bus & M6502_RW) {
-                    uint8_t v = addr <= 1 ? (addr ? port_read(c) : c->ddr)
-                                          : (uint8_t)chip_in_bus(p, data_pins, 8);
-                    M6502_SET_DATA(c->bus, v);
-                } else if (addr <= 1) {
-                    port_write(c, addr, M6502_GET_DATA(c->bus));
-                }
-            }
-            uint64_t in = c->bus & ~(M6502_RDY | M6502_IRQ | M6502_NMI | M6502_RES);
-            if (c->rdy_low) in |= M6502_RDY;
-            if (!chip_in(p, P_IRQ)) in |= M6502_IRQ;
-            if (!chip_in(p, P_NMI)) in |= M6502_NMI;
-            if (!chip_in(p, P_RES)) {
-                in |= M6502_RES;
-                c->ddr = 0;
-            }
-            c->bus = m6502_tick(&c->cpu, in);
-            c->started = true;
-            c->cycles++;
-        }
+    if (c->holding) {
+        /* woken again after the falling edge has settled (or by the next edge): the new cycle
+         * goes out */
+        c->holding = false;
+        c->shown = c->bus;
     }
-    p->out[P_PHI2] = DRV_BIT(phi0);
-    drive_port(c);
-    drive_bus(c);
+    if (phi0 != c->phi0) clock_edge(c, phi0, -1);
+    drive_all(c);
+}
+
+bool mos6510_holding(const block_t *b) { return self(b)->holding; }
+
+void mos6510_clock(block_t *b, bool phi0, uint8_t data) {
+    cpu_t *c = self(b);
+    if (phi0 != c->phi0) clock_edge(c, phi0, data);
+    c->holding = false;
+    c->shown = c->bus;
+    drive_all(c);
+}
+
+void mos6510_bus(const block_t *b, uint16_t *addr, bool *read, uint8_t *data) {
+    const cpu_t *c = self(b);
+    *addr = M6502_GET_ADDR(c->bus);
+    *read = (c->bus & M6502_RW) != 0;
+    *data = M6502_GET_DATA(c->bus);
 }
 
 static void cpu_power(block_t *b, bool on) {
@@ -145,7 +186,7 @@ block_t *mos6510_create(int model) {
     if (!port_init_wires(&c->pins, &c->blk, "PINS", "pins-mos6510", 40)) { free(c); return NULL; }
     c->blk.ports = &c->pins;
     c->blk.nports = 1;
-    c->bus = m6502_init(&c->cpu, &(m6502_desc_t){0});
+    c->bus = c->shown = m6502_init(&c->cpu, &(m6502_desc_t){0});
     return &c->blk;
 }
 

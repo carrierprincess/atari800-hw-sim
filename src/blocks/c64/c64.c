@@ -599,6 +599,17 @@ static ps_t c64_step(block_t *b) {
         chip_eval(&c->sim, &c->sim.parts[c->clk_part]);
         net_sim_settle(&c->sim);
     }
+    /* the processor's hold time: with PHI0's fall settled (a write's strobes ended, the CIAs'
+     * registers taken) its next cycle goes out */
+    if (mos6510_holding(c->cpu)) {
+        if (c->closed) {
+            closed_settle(c, 0);
+            closed_run(c);
+        } else {
+            net_sim_mark_dirty(&c->sim, c->part[0]);
+            net_sim_settle(&c->sim);
+        }
+    }
     return t;
 }
 
