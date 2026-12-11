@@ -76,7 +76,7 @@ class Room:
     text must keep off (the edge, front parts, pads, holes, vias, silkscreen and mask drawings).
     Texts in `skip` are not counted as obstacles (the stamp's own items when they are placed again).
     With `over_vias`, vias tented on the front (under solder mask, as tracks are) are not obstacles
-    either: the fallback for a board whose stitching vias leave no gap the text fits in."""
+    either, for a board whose stitching vias leave no gap the text fits in."""
 
     def __init__(self, path, skip=(), over_vias=False):
         self.board = board = pcbnew.LoadBoard(path)
@@ -159,37 +159,28 @@ def layouts(board, h, name):
 
 
 def find_spot(path, name=None):
-    """Where the stamp (and the code name with it) goes: [(text, x, y, height)]. Spots clear of
-    the vias are tried first; over tented vias only when that gives more room."""
-    clear, placed = spot(path, name, False)
-    if clear < CLEAR:
-        alt = spot(path, name, True)
-        if alt[0] > clear:
-            clear, placed = alt
-    if placed is None:
-        raise SystemExit(f"{path}: no clear place on the front silkscreen")
-    return placed
-
-
-def spot(path, name, over_vias):
-    room = Room(path, skip=(TEXT, name), over_vias=over_vias)
+    """Where the stamp (and the code name with it) goes: [(text, x, y, height)]. At each size,
+    largest first, a spot clear of the vias is tried, then one over tented vias, so a board
+    stitched with ground vias gets text as large as one without them would."""
+    rooms = [Room(path, skip=(TEXT, name), over_vias=v) for v in (False, True)]
     fits = []
     for h in SIZES:
-        here = []
-        for w, bh, ls in layouts(room.board, h, name):
-            spot = room.best(w, bh)
-            if spot is not None:
-                cx, cy, clear = spot
-                here.append((clear, [(t, cx + dx, cy + dy, h) for t, dx, dy in ls]))
-        if not here:
-            continue
-        clear, placed = max(here, key=lambda f: f[0])
-        fits.append((clear, placed))
-        if clear >= CLEAR:
-            return clear, placed
+        for room in rooms:
+            here = []
+            for w, bh, ls in layouts(room.board, h, name):
+                spot = room.best(w, bh)
+                if spot is not None:
+                    cx, cy, clear = spot
+                    here.append((clear, [(t, cx + dx, cy + dy, h) for t, dx, dy in ls]))
+            if not here:
+                continue
+            clear, placed = max(here, key=lambda f: f[0])
+            if clear >= CLEAR:
+                return placed
+            fits.append((clear, placed))
     if not fits:
-        return 0.0, None
-    return max(fits, key=lambda f: f[0])
+        raise SystemExit(f"{path}: no clear place on the front silkscreen")
+    return max(fits, key=lambda f: f[0])[1]
 
 
 def beside(path, s, name):

@@ -30,16 +30,16 @@ It also adds the rest of the board:
 - ground stitching vias on a 4 mm grid, wherever one fits;
 - the fab files in `fab/`.
 
-## Accepted DRC errors: parts under the plug-in module
+## Parts under the plug-in module
 
-The ESP32-DevKitC-VE (U4) plugs into two 8.5 mm female header strips. Its courtyard covers the
-whole module, so DRC reports 16 errors for parts on our board underneath it:
-
-- 14 courtyard overlaps between U4 and R3-R8, R13-R16, C1, U1, U2 and P1;
-- 2 cases of P1's locating pegs (NPTH) inside U4's courtyard.
-
-The owner accepted these errors on 2026-12-11. The rules are not suppressed or excluded, and the
-module's footprint is not edited.
+The ESP32-DevKitC-VE (U4) plugs into two 8.5 mm female header strips, and parts on our board sit
+underneath it: R3-R8, R13-R16, C1, U1, U2 and P1. The module's library footprint has a courtyard
+around the whole module, so DRC reported 16 errors for those parts (14 courtyard overlaps and P1's
+two locating pegs inside U4's courtyard). The owner asked for a DRC-clean board on 2026-12-11. The
+generator therefore replaces U4's courtyard with a rectangle around each header strip: the socket
+body (2.54 mm wide, 1.27 mm past the end pins) plus 0.25 mm. Those strips are what the module
+occupies on our board. The module's outline stays on the silkscreen and fabrication layers. DRC
+rules are not relaxed or excluded.
 
 The module's board sits 8.5 mm above ours on the headers. With the module's male header spacer
 (about 2.5 mm) it sits about 11 mm above ours, so the 8.5 mm figure is the floor. Parts underneath:
@@ -55,6 +55,12 @@ The base board has the same overlaps. KiCad's DRC on the base board's own files 
 against C1, R3-R8, R13-R16, U1, U2, U3, P1 and the Apple connector J1. It does not report P1's
 pegs because the base project sets `npth_inside_courtyard` to ignore. This project keeps that
 rule at its default.
+
+The test points and ESD diodes are 4 mm apart, which leaves the corner to their right for the
+fujibench.com stamp and the board's code name, Delilah, at 1.5 mm. U1's ground pin (7) has its own
+via to the back pour, given to the router as fixed copper, because the routed tracks of its
+neighbors close the front pour off from it. A ground stitching via that lands in a piece of pour
+too small to keep is dropped.
 
 ## Parts and assembly
 

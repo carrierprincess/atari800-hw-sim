@@ -92,34 +92,37 @@ NEW = [
      {"1": "CASS_5V", "2": "GND"}, (178.2, 111.5, 90)),
     ("C3", "Device:C", "100nF", C0805, {"1": "LSF_BIAS", "2": "GND"}, (172.0, 114.5, 90)),
 ]
+# The test points and ESD diodes sit 4 mm apart, which leaves the corner right of them for the
+# fujibench.com stamp and the board's code name.
+TP_PITCH = 4.0
 for i, line in enumerate(("ATN", "CLK", "DATA", "SRQ", "RESET")):
     NEW.append(("D%d" % (4 + i), "Diode:ESD5Zxx", "ESD5Z5.0T1G", SOD523, {"1": "IEC_" + line, "2": "GND"},
-                (140.0 + 5.5 * i, 139.0, 90)))
-    NEW.append(("TP%d" % (1 + i), "Connector:TestPoint", line, TP, {"1": "IEC_" + line}, (140.0 + 5.5 * i, 135.3, 0)))
-NEW.append(("TP6", "Connector:TestPoint", "GND", TP, {"1": "GND"}, (167.5, 135.3, 0)))
+                (140.0 + TP_PITCH * i, 139.0, 90)))
+    NEW.append(("TP%d" % (1 + i), "Connector:TestPoint", line, TP, {"1": "IEC_" + line}, (140.0 + TP_PITCH * i, 135.3, 0)))
+NEW.append(("TP6", "Connector:TestPoint", "GND", TP, {"1": "GND"}, (140.0 + TP_PITCH * 5, 135.3, 0)))
 
 # Supplier numbers, each read from JLCPCB's public parts search on 2026-12-11 with its stock then.
 # (refs, LCSC number, maker part number, status). "assembled" lines go to JLCPCB's BOM and
 # placement files; "not assembled" parts are fitted by hand after the board arrives.
 STOCK_DATE = "2026-12-11"
 PARTS = [
-    (["C1"], "C22036", "KYOCERA AVX TAJB476K010RNJ", "assembled; extended; 286209 in stock"),
-    (["D3"], "C2480", "MDD SS14", "assembled; basic; 2080714 in stock; 40 V 1 A SMA Schottky in place of B140-E3"),
+    (["C1"], "C22036", "KYOCERA AVX TAJB476K010RNJ", "assembled; extended; 286060 in stock"),
+    (["D3"], "C2480", "MDD SS14", "assembled; basic; 2073341 in stock; 40 V 1 A SMA Schottky in place of B140-E3"),
     (["R1", "R2"], "C17513", "UNI-ROYAL 0805W8F1001T5E", "assembled; basic; 34.4M in stock"),
     (["R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15"], "C17414",
-     "UNI-ROYAL 0805W8F1002T5E", "assembled; basic; 39.3M in stock"),
-    (["R16"], "C17539", "UNI-ROYAL 0805W8F2003T5E", "assembled; basic; 436768 in stock"),
+     "UNI-ROYAL 0805W8F1002T5E", "assembled; basic; 39.2M in stock"),
+    (["R16"], "C17539", "UNI-ROYAL 0805W8F2003T5E", "assembled; basic; 436067 in stock"),
     (["SW1", "SW2"], "C202388", "Alps SKRKAHE020", "assembled; extended; 39633 in stock"),
     (["U1", "U2"], "C202288", "TI LSF0204PWR", "assembled; extended; 16299 in stock"),
-    (["J3"], "C158012", "JST B2B-XH-A(LF)(SN)", "assembled; extended; 346526 in stock"),
-    (["C3"], "C49678", "YAGEO CC0805KRX7R9BB104", "assembled; basic; 15.7M in stock"),
-    (["D4", "D5", "D6", "D7", "D8"], "C82044", "onsemi ESD5Z5.0T1G", "assembled; extended; 161393 in stock"),
+    (["J3"], "C158012", "JST B2B-XH-A(LF)(SN)", "assembled; extended; 345913 in stock"),
+    (["C3"], "C49678", "YAGEO CC0805KRX7R9BB104", "assembled; basic; 15.6M in stock"),
+    (["D4", "D5", "D6", "D7", "D8"], "C82044", "onsemi ESD5Z5.0T1G", "assembled; extended; 160149 in stock"),
     (["D1"], "C2895458", "XINGLIGHT XL-302UWC (3 mm white)",
-     "not assembled: LED height is set against the case lid by hand; 40369 in stock"),
+     "not assembled: LED height is set against the case lid by hand; 40296 in stock"),
     (["D2"], "C52034634", "Gui guang 3A4OUD (3 mm orange)",
-     "not assembled: LED height is set against the case lid by hand; 26078 in stock"),
+     "not assembled: LED height is set against the case lid by hand; 26018 in stock"),
     (["U4"], "C2932678", "Kinghelm KH-2.54FH-1X19P-H8.5, two per board, for an ESP32-DevKitC-VE",
-     "not assembled: two 8.5 mm 1x19 sockets, 2797 in stock; the module (C20437001) has none in stock"),
+     "not assembled: two 8.5 mm 1x19 sockets, 2787 in stock; the module (C20437001) has none in stock"),
     (["J1", "J2"], "unconfirmed", "6-pin DIN socket, right angle",
      "not assembled: the stocked candidate (Minlenda MLD-DS-6-03-08, C53056242, 242 in stock) has a "
      "different hole pattern from this footprint"),
@@ -145,6 +148,9 @@ OUTLINE = (134.286, 75.7102, 182.0, 163.0)           # the base board is 134.286
 # The base board's IO21 run from R12 to the module had its corner on a part that is gone; the
 # two kept pieces end 0.22 mm apart and are joined here.
 JOIN = [("RESET_3V3", "F_Cu", (136.43, 112.209), (136.271, 112.368), 0.2)]
+# Ground pins the front pour cannot reach between their neighbors' tracks get their own via to the
+# back pour, given to the router as fixed copper: (ref, pad, via position).
+FANOUT = [("U1", "7", (158.94, 115.18))]
 CREDIT_AT = (157.0, 131.0)                           # the back, between the module and the test points
 REF_AT = {"J1": (150.0, 143.0)}                      # reference text moved clear of D7's
 TITLE = "FujiNet for the Commodore serial bus"
@@ -461,7 +467,7 @@ def stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1):
     for g in board.GetDrawings():
         if g.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS): obstacles.append(g.GetEffectiveShape(g.GetLayer()))
     clear = pcbnew.FromMM(d / 2 + gap)
-    n = 0
+    n = []
     y = y0 + 1.5
     while y < y1 - 1.0:
         x = x0 + 1.5
@@ -470,7 +476,7 @@ def stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1):
             if not any(o.Collide(at, clear) for o in obstacles):
                 via = pcbnew.PCB_VIA(board)
                 via.SetPosition(at); via.SetWidth(pcbnew.FromMM(d)); via.SetDrill(pcbnew.FromMM(h))
-                via.SetNet(netinfo["GND"]); stable_id(via); board.Add(via); n += 1
+                via.SetNet(netinfo["GND"]); stable_id(via); board.Add(via); n.append(via)
                 obstacles.append(via.GetEffectiveShape(pcbnew.F_Cu))
             x += STITCH
         y += STITCH
@@ -481,6 +487,28 @@ DATED = [(re.compile(r"^%TF\.CreationDate,.*\n", re.M), ""), (re.compile(r"^; #@
          (re.compile(r"(G04 Created by KiCad \(PCBNEW [^)]*\)) date [^*]*"), r"\1"),
          (re.compile(r"(; DRILL file KiCad \S+) date \S+"), r"\1"),
          (re.compile(r'\n\s*"CreationDate": "[^"]*",?'), "")]
+
+def module_courtyard(fp, pcbnew, mm, gone, stable_id):
+    """The DevKitC module stands on two 8.5 mm 1x19 sockets, above the parts under it (as on the
+    base board), so on the board itself it takes only the two socket rows. Its courtyard becomes a
+    rectangle round each row: the socket body (2.54 mm wide, 1.27 mm past the end pins) and 0.25 mm.
+    The module's outline stays on the silkscreen and fabrication layers."""
+    for g in list(fp.GraphicalItems()):
+        if g.GetLayer() == pcbnew.F_CrtYd:
+            fp.Remove(g); gone.append(g)
+    rows = {}
+    for p in fp.Pads():
+        rows.setdefault(p.GetPosition().x, []).append(p.GetPosition().y)
+    edge = mm(1.27 + 0.25)
+    for x, ys in sorted(rows.items()):
+        s = pcbnew.PCB_SHAPE(fp)
+        s.SetShape(pcbnew.SHAPE_T_RECT)
+        s.SetLayer(pcbnew.F_CrtYd)
+        s.SetWidth(mm(0.05))
+        s.SetStart(pcbnew.VECTOR2I(x - edge, min(ys) - edge))
+        s.SetEnd(pcbnew.VECTOR2I(x + edge, max(ys) + edge))
+        stable_id(s)
+        fp.Add(s)
 
 def write_fab(out):
     """JLCPCB's files, in fab/ beside the board: Gerbers and drill file from kicad-cli with their
@@ -585,6 +613,7 @@ def make_board(out, routed=True):
         t.SetStart(pcbnew.VECTOR2I(mm(a[0]), mm(a[1]))); t.SetEnd(pcbnew.VECTOR2I(mm(b[0]), mm(b[1])))
         t.SetWidth(mm(w)); t.SetLayer(getattr(pcbnew, layer)); t.SetNet(netinfo[net])
         stable_id(t); board.Add(t)
+    fanout = FANOUT
 
     def wire(fp, ref, value, table, symbol):
         pin_names, desc = symbol
@@ -635,8 +664,19 @@ def make_board(out, routed=True):
             for g in list(fp.GraphicalItems()):
                 if g.GetLayer() == pcbnew.F_SilkS and min(g.GetStart().y, g.GetEnd().y) < mm(OUTLINE[1]):
                     fp.Remove(g); gone.append(g)
+            module_courtyard(fp, pcbnew, mm, gone, stable_id)
         if fp.GetReference() in REF_AT:
             fp.Reference().SetPosition(pcbnew.VECTOR2I(mm(REF_AT[fp.GetReference()][0]), mm(REF_AT[fp.GetReference()][1])))
+
+    for ref, num_, (vx, vy) in fanout:                # a ground pin's own via, before the router runs
+        pad = next(p for p in board.FindFootprintByReference(ref).Pads() if p.GetNumber() == num_)
+        at = pcbnew.VECTOR2I(mm(vx), mm(vy))
+        t = pcbnew.PCB_TRACK(board)
+        t.SetStart(pad.GetPosition()); t.SetEnd(at); t.SetWidth(mm(CLASSES["Default"][0]))
+        t.SetLayer(pcbnew.F_Cu); t.SetNet(netinfo["GND"]); stable_id(t); board.Add(t)
+        via = pcbnew.PCB_VIA(board)
+        via.SetPosition(at); via.SetWidth(mm(CLASSES["Default"][2])); via.SetDrill(mm(CLASSES["Default"][3]))
+        via.SetNet(netinfo["GND"]); stable_id(via); board.Add(via)
 
     x0, y0, x1, y1 = OUTLINE
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
@@ -665,7 +705,7 @@ def make_board(out, routed=True):
         trimmed = trim_dangling(board, pcbnew, rm)
         stitched = stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1)
         routing = "; routed: %d segments and %d vias added, %d dangling base segments removed, %d ground vias" % (
-            wires, vias, trimmed, stitched)
+            wires, vias, trimmed, len(stitched))
     for layer in (pcbnew.F_Cu, pcbnew.B_Cu):       # ground on both sides, as the base board has
         z = pcbnew.ZONE(board)
         z.SetLayer(layer)
@@ -682,6 +722,14 @@ def make_board(out, routed=True):
     try: board.RemoveUnusedNets(None)
     except Exception: pass
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    if routed:
+        # a ground via that lands in a piece of pour too small to keep, on either side, ties nothing
+        zones = {z.GetLayer(): z for z in board.Zones()}
+        lone = [v for v in stitched if not all(zones[l].HitTestFilledArea(l, v.GetPosition()) for l in zones)]
+        for v in lone: rm(v)
+        if lone:
+            pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+            routing += " (%d dropped where the pour does not reach both sides)" % len(lone)
     pcbnew.SaveBoard(out, board)
 
     rules = {"min_clearance": 0.15, "min_track_width": 0.15, "min_via_diameter": 0.5,
