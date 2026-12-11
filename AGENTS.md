@@ -4,9 +4,14 @@ These are the owner's design rules. They are binding for every change, human or 
 
 ## The simulator is a graph of independent blocks
 
+- There is no core. There are only objects (blocks) and the cables between them. The shared
+  code that defines ports and links (now `src/core/`, to be renamed `src/graph/`) holds no device,
+  no machine and no state of any device. Each computer lives in its own block folder like every
+  other device.
+
 - There is no central machine state. Every device has its own state, the computers included.
 - Every device is its own block, in its own folder under `src/blocks/<name>/`, and sees only
-  `src/core/` and the chip models it is built from.
+  the port and link code and the chip models it is built from.
 - Blocks meet only through ports and links (cables), as in GNU Radio. Only signals cross a link:
   pin levels, video, audio. A block never calls into another block, holds a pointer to another
   block, or reads another block's state.
