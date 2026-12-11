@@ -247,11 +247,13 @@ typedef struct atari800 {
     port_t *video_port[2];              /* [0] the RF jack, [1] the monitor jack */
     video_jack_t video_jack[2];
     port_t *sio_port;                   /* the SIO jack, or NULL on a board without one */
-    /* 130XE: the socketed positions (MMU, EMMU, DRAMs) as ports (xe_sockets.c). */
-    #define XS_MAX 19
+    /* The socketed positions as ports (xe_sockets.c): on the 130XE the MMU, EMMU, DRAMs, OS ROM
+     * and BASIC ROM; on the 800XL the OS ROM and BASIC ROM. */
+    #define XS_MAX 20
     #define XS_PINS 28
     struct xe_socket {
         int part, npins, state;
+        int kind;                       /* XK_*: what the board's chip in that position is */
         const ic_type_t *stock;         /* the board's own chip for that position */
         port_t *port;
         int pin[XS_PINS + 1];           /* sim pin of each hole */
@@ -268,6 +270,13 @@ typedef struct atari800 {
     bool xs_fast;                       /* the fast path can make its cycles on the sockets */
     bool xs_board_ram;                  /* ... with the board's own DRAMs and EMMU in their sockets */
     bool xs_os_plug;                    /* U5 holds a plug or nothing: the OS ROM is not the board's */
+    bool xs_basic_plug;                 /* U4 likewise, for the BASIC ROM */
+    bool xs_mmu_chip;                   /* the board's own MMU decodes (no MMU position, or its chip in it) */
+    bool xs_rom_only;                   /* only the ROM sockets differ from the board's own chips, no leads */
+    bool xs_os_in, xs_basic_in;         /* a plug is in U5, in U4 */
+    uint64_t xs_rom_prev;               /* the machine cycle of the last read a ROM socket's plug answered */
+    bool xs_clock;                      /* xs_t0 is set */
+    uint64_t xs_t0;                     /* the bench time (ps) of machine cycle 0, for the sockets' chips */
     port_t *xs_plug_port[XS_MAX + XT_MAX];
     int xs_nplug;
     bool pb6_wire;                      /* board mod: PIA pin 16 to U34 pin 12 */

@@ -618,7 +618,7 @@ static block_t *make_800(void)   { atari800_t *a = atari800_create(true);    ret
 static block_t *make_800xl(void) { atari800_t *a = atari800_create_xl(true); return a ? &a->blk : NULL; }
 static block_t *make_130xe(void) { atari800_t *a = atari800_create_xe(true); return a ? &a->blk : NULL; }
 static void computer_destroy(block_t *b) { atari800_destroy(b->self); }
-/* A plug went into one of the 130XE's sockets, or came out. */
+/* A plug went into one of the XL's or 130XE's sockets, or came out. */
 static void computer_plugged(block_t *b, port_t *p) {
     atari800_t *a = b->self;
     for (int i = 0; i < a->nxs; i++)
@@ -630,8 +630,8 @@ static void computer_plugged(block_t *b, port_t *p) {
 /* The computer's own parameters: "standard" is which video parts are fitted, "NTSC" or "PAL". */
 static const char *computer_set(block_t *b, const char *key, const char *value) {
     atari800_t *a = b->self;
-    if (!strcmp(key, "socket_cycles") && a->xe) {
-        /* the fast path's cycles on the 130XE's sockets: "learned" or "all" (xe_sockets.c) */
+    if (!strcmp(key, "socket_cycles") && a->nxs) {
+        /* the fast path's cycles on the XL's and 130XE's sockets: "learned" or "all" (xe_sockets.c) */
         if (!strcmp(value, "learned")) a->xs_learn = true;
         else if (!strcmp(value, "all")) a->xs_learn = false;
         else return "socket_cycles is learned or all";
@@ -750,7 +750,8 @@ const block_class_t ATARI_800_BLOCK = { .type = "atari800", .title = "Atari 800"
     .state_version = 1, .save = computer_save, .load = computer_load, };
 const block_class_t ATARI_800XL_BLOCK = { .type = "atari800xl", .title = "Atari 800XL", .create = make_800xl,
     .destroy = computer_destroy, .audit = computer_audit, .set = computer_set, .params = computer_params,
-    .state_version = 1, .save = computer_save, .load = computer_load, };
+    .state_version = 1, .save = computer_save, .load = computer_load,
+    .plugged = computer_plugged };
 const block_class_t ATARI_130XE_BLOCK = { .type = "atari130xe", .title = "Atari 130XE", .create = make_130xe,
     .destroy = computer_destroy, .audit = computer_audit, .set = computer_set, .params = computer_params,
     .state_version = 1, .save = computer_save, .load = computer_load,
@@ -2289,7 +2290,7 @@ static void reset_left_cart_sockets(atari800_t *a) {
 
 void atari800_rebuild(atari800_t *a) {
     net_sim_t *s = &a->sim;
-    if (a->nxs) xs_update(a);           /* 130XE sockets: what each position holds now */
+    if (a->nxs) xs_update(a);           /* XL and 130XE sockets: what each position holds now */
 
     net_sim_join_begin(s);
     if (a->xl) {

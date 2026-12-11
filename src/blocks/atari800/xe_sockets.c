@@ -1,7 +1,8 @@
-/* xe_sockets.c - the 130XE's socketed chip positions, and pads for leads, as ports.
+/* xe_sockets.c - the XL's and 130XE's socketed chip positions, and pads for leads, as ports.
  *
  * Compiled as part of atari800.c, after atari130xe.c. On the 130XE the MMU (U3), the EMMU (U34),
- * the sixteen DRAMs (U9-U16, U26-U33) and the OS ROM (U5) sit in sockets, and memory upgrades are
+ * the sixteen DRAMs (U9-U16, U26-U33), the OS ROM (U5) and the BASIC ROM (U4) sit in sockets; on
+ * the 800XL the OS ROM (U5) and the BASIC ROM (U4) do. Memory upgrades are
  * boards whose pin headers go into those sockets (links/chip_socket.h). Each of these positions
  * is a port of the computer named after it, of the package's family ("dip-28", "dip-20",
  * "dip-16"), with the socket's pin numbers. A position is in one of three states:
@@ -25,11 +26,37 @@
  * on a stock machine, and the board's IO chips answer only where the MMU position's /IO (E1) says.
  * Any other mix runs at pin level, where the nets settle it.
  *
+ * The ROM positions: U5 is a 28-pin socket wired for a 23128 (/OSCS on pins 20 and 22, +5 V on 1,
+ * 27 and 28), so a 27C128 goes straight in; U4 is a 24-pin socket wired for a 2364 (/BASICCS on
+ * 20, A12 on 21), so a 2764 needs an adapter board. A chip block in either is a plug like any
+ * other. With the board's own MMU decoding (U3 holds its chip, or the machine has no U3 position),
+ * the ROM sockets' /CS holes show what the MMU drives for the cycle's address. A chip in a ROM
+ * socket answers in its own time: the cycle shows it the address at the start of PHI1 plus the
+ * 6502C's address setup, and takes the data at the end of PHI2 less its data setup (xs_time).
+ * By default U5 holds the board's own AltirraOS ROM, since there is no XL OS dump on disk
+ * (assumption, owner unconfirmed).
+ *
  * The board modification wire: a parameter of the computer, "pb6_wire" ("on"/"off"): a wire from
  * the PIA's pin 16 (PB6, which reaches no pad on a stock board) to U34's pin 12 (no net either),
  * as srambo_1's fitting adds. */
 
 enum { XS_CHIP, XS_PLUG, XS_EMPTY };
+enum { XK_MMU, XK_EMMU, XK_DRAM, XK_OS, XK_BASIC };
+
+/* The machine's time for the sockets, from its cycle count: the 6502C's address is out 140 ns
+ * after PHI1 begins (tADS), and it takes the data 50 ns before PHI2 ends (tDSU). A chip in a
+ * socket keeps no clock but this. */
+#define XS_TADS_PS 140000ull
+#define XS_TDSU_PS 50000ull
+static void xs_time(atari800_t *a, bool phi2) {
+    ps_t period = (ps_t)(1e12 / (a->pal ? 1773447.0 : ATARI_CPU_HZ) + 0.5);
+    if (!a->xs_clock) {                 /* the bench time the machine's cycle count starts from */
+        a->xs_clock = true;
+        a->xs_t0 = a->blk.now - (a->blk.now < a->sim.cycle * period ? a->blk.now : a->sim.cycle * period);
+    }
+    ps_t t = a->xs_t0 + a->sim.cycle * period + (phi2 ? period - XS_TDSU_PS : XS_TADS_PS);
+    if (t > a->blk.now) a->blk.now = t;
+}
 
 /* What the board puts on a socket hole, by the net the pad is on. */
 enum {
@@ -46,7 +73,8 @@ static int xs_role_of_net(const char *n) {
         { "+5A", XR_VCC }, { "GND", XR_GND }, { "R//W", XR_RW }, { "/RST", XR_RST }, { "RD4", XR_RD4 }, { "RD5", XR_RD5 }, { "/REF", XR_REF },
         { "/MPD", XR_MPD }, { "HALT", XR_HALT }, { "MHALT", XR_MHALT }, { "PHI2", XR_PHI2 },
         { "/CAS", XR_CAS }, { "/RAS", XR_RAS }, { "/WE", XR_WE }, { "/CASlow", XR_CASLOW },
-        { "/CAShigh", XR_CASHIGH }, { "/OSCS", XR_OS }, { "/BASICCS", XR_BASIC }, { "E1", XR_IO },
+        { "/CAShigh", XR_CASHIGH }, { "/OSCS", XR_OS }, { "/BASICCS", XR_BASIC }, { "/OS", XR_OS }, { "/BASIC", XR_BASIC },   /* the 800XL names them /OS, /BASIC */
+         { "E1", XR_IO },
         { "/CASINH", XR_CI }, { "S4", XR_S4 }, { "S5", XR_S5 }, { "U34_/CASMAN", XR_CASMAN },
         { "U34_/CASBNK", XR_CASBNK }, { "FA14", XR_FA14 }, { "FA15", XR_FA15 },
     };
@@ -75,19 +103,29 @@ static struct xe_socket *xs_of_part(atari800_t *a, int part) {
 
 /* Called while the 130XE is built, once its other ports are set up: the sockets follow them. */
 static void xs_setup(atari800_t *a) {
-    static const char *const refs[XS_MAX] = { "U3", "U34", "U9", "U10", "U11", "U12", "U13", "U14", "U15",
-                                              "U16", "U26", "U27", "U28", "U29", "U30", "U31", "U32", "U33",
-                                              "U5" };
+    typedef struct { const char *ref; int kind, npins; } pos_t;
+    static const pos_t xe_pos[] = {
+        { "U3", XK_MMU, 20 }, { "U34", XK_EMMU, 20 },
+        { "U9", XK_DRAM, 16 }, { "U10", XK_DRAM, 16 }, { "U11", XK_DRAM, 16 }, { "U12", XK_DRAM, 16 },
+        { "U13", XK_DRAM, 16 }, { "U14", XK_DRAM, 16 }, { "U15", XK_DRAM, 16 }, { "U16", XK_DRAM, 16 },
+        { "U26", XK_DRAM, 16 }, { "U27", XK_DRAM, 16 }, { "U28", XK_DRAM, 16 }, { "U29", XK_DRAM, 16 },
+        { "U30", XK_DRAM, 16 }, { "U31", XK_DRAM, 16 }, { "U32", XK_DRAM, 16 }, { "U33", XK_DRAM, 16 },
+        { "U5", XK_OS, 28 }, { "U4", XK_BASIC, 24 },
+    };
+    static const pos_t xl_pos[] = { { "U5", XK_OS, 28 }, { "U4", XK_BASIC, 24 } };
+    const pos_t *pos = a->xe ? xe_pos : xl_pos;
+    int npos = a->xe ? (int)(sizeof xe_pos / sizeof xe_pos[0]) : (int)(sizeof xl_pos / sizeof xl_pos[0]);
     net_sim_t *s = &a->sim;
     a->xs_learn = true;
-    for (int i = 0; i < XS_MAX; i++) {
-        int part = net_sim_find_part(s, refs[i]);
+    for (int i = 0; i < npos && a->nxs < XS_MAX; i++) {
+        int part = net_sim_find_part(s, pos[i].ref);
         if (part < 0) continue;
         struct xe_socket *x = &a->xs[a->nxs];
-        const part_meta_t *meta = xe_find_meta(refs[i]);
+        const part_meta_t *meta = xl_find_meta(a, pos[i].ref);
         x->part = part;
         x->stock = meta ? meta->type : NULL;
-        x->npins = i < 2 ? 20 : i == 18 ? 28 : 16;
+        x->kind = pos[i].kind;
+        x->npins = pos[i].npins;
         x->state = XS_CHIP;
         for (int n = 0; n <= XS_PINS; n++) { x->pin[n] = -1; x->role[n] = XR_NONE; }
         for (int n = 1; n <= x->npins; n++) {
@@ -96,7 +134,7 @@ static void xs_setup(atari800_t *a) {
             int net = pin >= 0 ? s->pins[pin].net : -1;
             x->role[n] = net >= 0 ? xs_role_of_net(s->bd->nets[net]) : XR_NONE;
         }
-        if (!strcmp(refs[i], "U34")) x->role[12] = XR_PB6W;
+        if (!strcmp(pos[i].ref, "U34")) x->role[12] = XR_PB6W;
         /* the socket part's pins: every hole both ways, supplies as supplies */
         char *list = x->pins_list;
         list[0] = 0;
@@ -108,11 +146,12 @@ static void xs_setup(atari800_t *a) {
                 snprintf(tok, sizeof tok, "%s%d:X", n > 1 ? " " : "", n);
             strcat(list, tok);
         }
-        snprintf(x->name, sizeof x->name, "socket %s", refs[i]);
+        snprintf(x->name, sizeof x->name, "socket %s", pos[i].ref);
         x->type = (ic_type_t){ x->name, x->pins_list, xs_eval, 0, 0, 0, TECH_TTL };
         if (a->blk.nports >= (int)(sizeof a->ports / sizeof a->ports[0]) - XT_MAX) break;
         port_t *pt = &a->ports[a->blk.nports];
-        if (!port_init_wires(pt, &a->blk, refs[i], x->npins == 28 ? SOCKET_DIP28_FAMILY :
+        if (!port_init_wires(pt, &a->blk, pos[i].ref, x->npins == 28 ? SOCKET_DIP28_FAMILY :
+                             x->npins == 24 ? SOCKET_DIP24_FAMILY :
                              x->npins == 20 ? SOCKET_DIP20_FAMILY : SOCKET_DIP16_FAMILY, x->npins))
             continue;
         pt->tight = true;
@@ -169,17 +208,34 @@ static void xs_update(atari800_t *a) {
      * either. Any other mix runs at pin level. */
     int mem_chips = 0, mem_n = 0;
     a->xs_any = false;
-    a->xs_os_plug = false;
+    a->xs_os_plug = a->xs_basic_plug = false;
+    a->xs_mmu_chip = true;
     for (int i = 0; i < a->nxs; i++) {
         struct xe_socket *x = &a->xs[i];
         if (x->state != XS_CHIP) a->xs_any = true;
-        if (x->npins == 28) { a->xs_os_plug = x->state != XS_CHIP; continue; }
-        if (i == 0) continue;                       /* U3, the MMU */
+        if (x->kind == XK_OS) { a->xs_os_plug = x->state != XS_CHIP; continue; }
+        if (x->kind == XK_BASIC) { a->xs_basic_plug = x->state != XS_CHIP; continue; }
+        if (x->kind == XK_MMU) { a->xs_mmu_chip = x->state == XS_CHIP; continue; }
         mem_n++;
         if (x->state == XS_CHIP) mem_chips++;
     }
-    a->xs_fast = a->nxs > 0 && a->xs[0].state == XS_PLUG && (mem_chips == 0 || mem_chips == mem_n);
+    /* With the board's own MMU, the fast path makes its cycles on the sockets only when the
+     * memory positions all hold the board's chips: then only the ROM sockets differ. */
+    bool mmu_plug = false;
+    for (int i = 0; i < a->nxs; i++)
+        if (a->xs[i].kind == XK_MMU && a->xs[i].state == XS_PLUG) mmu_plug = true;
+    a->xs_fast = a->nxs > 0 && ((mmu_plug && (mem_chips == 0 || mem_chips == mem_n)) ||
+                                (a->xs_mmu_chip && mem_chips == mem_n));
     a->xs_board_ram = a->xs_fast && mem_chips == mem_n;
+    bool leads = false;
+    for (int k = 0; k < a->nxt; k++) if (a->xt[k].port->link) leads = true;
+    a->xs_rom_only = a->xs_fast && a->xs_mmu_chip && a->xs_board_ram && !leads;
+    a->xs_os_in = a->xs_basic_in = false;
+    for (int i = 0; i < a->nxs; i++) {
+        if (a->xs[i].kind == XK_OS && a->xs[i].state == XS_PLUG) a->xs_os_in = true;
+        if (a->xs[i].kind == XK_BASIC && a->xs[i].state == XS_PLUG) a->xs_basic_in = true;
+    }
+    a->xs_rom_prev = 0;
     a->xs_nplug = 0;
     for (int i = 0; i < a->nxs; i++)
         if (a->xs[i].state == XS_PLUG) a->xs_plug_port[a->xs_nplug++] = a->xs[i].port;
@@ -283,6 +339,7 @@ typedef struct {
     bool write, antic, refresh;
     uint8_t wdata, portb;
     bool pb6_wire;
+    uint8_t msel;                       /* the board's own MMU's selects (xs_mmu_chip), XL_SEL_* */
 } xs_cycle_t;
 
 /* Sets every plugged socket's holes from the board's side for one phase of the cycle. */
@@ -310,9 +367,12 @@ static void xs_present(atari800_t *a, const xs_cycle_t *c, bool ras, bool phi2, 
     for (int i = 0; i < 8; i++) v[XR_D0 + i] = data_out ? DRV_BIT((c->wdata >> i) & 1) : DRV_Z;
     v[XR_CASLOW] = caslow;
     v[XR_CASHIGH] = cashigh;
+    /* the board's own MMU drives the ROM sockets' selects */
+    v[XR_OS] = DRV_BIT(!(c->msel & XL_SEL_OS));
+    v[XR_BASIC] = DRV_BIT(!(c->msel & XL_SEL_BASIC));
     /* only the roles whose level moved since the last phase need writing */
     for (int r = 0; r < XR_PB6W + 1; r++) {
-        if (r >= XR_OS && r <= XR_FA15) continue;
+        if (r >= XR_OS && r <= XR_FA15 && !(a->xs_mmu_chip && (r == XR_OS || r == XR_BASIC))) continue;
         if (a->xs_fresh && a->xs_last[r] == v[r]) continue;
         a->xs_last[r] = v[r];
         for (int h = a->xs_role_first[r]; h >= 0; h = a->xs_h_next[h]) a->xs_h_port[h]->out[a->xs_h_pin[h]] = v[r];
@@ -324,6 +384,7 @@ static void xs_present(atari800_t *a, const xs_cycle_t *c, bool ras, bool phi2, 
      * settle again if that moved anything. */
     bool moved = false;
     for (int r = XR_OS; r <= XR_FA15; r++)
+        if (!(a->xs_mmu_chip && (r == XR_OS || r == XR_BASIC)))
         for (int h = a->xs_role_first[r]; h >= 0; h = a->xs_h_next[h]) {
             drive_t d = DRV_Z;
             for (int o = a->xs_role_first[r]; o >= 0; o = a->xs_h_next[o])
@@ -351,19 +412,25 @@ static bool xs_level(const atari800_t *a, int role) {
 static uint8_t xs_cycle(atari800_t *a, const xs_cycle_t *c, uint8_t *sel) {
     unsigned row = c->ad & 0xFFu;
     /* /RAS rises: the end of the last cycle, HALT already saying whose this one is */
+    xs_time(a, false);
     xs_present(a, c, true, false, true, (uint8_t)row, false, DRV_Z, DRV_Z);
     /* row out, /RAS falls */
     xs_present(a, c, false, false, true, (uint8_t)row, false, DRV_Z, DRV_Z);
-    bool ci = xs_level(a, XR_CI);                        /* FREDDIE latches /CASINH with R/W */
+    bool ci = a->xs_mmu_chip ? !(c->msel & XL_SEL_CI) : xs_level(a, XR_CI);   /* FREDDIE latches /CASINH with R/W */
     drive_t man = xs_read(a, XR_CASMAN), bnk = xs_read(a, XR_CASBNK);
     /* the column: RA0 = FA14, RA1-RA6 = A8-A13, RA7 = FA15, from the EMMU position */
     unsigned col = (unsigned)xs_level(a, XR_FA14) | (((c->ad >> 8) & 0x3Fu) << 1) | ((unsigned)xs_level(a, XR_FA15) << 7);
     bool cas = !(ci && !c->refresh);
+    xs_time(a, true);
     xs_present(a, c, false, true, cas, (uint8_t)col, c->write, cas ? DRV_HI : man, cas ? DRV_HI : bnk);
     uint8_t v = 0;
     for (int b = 0; b < 8; b++) {
         drive_t d = xs_read(a, XR_D0 + b);
         v |= (uint8_t)((DRV_STRENGTH(d) == S_Z ? 1 : DRV_LEVEL(d)) << b);
+    }
+    if (a->xs_mmu_chip) {
+        *sel = c->msel;
+        return c->write ? c->wdata : v;
     }
     *sel = (uint8_t)((!xs_level(a, XR_OS) ? XL_SEL_OS : 0) | (!xs_level(a, XR_BASIC) ? XL_SEL_BASIC : 0) |
                      (!xs_level(a, XR_IO) ? XL_SEL_IO : 0) | (!xs_level(a, XR_S4) ? XL_SEL_S4 : 0) |
@@ -388,7 +455,7 @@ static void xs_forget(atari800_t *a) {
  * byte the plugs answered with (bus). */
 static uint8_t xs_value(atari800_t *a, uint16_t ad, uint8_t sel, bool antic, int bus) {
     if (sel & XL_SEL_OS)    return a->xs_os_plug ? (uint8_t)bus : a->xl_os_rom[ad & 0x3FFFu];
-    if (sel & XL_SEL_BASIC) return a->xl_basic_rom[ad & 0x1FFFu];
+    if (sel & XL_SEL_BASIC) return a->xs_basic_plug ? (uint8_t)bus : a->xl_basic_rom[ad & 0x1FFFu];
     if (sel & (XL_SEL_S4 | XL_SEL_S5)) return fast_cart(a, ad);
     if (sel & XL_SEL_IO) return 0xFF;
     if (!(sel & XL_SEL_CI) && a->xs_board_ram) return *fast_ram(a, ad, antic);
@@ -399,7 +466,8 @@ static uint8_t xs_value(atari800_t *a, uint16_t ad, uint8_t sel, bool antic, int
  * board's own. */
 static bool xs_from_bus(const atari800_t *a, uint8_t sel) {
     if (sel & XL_SEL_OS) return a->xs_os_plug;
-    if (sel & (XL_SEL_BASIC | XL_SEL_S4 | XL_SEL_S5 | XL_SEL_IO)) return false;
+    if (sel & XL_SEL_BASIC) return a->xs_basic_plug;
+    if (sel & (XL_SEL_S4 | XL_SEL_S5 | XL_SEL_IO)) return false;
     return (sel & XL_SEL_CI) || !a->xs_board_ram;
 }
 
@@ -421,6 +489,41 @@ static bool xs_from_bus(const atari800_t *a, uint8_t sel) {
  * tests/ramx.sh runs Level both ways and compares them frame by frame. */
 static uint8_t xs_fast_access(atari800_t *a, uint16_t ad, bool write, uint8_t wdata, bool antic, bool refresh) {
     uint8_t pb = fast_xl_portb(a), rd = (uint8_t)(a->f_rd4 | a->f_rd5 << 1 | a->pb6_wire << 2);
+    /* Learned, with only the ROM sockets holding anything but the board's own chips (and no
+     * leads): the board's MMU decodes, and only a read the MMU sends to a plugged ROM socket is
+     * made on its pins. A ROM socket's chip sees nothing on its pins but its address and selects,
+     * so the cycles between are not made; when there were some, the chip is first shown its
+     * select going away, as those cycles did. An empty ROM socket drives nothing: the bus reads
+     * $FF there. */
+    if (a->xs_learn && a->xs_rom_only) {
+        uint8_t sel = fast_xl_sel(a, ad);
+        a->xs_sel_now = sel;
+        if (refresh) return 0xFF;
+        if (write) {
+            if (!(sel & XL_SEL_CI)) *fast_ram(a, ad, antic) = wdata;
+            return wdata;
+        }
+        bool os = (sel & XL_SEL_OS) && a->xs_os_plug, basic = (sel & XL_SEL_BASIC) && a->xs_basic_plug;
+        if (!(os && a->xs_os_in) && !(basic && a->xs_basic_in)) return xs_value(a, ad, sel, antic, 0xFF);
+        xs_cycle_t c = { .ad = ad, .antic = antic, .portb = pb, .pb6_wire = a->pb6_wire, .msel = sel };
+        xs_time(a, false);
+        if (a->xs_rom_prev + 1 != a->sim.cycle) {
+            xs_cycle_t off = c;
+            off.msel = 0;
+            xs_present(a, &off, false, false, true, (uint8_t)ad, false, DRV_Z, DRV_Z);
+        }
+        a->xs_rom_prev = a->sim.cycle;
+        /* the address and the select out; the data taken at the end of PHI2 */
+        xs_present(a, &c, false, false, true, (uint8_t)ad, false, DRV_Z, DRV_Z);
+        xs_time(a, true);
+        ports_exchange(a->xs_plug_port, a->xs_nplug);
+        uint8_t v = 0;
+        for (int b = 0; b < 8; b++) {
+            drive_t d = xs_read(a, XR_D0 + b);
+            v |= (uint8_t)((DRV_STRENGTH(d) == S_Z ? 1 : DRV_LEVEL(d)) << b);
+        }
+        return xs_value(a, ad, sel, antic, v);
+    }
     int t = antic ? 1 : 0;
     struct xc_entry *e = &a->xc[t][ad];
     if (a->xs_learn) {
@@ -438,7 +541,7 @@ static uint8_t xs_fast_access(atari800_t *a, uint16_t ad, bool write, uint8_t wd
         }
     }
     xs_cycle_t c = { .ad = ad, .write = write, .antic = antic, .refresh = refresh, .wdata = wdata,
-                     .portb = pb, .pb6_wire = a->pb6_wire };
+                     .portb = pb, .pb6_wire = a->pb6_wire, .msel = a->xs_mmu_chip ? fast_xl_sel(a, ad) : 0 };
     uint8_t sel, v = xs_cycle(a, &c, &sel);
     a->xs_sel_now = sel;
     bool bus = xs_from_bus(a, sel);
@@ -464,7 +567,10 @@ static uint8_t xs_fast_access(atari800_t *a, uint16_t ad, bool write, uint8_t wd
         }
         return wdata;
     }
-    if (bus && (plug_ram || a->sim.cycle >= a->xc_plug_quiet)) {
+    /* A chip in a ROM socket is read afresh each time: whether a slow part answers in time
+     * depends on the address before. */
+    bool rom = (sel & XL_SEL_OS) || (sel & XL_SEL_BASIC);
+    if (bus && !rom && (plug_ram || a->sim.cycle >= a->xc_plug_quiet)) {
         e->data = v;
         e->dgen = a->xc_gen;
     }
