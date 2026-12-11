@@ -1646,7 +1646,7 @@
         (do_not_autoplace no)
         (effects (font (size 1.27 1.27)) (justify left))
       )
-      (property "Footprint" "fujinet-sio:ESP32-WROVER-E_C529589"
+      (property "Footprint" "fujinet-sio:ESP32-WROVER-E_FN32ROV"
         (at 16.51 -34.29 0)
         (show_name no)
         (do_not_autoplace no)
@@ -3354,7 +3354,7 @@
     (uuid "8062405e-de59-5f02-99e0-827a01f33df3")
     (property "Reference" "H1" (at 708.66 46.99 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "6 mm" (at 708.66 49.53 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "MountingHole:MountingHole_6mm"
+    (property "Footprint" "fujinet-sio:Hole_6.0mm_NPTH"
       (at 706.12 48.26 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -3371,7 +3371,7 @@
     (uuid "e238ec79-d5b0-519a-8644-1a27fe96c4c0")
     (property "Reference" "H2" (at 723.9 46.99 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "6 mm" (at 723.9 49.53 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "MountingHole:MountingHole_6mm"
+    (property "Footprint" "fujinet-sio:Hole_6.0mm_NPTH"
       (at 721.36 48.26 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -3388,7 +3388,7 @@
     (uuid "45c9ca94-4430-5e04-8d12-97c66c0e01d7")
     (property "Reference" "H3" (at 739.14 46.99 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "6 mm" (at 739.14 49.53 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "MountingHole:MountingHole_6mm"
+    (property "Footprint" "fujinet-sio:Hole_6.0mm_NPTH"
       (at 736.6 48.26 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -3405,7 +3405,7 @@
     (uuid "56e951b6-0bf1-528c-85fe-5b41f2d1ed15")
     (property "Reference" "H4" (at 754.38 46.99 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "6 mm" (at 754.38 49.53 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "MountingHole:MountingHole_6mm"
+    (property "Footprint" "fujinet-sio:Hole_6.0mm_NPTH"
       (at 751.84 48.26 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -5562,7 +5562,7 @@
     (uuid "9b3f2542-7cf6-5038-929b-02a862c3f429")
     (property "Reference" "U1" (at 350.52 214.63 0) (effects (font (size 1.27 1.27))))
     (property "Value" "ESP32-WROVER-E-N16R8" (at 350.52 217.17 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "fujinet-sio:ESP32-WROVER-E_C529589"
+    (property "Footprint" "fujinet-sio:ESP32-WROVER-E_FN32ROV"
       (at 350.52 256.54 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )

@@ -143,7 +143,7 @@ PLACE = {
     "S4": ("B", 35.4250, 34.4448, 0),   # worst pad 0.000 mm, pads with no net 0.040 mm from a FujiNet pad
     "S5": ("B", 30.2829, 66.0263, 0),   # worst pad 0.000 mm, pads with no net 0.000 mm from a FujiNet pad
     "SD1": ("B", 77.8319, 64.2107, 270),   # worst pad 0.010 mm
-    "U1": ("B", 61.4431, 49.0657, 180),   # worst pad 1.529 mm, pads with no net 0.437 mm from a FujiNet pad
+    "U1": ("B", 61.4829, 45.9333, 0),   # worst pad 0.000 mm, pads with no net 0.000 mm from a FujiNet pad
     "U2": ("B", 41.9792, 54.4030, 180),   # worst pad 0.043 mm, pads with no net 0.932 mm from a FujiNet pad
     "U3": ("B", 54.6062, 67.0250, 90),   # worst pad 0.262 mm, pads with no net 0.262 mm from a FujiNet pad
     "U4": ("B", 65.4012, 67.0250, 90),   # worst pad 0.262 mm, pads with no net 0.262 mm from a FujiNet pad
@@ -189,7 +189,7 @@ def circuit():
            "18": None, "19": None, "20": None, "21": None, "22": None, "23": "IO15/TDO", "24": "IO2/LED1", "25": "IO0",
            "26": "IO4/LED2", "27": None, "28": None, "29": "IO5/SPI_CS", "30": "IO18/SPI_CLK", "31": "IO19/SPI_MISO",
            "32": None, "33": "IO21/DATIN", "34": "USB_TXO", "35": "USB_RXI", "36": "IO22/PROC", "37": "IO23/SPI_MOSI"}
-    part("U1", LIB + ":ESP32-WROVER-E", "ESP32-WROVER-E-N16R8", LIB + ":ESP32-WROVER-E_C529589", esp)
+    part("U1", LIB + ":ESP32-WROVER-E", "ESP32-WROVER-E-N16R8", LIB + ":ESP32-WROVER-E_FN32ROV", esp)
     cap("C1", "4.7uF 6.3V", "GND", "3V3"); cap("C2", "4.7uF 6.3V", "GND", "EN")
     res("R5", "10K", "3V3", "EN"); res("R29", "NOSTUFF", "EN", "GND", fp="Resistor_SMD:R_0805_2012Metric")
     res("R6", "10K", "IO0", "3V3"); res("R1", "10k", "3V3", "IO34/BUTTON_B"); res("R3", "10k", "IO14/TMS", "3V3")
@@ -232,8 +232,14 @@ def circuit():
         part("H%d" % i, "Mechanical:MountingHole", "6 mm", LIB + ":Hole_6.0mm_NPTH", {}, bom="")
 
 D.power_flags = ["GND", "SIO_5V", "USB_5V", "VCC", "VCC_BUF", "SIO_12V", "CP2102_VDD"]   # CP2102_VDD: the CP2102N's own regulator output on VDD, which its symbol marks as an input
+D.edge_keepout = 0.45
 D.classes = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.4, 0.15, 0.6, 0.3)}
 D.class_of = {n: "Power" for n in ("GND", "VCC", "VCC_BUF", "3V3", "USB_5V", "SIO_5V")}
+# front silkscreen: the board's name and where it comes from (the FujiNet project asks for its link
+# on boards made from its designs)
+D.silk = [("FujiNet  FN32ROV 1.7.1", 57.3, 69.6, 1.5, "F_SilkS"),
+          ("From the FujiNet project", 57.3, 72.4, 1.0, "F_SilkS"),
+          ("github.com/FujiNetWIFI", 57.3, 74.4, 1.0, "F_SilkS")]
 D.lib_descr = "FujiNet SIO plug, receptacle and EG1213 switch from the FujiNet board; ESP32-WROVER-E, USB-C and SKHHLQA010 from LCSC/EasyEDA (easyeda2kicad)"
 
 def outline_from_source():
@@ -269,7 +275,7 @@ def source_pads():
 
 def our_pads(fp):
     import pcbnew
-    return [(p.GetNumber(), p.GetNetname() or None, pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)) for p in fp.Pads()]
+    return [(p.GetNumber(), p.GetNetname().replace("{slash}", "/") or None, pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)) for p in fp.Pads()]
 
 def fit():
     """Each part's footprint laid on the FujiNet board: the side its part is on there, and the turn and
@@ -343,7 +349,8 @@ def check_source(pcbfile):
     with the same net, and every one of our pads with a net must sit on a FujiNet pad of that net.
     Nets are matched by name (NETMAP for the ones the FujiNet schematic leaves unnamed)."""
     import pcbnew
-    src, _ = source_pads()
+    src, sb = source_pads()
+    src_obj = {f.GetReference(): list(f.Pads()) for f in sb.GetFootprints()}
     b = pcbnew.LoadBoard(pcbfile)
     ours = {f.GetReference(): f for f in b.GetFootprints()}
     bad, checked, nets = [], 0, set()
@@ -363,7 +370,9 @@ def check_source(pcbfile):
                 bad.append("%s pad %s: FujiNet %s, ours %s" % (ref, num, net, "/".join(str(o[1]) for o in hit)))
         for o in op:
             if not o[1] or o[1].startswith("unconnected-"): continue
-            if not any(t[1] == o[1] and math.hypot(o[2] - t[2], o[3] - t[3]) < 1.6 for t in rows):
+            v = pcbnew.VECTOR2I(pcbnew.FromMM(o[2]), pcbnew.FromMM(o[3]))
+            if not any(t[1] == o[1] and math.hypot(o[2] - t[2], o[3] - t[3]) < 1.6 for t in rows) and \
+               not any(NETMAP.get(q.GetNetname(), q.GetNetname()) == o[1] and q.HitTest(v) for q in src_obj[ref]):
                 bad.append("%s pad %s (%s): on no FujiNet pad of that net" % (ref, o[0], o[1]))
     for x in bad[:60]: print("DIFFERENT", x)
     print("against the FujiNet board (%s): %d pads on %d nets compared, %d different" % (
@@ -372,7 +381,7 @@ def check_source(pcbfile):
 
 def our_pads_one(p):
     import pcbnew
-    return (p.GetNumber(), p.GetNetname() or None, pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y))
+    return (p.GetNumber(), p.GetNetname().replace("{slash}", "/") or None, pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y))
 
 # ------------------------------------------------------------------------------------------
 # The project's own footprints and symbol
@@ -415,7 +424,8 @@ def make_lib(cache):
         open(os.path.join(pretty, name + ".kicad_mod"), "w").write(text)
     # the SIO plug and receptacle, from the FujiNet board
     b = pcbnew.LoadBoard(SOURCE_PCB)
-    for ref, name in (("J1", "SIO_Plug_FN32ROV"), ("J3", "SIO_Receptacle_FN32ROV"), ("S5", "SW_EG1213_FN32ROV")):
+    for ref, name in (("J1", "SIO_Plug_FN32ROV"), ("J3", "SIO_Receptacle_FN32ROV"), ("S5", "SW_EG1213_FN32ROV"),
+                      ("U1", "ESP32-WROVER-E_FN32ROV")):
         src = next(f for f in b.GetFootprints() if f.GetReference() == ref)
         if src.IsFlipped(): src.Flip(src.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
         fp = pcbnew.FOOTPRINT(src)
@@ -427,15 +437,32 @@ def make_lib(cache):
         xs = [pcbnew.ToMM(p.GetPosition().x) for p in fp.Pads()]; ys = [pcbnew.ToMM(p.GetPosition().y) for p in fp.Pads()]
         r = max(pcbnew.ToMM(p.GetSizeX()) for p in fp.Pads()) / 2 + 0.25
         x0, x1, y0, y1 = min(xs) - r, max(xs) + r, min(ys) - r, max(ys) + r
-        for a, c_ in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        if ref == "U1":
+            # the module's outline, silkscreen and courtyard from its LCSC footprint, centered on the
+            # FujiNet pad rows (the FujiNet land pattern sets its two rows 0.79 mm closer than LCSC's)
+            eda = pcbnew.FootprintLoad(pretty, EDA["C529589"])
+            pos = lambda f, n: next(p for p in f.Pads() if p.GetNumber() == n).GetPosition()
+            em = (pos(eda, "1") + pos(eda, "19") + pos(eda, "20") + pos(eda, "38")) / 4
+            sm = (pos(fp, "1") + pos(fp, "19") + pos(fp, "20") + pos(fp, "38")) / 4
+            ev, sv = pos(eda, "19") - pos(eda, "1"), pos(fp, "19") - pos(fp, "1")
+            turn = math.degrees(math.atan2(sv.y, sv.x) - math.atan2(ev.y, ev.x))
+            for g in eda.GraphicalItems():
+                if g.GetLayer() in (pcbnew.F_SilkS, pcbnew.F_CrtYd, pcbnew.F_Fab) and isinstance(g, pcbnew.PCB_SHAPE):
+                    h = g.Duplicate(); h.SetParent(fp)
+                    h.Rotate(em, pcbnew.EDA_ANGLE(-turn, pcbnew.DEGREES_T)); h.Move(sm - em); fp.Add(h)
+            x0 = None
+        for a, c_ in (() if x0 is None else (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)))):
             s = pcbnew.PCB_SHAPE(fp); s.SetShape(pcbnew.SHAPE_T_SEGMENT)
             s.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(a[0]), pcbnew.FromMM(a[1])))
             s.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(c_[0]), pcbnew.FromMM(c_[1])))
             s.SetLayer(pcbnew.F_CrtYd); s.SetWidth(pcbnew.FromMM(0.05)); fp.Add(s)
         fp.SetFPID(pcbnew.LIB_ID("", name))
         fp.SetReference("REF**"); fp.SetValue(name)
+        for t, layer in ((fp.Reference(), pcbnew.F_SilkS), (fp.Value(), pcbnew.F_Fab)):
+            t.SetLayer(layer); t.SetMirrored(False)
         fp.SetLibDescription("%s of the FujiNet FN32ROV 1.7.1 board, pads as on its Gerbers" %
-                             {"J1": "Atari SIO plug", "J3": "Atari SIO receptacle", "S5": "E-Switch EG1213 slide switch"}[ref])
+                             {"J1": "Atari SIO plug", "J3": "Atari SIO receptacle", "S5": "E-Switch EG1213 slide switch",
+                              "U1": "ESP32-WROVER-E module land pattern"}[ref])
         pcbnew.FootprintSave(pretty, fp)
     # the case holes: 6.0 mm, unplated, courtyard 0.25 mm round the hole (KiCad's MountingHole_6mm is
     # drawn for a screw head twice that size, which the FujiNet board does not leave room for)
@@ -453,7 +480,7 @@ def make_lib(cache):
     sym[1] = fb.Q("ESP32-WROVER-E")
     for p in fb.find(sym, "property"):
         if p[1] == "Value": p[2] = fb.Q("ESP32-WROVER-E")
-        elif p[1] == "Footprint": p[2] = fb.Q(LIB + ":ESP32-WROVER-E_C529589")
+        elif p[1] == "Footprint": p[2] = fb.Q(LIB + ":ESP32-WROVER-E_FN32ROV")
         elif p[1] == "Datasheet": p[2] = fb.Q("https://www.espressif.com/sites/default/files/documentation/esp32-wrover-e_esp32-wrover-ie_datasheet_en.pdf")
         elif p[1] == "Description": p[2] = fb.Q("ESP32-WROVER-E module: WROOM-32E pinout, pins 27 and 28 not connected (PSRAM)")
     for sub in fb.find(sym, "symbol"):
@@ -477,7 +504,17 @@ def make_lib(cache):
 # ------------------------------------------------------------------------------------------
 # Silkscreen and the JLCPCB placement table
 # ------------------------------------------------------------------------------------------
+# from `rotcheck` (2026-12-11): turn and offset that lay each footprint on JLCPCB's for that number.
+# C2879719 (ESD5Z5.0, SOD-523): EasyEDA serves no footprint for it, so it is NOT checked: its 0 is
+# KiCad's own orientation (cathode pad 1 on the left) and must be confirmed in JLCPCB's placement preview.
 D.jlc_correction = {
+    "C23733": (0, 0, 0), "C1525": (0, 0, 0), "C82288": (0, 0, 0), "C157742": (0, 0, 0), "C364550": (0, 0, 0),
+    "C364554": (0, 0, 0), "C969151": (0, 0, -0.001), "C123008": (0, 0, 0), "C25905": (0, 0, 0), "C25744": (0, 0, 0),
+    "C25896": (0, 0, 0), "C163478": (0, 0, 0), "C11702": (0, 0, 0), "C25862": (0, 0, 0), "C413086": (0, 0, 0),
+    "C413001": (0, 0, 0), "C125034": (0, 0, 0), "C5178539": (0, 0, 0), "C2879719": (0, 0, 0),
+    "C503930": (180, 0.000, 0.000), "C719027": (0, 0.042, -0.051), "C371970": (270, 0.000, 0.000),
+    "C110499": (180, 0.101, 0.000), "C96613": (180, 0.101, 0.000), "C3040644": (180, -0.007, 0.000),
+    "C529589": (180, -0.008, -3.180), "C273393": (90, 2.144, -0.012),
 }
 
 def main():

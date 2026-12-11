@@ -6,8 +6,8 @@
 	(descr "Atari SIO plug of the FujiNet FN32ROV 1.7.1 board, pads as on its Gerbers")
 	(property "Reference" "REF**"
 		(at 0 0 0)
-		(layer "F.Fab")
-		(uuid "492e6892-0282-47ff-8862-0264c684234d")
+		(layer "F.SilkS")
+		(uuid "c7b8de10-c514-4ca2-b541-189f17e5d560")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -17,7 +17,7 @@
 	(property "Value" "SIO_Plug_FN32ROV"
 		(at 0 0 0)
 		(layer "F.Fab")
-		(uuid "0694f860-21c1-4d7f-98f8-d538afbc4f72")
+		(uuid "d92d4adf-11df-4a49-8caa-dd0efa84594a")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -28,7 +28,7 @@
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "99c8d110-d50b-45a1-b7ce-8c28bae11ad0")
+		(uuid "b6770ade-862e-48d5-9138-4012762ad101")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -39,7 +39,7 @@
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "b0fc1305-c8d0-4f78-917b-0b8c9e411f3d")
+		(uuid "0ec0dc74-5c48-496c-a118-2c441924748f")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -55,7 +55,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "1646984a-7f1a-4eef-b7be-d8047f2c9fdb")
+		(uuid "3ee4a9d7-c490-4f1c-bfaa-0f340884c133")
 	)
 	(fp_line
 		(start -11.82393 2.674208)
@@ -65,7 +65,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "8cb0f8a5-6743-4181-8177-e2bbdf778474")
+		(uuid "f4f4ab36-2918-4018-823a-5d4547bbbf9d")
 	)
 	(fp_line
 		(start 11.736069 -2.575794)
@@ -75,7 +75,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "e8239616-523c-4b24-bed2-d2ab96610656")
+		(uuid "063a9b63-2b6a-4325-b67e-838bbddace30")
 	)
 	(fp_line
 		(start 11.736069 2.674208)
@@ -85,7 +85,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "5e948130-9d06-45f1-aeb0-178dad1519ae")
+		(uuid "3237994f-5fc0-4a83-a871-35a08998da06")
 	)
 	(pad "1" thru_hole circle
 		(at 10.636071 1.57421)

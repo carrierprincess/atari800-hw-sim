@@ -6,31 +6,29 @@
 	(descr "E-Switch EG1213 slide switch of the FujiNet FN32ROV 1.7.1 board, pads as on its Gerbers")
 	(property "Reference" "REF**"
 		(at 0 0 180)
-		(layer "F.Fab")
-		(uuid "e9429b0e-d229-45e2-8498-d16dfb70a9d9")
+		(layer "F.SilkS")
+		(uuid "657220e0-8db7-4671-9324-50cc287bed31")
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify mirror)
 		)
 	)
 	(property "Value" "SW_EG1213_FN32ROV"
 		(at 0 0 180)
 		(layer "F.Fab")
-		(uuid "963cc7d5-945d-4654-a559-96f055f6e75b")
+		(uuid "1d7f7df7-3da1-4239-a0ea-c5a9c2160b6b")
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify mirror)
 		)
 	)
 	(property "Datasheet" ""
 		(at 0 0 180)
 		(layer "B.Fab")
 		(hide yes)
-		(uuid "4a0f794e-58d5-4e39-812a-d3ac692d416f")
+		(uuid "e6e0643d-de42-495f-8bc1-188268025996")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -42,7 +40,7 @@
 		(at 0 0 180)
 		(layer "B.Fab")
 		(hide yes)
-		(uuid "7fe89d3c-08f4-41cf-aff7-58bcb2c60ce3")
+		(uuid "0380f15c-ad1d-4567-99bd-80c714941a8a")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -59,7 +57,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "077beaba-73e9-4455-adf9-f49ad4b36c03")
+		(uuid "a00b44d6-c5c2-4912-9001-232d5b86c355")
 	)
 	(fp_line
 		(start 0.644106 6.091872)
@@ -69,7 +67,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "12611470-76ed-4a41-87a4-c4380e227c7a")
+		(uuid "c47e62e8-2052-46ae-ba74-5df4c0b37abc")
 	)
 	(fp_line
 		(start 3.6441 -6.115876)
@@ -79,7 +77,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "d31fb573-5d8f-4c49-bfd5-64134881ca95")
+		(uuid "f522829c-f689-44f0-823b-6c15e10f5e8b")
 	)
 	(fp_line
 		(start 3.6441 6.091872)
@@ -89,7 +87,7 @@
 			(type default)
 		)
 		(layer "F.CrtYd")
-		(uuid "d7f39a2b-f4ce-44f1-b38b-3d6fb03646ab")
+		(uuid "d3b2e1d8-1aa1-4460-bb18-bd1c2e838ba6")
 	)
 	(pad "1" thru_hole circle
 		(at 2.144103 2.051621)

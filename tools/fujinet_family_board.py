@@ -95,6 +95,7 @@ class Design:
         self.lib_descr = ""      # what the project's own footprint and symbol library holds
         self.pin_types = {}      # symbol -> {pin name: KiCad pin type} for the project's own symbols
         self.keepouts = []       # [(name, [(x, y)...])] no tracks, vias or pours on any copper layer
+        self.edge_keepout = 0.0  # mm along the inside of the outline with no track or via (0: none)
         self.track_rules = None  # extra text for the board's custom design rules (None: none)
 
     @property
@@ -349,9 +350,11 @@ def make_board(D, out, routed=False, extra=None):
     ds.m_HoleClearance = mm(r["min_hole_clearance"]); ds.m_HoleToHoleMin = mm(r["min_hole_to_hole"])
     netinfo = {}
     for name in sorted(nets):
-        n = pcbnew.NETINFO_ITEM(board, name)
+        # a "/" in a net name is written {slash} on the board, as KiCad names it from the schematic
+        # ("/" there separates sheets); the router's session may use either spelling
+        n = pcbnew.NETINFO_ITEM(board, name.replace("/", "{slash}"))
         board.Add(n)
-        netinfo[name] = n
+        netinfo[name] = netinfo[name.replace("/", "{slash}")] = n
     ids = [0]
     def stable_id(item):
         ids[0] += 1
@@ -394,6 +397,23 @@ def make_board(D, out, routed=False, extra=None):
         o = z.Outline(); o.NewOutline()
         for x, y in pts: o.Append(mm(x), mm(y))
         board.Add(z)
+    if D.edge_keepout:
+        # a band along the inside of the outline where the router may lay no track or via: Freerouting
+        # keeps only its track clearance from the board edge, less than the board's edge clearance
+        ring = pcbnew.SHAPE_POLY_SET(); ring.NewOutline()
+        inner = pcbnew.SHAPE_POLY_SET(); inner.NewOutline()
+        for x, y in board_polygon(D):
+            ring.Append(mm(x), mm(y)); inner.Append(mm(x), mm(y))
+        ring.Inflate(mm(1.0), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, mm(0.01))
+        inner.Deflate(mm(D.edge_keepout), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, mm(0.01))
+        ring.BooleanSubtract(inner)
+        z = pcbnew.ZONE(board)
+        z.SetIsRuleArea(True)
+        z.SetDoNotAllowTracks(True); z.SetDoNotAllowVias(True); z.SetDoNotAllowZoneFills(False)
+        z.SetDoNotAllowPads(False); z.SetDoNotAllowFootprints(False)
+        z.SetLayerSet(pcbnew.LSET.AllCuMask()); z.SetZoneName("edge")
+        z.Outline().Append(ring)
+        board.Add(z)
     set_netclasses(D, board, pcbnew)
     tb = board.GetTitleBlock()
     tb.SetTitle(D.title); tb.SetCompany("fujibench.com"); tb.SetRevision(D.rev)
@@ -426,6 +446,21 @@ def make_board(D, out, routed=False, extra=None):
             for x, y in poly: o.Append(mm(x), mm(y))
             board.Add(z)
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+        # a ground via left in no pour on one side (the fill dropped the island it stood in) connects
+        # nothing: take it out and fill again, until none is left
+        fills = [(z, l) for z in board.Zones() if not z.GetIsRuleArea() and z.GetNetname() == "GND" for l in z.GetLayerSet().Seq()]
+        removed = 0
+        for _ in range(8):
+            board.BuildConnectivity()
+            conn = board.GetConnectivity()
+            dead = [t for t in board.GetTracks() if isinstance(t, pcbnew.PCB_VIA) and t.GetNetname() == "GND"
+                    and not conn.GetConnectedTracks(t)
+                    and sum(1 for z, l in fills if z.GetFilledPolysList(l).Contains(t.GetPosition())) < 2]
+            if not dead: break
+            for v in dead: board.Remove(v)
+            removed += len(dead)
+            pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+        routing = routing.replace("%d ground vias" % n, "%d ground vias" % (n - removed))
     pcbnew.SaveBoard(out, board)
     write_project(D, out)
     subprocess.run([sys.executable, os.path.join(HERE, "stamp_fujibench.py"), "--move", out], check=True)
@@ -522,7 +557,7 @@ def place_references(board, pcbnew, mm):
 def route(D, placed_cmd, jar, host=None, passes=50, work=None):
     """Export the placed board as a Specctra design, run Freerouting (on host, over ssh), keep the session."""
     import shutil
-    work = work or tempfile.mkdtemp(prefix="route-%s-" % D.name)
+    work = work or tempfile.mkdtemp(prefix="route-%s-" % D.name, dir=os.environ.get("FUJIBENCH_WORK"))
     os.makedirs(work, exist_ok=True)
     placed = os.path.join(work, "placed.kicad_pcb")
     subprocess.run(placed_cmd + [placed], check=True)
@@ -728,7 +763,7 @@ def board_pins(pcbfile):
         for pad in find(fp, "pad"):
             if not str(pad[1]): continue
             net = first(pad, "net")
-            name = str(net[-1]) if net else None
+            name = str(net[-1]).replace("{slash}", "/") if net else None
             pcb[(ref, str(pad[1]))] = name
     return pcb
 
@@ -737,7 +772,7 @@ def compare_sch_pcb(netfile, pcbfile):
     t = parse(open(netfile).read())
     sch = {}
     for net in find(first(t, "nets"), "net"):
-        name = str(first(net, "name")[1]).lstrip("/")
+        name = str(first(net, "name")[1]).lstrip("/").replace("{slash}", "/")
         for n in find(net, "node"):
             ref, pin = str(first(n, "ref")[1]), str(first(n, "pin")[1])
             if ref.startswith("#"): continue
