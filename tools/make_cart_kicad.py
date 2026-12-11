@@ -7,6 +7,7 @@ usage: make_cart_kicad.py sch    hardware/cart/cart.kicad_sch
        make_cart_kicad.py placed placed.kicad_pcb               (placed, not routed: for the router)
        make_cart_kicad.py check  exported.net          (a netlist exported from the schematic)
        make_cart_kicad.py silk   hardware/cart/cart.kicad_pcb  (tidy the reference text)
+       make_cart_kicad.py rotcheck <cache folder>     (each fitted footprint against JLCPCB's, for the placement list)
 
 The board is routed by Freerouting (tools/route_cart.py, from the placed board); its session file
 is kept beside the board (hardware/cart/cart.ses) and read back by the pcb step, so the board is
@@ -206,6 +207,44 @@ SUPPLY = {
     "SWD": ("", "1x4 2.54 mm pin header", "not assembled: programming header, fitted by hand when wanted"),
     "Cartridge edge": ("", "edge fingers of the board itself", "not a part"),
 }
+
+# The turn (degrees, added to the board's) and the offset (mm, in the footprint's own frame) that take
+# each KiCad footprint to JLCPCB's footprint for the part, found by "make_cart_kicad.py rotcheck"
+# (the same check as tools/make_fujimesh.py). The placement list applies them; a fitted part with no
+# line here stops the build.
+JLC_CORRECTION = {   # supplier number: (turn, dx, dy), checked 2026-12-11
+    "C713479": (0, -0.000, -0.000),   # SW_SPST_EVQP0: 4 pads within 0.320 mm
+    "C1548": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C1525": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C19666": (0, -0.000, -0.000),   # C_0603_1608Metric: 2 pads within 0.075 mm
+    "C15849": (0, -0.000, -0.000),   # C_0603_1608Metric: 2 pads within 0.075 mm
+    "C15850": (0, -0.000, -0.000),   # C_0805_2012Metric: 2 pads within 0.050 mm
+    "C165948": (0, -0.000, -1.575),   # USB_C_Receptacle_HRO_TYPE-C-31-M-12: 16 pads within 0.050 mm; 4 shared-number pads within 0.155 mm
+    "C20625731": (0, -0.000, -0.000),   # Crystal_SMD_3225-4Pin_3.2x2.5mm: 4 pads within 0.000 mm
+    "C8598": (0, -0.000, -0.000),   # D_SOD-123: 2 pads within 0.050 mm
+    "C98331": (0, -0.000, -0.000),   # L_0805_2012Metric: 2 pads within 0.093 mm
+    "C2286": (180, 0.000, -0.000),   # LED_0603_1608Metric: 2 pads within 0.037 mm
+    "C42415655": (0, -0.000, -0.000),   # QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm: 81 pads within 0.040 mm
+    "C632846": (0, 0.003, -0.000),   # PLCC-32_11.4x14.0mm_P1.27mm: 32 pads within 0.030 mm
+    "C6764": (270, -0.000, -0.000),   # SOIC-14_3.9x8.7mm_P1.27mm: 14 pads within 0.145 mm
+    "C5985": (270, -0.000, -0.000),   # SOIC-14_3.9x8.7mm_P1.27mm: 14 pads within 0.145 mm
+    "C82344": (270, -0.000, -0.000),   # SOIC-8_5.3x5.3mm_P1.27mm: 8 pads within 0.058 mm
+    "C51118": (270, 0.033, -0.000),   # SOT-23-5: 5 pads within 0.195 mm
+    "C2934560": (0, -0.000, -0.000),   # ESP32-C3-WROOM-02: 18 pads within 0.000 mm; 13 shared-number pads within 0.550 mm
+    "C25100": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25905": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C11702": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25105": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25744": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+}
+# Pads numbered differently in JLCPCB's footprint: KiCad pad -> the JLCPCB pads it may lie on.
+# EVQ-P0 (C713479): KiCad numbers each contact's two pads 1 and 2; LCSC names them A, A' and B, B'.
+# TYPE-C-31-M-12 (C165948): LCSC names each doubled pad for both its pins (A1B12, A4B9, B4A9, B1A12)
+# and numbers the shell tabs 1-4; KiCad gives each pin its own pad number and calls the tabs SH.
+PAD_MAP = {"C713479": {"1": ("A", "A'"), "2": ("B", "B'")},
+           "C165948": {"A1": ("A1B12",), "B12": ("A1B12",), "A4": ("A4B9",), "B9": ("A4B9",),
+                       "A9": ("B4A9",), "B4": ("B4A9",), "A12": ("B1A12",), "B1": ("B1A12",),
+                       "SH": ("1", "2", "3", "4")}}
 
 POWER_FLAGS = ["GND", "VSYS", "+1V1", "VREG_AVDD", "VBUS", "CART_5V"]
 POWER_NETS = ["+3V3", "+1V1", "VSYS", "VBUS", "CART_5V", "VREG_AVDD", "VREG_LX", "GND"]
@@ -714,11 +753,18 @@ def write_fab(out):
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
         fitted = {r for value, refs in groups.items() if SUPPLY[value][2].startswith("assembled") for r in refs}
+        lcsc_of = {r: SUPPLY[value][0] for value, refs in groups.items() for r in refs}
         for ref in sorted(rows, key=key):
             if ref not in fitted: continue
             r = rows[ref]
-            w.writerow([ref, "%.3fmm" % float(r["PosX"]), "%.3fmm" % float(r["PosY"]),
-                        "Top" if r["Side"] == "top" else "Bottom", "%g" % (float(r["Rot"]) % 360)])
+            if r["Side"] != "top": sys.exit("%s: on the back; the JLCPCB corrections are worked out for the front" % ref)
+            dr, dx, dy = JLC_CORRECTION.get(lcsc_of[ref], (None, 0.0, 0.0))
+            if dr is None: sys.exit("%s: part %s has no JLCPCB rotation check (run rotcheck)" % (ref, lcsc_of[ref]))
+            x, y, rot = float(r["PosX"]), float(r["PosY"]), float(r["Rot"])   # y up, as in the placement file
+            a = math.radians(rot)                     # the footprint's own offset, turned with it
+            mx = x + dx * math.cos(a) + dy * math.sin(a)
+            my = y + dx * math.sin(a) - dy * math.cos(a)
+            w.writerow([ref, "%.3fmm" % mx, "%.3fmm" % my, "Top", "%g" % ((rot + dr) % 360)])
     with open(os.path.join(fab, name + "-hand-assembled.csv"), "w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["Designator", "Part", "LCSC Part #", "Why"])
@@ -726,6 +772,69 @@ def write_fab(out):
             lcsc, mpn, status = SUPPLY[value]
             if not status.startswith("assembled") and status != "not a part":
                 w.writerow([",".join(sorted(refs, key=key)), mpn, lcsc, status])
+
+def rotcheck(cache):
+    """Each fitted footprint against the part's footprint in JLCPCB's library (EasyEDA's, fetched by
+    supplier number with easyeda2kicad into cache): the turn and offset that lay the KiCad pads on
+    JLCPCB's pads. Prints the table JLC_CORRECTION holds, with the worst pad's distance; a part
+    whose footprint cannot be fetched or matched is printed as not checked."""
+    import pcbnew, time
+    os.makedirs(cache, exist_ok=True)
+    seen = {}
+    for ref, sym, value, fpname, pins, place in PARTS:
+        lcsc, mpn, status = SUPPLY[value]
+        if status.startswith("assembled"): seen.setdefault(lcsc, fpname)
+    for c, fpname in sorted(seen.items(), key=lambda kv: kv[1]):
+        lib, name = fpname.split(":")
+        kfp = pcbnew.FootprintLoad(ATARI_FPS if lib == "Atari" else "%s/%s.pretty" % (FPS, lib), name)
+        out = os.path.join(cache, c)
+        for attempt in range(4):                     # EasyEDA's API turns away quick runs of requests for a while
+            if os.path.isdir(out + ".pretty"): break
+            subprocess.run(["easyeda2kicad", "--footprint", "--lcsc_id=%s" % c, "--output", out, "--overwrite"],
+                           capture_output=True)
+            if not os.path.isdir(out + ".pretty"): time.sleep(20)
+        mods = [f for f in os.listdir(out + ".pretty") if f.endswith(".kicad_mod")] if os.path.isdir(out + ".pretty") else []
+        if not mods:
+            print("    # %s (%s): JLCPCB footprint not fetched, not checked" % (c, fpname)); continue
+        efp = pcbnew.FootprintLoad(out + ".pretty", mods[0][:-len(".kicad_mod")])
+        epads = [(p.GetNumber(), pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)) for p in efp.Pads()]
+        pm = PAD_MAP.get(c, {})
+        best = None
+        for r in (0, 90, 180, 270):
+            kfp.SetOrientationDegrees(r)
+            pairs = []                                # each numbered KiCad pad and the JLCPCB pads it may lie on
+            counts = {}
+            for p in kfp.Pads(): counts[p.GetNumber()] = counts.get(p.GetNumber(), 0) + 1
+            missing = sorted({p.GetNumber() for p in kfp.Pads() if p.GetNumber()
+                              and not any(en in pm.get(p.GetNumber(), (p.GetNumber(),)) for en, ex, ey in epads)})
+            for p in kfp.Pads():
+                n = p.GetNumber()
+                if not n: continue
+                same = [(ex, ey) for en, ex, ey in epads if en in pm.get(n, (n,))]
+                if same: pairs.append(((pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)), same, counts[n] == 1))
+            if not pairs: continue
+            # the offset comes from pads whose number is theirs alone where there are any: a group of
+            # pads under one number (a module's ground pad split for vias) is laid out differently
+            # by each library and would pull the average
+            ref_pairs = [q for q in pairs if q[2]] or pairs
+            (kx, ky), first_same, _ = ref_pairs[0]
+            for ex, ey in first_same:
+                t = (ex - kx, ey - ky)
+                near = [min(s, key=lambda q: math.hypot(x + t[0] - q[0], y + t[1] - q[1])) for (x, y), s, u in ref_pairs]
+                t = (sum(q[0] - x for ((x, y), s, u), q in zip(ref_pairs, near)) / len(ref_pairs),       # pad centers on average
+                     sum(q[1] - y for ((x, y), s, u), q in zip(ref_pairs, near)) / len(ref_pairs))
+                e = max(min(math.hypot(x + t[0] - sx, y + t[1] - sy) for sx, sy in s) for (x, y), s, u in ref_pairs)
+                eg = max([min(math.hypot(x + t[0] - sx, y + t[1] - sy) for sx, sy in s) for (x, y), s, u in pairs if not u] or [0.0])
+                if not best or e < best[0] - 1e-9: best = (e, r, t, len(ref_pairs), eg, len(pairs) - len(ref_pairs), missing)
+        if best is None:
+            print("    # %s (%s): no pad numbers in common with JLCPCB's footprint, not checked" % (c, fpname)); continue
+        e, r, t, n, eg, ng, missing = best
+        a = math.radians(r)                           # where JLCPCB's origin is in the KiCad footprint's own frame
+        dx = -(t[0] * math.cos(a) - t[1] * math.sin(a))
+        dy = -(t[0] * math.sin(a) + t[1] * math.cos(a))
+        note = "; %d shared-number pads within %.3f mm" % (ng, eg) if ng else ""
+        if missing: note += "; not in JLCPCB's footprint: %s" % " ".join(missing)
+        print('    "%s": (%d, %.3f, %.3f),   # %s: %d pads within %.3f mm%s' % (c, (-r) % 360, dx, dy, name, n, e, note))
 
 def fix_ids(board, pcbnew, kind="item"):
     """Ids made from each item's place on the board (KiCad orders some items by id when it saves)."""
@@ -829,6 +938,6 @@ def place_silk(path):
     print("%s: %d references on the silkscreen, %d on the fabrication layer only" % (path, shown, len(fps) - shown))
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "placed", "check", "silk"): sys.exit(__doc__)
+    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "placed", "check", "silk", "rotcheck"): sys.exit(__doc__)
     if sys.argv[1] in ("pcb", "placed"): make_board(sys.argv[2], routed=sys.argv[1] == "pcb")
-    else: {"sch": make_schematic, "check": check, "silk": place_silk}[sys.argv[1]](sys.argv[2])
+    else: {"sch": make_schematic, "check": check, "silk": place_silk, "rotcheck": rotcheck}[sys.argv[1]](sys.argv[2])
