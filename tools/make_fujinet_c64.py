@@ -75,8 +75,7 @@ REWIRE = {
     ("R15", "1"): "SRQ_3V3", ("R15", "2"): "+3V3",
     ("R16", "1"): "LSF_BIAS", ("R16", "2"): "+5V",
 }
-REVALUE = {"R11": "10K", "R13": "10K", "R14": "10K", "R15": "10K", "R16": "200K",
-           "SW2": "SafeReset", "U4": "ESP32-DevKitC-VE"}
+REVALUE = {"R11": "10K", "R13": "10K", "R14": "10K", "R15": "10K", "R16": "200K"}
 
 # The serial bus socket as the computer numbers it (the footprint's shell pads are also numbered 2).
 DIN = {"1": "IEC_SRQ", "2": "GND", "3": "IEC_ATN", "4": "IEC_CLK", "5": "IEC_DATA", "6": "IEC_RESET"}
@@ -105,7 +104,7 @@ LCSC = {"ESD5Z5.0T1G": ("C2879719", "from the FN32ROV 1.7.1 parts list; stock no
 LCSC_NONE = ("unconfirmed", "not looked up")
 
 POWER_FLAGS = ["GND", "+5V", "+3V3", "CASS_5V", "LSF_BIAS"]
-OUTLINE = (134.286, 75.7102, 181.3, 163.0)           # the base board is 134.286, 75.7102 - 175.26, 132.6371
+OUTLINE = (134.286, 75.7102, 182.0, 163.0)           # the base board is 134.286, 75.7102 - 175.26, 132.6371
 TITLE = "FujiNet for the Commodore serial bus"
 REV = "0.1"
 CREDIT = ("fujinet-c64 rev 0.1\nderived from FujiApple DevKit IDC-20 v1.0\n"
@@ -276,13 +275,14 @@ def make_schematic(out):
         pos["shelf"] = max(pos["shelf"], h)
         top = min(p[1] for p in mine_box)
         lcsc = LCSC.get(value, LCSC_NONE)
+        fitted = not ref.startswith(("#", "H", "TP"))
         inst = ["symbol", ["lib_id", Q(symname)], ["at", num(sx), num(sy), "0"], ["unit", "1"],
-                ["exclude_from_sim", "no"], ["in_bom", "yes"], ["on_board", "yes"], ["dnp", "no"],
+                ["exclude_from_sim", "no"], ["in_bom", "yes" if fitted else "no"], ["on_board", "yes"], ["dnp", "no"],
                 ["uuid", Q(sym_uuid(ref))],
                 ["property", Q("Reference"), Q(ref), ["at", num(sx), num(sy + top - 6.35), "0"], font],
                 ["property", Q("Value"), Q(value), ["at", num(sx), num(sy + top - 3.81), "0"], font],
                 ["property", Q("Footprint"), Q(fp), ["at", num(sx), num(sy), "0"], hidden]]
-        if not ref.startswith("#") and not ref.startswith("H") and not ref.startswith("TP"):
+        if fitted:
             inst += [["property", Q("LCSC"), Q(lcsc[0]), ["at", num(sx), num(sy), "0"], hidden],
                      ["property", Q("LCSC status"), Q(lcsc[1]), ["at", num(sx), num(sy), "0"], hidden]]
         inst.append(["instances", ["project", Q("fujinet-c64"),
@@ -300,8 +300,8 @@ def make_schematic(out):
                 items.append(["no_connect", ["at", num(wx), num(wy)], ["uuid", uid()]])
             else:
                 la, just = LABEL[ang]
-                items.append(["label", Q(net), ["at", num(wx), num(wy), str(la)],
-                              ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", just, "bottom"]],
+                items.append(["global_label", Q(net), ["shape", "passive"], ["at", num(wx), num(wy), str(la)],
+                              ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", just]],
                               ["uuid", uid()]])
 
     for ref, sym, value, fp, table, at in parts:
@@ -328,6 +328,10 @@ def make_board(out):
     nets = nets_of(parts)
     want = {(ref, pad): net for ref, sym, value, fp, table, at in parts for pad, net in table.items()}
     board = pcbnew.LoadBoard(BASE + ".kicad_pcb")
+    gone = []                                   # removed items are kept until the end: the library still refers to them
+    def rm(item):
+        board.Remove(item)
+        gone.append(item)
 
     # which base nets keep their copper: every pad still on the board is still on that net
     keep_copper = {}
@@ -340,12 +344,12 @@ def make_board(out):
         if new and all(want.get(rp) == new for rp in pads if rp[0] not in DROP): keep_copper[name] = new
 
     for fp in list(board.GetFootprints()):
-        if fp.GetReference() in DROP: board.Remove(fp)
-    for z in list(board.Zones()): board.Remove(z)
+        if fp.GetReference() in DROP: rm(fp)
+    for z in list(board.Zones()): rm(z)
     for d in list(board.GetDrawings()):
         cls, layer = d.GetClass(), d.GetLayer()
-        if layer == pcbnew.Edge_Cuts or cls.startswith("PCB_DIM") or layer == pcbnew.B_SilkS: board.Remove(d)
-        elif cls == "PCB_TEXT" and d.GetText() == "+" and pcbnew.ToMM(d.GetPosition().x) > 170: board.Remove(d)
+        if layer == pcbnew.Edge_Cuts or cls.startswith("PCB_DIM") or layer == pcbnew.B_SilkS: rm(d)
+        elif cls == "PCB_TEXT" and d.GetText() == "+" and pcbnew.ToMM(d.GetPosition().x) > 170: rm(d)
 
     netinfo = {}
     for name in sorted(nets):
@@ -356,10 +360,21 @@ def make_board(out):
     for t in list(board.GetTracks()):
         new = keep_copper.get(t.GetNetname().replace("{slash}", "/"))
         if new: t.SetNet(netinfo[new]); kept += 1
-        else: board.Remove(t); removed += 1
+        else: rm(t); removed += 1
 
+    ids = [0]
+    def stable_id(item):
+        ids[0] += 1
+        item.SetUuid(pcbnew.KIID(str(uuid.uuid5(NS, "board %d" % ids[0]))))
     def wire(fp, ref, value, table):
         fp.SetReference(ref); fp.SetValue(value)
+        if not ref.startswith(("H", "TP")):
+            lcsc = LCSC.get(value, LCSC_NONE)
+            for name, text in (("LCSC", lcsc[0]), ("LCSC status", lcsc[1])):
+                fp.SetField(name, text)
+                field = next(f for f in fp.GetFields() if f.GetName() == name)
+                field.SetVisible(False)
+                stable_id(field)
         fp.SetPath(pcbnew.KIID_PATH("/" + sym_uuid(ref)))
         numbers = {p.GetNumber() for p in fp.Pads()}
         for pad in table:
@@ -378,6 +393,8 @@ def make_board(out):
         fp = pcbnew.FootprintLoad(C64_FPS if lib == "c64c-library" else "%s/%s.pretty" % (FPS, lib), name)
         if fp is None: sys.exit("%s: footprint %s not found" % (ref, fpname))
         fp.SetFPID(pcbnew.LIB_ID(lib, name))
+        stable_id(fp)
+        for item in list(fp.Pads()) + list(fp.GraphicalItems()) + list(fp.GetFields()): stable_id(item)
         board.Add(fp)
         wire(fp, ref, value, table)
         fp.SetOrientationDegrees(at[2])
@@ -393,6 +410,7 @@ def make_board(out):
         s.SetShape(pcbnew.SHAPE_T_SEGMENT)
         s.SetStart(pcbnew.VECTOR2I(mm(a[0]), mm(a[1]))); s.SetEnd(pcbnew.VECTOR2I(mm(b[0]), mm(b[1])))
         s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(mm(0.1))
+        stable_id(s)
         board.Add(s)
 
     t = pcbnew.PCB_TEXT(board)                     # where the board came from, on the back
@@ -401,7 +419,8 @@ def make_board(out):
     t.SetMirrored(True)
     t.SetTextSize(pcbnew.VECTOR2I(mm(1.0), mm(1.0)))
     t.SetTextThickness(mm(0.15))
-    t.SetPosition(pcbnew.VECTOR2I(mm((x0 + x1) / 2), mm(y1 - 22.0)))
+    t.SetPosition(pcbnew.VECTOR2I(mm(155.0), mm(109.0)))
+    stable_id(t)
     board.Add(t)
 
     for layer in (pcbnew.F_Cu, pcbnew.B_Cu):       # ground on both sides, as the base board has
@@ -409,6 +428,8 @@ def make_board(out):
         z.SetLayer(layer)
         z.SetNet(netinfo["GND"])
         z.SetZoneName("GND")
+        z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+        stable_id(z)
         o = z.Outline(); o.NewOutline()
         for a in corners: o.Append(mm(a[0]), mm(a[1]))
         board.Add(z)
@@ -436,6 +457,8 @@ def make_board(out):
     open(out, "w").write(text)
     print("%s: %d footprints, %d nets; base copper kept on %d nets (%d segments and vias), removed %d" % (
         out, len(board.GetFootprints()), len(nets), len(set(keep_copper.values())), kept, removed))
+    sys.stdout.flush()
+    os._exit(0)                                 # skip the library's teardown of the removed items
 
 if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb"): sys.exit(__doc__)
