@@ -53,11 +53,13 @@ await shot("01-empty-desk-recipes");
 report.emptyDeskShowsRecipes = (await page.locator(".fb-recipes").count()) === 1;
 report.rows = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => ({ id: t.dataset.recipe, available: t.dataset.available === "true", line: t.querySelector(".fb-recipe-text span")?.textContent })));
 
-// 1. PAL filter, load 130XE + TV (PAL) (the PAL 800XL is marked not available: no PAL color in the core yet)
-await filter("standard", "PAL");
+// 1. pick PAL on the 130XE row and load it (PAL on the 800 and 800XL rows cannot be picked: no PAL
+// color for them in the core yet)
+await page.locator('tr[data-group="130xe-tv"] [data-pick="PAL"]').click();
 await sleep(300);
-await shot("02-filter-pal");
-report.palRows = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => t.dataset.recipe));
+await shot("02-pick-pal");
+report.palPicks = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => ({ group: t.dataset.group,
+  pal: t.querySelector('[data-pick="PAL"]') ? !t.querySelector('[data-pick="PAL"]').disabled : "no PAL file" })));
 const t0 = Date.now();
 await loadRow("130xe-tv-pal");
 const pal = await untilText(/ready/i, 20000);
@@ -74,31 +76,24 @@ report.palPacing = {
 
 // 2. an NTSC recipe
 await openRecipes();
-await filter("standard", "");
-await filter("standard", "NTSC");
 await loadRow("800-tv-ntsc");
 const ntsc = await untilText(/ready/i, 20000);
 await sleep(1500);
 report.ntsc800 = { readyAfterMs: ntsc.after, text: ntsc.t.trim(), core: await machine(), picture: await picture(0) };
 await shot("04-atari800-ntsc");
 
-// 3. filter by drive: the 810 recipe
+// 3. filter by purpose, sort, then the 810 recipe
 await openRecipes();
-await filter("standard", "");
-await filter("device", "drive");
+await filter("purpose", "play");
 await sleep(300);
-await shot("05-filter-drive");
-await filter("standard", "PAL");
-await filter("standard", "NTSC");                  // PAL + NTSC: both, combined with drive
+await shot("05-filter-play");
 await page.locator('[data-sort="machine"]').click();
 await page.locator('[data-sort="machine"]').click();   // reversed
 await sleep(200);
-report.chipsDriveNtscPalMachineDesc = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => t.dataset.recipe));
-await shot("05b-chips-multi-sorted");
-await filter("standard", "PAL"); await filter("standard", "NTSC");
-report.driveRows = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => ({ id: t.dataset.recipe, available: t.dataset.available === "true" })));
+report.playMachineDesc = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => ({ id: t.dataset.recipe, available: t.dataset.available === "true" })));
+await shot("05b-play-sorted");
 // a row that is not available: select it to read what it holds
-await page.locator('tr[data-recipe="130xe-fujinet-810-tv-ntsc"]').click();
+await page.locator('tr[data-group="800xl-fujinet-tv"]').click();
 await sleep(200);
 report.unavailableDetail = await page.locator(".fb-recipe-detail").innerText();
 await shot("06-not-available-detail");
@@ -123,7 +118,7 @@ const saved = `${out}/${dl.suggestedFilename()}`;
 await dl.saveAs(saved);
 const savedJson = JSON.parse(fs.readFileSync(saved, "utf8"));
 const benchBefore = await bench();
-await loadRow("800xl-tv-ntsc");           // something else on the desk first
+await loadRow("130xe-fujios-tv-ntsc");    // something else on the desk first
 await sleep(1500);
 await openRecipes();
 await page.setInputFiles('[data-act="recipe-file"]', saved);

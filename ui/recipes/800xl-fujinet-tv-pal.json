@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "800xl-fujinet-tv-pal",
-  "name": "800XL + FujiNet + TV (PAL)",
-  "description": "Boots FujiNet's CONFIG and reaches disks on the network.",
+  "name": "Get online with FujiNet",
+  "description": "An 800XL with a FujiNet on its SIO port: boots CONFIG and reaches disks on the network.",
   "maker": "Atari",
   "machine": "800XL",
   "standard": "PAL",

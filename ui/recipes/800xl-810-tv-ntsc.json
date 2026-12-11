@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "800xl-810-tv-ntsc",
-  "name": "800XL + 810 + TV (NTSC)",
-  "description": "Boots the disk you put in the 810: drop or choose an .atr on the drive.",
+  "name": "Boot a disk",
+  "description": "An 800XL with an 810 drive: drop or choose an .atr on the drive and it boots.",
   "maker": "Atari",
   "machine": "800XL",
   "standard": "NTSC",
@@ -10,8 +10,7 @@
     "drive"
   ],
   "purpose": [
-    "play",
-    "program"
+    "play"
   ],
   "blocks": [
     {

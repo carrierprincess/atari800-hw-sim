@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "apple2plus-fujinet-ntsc",
-  "name": "Apple II Plus + FujiNet (NTSC)",
+  "name": "Put an Apple II Plus on FujiNet",
   "description": "An Apple II Plus with the Apple FujiNet on the Disk II card's drive connector.",
   "maker": "Apple",
   "machine": "Apple II Plus",

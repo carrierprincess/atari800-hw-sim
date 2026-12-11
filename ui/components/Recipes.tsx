@@ -1,13 +1,22 @@
 "use client";
 
-// Recipes.tsx - the recipe table: ready-made benches, filtered by maker, machine, standard,
-// devices and purpose, with a search box. Choosing an available row replaces the desk; a row the
-// web bench cannot build yet is shown with the reason and can only be read. The same panel saves
+// Recipes.tsx - the recipe table: ready-made benches, one row per recipe with its video standard
+// picked on the row, filtered by maker, machine, devices and purpose, with a search box. Choosing
+// an available row replaces the desk; a row the web bench cannot build yet is shown with the
+// reason and can only be read. The same panel saves
 // the bench on the desk as a recipe file or a link, and opens a recipe file.
 
 import { Activity, Disc, Download, FolderOpen, Link2, Wifi, X } from "lucide-react";
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { DEVICES, PURPOSES, STANDARDS, missingParts, type Recipe, type RecipeBlock } from "@/lib/recipe";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { DEVICES, PURPOSES, STANDARDS, missingParts, type Recipe, type RecipeBlock, type Standard } from "@/lib/recipe";
+
+/** Remembered in this browser: when set, the page starts on the empty desk with the recipes closed. */
+const NO_START_KEY = "fujibench.recipes.dontOpenAtStart";
+
+/** Does the recipe panel open by itself on an empty desk. Read it after the page is mounted. */
+export function recipesOpenAtStart(): boolean {
+  try { return localStorage.getItem(NO_START_KEY) !== "1"; } catch { return true; }
+}
 
 export type RecipeRow = { recipe: Recipe; missing: string[]; source: "built-in" | "file" | "link" };
 
@@ -89,29 +98,56 @@ export function MakerMark({ maker, size = 20 }: { maker: string; size?: number }
 }
 
 // ---- the table ----
+//
+// A recipe comes as one file per video standard (the file format holds a single standard), named
+// <recipe>-ntsc and <recipe>-pal. The table shows each recipe once, with the standard picked on
+// its row, and loads the file of the picked standard.
 
-type SortKey = "name" | "maker" | "machine" | "standard" | "devices" | "purpose" | "status";
+/** One row of the table: the files of one recipe, one per standard, in file order. */
+type Line = { key: string; variants: RecipeRow[] };
+
+const baseId = (id: string) => id.replace(/-(ntsc|pal|secam)$/, "");
+
+function toLines(rows: RecipeRow[]): Line[] {
+  const lines = new Map<string, Line>();
+  for (const row of rows) {
+    const base = baseId(row.recipe.id);
+    const key = row.source === "built-in" ? base : `${row.source}:${base}`;
+    const line = lines.get(key);
+    if (!line) lines.set(key, { key, variants: [row] });
+    else if (!line.variants.some((v) => v.recipe.standard === row.recipe.standard)) line.variants.push(row);
+  }
+  for (const line of lines.values())
+    line.variants.sort((a, b) => STANDARDS.indexOf(a.recipe.standard) - STANDARDS.indexOf(b.recipe.standard));
+  return [...lines.values()];
+}
+
+/** A standard can be picked unless the page cannot build it while it can build another. */
+const pickable = (line: Line, v: RecipeRow) => !v.missing.length || line.variants.every((x) => x.missing.length > 0);
+
+type SortKey = "name" | "maker" | "machine" | "devices" | "purpose" | "status";
 function sortValue(row: RecipeRow, k: SortKey): string {
   const r = row.recipe;
   if (k === "name") return r.name;
   if (k === "maker") return r.maker;
   if (k === "machine") return r.machine;
-  if (k === "standard") return r.standard;
   if (k === "devices") return r.devices.join(" ");
   if (k === "purpose") return r.purpose.join(" ");
   return row.missing.length ? "1" : "0";
 }
 
-type Group = "maker" | "machine" | "standard" | "device" | "purpose";
-const GROUPS: Group[] = ["maker", "machine", "standard", "device", "purpose"];
+type Group = "maker" | "machine" | "device" | "purpose";
+const GROUPS: Group[] = ["maker", "machine", "device", "purpose"];
 type Chips = Record<Group, string[]>;
-const NO_CHIPS: Chips = { maker: [], machine: [], standard: [], device: [], purpose: [] };
+const NO_CHIPS: Chips = { maker: [], machine: [], device: [], purpose: [] };
+/** A chip is offered only when it narrows the table to a useful set: at least this many rows,
+ * and not every row. */
+const CHIP_MIN_ROWS = 3;
 
 /** Does the recipe have this value in this group. Within a group chips combine with OR. */
 function has(r: Recipe, g: Group, v: string) {
   if (g === "maker") return r.maker === v;
   if (g === "machine") return r.machine === v;
-  if (g === "standard") return r.standard === v;
   if (g === "device") return v === "none" ? r.devices.length === 0 : r.devices.includes(v as never);
   return r.purpose.includes(v as never);
 }
@@ -144,40 +180,75 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
   const [q, setQ] = useState("");
   const [chips, setChips] = useState<Chips>(NO_CHIPS);
   const [sel, setSel] = useState<string | null>(null);
+  const [pick, setPick] = useState<Record<string, Standard>>({});
   const [name, setName] = useState("My bench");
   const file = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTableSectionElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const [noStart, setNoStart] = useState(false);
+  useEffect(() => { setNoStart(!recipesOpenAtStart()); }, []);
+  const rememberNoStart = (on: boolean) => {
+    setNoStart(on);
+    try { if (on) localStorage.setItem(NO_START_KEY, "1"); else localStorage.removeItem(NO_START_KEY); } catch { /* storage refused: only this visit */ }
+  };
+  // A click on the desk outside the panel closes it. The toolbar's Recipes button toggles it itself.
+  useEffect(() => {
+    if (!canClose) return;
+    const down = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t || panel.current?.contains(t) || t.closest('[data-act="recipes"]')) return;
+      if (t.closest(".react-flow__pane, .react-flow__renderer, .react-flow__background")) onClose();
+    };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, [canClose, onClose]);
 
-  const values: Record<Group, string[]> = useMemo(() => ({
-    maker: [...new Set(rows.map((r) => r.recipe.maker))],
-    machine: [...new Set(rows.map((r) => r.recipe.machine))],
-    standard: STANDARDS.filter((v) => rows.some((r) => r.recipe.standard === v)),
-    device: ["none", ...DEVICES],
-    purpose: PURPOSES,
-  }), [rows]);
+  const lines = useMemo(() => toLines(rows), [rows]);
+  /** The file a row loads: the picked standard, else the first the page can build, else the first. */
+  const chosen = (line: Line) => {
+    const v = line.variants.find((x) => x.recipe.standard === pick[line.key]);
+    return v && pickable(line, v) ? v : line.variants.find((x) => !x.missing.length) ?? line.variants[0];
+  };
+
   // Across groups chips combine with AND; a group with nothing selected passes everything.
   const passes = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (r: Recipe, skip?: Group) => {
+    return (line: Line, skip?: Group) => {
+      const r = line.variants[0].recipe;
       for (const g of GROUPS) if (g !== skip && chips[g].length && !chips[g].some((v) => has(r, g, v))) return false;
       if (words.length) {
-        const hay = `${r.name} ${r.description} ${r.machine} ${r.maker} ${r.blocks.map(blockLine).join(" ")}`.toLowerCase();
+        const hay = `${r.name} ${r.description} ${r.machine} ${r.maker} ${line.variants.map((v) => v.recipe.standard).join(" ")} ${r.blocks.map(blockLine).join(" ")}`.toLowerCase();
         if (!words.every((w) => hay.includes(w))) return false;
       }
       return true;
     };
   }, [chips, q]);
+  // Chips worth offering: each narrows the table to at least CHIP_MIN_ROWS rows and not to all of
+  // them. A chip that is on stays, so it can be turned off.
+  const values: Record<Group, string[]> = useMemo(() => {
+    const all: Record<Group, string[]> = {
+      maker: [...new Set(lines.map((l) => l.variants[0].recipe.maker))],
+      machine: [...new Set(lines.map((l) => l.variants[0].recipe.machine))],
+      device: ["none", ...DEVICES],
+      purpose: PURPOSES,
+    };
+    const out = { ...all };
+    for (const g of GROUPS) out[g] = all[g].filter((v) => {
+      const n = lines.filter((l) => has(l.variants[0].recipe, g, v)).length;
+      return chips[g].includes(v) || (n >= CHIP_MIN_ROWS && n < lines.length);
+    });
+    return out;
+  }, [lines, chips]);
   const [sort, setSort] = useState<{ key: SortKey | null; dir: 1 | -1 }>({ key: null, dir: 1 });
   const shown = useMemo(() => {
-    const keys: SortKey[] = sort.key ? [sort.key, "maker", "machine", "standard"] : ["maker", "machine", "standard"];
-    return rows.filter(({ recipe }) => passes(recipe)).sort((a, b) => {
-      for (const k of keys) {
-        const c = sortValue(a, k).localeCompare(sortValue(b, k), undefined, { numeric: true });
-        if (c) return k === sort.key ? c * sort.dir : c;
-      }
-      return Number(a.missing.length > 0) - Number(b.missing.length > 0);   // unavailable after available
-    });
-  }, [rows, passes, sort]);
+    const list = lines.filter((l) => passes(l));
+    if (!sort.key) return list;                                          // file order: most inviting first
+    const k = sort.key;
+    return list.map((l, i) => ({ l, i })).sort((a, b) => {
+      const c = sortValue(chosen(a.l), k).localeCompare(sortValue(chosen(b.l), k), undefined, { numeric: true });
+      return c ? c * sort.dir : a.i - b.i;
+    }).map((x) => x.l);
+  }, [lines, passes, sort, pick]);
   const sortBy = (k: SortKey) => setSort((s) => (s.key === k ? { key: k, dir: (s.dir * -1) as 1 | -1 } : { key: k, dir: 1 }));
   const th = (k: SortKey, label: string) => (
     <th aria-sort={sort.key === k ? (sort.dir > 0 ? "ascending" : "descending") : "none"}>
@@ -186,23 +257,25 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
   );
   const toggle = (g: Group, v: string) => setChips((c) => ({ ...c, [g]: c[g].includes(v) ? c[g].filter((x) => x !== v) : [...c[g], v] }));
   const anyChip = GROUPS.some((g) => chips[g].length) || q !== "";
-  const current = shown.find((r) => r.recipe.id === sel) ?? null;
+  const currentLine = shown.find((l) => l.key === sel) ?? null;
+  const current = currentLine ? chosen(currentLine) : null;
 
-  const rowKey = (e: KeyboardEvent<HTMLTableRowElement>, row: RecipeRow, i: number) => {
+  const rowKey = (e: KeyboardEvent<HTMLTableRowElement>, line: Line, i: number) => {
     const go = (j: number) => { const tr = body.current?.children[j] as HTMLElement | undefined; tr?.focus(); };
+    const row = chosen(line);
     if (e.key === "ArrowDown") { e.preventDefault(); go(Math.min(i + 1, shown.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); go(Math.max(i - 1, 0)); }
-    else if (e.key === "Enter") { e.preventDefault(); if (!row.missing.length) onLoad(row); else setSel(row.recipe.id); }
-    else if (e.key === " ") { e.preventDefault(); setSel(row.recipe.id); }
+    else if (e.key === "Enter") { e.preventDefault(); if (!row.missing.length) onLoad(row); else setSel(line.key); }
+    else if (e.key === " ") { e.preventDefault(); setSel(line.key); }
   };
   const NAMES: Record<string, string> = { none: "no devices", fujinet: "FujiNet" };
-  const LABELS: Record<Group, string> = { maker: "Maker", machine: "Machine", standard: "Video", device: "Devices", purpose: "Purpose" };
-  const group = (g: Group) => (
+  const LABELS: Record<Group, string> = { maker: "Maker", machine: "Machine", device: "Devices", purpose: "Purpose" };
+  const group = (g: Group) => values[g].length > 0 && (
     <div className="fb-chip-group" role="group" aria-label={LABELS[g]} key={g}>
       <span>{LABELS[g]}</span>
       {values[g].map((v) => {
         // how many recipes this chip would show, given the other groups' selection
-        const n = rows.filter(({ recipe }) => passes(recipe, g) && has(recipe, g, v)).length;
+        const n = lines.filter((l) => passes(l, g) && has(l.variants[0].recipe, g, v)).length;
         const on = chips[g].includes(v);
         return (
           <button key={v} className="fb-chip" aria-pressed={on} data-chip={`${g}:${v}`} data-zero={n === 0 && !on}
@@ -211,19 +284,35 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
       })}
     </div>
   );
+  // the standard picker on a row: one pill per file of the recipe
+  const standards = (line: Line, row: RecipeRow) => (
+    <span className="fb-std-pick" role="radiogroup" aria-label="Video standard" style={{ display: "inline-flex", gap: 4 }}>
+      {line.variants.map((v) => {
+        const std = v.recipe.standard, on = v === row, can = pickable(line, v);
+        return (
+          <button key={std} role="radio" aria-checked={on} className="fb-pill" data-std={std.toLowerCase()} data-pick={std}
+            disabled={!can} title={can ? `${std}: the computer and its set` : `${std} is not available yet: it ${v.missing.join("; it ")}`}
+            style={{ border: 0, cursor: can ? "pointer" : "not-allowed", opacity: on ? 1 : can ? 0.45 : 0.25,
+              filter: can ? undefined : "grayscale(1)", outline: on ? "1px solid var(--text)" : undefined, outlineOffset: 1 }}
+            onClick={(e) => { e.stopPropagation(); setPick((p) => ({ ...p, [line.key]: std })); setSel(line.key); }}
+            onDoubleClick={(e) => e.stopPropagation()}>{std}</button>
+        );
+      })}
+    </span>
+  );
 
   return (
-    <section className="fb-recipes" aria-label="Recipes" onKeyDown={(e) => { if (e.key === "Escape" && canClose) onClose(); }}>
+    <section ref={panel} className="fb-recipes" aria-label="Recipes" onKeyDown={(e) => { if (e.key === "Escape" && canClose) onClose(); }}>
       <header>
         <h2>Recipes</h2>
-        <span className="fb-recipes-count">{shown.length} of {rows.length}</span>
+        <span className="fb-recipes-count">{shown.length} of {lines.length}</span>
         <span className="fb-grow" />
-        {canClose && <button className="fb-x" title="Close (Esc)" data-act="recipes-close" onClick={onClose}><X size={14} /></button>}
+        {canClose && <button className="fb-x" title="Close (Esc)" aria-label="Close the recipes" data-act="recipes-close" onClick={onClose}><X size={16} /></button>}
       </header>
       <div className="fb-filters">
         <label className="fb-filter fb-search">
           <span>Search</span>
-          <input type="search" value={q} placeholder="name, machine, part" data-filter="q" autoFocus
+          <input type="search" value={q} placeholder="what to do, machine, part" data-filter="q" autoFocus
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); (body.current?.children[0] as HTMLElement | undefined)?.focus(); } }} />
         </label>
@@ -235,16 +324,16 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
           <thead>
             <tr>
               <th className="fb-recipe-pic" />
-              {th("name", "Name")}{th("maker", "Maker")}{th("machine", "Machine")}{th("standard", "Video")}
+              {th("name", "Name")}{th("maker", "Maker")}{th("machine", "Machine")}<th>Video</th>
               {th("devices", "Devices")}{th("purpose", "Purpose")}{th("status", "Available")}
             </tr>
           </thead>
           <tbody ref={body}>
-            {shown.map((row, i) => {
-              const r = row.recipe, off = row.missing.length > 0;
+            {shown.map((line, i) => {
+              const row = chosen(line), r = row.recipe, off = row.missing.length > 0;
               return (
-                <tr key={r.id} tabIndex={0} data-recipe={r.id} data-available={!off} aria-selected={sel === r.id} data-maker={r.maker.toLowerCase()}
-                  onClick={() => setSel(r.id)} onDoubleClick={() => { if (!off) onLoad(row); }} onKeyDown={(e) => rowKey(e, row, i)}>
+                <tr key={line.key} tabIndex={0} data-recipe={r.id} data-group={line.key} data-available={!off} aria-selected={sel === line.key} data-maker={r.maker.toLowerCase()}
+                  onClick={() => setSel(line.key)} onDoubleClick={() => { if (!off) onLoad(row); }} onKeyDown={(e) => rowKey(e, line, i)}>
                   <td className="fb-recipe-pic"><BenchThumb recipe={r} /></td>
                   <td className="fb-recipe-text">
                     <b>{r.name}</b>
@@ -253,7 +342,7 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
                   </td>
                   <td className="fb-recipe-maker"><MakerMark maker={r.maker} /><span>{r.maker}</span></td>
                   <td className="fb-recipe-machine">{r.machine}</td>
-                  <td><span className="fb-pill" data-std={r.standard.toLowerCase()}>{r.standard}</span></td>
+                  <td>{standards(line, row)}</td>
                   <td className="fb-recipe-devices">
                     {r.devices.length ? r.devices.map((d) => {
                       const Icon = d === "drive" ? Disc : d === "fujinet" ? Wifi : Activity;
@@ -293,6 +382,12 @@ export function RecipePanel({ rows, onLoad, onClose, canClose, canSave, onSaveFi
         <button disabled={!canSave} data-act="save-file" title="Save the bench on the desk as a recipe file" onClick={() => onSaveFile(name)}><Download size={14} />Save file</button>
         <button disabled={!canSave} data-act="copy-link" title="Copy a link that holds the bench on the desk" onClick={() => onCopyLink(name)}><Link2 size={14} />Copy link</button>
         <span className="fb-grow" />
+        <label className="fb-recipes-nostart" title="Start on the empty desk; the Recipes button opens this any time"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--text-dim)", cursor: "pointer", userSelect: "none" }}>
+          <input type="checkbox" data-act="recipes-no-start" checked={noStart} onChange={(e) => rememberNoStart(e.target.checked)}
+            style={{ minWidth: 0, width: 14, height: 14, padding: 0, margin: 0, accentColor: "var(--accent)" }} />
+          Don&apos;t open at start
+        </label>
         <button data-act="open-file" title="Open a recipe file" onClick={() => file.current?.click()}><FolderOpen size={14} />Open file</button>
         <input ref={file} type="file" accept=".json,application/json" hidden data-act="recipe-file"
           onChange={(e) => { const x = e.target.files?.[0]; if (x) onOpenFile(x); e.target.value = ""; }} />

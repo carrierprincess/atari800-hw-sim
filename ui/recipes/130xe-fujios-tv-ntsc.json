@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "130xe-fujios-tv-ntsc",
-  "name": "130XE + FujiOS + TV (NTSC)",
-  "description": "The 130XE with the FujiOS cartridge: the desktop, the editor and Fuji BASIC.",
+  "name": "Write programs in FujiOS",
+  "description": "A 130XE with the FujiOS cartridge on a TV: the desktop, the editor and Fuji BASIC.",
   "maker": "Atari",
   "machine": "130XE",
   "standard": "NTSC",

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "130xe-tv-pal",
-  "name": "130XE + TV (PAL)",
-  "description": "A PAL Atari 130XE (128K) on a PAL set, BASIC ready.",
+  "name": "Try the 130XE's extra memory",
+  "description": "A 128K 130XE with BASIC built in; the extra 64K sits in four banks behind PORTB.",
   "maker": "Atari",
   "machine": "130XE",
   "standard": "PAL",

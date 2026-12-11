@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "instrument-bench-ntsc",
-  "name": "Instrument bench (NTSC)",
-  "description": "800XL and TV with an oscilloscope on the video, chip state and a bench power supply.",
+  "name": "Measure signals",
+  "description": "An 800XL and TV with an oscilloscope on the video, chip state and a bench power supply.",
   "maker": "Atari",
   "machine": "800XL",
   "standard": "NTSC",

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "apple2plus-disk2-monitor-ntsc",
-  "name": "Apple II Plus + Disk II + monitor (NTSC)",
+  "name": "An Apple II Plus with a Disk II",
   "description": "An Apple II Plus with a Disk II card and drive on a monochrome monitor.",
   "maker": "Apple",
   "machine": "Apple II Plus",

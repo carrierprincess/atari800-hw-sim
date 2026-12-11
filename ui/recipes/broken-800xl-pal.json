@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "broken-800xl-pal",
-  "name": "Broken 800XL (PAL)",
-  "description": "An 800XL with a fault to find: open the box, probe, and repair it.",
+  "name": "Fix a broken 800XL",
+  "description": "An 800XL with a hidden fault: open the box, probe it with the scope and repair it.",
   "maker": "Atari",
   "machine": "800XL",
   "standard": "PAL",

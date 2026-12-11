@@ -135,25 +135,33 @@ saved benches; anything built from one can be changed and saved as a new one.
 
 - The first screen of an empty bench offers the recipes as cards, each with a picture of the
   bench and one line on what it is for. Choosing one replaces the desk.
+- The recipe panel closes with the X in its header, Esc, or a click on the desk outside it; the
+  toolbar's Recipes button opens it again. A "Don't open at start" box in the panel, remembered in
+  the browser, makes the page start on the empty desk with the panel closed.
 - A recipe is complete and wired: every block it needs, every cable plugged in, powered on.
   Opening one shows a running machine within seconds.
-- Starting set:
-  - Atari 800XL with a TV
-  - Atari 800XL, 810 drive and a TV, booting a disk
-  - Atari 800XL with FujiNet and a TV
-  - Atari 130XE with FujiNet, 810 and a TV
-  - Atari 800 with a TV
-  - Apple II Plus with a Disk II and a monitor
-  - Apple II Plus with FujiNet
-  - Bench with instruments: 800XL, TV, oscilloscope, chip inspector and bench power supply
-  - Broken machine: an 800XL with a fault to find, for learning the opened box
+- Recipes are named for what a person wants to do, each with one line on what it holds, and
+  listed with the most inviting first:
+  - Write programs in FujiOS: 130XE, FujiOS cartridge and a TV
+  - Type BASIC on an Atari 800: 800, BASIC cartridge and a TV
+  - Boot a disk: 800XL, 810 drive and a TV
+  - Try the 130XE's extra memory: 130XE (128K) and a TV
+  - Get online with FujiNet: 800XL, FujiNet and a TV
+  - An Apple II Plus with a Disk II: Apple II Plus, Disk II and a monitor
+  - Put an Apple II Plus on FujiNet: Apple II Plus and the Apple FujiNet
+  - Fix a broken 800XL: an 800XL with a fault to find, a TV and an oscilloscope
+  - Measure signals: 800XL, TV, oscilloscope, chip inspector and bench power supply
 - People can save their own benches as recipes and share them as a file or a link.
 - The recipe list is a filterable table, not a fixed grid of cards: filter by maker, machine,
-  video standard (NTSC, PAL, and later SECAM), devices on the bench (drive, FujiNet, instruments)
-  and purpose (play, program, learn, repair), with a search box. Each row shows its picture.
-- Every machine recipe exists in each video standard the real machine was sold in, as its own
-  entry: an NTSC 800XL with an NTSC set and a PAL 800XL with a PAL set are different recipes,
-  since the machines differ inside (chips, clock) as well as in the picture.
+  devices on the bench (drive, FujiNet, instruments) and purpose (play, program, learn, repair),
+  with a search box. A filter chip is offered only when it picks out at least three recipes and
+  not all of them. Each row shows its picture.
+- A recipe exists in each video standard the real machine was sold in (NTSC, PAL, and later
+  SECAM), since the machines differ inside (chips, clock) as well as in the picture. Each standard
+  is its own file, named `<recipe>-ntsc.json`, `<recipe>-pal.json`, but the table shows the recipe
+  once, with the standard picked on its row; loading the row loads the file of the picked
+  standard. A standard the web bench cannot build yet is shown but cannot be picked, with the
+  reason on it.
 
 ## Look
 

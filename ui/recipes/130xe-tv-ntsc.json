@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "130xe-tv-ntsc",
-  "name": "130XE + TV (NTSC)",
-  "description": "An NTSC Atari 130XE (128K) on an NTSC set, BASIC ready.",
+  "name": "Try the 130XE's extra memory",
+  "description": "A 128K 130XE with BASIC built in; the extra 64K sits in four banks behind PORTB.",
   "maker": "Atari",
   "machine": "130XE",
   "standard": "NTSC",

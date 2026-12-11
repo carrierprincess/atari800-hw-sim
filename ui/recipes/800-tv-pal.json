@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "800-tv-pal",
-  "name": "Atari 800 + TV (PAL)",
-  "description": "The original 800 with the BASIC cartridge in its slot.",
+  "name": "Type BASIC on an Atari 800",
+  "description": "The original 800 with the Atari BASIC cartridge in its slot, ready to type into.",
   "maker": "Atari",
   "machine": "800",
   "standard": "PAL",
