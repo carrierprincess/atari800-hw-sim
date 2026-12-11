@@ -50,8 +50,10 @@ static void srambo_settle(block_t *b) {
     srambo_t *m = self(b);
     port_t *mmu = &m->port[SRAMBO_MMU], *emmu = &m->port[SRAMBO_EMMU];
     port_t *dl = &m->port[SRAMBO_DRAM_L], *dr = &m->port[SRAMBO_DRAM_R];
-    for (int k = 0; k < SRAMBO_NPORTS; k++)
-        for (int n = 1; n <= m->port[k].npins; n++) m->port[k].out[n] = DRV_Z;
+    /* the only pins srambo_1 drives: the CPLD's outputs (and the data pins, set below) */
+    static const uint8_t mmu_out[6] = { 12, 13, 15, 16, 17, 19 }, emmu_out[5] = { 11, 14, 15, 16, 17 };
+    for (int i = 0; i < 6; i++) mmu->out[mmu_out[i]] = DRV_Z;
+    for (int i = 0; i < 5; i++) emmu->out[emmu_out[i]] = DRV_Z;
 
     /* One ground net joins MMU 10, EMMU 7-10 and DRAM_R 16; the regulator feeds the CPLD from
      * MMU pin 20, and the SRAM runs from DRAM_L pin 8. */
