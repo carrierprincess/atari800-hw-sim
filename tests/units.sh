@@ -71,6 +71,7 @@ done
 bash tests/atarist.sh || fail=$((fail + 1))
 bash tests/atari2600.sh || fail=$((fail + 1))
 bash tests/coleco.sh || fail=$((fail + 1))
+bash tests/mos6581_resid.sh || fail=$((fail + 1))
 # each board's table in src/ is what its board file generates
 tests/board_tables.sh || fail=$((fail + 1))
 exit $fail
