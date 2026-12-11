@@ -32,6 +32,13 @@ static unsigned in_bus(const port_t *p, const int *fingers, int n) {
     return v;
 }
 
+/* A800HW_CART_TRACE=1: log every access to the control page as the bank logic takes it. */
+static bool cart_trace(void) {
+    static int on = -1;
+    if (on < 0) on = getenv("A800HW_CART_TRACE") != NULL;
+    return on;
+}
+
 static void cart_settle(block_t *b) {
     cart_t *c = self(b);
     port_t *p = &c->edge;
@@ -51,18 +58,26 @@ static void cart_settle(block_t *b) {
     bool active = in_low(p, CARTP_CCTL) && !in_low(p, CARTP_PHI2);
     int answer = -1;
     if (active) {
-        if (!c->active) c->acc_write = false;
-        c->acc_addr = (uint8_t)addr;
-        if (in_low(p, CARTP_RW)) {
-            c->acc_write = true;
-            c->acc_data = (uint8_t)in_bus(p, cart_data_fingers, 8);
-        } else if (!c->acc_write) {
+        /* The address and R/W are on the bus before PHI2 rises and are taken as the access
+         * starts. They move on again as PHI2 falls, and the board's buffers can show the next
+         * cycle's address a moment before the clock is seen low: nothing is taken from the bus
+         * once it no longer shows this access. */
+        if (!c->active) {
+            c->acc_addr = (uint8_t)addr;
+            c->acc_write = in_low(p, CARTP_RW);
+        }
+        bool same = c->acc_addr == (uint8_t)addr && c->acc_write == in_low(p, CARTP_RW);
+        if (c->acc_write) {
+            if (same) c->acc_data = (uint8_t)in_bus(p, cart_data_fingers, 8);
+        } else if (same) {
             cart_mapper_t look = c->map;        /* what a read here would get, without it counting yet */
             uint8_t d = 0xFF;
             if (cart_mapper_cctl(&look, c->acc_addr, &d, false)) answer = d;
         }
     } else if (c->active) {
         cart_mapper_cctl(&c->map, c->acc_addr, &c->acc_data, c->acc_write);
+        if (cart_trace()) fprintf(stderr, "cart: %s $D5%02X data $%02X -> windows %08X/%08X\n",
+                                  c->acc_write ? "write" : "read ", c->acc_addr, c->acc_data, c->map.lo, c->map.hi);
     }
     c->active = active;
 

@@ -108,6 +108,41 @@ int main(void) {
     slot.out[CARTP_VCC] = DRIVE(S_SUPPLY, 1);
     CHECK(bus(&slot, 0x0010, false, true) == big[127 * 0x2000 + 0x10]);
 
+    /* The end of an access as a computer's buffers can show it: the address and R/W of the next
+     * cycle are already on the fingers while /CCTL and PHI2 still say "control page". The
+     * access is the one that began; what follows it on the bus is not part of it. */
+    for (int i = 0; i < 13; i++) slot.out[A[i]] = DRV_BIT((0x09 >> i) & 1);
+    slot.out[CARTP_S4] = slot.out[CARTP_S5] = DRV_HI;
+    slot.out[CARTP_RW] = DRV_LO;
+    for (int i = 0; i < 8; i++) slot.out[D[i]] = DRV_BIT((0x00 >> i) & 1);
+    slot.out[CARTP_CCTL] = DRV_LO;
+    slot.out[CARTP_PHI2] = DRV_HI;
+    port_exchange(&slot);                                           /* a write to $D509 */
+    for (int i = 0; i < 13; i++) slot.out[A[i]] = DRV_BIT((0x1E8A >> i) & 1);
+    slot.out[CARTP_RW] = DRV_HI;
+    for (int i = 0; i < 8; i++) slot.out[D[i]] = DRV_Z;
+    port_exchange(&slot);                                           /* the next cycle's address, early */
+    slot.out[CARTP_PHI2] = DRV_LO;
+    slot.out[CARTP_CCTL] = DRV_HI;
+    port_exchange(&slot);
+    CHECK(bus(&slot, 0x0010, false, true) == big[9 * 0x2000 + 0x10] && slot.in[CARTP_RD5] == DRV_HI);
+
+    /* the 64K board that Diamond GOS came on: only writes to $D5D0-$D5DF count, the bank is
+     * 7 minus the low three address bits, and bit 3 switches the cartridge off */
+    CHECK(cart_set_image(cart, CART_MAP_DIAMOND_64K, big, 0x10000, "diamond"));
+    CHECK(bus(&slot, 0x0010, false, true) == big[0x10]);
+    control(&slot, 0xD5, 0x00);
+    CHECK(bus(&slot, 0x0010, false, true) == big[2 * 0x2000 + 0x10]);
+    control(&slot, 0xD0, -1);                                       /* a read does nothing */
+    CHECK(bus(&slot, 0x0010, false, true) == big[2 * 0x2000 + 0x10]);
+    control(&slot, 0xD8, 0x00);
+    CHECK(bus(&slot, 0x0010, false, true) == -1 && slot.in[CARTP_RD5] == DRV_LO);
+    control(&slot, 0xD0, 0x00);
+    CHECK(bus(&slot, 0x0010, false, true) == big[7 * 0x2000 + 0x10] && slot.in[CARTP_RD5] == DRV_HI);
+    CHECK(cart_car_type(10, 0x10000) == CART_MAP_DIAMOND_64K && cart_car_type(10, 0x8000) == CART_MAP_NONE);
+    CHECK(cart_car_type(9, 0x10000) == CART_MAP_EXPRESS_64K && cart_car_type(75, 0x100000) == CART_MAP_MAXFLASH_1M_BANK0);
+    CHECK(cart_car_type(75, 0x80000) == CART_MAP_NONE);
+
     /* a type whose bank comes from the data written: 16K banks across both windows */
     CHECK(cart_set_image(cart, CART_MAP_MEGACART, big, 0x20000, "mega"));
     control(&slot, 0x00, 0x03);
