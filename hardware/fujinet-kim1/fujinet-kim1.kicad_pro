@@ -79,6 +79,10 @@
       {
         "netclass": "Power",
         "pattern": "+1V1"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "V12"
       }
     ]
   },

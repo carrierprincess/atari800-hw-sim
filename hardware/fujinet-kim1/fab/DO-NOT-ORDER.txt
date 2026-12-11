@@ -1,0 +1,8 @@
+DO NOT ORDER
+
+The files in this folder are revision 0.1 of the board (teletype and expansion card, routed from
+fujinet-kim1.ses). The board is now revision 0.3: J5, the KIM-1's supply entry (User Manual
+figure 2.2), and the cassette's record and play stages (U8, C31-C33, R16-R22) were added, and the
+board has been placed but not routed. These files do not match the schematic or the board and
+must not be sent to a fab. They are replaced once revision 0.3 is routed and checked (DRC clean),
+with tools/make_fujinet_kim1.py fab.

@@ -9,16 +9,17 @@
 #include "links/chip_pins.h"
 #include "links/audio.h"
 #include "links/kim1_edge.h"
+#include "links/supply_leads.h"
 #include <stddef.h>
 #include "graph/state.h"
 
 enum { AUDIO_OFF, AUDIO_LOOP, AUDIO_DECK };
-enum { HP_EDGE, HP_TAPE_OUT, HP_TAPE_IN, HP_N };
+enum { HP_EDGE, HP_TAPE_OUT, HP_TAPE_IN, HP_POWER, HP_N };
 
 typedef struct {
     block_t  blk;
     port_t   ports[HP_N];
-    bool     tty, v12;
+    bool     tty;
     int      audio;
     uint32_t out_seq;           /* the last run on A-P sent out on TAPE OUT */
 } hookup_t;
@@ -40,9 +41,16 @@ static void wire(port_t *p, int a, int b) {
 static void hookup_settle(block_t *b) {
     hookup_t *h = b->self;
     port_t *p = &h->ports[HP_EDGE];
+    port_exchange(&h->ports[HP_POWER]);
     for (int i = 1; i <= p->npins; i++) { p->out[i] = DRV_Z; pin_drive_no_samples(p, i); }
     wire(p, kim1_edge_pin("K"), kim1_edge_pin("1"));
-    if (h->v12) p->out[kim1_edge_pin("N")] = DRIVE(S_SUPPLY, 1);
+    /* the supply's leads: ground on A-1 (and through the strap on A-K), +5 V on A-A, +12 V on A-N */
+    const port_t *pw = &h->ports[HP_POWER];
+    drive_t gnd = pw->in[SUPPLY_GND];
+    p->out[kim1_edge_pin("1")] = drive_join(p->out[kim1_edge_pin("1")], gnd);
+    p->out[kim1_edge_pin("K")] = drive_join(p->out[kim1_edge_pin("K")], gnd);
+    p->out[kim1_edge_pin("A")] = pw->in[SUPPLY_5V];
+    p->out[kim1_edge_pin("N")] = pw->in[SUPPLY_12V];
     if (h->audio == AUDIO_LOOP) wire(p, kim1_edge_pin("P"), kim1_edge_pin("L"));
     if (h->audio == AUDIO_DECK) {
         const pin_run_t *r = port_in_run(p, kim1_edge_pin("P"));
@@ -69,7 +77,7 @@ static const char *hookup_set(block_t *b, const char *key, const char *value) {
         else return "off, loop or deck";
         return NULL;
     }
-    bool *flag = !strcmp(key, "tty") ? &h->tty : !strcmp(key, "12v") ? &h->v12 : NULL;
+    bool *flag = !strcmp(key, "tty") ? &h->tty : NULL;
     if (!flag) return "unknown parameter";
     if (!strcmp(value, "on")) *flag = true;
     else if (!strcmp(value, "off")) *flag = false;
@@ -83,16 +91,17 @@ block_t *kim1_hookup_create(void) {
     h->blk.cls = &KIM1_HOOKUP_BLOCK;
     h->blk.self = h;
     snprintf(h->blk.name, sizeof h->blk.name, "KIM-1 hookup");
-    h->v12 = true;
     bool ok = port_init_wires(&h->ports[HP_EDGE], &h->blk, "EDGE", KIM1_APP_FAMILY, KIM1_EDGE_PINS) &&
               port_init_runs(&h->ports[HP_EDGE]) &&
               port_init_signal(&h->ports[HP_TAPE_OUT], &h->blk, "TAPE OUT", CASSETTE_FAMILY, PORT_OUT, 250000, 1u << 12) &&
-              port_init_signal(&h->ports[HP_TAPE_IN], &h->blk, "TAPE IN", CASSETTE_FAMILY, PORT_IN, 0, 0);
+              port_init_signal(&h->ports[HP_TAPE_IN], &h->blk, "TAPE IN", CASSETTE_FAMILY, PORT_IN, 0, 0) &&
+              port_init_wires(&h->ports[HP_POWER], &h->blk, "POWER", SUPPLY_LEADS_FAMILY, SUPPLY_PINS);
     if (!ok) {
         for (int i = 0; i < HP_N; i++) port_free(&h->ports[i]);
         free(h);
         return NULL;
     }
+    h->ports[HP_POWER].tight = true;
     h->blk.ports = h->ports;
     h->blk.nports = HP_N;
     return &h->blk;
@@ -117,12 +126,11 @@ static const char *hookup_load(block_t *b, state_in_t *in) {
 static void hookup_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
     const hookup_t *h = b->self;
     put(ctx, "tty", h->tty ? "on" : "off");
-    put(ctx, "12v", h->v12 ? "on" : "off");
     put(ctx, "audio", h->audio == AUDIO_LOOP ? "loop" : h->audio == AUDIO_DECK ? "deck" : "off");
 }
 
 const block_class_t KIM1_HOOKUP_BLOCK = {
     .type = "kim1-hookup", .title = "KIM-1 application hookup",
     .create = kim1_hookup_create, .destroy = hookup_destroy, .settle = hookup_settle, .set = hookup_set,
-    .state_version = 1, .save = hookup_save, .load = hookup_load, .params = hookup_params,
+    .state_version = 2, .save = hookup_save, .load = hookup_load, .params = hookup_params,
 };

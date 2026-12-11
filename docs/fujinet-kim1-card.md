@@ -4,7 +4,9 @@ The FujiNet for the KIM-1 (code name Ruby, `hardware/fujinet-kim1`, block `fujin
 board on the KIM-1's two edge connectors. It does three things, and each works without the others:
 
 1. the teletype: 20 mA current loops on the application connector, run by the ESP32-S3;
-2. the cassette (to come);
+2. the cassette: the ESP32-S3 records the monitor's DUMP from AUDIO OUT HIGH (A-P, through an
+   LM311) and plays tapes into its LOAD on AUDIO IN (A-L, through a divider), in the monitor's
+   own tape format (User Manual Appendix E);
 3. the expansion card: memory, a loader ROM, a bank window onto an eMMC, and a mailbox to the
    FujiNet, served on the expansion connector by an RP2354B.
 

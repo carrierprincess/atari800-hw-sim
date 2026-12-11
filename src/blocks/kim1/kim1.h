@@ -21,8 +21,16 @@
  *     is sunk (by the 7406 or the 7438 through 82 ohms). What the eye sees is each segment's
  *     on-time, smoothed with the eye's persistence (a 20 ms time constant): kim1_display.
  *
- * There is no power-on reset on the KIM-1: the board comes up with whatever the processor does
- * until RS is pressed, as the User Manual says (chapter 2).
+ * Power comes only through the application connector, as the User Manual's figure 2.2 wires it:
+ * +5 V on A-A, ground on A-1, and +12 V on A-N for the cassette receiver alone. With no supply
+ * there (nothing plugged in, a supply switched off, a lead off) the board is dead: no clock, every
+ * chip's supply pin down, a dark display. When +5 V comes after being away, every chip comes up as
+ * from cold (the 6502 with no reset, the RAMs and the 6530s' RAM holding what their cells settle
+ * to, the timers and ports at their power-up state) and the debounce capacitors are empty; a board
+ * that has never had a supply starts with its chips as made. The other contacts on its +5 V and
+ * ground copper (the expansion connector's 21 and 22) carry the board's +5 V and ground on to what
+ * is plugged in there. There is no power-on reset on the KIM-1: the board comes up with whatever
+ * the processor does until RS is pressed, as the User Manual says (chapter 2).
  *
  * Ports:
  *   "APPLICATION"  the application edge connector, family kim1-application (links/kim1_edge.h):
@@ -32,8 +40,6 @@
  *                  the open TTL input reads high, no memory is selected and the monitor never
  *                  runs, as on the real board.
  *   "EXPANSION"    the expansion edge connector, family kim1-expansion: the processor's buses.
- * The board's +5 V and ground are its rails, as on the other computer blocks, until the bench's
- * power families are in.
  *
  * U2 and U3, the 6530-002 and -003, are soldered to the board (the User Manual's parts list,
  * Appendix A, has no IC sockets): they are fixed when the board is built (kim1_create), from
@@ -84,13 +90,8 @@ bool kim1_closed(const block_t *b);
 port_t  *kim1_application_port(block_t *b);
 port_t  *kim1_expansion_port(block_t *b);
 
-/* The supply switched on after being off: every chip comes up as it does from cold (the 6502 with
- * no reset, the RAMs and the 6530s' RAM holding what their cells settle to, the timers and ports
- * at their power-up state), the debounce capacitors empty. The board has no power-on reset: the
- * monitor runs only after RS is pressed. */
-void     kim1_power_on(block_t *b);
-
-/* Runs the board for n processor cycles (microseconds). */
+/* Runs the board for the time of n processor cycles (microseconds), on its own: a test of the
+ * board alone. */
 void     kim1_run_cycles(block_t *b, uint64_t n);
 
 /* The display as the eye sees it: each digit's seven segments (a-g), 0 dark to 1 lit all the

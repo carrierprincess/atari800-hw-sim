@@ -6,6 +6,7 @@
 
 #include "blocks/kim1/kim1.h"
 #include "blocks/kim1_hookup/kim1_hookup.h"
+#include "blocks/kim1_supply/kim1_supply.h"
 #include "blocks/mos6502/mos6502.h"
 
 #define ROMS "/home/user/dev/research/references/kim1/roms-zimmers/"
@@ -48,15 +49,15 @@ static block_t *make(void *ctx, const char *type, const char *name, const state_
         return k;
     }
     if (!strcmp(type, "kim1-hookup")) return state_make_block(&KIM1_HOOKUP_BLOCK, params, nparams, why, len);
+    if (!strcmp(type, "kim1-supply")) return state_make_block(&KIM1_SUPPLY_BLOCK, params, nparams, why, len);
     snprintf(why, len, "no %s on this bench", type);
     return NULL;
 }
 
 static void run_ms(block_t *kim, int ms) { kim1_run_cycles(kim, (uint64_t)ms * 1000); }
 
-/* the KIM-1 has no power-on reset: on, it waits 100 ms, then RS is pressed for 60 ms */
+/* the KIM-1 has no power-on reset: its supply on, it waits 100 ms, then RS is pressed for 60 ms */
 static void start(block_t *kim) {
-    kim1_power_on(kim);
     run_ms(kim, 100);
     block_set(kim, "key RS", "down");
     run_ms(kim, 60);
@@ -66,23 +67,22 @@ static void start(block_t *kim) {
 
 static bool build(graph_t *g) {
     char msg[256];
-    block_t *kim = make_kim(msg, sizeof msg), *hook = kim1_hookup_create();
-    if (!kim || !hook) { printf("%s\n", msg); return false; }
+    block_t *kim = make_kim(msg, sizeof msg), *hook = kim1_hookup_create(), *psu = kim1_supply_create();
+    if (!kim || !hook || !psu) { printf("%s\n", msg); return false; }
     snprintf(kim->name, sizeof kim->name, "KIM-1 1");
     snprintf(hook->name, sizeof hook->name, "Hookup 1");
+    snprintf(psu->name, sizeof psu->name, "Supply 1");
     graph_add(g, kim);
     graph_add(g, hook);
-    if (!graph_link(g, kim1_application_port(kim), block_port(hook, "EDGE"))) return false;
+    graph_add(g, psu);
+    if (!graph_link(g, block_port(psu, "LEADS"), block_port(hook, "POWER")) ||
+        !graph_link(g, kim1_application_port(kim), block_port(hook, "EDGE"))) return false;
     block_set(kim, "box", "open");      /* saved open, it must load open (a KIM-1 is built closed) */
     start(kim);
     return true;
 }
 
-static bool powered = true;
-
-static void frame(graph_t *g) {
-    if (powered) kim1_run_cycles(find(g, "kim1"), KIM1_FRAME_CYCLES);
-}
+static void frame(graph_t *g) { kim1_run_cycles(find(g, "kim1"), KIM1_FRAME_CYCLES); }
 
 static uint32_t pc(graph_t *g) {
     mos6502_regs_t r;
@@ -99,9 +99,12 @@ static uint64_t picture(graph_t *g) {
     return proof_fnv(&p, sizeof p);
 }
 
+/* the supply's mains switch */
 static void power(graph_t *g, bool on) {
-    powered = on;
-    if (on) start(find(g, "kim1"));
+    block_t *kim = find(g, "kim1");
+    block_set(find(g, "kim1-supply"), "power", on ? "on" : "off");
+    kim->cls->plugged(kim, kim1_application_port(kim));
+    if (on) start(kim);
 }
 
 int main(int argc, char **argv) {

@@ -46,7 +46,16 @@ typedef struct {
     bool     knocking;
     ps_t     boot_at;
     char     status[160];
+    /* the cassette */
+    int      tape;                      /* TAPE_IDLE, TAPE_PLAY, TAPE_RECORD */
+    uint16_t *halves; size_t nhalves, half_at;
+    ps_t     half_next;
+    bool     tape_tx, tape_rx;
+    char     rec_name[256];
+    fnkim_cass_dec_t dec;
 } fw_t;
+
+enum { TAPE_IDLE, TAPE_PLAY, TAPE_RECORD };
 
 static ps_t bit_ps(const fw_t *f) { return PS_PER_S / (ps_t)f->baud; }
 
@@ -182,6 +191,227 @@ static const char *start_load(fw_t *f, const char *name, int go) {
     return NULL;
 }
 
+/* ---- the cassette ---- */
+
+typedef struct { uint16_t *h; size_t n, cap; } halves_t;
+
+static void half(halves_t *o, int us, int count) {
+    for (int i = 0; i < count; i++) {
+        if (o->n == o->cap) {
+            o->cap = o->cap ? o->cap * 2 : 4096;
+            o->h = realloc(o->h, o->cap * sizeof *o->h);
+            if (!o->h) abort();
+        }
+        o->h[o->n++] = (uint16_t)us;
+    }
+}
+
+/* One character as the monitor's OUTCHT sends it: eight bits, LSB first; each bit ONE, then ZRO
+ * for a 1 or ONE for a 0, then ZRO. ONE is nine cycles, ZRO six. */
+static void tape_char(halves_t *o, uint8_t c) {
+    for (int b = 0; b < 8; b++, c >>= 1) {
+        half(o, FNKIM_ONE_US, 18);
+        if (c & 1) half(o, FNKIM_ZRO_US, 12);
+        else half(o, FNKIM_ONE_US, 18);
+        half(o, FNKIM_ZRO_US, 12);
+    }
+}
+
+static void tape_hex(halves_t *o, uint8_t v) {
+    static const char h[] = "0123456789ABCDEF";
+    tape_char(o, (uint8_t)h[v >> 4]);
+    tape_char(o, (uint8_t)h[v & 15]);
+}
+
+uint16_t *fnkim_cass_encode(uint8_t id, uint16_t start, const uint8_t *data, size_t len, size_t *n) {
+    halves_t o = { 0 };
+    for (int i = 0; i < 100; i++) tape_char(&o, 0x16);
+    tape_char(&o, '*');
+    tape_hex(&o, id);
+    uint16_t sum = 0;
+    uint8_t sa[2] = { (uint8_t)(start & 0xFF), (uint8_t)(start >> 8) };
+    for (int i = 0; i < 2; i++) { tape_hex(&o, sa[i]); sum = (uint16_t)(sum + sa[i]); }
+    for (size_t i = 0; i < len; i++) { tape_hex(&o, data[i]); sum = (uint16_t)(sum + data[i]); }
+    tape_char(&o, '/');
+    tape_hex(&o, (uint8_t)(sum & 0xFF));
+    tape_hex(&o, (uint8_t)(sum >> 8));
+    tape_char(&o, 4);
+    tape_char(&o, 4);
+    *n = o.n;
+    return o.h;
+}
+
+/* The decoder. A half cycle shorter than 172 us (between ONE's 138 and ZRO's 207) is the high
+ * tone; a bit is the high tone's run then the low tone's, and it is a 1 when the low tone was the
+ * longer. A gap over a millisecond is no tone: the bit so far is dropped. */
+enum { PH_HUNT, PH_SYN, PH_FIELDS, PH_CHECK, PH_DONE };
+#define SHORT_MAX_US 172.0
+#define GAP_US       1000.0
+
+void fnkim_cass_reset(fnkim_cass_dec_t *d) {
+    memset(d, 0, offsetof(fnkim_cass_dec_t, data));
+}
+
+static int hexval(uint8_t c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static void dec_char(fnkim_cass_dec_t *d, uint8_t c) {
+    c &= 0x7F;
+    switch (d->phase) {
+    case PH_SYN:
+        if (c == 0x16) return;
+        if (c == '*') { d->phase = PH_FIELDS; d->field = 0; d->nhex = 0; d->sum = 0; d->len = 0; return; }
+        d->phase = PH_HUNT;                     /* not a record after all: hunt again */
+        d->window = 0;
+        return;
+    case PH_FIELDS:
+    case PH_CHECK: {
+        if (d->phase == PH_FIELDS && c == '/' && d->nhex == 0 && d->field >= 3) {
+            d->phase = PH_CHECK;
+            d->field = 0;
+            return;
+        }
+        int v = hexval(c);
+        if (v < 0) { d->result = FNKIM_DEC_BAD; d->phase = PH_DONE; return; }
+        d->hex = (uint8_t)(d->hex << 4 | v);
+        if (++d->nhex < 2) return;
+        d->nhex = 0;
+        uint8_t b = d->hex;
+        if (d->phase == PH_CHECK) {
+            if (d->field++ == 0) d->check = b;
+            else {
+                d->check |= (uint16_t)(b << 8);
+                d->result = d->check == d->sum ? FNKIM_DEC_OK : FNKIM_DEC_CHECKSUM;
+                d->phase = PH_DONE;
+            }
+            return;
+        }
+        if (d->field == 0) d->id = b;
+        else {
+            d->sum = (uint16_t)(d->sum + b);
+            if (d->field == 1) d->start = b;
+            else if (d->field == 2) d->start |= (uint16_t)(b << 8);
+            else if (d->len < sizeof d->data) d->data[d->len++] = b;
+            else { d->result = FNKIM_DEC_BAD; d->phase = PH_DONE; return; }
+        }
+        d->field++;
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+static void dec_bit(fnkim_cass_dec_t *d, int bit) {
+    if (d->phase == PH_DONE) return;
+    if (d->phase == PH_HUNT) {
+        d->window = (uint8_t)(d->window >> 1 | bit << 7);
+        if ((d->window & 0x7F) == 0x16) { d->phase = PH_SYN; d->nbits = 0; d->ch = 0; }
+        return;
+    }
+    d->ch = (uint8_t)(d->ch >> 1 | bit << 7);
+    if (++d->nbits < 8) return;
+    d->nbits = 0;
+    dec_char(d, d->ch);
+}
+
+void fnkim_cass_feed(fnkim_cass_dec_t *d, uint64_t t_ps) {
+    if (!d->have_edge) { d->have_edge = true; d->last_ps = t_ps; return; }
+    double h = (double)(t_ps - d->last_ps) * 1e-6;
+    d->last_ps = t_ps;
+    if (h > GAP_US) { d->short_us = d->long_us = 0; return; }
+    if (h < SHORT_MAX_US) {
+        if (d->long_us > 0) {                   /* the high tone again: the bit before has ended */
+            dec_bit(d, d->long_us > d->short_us);
+            d->short_us = d->long_us = 0;
+        }
+        d->short_us += h;
+    } else {
+        d->long_us += h;
+    }
+}
+
+static const char *start_play(fw_t *f, const char *arg) {
+    char name[512];
+    int id = 1;
+    snprintf(name, sizeof name, "%s", arg);
+    char *sp = strchr(name, ' ');
+    if (sp) {
+        *sp = 0;
+        char *end;
+        long v = strtol(sp + 1, &end, 16);
+        if (end == sp + 1 || *end || v < 0 || v > 0xFF) return "id: two hex digits";
+        id = (int)v;
+    }
+    uint8_t *data = NULL;
+    size_t len = 0;
+    const char *why = read_file(f, name, &data, &len);
+    if (!why && len < 3) why = "too short";
+    if (why) { snprintf(f->status, sizeof f->status, "play %.80s: %.60s", name, why); free(data); return why; }
+    free(f->halves);
+    f->halves = fnkim_cass_encode((uint8_t)id, (uint16_t)(data[0] | data[1] << 8), data + 2, len - 2, &f->nhalves);
+    free(data);
+    f->half_at = 0;
+    f->half_next = f->now;
+    f->tape = TAPE_PLAY;
+    snprintf(f->status, sizeof f->status, "playing %.120s", name);
+    return NULL;
+}
+
+static const char *start_record(fw_t *f, const char *name) {
+    if (!f->sd[0]) return "no SD card";
+    if (!*name || strstr(name, "..") || strchr(name, '/')) return "a file name in the SD folder";
+    snprintf(f->rec_name, sizeof f->rec_name, "%s", name);
+    fnkim_cass_reset(&f->dec);
+    f->tape = TAPE_RECORD;
+    snprintf(f->status, sizeof f->status, "recording %.120s", name);
+    return NULL;
+}
+
+static void record_done(fw_t *f) {
+    fnkim_cass_dec_t *d = &f->dec;
+    f->tape = TAPE_IDLE;
+    if (d->result != FNKIM_DEC_OK) {
+        snprintf(f->status, sizeof f->status, "record %.120s: %s", f->rec_name,
+                 d->result == FNKIM_DEC_CHECKSUM ? "checksum error" : "not a tape record");
+        return;
+    }
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", f->sd, f->rec_name);
+    FILE *fp = fopen(path, "wb");
+    uint8_t sa[2] = { (uint8_t)(d->start & 0xFF), (uint8_t)(d->start >> 8) };
+    bool ok = fp && fwrite(sa, 1, 2, fp) == 2 && fwrite(d->data, 1, d->len, fp) == d->len;
+    if (fp && fclose(fp)) ok = false;
+    if (!ok) { snprintf(f->status, sizeof f->status, "record %.120s: cannot write it", f->rec_name); return; }
+    snprintf(f->status, sizeof f->status, "recorded %.120s: ID %02X, %04X-%04X", f->rec_name, d->id, d->start,
+             (unsigned)(d->start + d->len) & 0xFFFF);
+}
+
+static void tape_run(fw_t *f, bool rx) {
+    if (f->tape == TAPE_PLAY) {
+        while (f->tape == TAPE_PLAY && f->now >= f->half_next) {
+            if (f->half_at >= f->nhalves) {
+                f->tape = TAPE_IDLE;
+                f->tape_tx = false;
+                snprintf(f->status, sizeof f->status, "played");
+                break;
+            }
+            f->tape_tx = !f->tape_tx;
+            f->half_next += (ps_t)f->halves[f->half_at++] * 1000000ull;
+        }
+    }
+    if (rx != f->tape_rx) {
+        f->tape_rx = rx;
+        if (f->tape == TAPE_RECORD) {
+            fnkim_cass_feed(&f->dec, f->now);
+            if (f->dec.result != FNKIM_DEC_PENDING) record_done(f);
+        }
+    }
+}
+
 /* ---- the line ---- */
 
 static bool quiet(const fw_t *f) {
@@ -315,6 +545,7 @@ static void fw_destroy(void *p) {
     free(f->print);
     free(f->typed);
     free(f->ops);
+    free(f->halves);
     free(f);
 }
 
@@ -328,6 +559,8 @@ static void fw_boot(void *p, ps_t now, usb_cdc_end_t *usb) {
     drop_ops(f);
     f->knocking = true;
     f->boot_at = now + BOOT_PS;
+    f->tape = TAPE_IDLE;
+    f->tape_tx = false;
     snprintf(f->status, sizeof f->status, "waiting for the KIM prompt");
 }
 
@@ -339,7 +572,10 @@ static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t o
     rx_run(f, DRV_STRENGTH(rx) > S_Z && DRV_LEVEL(rx));
     tx_run(f);
     ops_run(f);
+    drive_t trx = in[FNKIM_GPIO_TAPE_RX];
+    tape_run(f, DRV_STRENGTH(trx) > S_Z && DRV_LEVEL(trx));
     out[FNKIM_GPIO_TXD] = DRV_BIT(f->txd);
+    out[FNKIM_GPIO_TAPE_TX] = DRV_BIT(f->tape_tx);
 }
 
 static const char *fw_set(void *p, const char *key, const char *value) {
@@ -377,6 +613,8 @@ static const char *fw_set(void *p, const char *key, const char *value) {
         }
         return start_load(f, name, go);
     }
+    if (!strcmp(key, "play")) return start_play(f, value);
+    if (!strcmp(key, "record")) return start_record(f, value);
     return "unknown parameter";
 }
 
@@ -398,12 +636,13 @@ const uint8_t *fnkim_typed(const void *p, size_t *len) {
  *
  * Everything the firmware holds: its settings (the line rate, the SD folder's path), the line's
  * receiver and transmitter mid-character, the printout, what it has typed, and the work queue
- * with the paper tape being sent. The host's sockets and files are not state, and none is open
- * between two runs: a load reads its file (from the SD folder or over TNFS) whole into the queue
- * and closes it when the "load" is given, so the tape left to send is in the queue. */
+ * with the paper tape being sent; the cassette: the tape being played (its half cycles and where
+ * it is) or the decoder recording. The host's sockets and files are not state, and none is open
+ * between two runs: a load or a play reads its file (from the SD folder or over TNFS) whole and
+ * closes it when it is given, and a recording is written when its record ends. */
 static const state_keep_t save_keep[] = {
     STATE_KEEP(fw_t, print), STATE_KEEP(fw_t, cprint), STATE_KEEP(fw_t, typed), STATE_KEEP(fw_t, ctyped),
-    STATE_KEEP(fw_t, ops), STATE_KEEP(fw_t, cops),
+    STATE_KEEP(fw_t, ops), STATE_KEEP(fw_t, cops), STATE_KEEP(fw_t, halves),
 };
 #define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
 
@@ -413,6 +652,7 @@ static void fw_save(const void *p, state_out_t *o) {
     state_blob(o, f->print, f->nprint);
     state_blob(o, f->typed, f->ntyped);
     state_blob(o, f->ops, f->nops * sizeof *f->ops);
+    state_blob(o, f->halves, f->halves ? f->nhalves * sizeof *f->halves : 0);
 }
 
 static bool fw_load(void *p, state_in_t *in) {
@@ -447,11 +687,20 @@ static bool fw_load(void *p, state_in_t *in) {
         memcpy(f->ops, b, n);
     }
     free(b);
+    b = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return false;
+    free(f->halves);
+    f->halves = NULL;
+    if (n != f->nhalves * sizeof(uint16_t)) {
+        free(b);
+        return state_fail(in, "its tape is %zu bytes for %zu half cycles", n, f->nhalves);
+    }
+    f->halves = (uint16_t *)b;
     return true;
 }
 
 const esp32s3_fw_t FW_FUJINET_KIM1 = {
     .name = "fujinet-kim1", .create = fw_create, .destroy = fw_destroy, .boot = fw_boot, .run = fw_run,
     .set = fw_set, .status = fw_status,
-    .state_version = 1, .save = fw_save, .load = fw_load,
+    .state_version = 2, .save = fw_save, .load = fw_load,
 };

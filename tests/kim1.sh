@@ -18,13 +18,13 @@ MAME=${MAME:-mame}
 SHOTS=${KIM1_SHOTS:-/home/user/dev/temp/fuji-kim1}
 mkdir -p "$SHOTS"
 fail=0
-SRC="src/blocks/kim1/kim1.c src/blocks/kim1/board_data.c src/blocks/kim1_hookup/kim1_hookup.c
+SRC="src/blocks/kim1/kim1.c src/blocks/kim1/board_data.c src/blocks/kim1_hookup/kim1_hookup.c src/blocks/kim1_supply/kim1_supply.c
   src/blocks/mos6502/mos6502.c src/blocks/mos6530/mos6530.c src/blocks/sn74145/sn74145.c
   src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c src/blocks/ttl7400/ttl7400.c
   src/blocks/ne556/ne556.c src/blocks/lm565/lm565.c src/blocks/lm311/lm311.c src/blocks/cassette_deck/cassette_deck.c
   src/analog.c src/chips/riot6530.c src/chips/riot6532.c src/png_out.c
   src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c src/graph/state.c src/net_sim_state.c"
-OWN="tests/blocks/kim1_test.c src/blocks/kim1/kim1.c src/blocks/kim1_hookup/kim1_hookup.c src/blocks/mos6502/mos6502.c
+OWN="tests/blocks/kim1_test.c src/blocks/kim1/kim1.c src/blocks/kim1_hookup/kim1_hookup.c src/blocks/kim1_supply/kim1_supply.c src/blocks/mos6502/mos6502.c
   src/blocks/mos6530/mos6530.c src/blocks/sn74145/sn74145.c src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c
   src/blocks/ttl7400/ttl7400.c src/blocks/ne556/ne556.c src/chips/riot6530.c tests/blocks/kim1_tape_test.c
   src/blocks/lm565/lm565.c src/blocks/lm311/lm311.c src/blocks/cassette_deck/cassette_deck.c"

@@ -2,9 +2,10 @@
  * expansion card.
  *
  * A KIM-1 block and a fujinet-kim1 block, cabled at both connectors (application and expansion)
- * to the board's two edge sockets, run by the graph (graph_run); nothing else touches either
- * block but their parameters (the KIM-1's RS key, the FujiNet's jumpers, SD card, console and
- * the card's flash, as hands and a debug probe would) and the inspection calls.
+ * to the board's two edge sockets, and a KIM-1 power supply (+5 V, +12 V) with its leads on the
+ * FujiNet's J5, run by the graph (graph_run); nothing else touches any block but its parameters
+ * (the KIM-1's RS key, the supply's switches, the FujiNet's jumpers, SD card, console, cassette
+ * and the card's flash, as hands and a debug probe would) and the inspection calls.
  *
  * Environment:
  *   KIM1_U2_ROM, KIM1_U3_ROM   dumps of the two 6530s (never in the repository)
@@ -16,9 +17,18 @@
  *                 before power-on; without it the card is blank
  *   FNK_BAUD      the line rate (default 2400)
  *   FNK_EXPECT    what must be on the printout at the end, else the run fails; "none" for a
- *                 fault run: then no "KIM" may ever be printed
+ *                 fault run: then no "KIM" may ever be printed; with FNK_PLAY, "not back": the
+ *                 monitor never returns from LOAD; with FNK_RECORD, what the status must hold
+ *   FNK_PLAY      "file [id]": once the console is up (and the load done), FNK_TYPE is typed
+ *                 (e.g. "00F1 00.17F9 01.1873 G": the saved status cleared, so G starts the
+ *                 monitor's LOAD in binary mode, the ID set) and the file is played as a
+ *                 cassette; when the monitor is back ("KIM"), FNK_THEN is typed
+ *   FNK_RECORD    "name": once the console is up (and the load done), the FujiNet records, and
+ *                 FNK_TYPE is typed (e.g. "00F1 00.17F5 00.02.2A.02.01.1800 G", the monitor's
+ *                 DUMP); the run ends with the recording
  *   FNK_FAULT     "unplugged" (no cable: the FujiNet sits on the bench beside the KIM-1),
- *                 "tty-off" (JP2, the KB/TTY jumper, open)
+ *                 "tty-off" (JP2, the KB/TTY jumper, open), "no-12v" (the supply's +12 V off),
+ *                 "no-supply" (no leads on J5)
  *   FNK_OUT       a file for the referee comparison: the printout from the "L" echo on, then RAM
  *   FNK_TYPED     a file that gets every byte the FujiNet typed
  *   FNK_SECONDS   how long a KIM-1 may run at most (default 12) */
@@ -29,6 +39,7 @@
 #include <time.h>
 
 #include "blocks/kim1/kim1.h"
+#include "blocks/kim1_supply/kim1_supply.h"
 #include "blocks/fujinet_kim1/fujinet_kim1.h"
 #include "blocks/rp2350/rp2350.h"
 #include "blocks/rp2350/kim1card/fw_kim1card.h"
@@ -98,6 +109,7 @@ int main(void) {
     block_t *kim = kim1_create(&build, msg, sizeof msg);
     if (!kim) { printf("FAIL: %s\n", msg); return 1; }
     block_t *fn = fujinet_kim1_create();
+    block_t *psu = kim1_supply_create();
     const char *fault = getenv("FNK_FAULT") ? getenv("FNK_FAULT") : "";
     const char *expect = getenv("FNK_EXPECT") ? getenv("FNK_EXPECT") : "KIM";
     bool none = !strcmp(expect, "none");
@@ -105,11 +117,14 @@ int main(void) {
     if (getenv("FNK_SD")) set(fn, "sd", getenv("FNK_SD"));
     if (getenv("FNK_BAUD")) set(fn, "baud", getenv("FNK_BAUD"));
     if (!strcmp(fault, "tty-off")) set(fn, "tty", "off");
+    if (!strcmp(fault, "no-12v")) set(psu, "12v", "off");
     if (getenv("FNK_CARD")) set(fn, "card flash", getenv("FNK_CARD"));
 
     graph_init(&g);
     graph_add(&g, kim);
     graph_add(&g, fn);
+    graph_add(&g, psu);
+    if (strcmp(fault, "no-supply")) CHECK(graph_link(&g, block_port(psu, "LEADS"), block_port(fn, "POWER")) != NULL);
     if (strcmp(fault, "unplugged")) {
         CHECK(graph_link(&g, kim1_application_port(kim), block_port(fn, "APPLICATION")) != NULL);
         CHECK(graph_link(&g, kim1_expansion_port(kim), block_port(fn, "EXPANSION")) != NULL);
@@ -134,7 +149,55 @@ int main(void) {
 
     size_t load_from = 0;
     const char *load = getenv("FNK_LOAD"), *type = getenv("FNK_TYPE");
-    if ((load || type) && count_kim(fn, 0)) {
+    const char *play = getenv("FNK_PLAY"), *rec = getenv("FNK_RECORD");
+    if ((play || rec) && count_kim(fn, 0)) {
+        /* the cassette: a program loaded first over the teletype if asked, then LOAD or DUMP */
+        if (load) {
+            set(fn, "load", load);
+            while (t < limit && strcmp(fujinet_kim1_status(fn), "loaded")) { run_ms(20); t += 20; }
+            printf("load: \"%s\" at %llu ms\n", fujinet_kim1_status(fn), (unsigned long long)t);
+        }
+        fujinet_kim1_printout(fn, &load_from);
+        if (rec) set(fn, "record", rec);
+        size_t typed0;
+        fujinet_kim1_typed(fn, &typed0);
+        if (type) set(fn, "type", type);
+        size_t tn = typed0;
+        while (type && t < limit && tn < typed0 + strlen(type)) { run_ms(10); t += 10; fujinet_kim1_typed(fn, &tn); }
+        run_ms(50);
+        t += 50;
+        printf("typed: \"%s\" at %llu ms\n", type ? type : "", (unsigned long long)t);
+        if (play) {
+            set(fn, "play", play);
+            printf("tape: \"%s\" at %llu ms\n", fujinet_kim1_status(fn), (unsigned long long)t);
+            while (t < limit && strcmp(fujinet_kim1_status(fn), "played")) { run_ms(20); t += 20; }
+            printf("tape: \"%s\" at %llu ms\n", fujinet_kim1_status(fn), (unsigned long long)t);
+            while (t < limit && count_kim(fn, load_from) == 0) { run_ms(20); t += 20; }
+            run_ms(200);
+            t += 200;
+            printf("monitor: %s at %llu ms\n", count_kim(fn, load_from) ? "back" : "not back", (unsigned long long)t);
+            const char *then = getenv("FNK_THEN");
+            if (then && count_kim(fn, load_from)) {
+                set(fn, "type", then);
+                for (;;) {
+                    size_t n;
+                    const char *p = fujinet_kim1_printout(fn, &n);
+                    const char *e = memmem(p + load_from, n - load_from, expect, strlen(expect));
+                    if (t >= limit || (e && count_kim(fn, (size_t)(e - p)) > 0)) break;
+                    run_ms(20);
+                    t += 20;
+                }
+            }
+        } else {
+            while (t < limit && strncmp(fujinet_kim1_status(fn), "recorded ", 9) && strncmp(fujinet_kim1_status(fn), "record ", 7)) {
+                run_ms(20);
+                t += 20;
+            }
+            printf("tape: \"%s\" at %llu ms\n", fujinet_kim1_status(fn), (unsigned long long)t);
+        }
+        run_ms(100);
+        t += 100;
+    } else if ((load || type) && count_kim(fn, 0)) {
         fujinet_kim1_printout(fn, &load_from);
         if (load) {
             set(fn, "load", load);
@@ -179,12 +242,20 @@ int main(void) {
                fujinet_kim1_running(fn) ? "running" : "off", fujinet_kim1_status(fn), seg[0], seg[1], seg[2], seg[3],
                seg[4], seg[5]);
         if (!strcmp(fault, "unplugged")) {
+            CHECK(fujinet_kim1_running(fn));                                  /* on its own supply, at J5 */
+            CHECK(!(seg[0] | seg[1] | seg[2] | seg[3] | seg[4] | seg[5]));    /* the KIM-1 has no supply */
+        } else if (!strcmp(fault, "no-supply")) {
             CHECK(!fujinet_kim1_running(fn));
-            CHECK(!(seg[0] | seg[1] | seg[2] | seg[3] | seg[4] | seg[5]));    /* DECODE ENABLE open: no monitor */
+            CHECK(!(seg[0] | seg[1] | seg[2] | seg[3] | seg[4] | seg[5]));    /* no supply: the KIM-1 is dead */
         } else if (!strcmp(fault, "tty-off")) {
             CHECK(fujinet_kim1_running(fn));
             CHECK(seg[0] | seg[1] | seg[2] | seg[3] | seg[4] | seg[5]);       /* the keypad and display monitor */
         }
+    } else if (play && !strcmp(expect, "not back")) {
+        CHECK(count_kim(fn, load_from) == 0);              /* the monitor still waiting in LOAD */
+    } else if (rec) {
+        printf("record status \"%s\"\n", fujinet_kim1_status(fn));
+        CHECK(strstr(fujinet_kim1_status(fn), expect) != NULL);
     } else {
         CHECK(memmem(p + load_from, n - load_from, expect, strlen(expect)) != NULL);
     }

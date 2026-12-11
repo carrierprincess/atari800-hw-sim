@@ -10,7 +10,7 @@ usage: make_fujinet_kim1.py sch     hardware/fujinet-kim1/fujinet-kim1.kicad_sch
        make_fujinet_kim1.py compare <netlist exported from the schematic> hardware/fujinet-kim1/fujinet-kim1.kicad_pcb
        make_fujinet_kim1.py render  <output folder>
 
-This revision is the teletype and the expansion card. The FujiNet is the KIM-1 monitor's
+This revision is the teletype, the cassette and the expansion card. The FujiNet is the KIM-1 monitor's
 teletype on the application connector, in the monitor's 20 mA current loops (KIM-1 User Manual,
 figure 3.5 and appendix A), run by an ESP32-S3 module (8 MB flash, 8 MB PSRAM):
 
@@ -23,8 +23,11 @@ figure 3.5 and appendix A), run by an ESP32-S3 module (8 MB flash, 8 MB PSRAM):
   - the KB/TTY strap (A-21 to A-V) is JP2, a solder jumper made closed. DECODE ENABLE (A-K) is
     pulled to ground by R7 (1K), the User Manual's strap, and driven by the card's RP2354B
     (GPIO27) from AB13-AB15 while its firmware runs (docs/fujinet-kim1-card.md).
-  - power: the KIM's +5 V (A-A) or the USB-C port, each through a Schottky diode, to an
-    AMS1117-3.3. The USB-C port is the ESP32-S3's own USB (programming and a console), with
+  - power: the KIM-1 takes its supply only through its application connector (User Manual
+    figure 2.2: +5 V on A-A, ground on A-1, +12 V on A-N for its cassette receiver), and this
+    board covers that connector, so the supply's leads go to J5, a screw terminal wired to those
+    three contacts. The board runs from that +5 V or the USB-C port, each through a Schottky
+    diode, to an AMS1117-3.3. The USB-C port is the ESP32-S3's own USB (programming and a console), with
     BOOT (IO0) and RESET (EN) buttons.
 
 The expansion card, on the expansion connector (J3): an RP2354B (2 MB of flash in its package)
@@ -39,7 +42,12 @@ along its bottom edge, and the KIM-1's fingers go into it with its component sid
 1-22) toward the board's top. Seen from the front, contact 1 is on the right, so the expansion
 connector, 159.0 mm along the same KIM edge (Eduardo Casino's KIM-1 replica board, P1 and P2),
 is to the right, and J3 takes it there: one board spans both connectors. The left part of this
-board is kept free for the cassette stage.
+board holds the power entry and the cassette stage.
+
+The cassette (User Manual chapter 2 and Appendix E): the FujiNet records what the monitor's DUMP
+(1800) sends and plays tapes into its LOAD (1873). Record: AUDIO OUT HIGH (A-P) through C31 onto
+an LM311 (U8, on V5) biased at 1.65 V against 1.49 V, its open collector on IO6. Play: IO7 through
+a 1k/1k divider and C33 onto AUDIO IN (A-L), about 0.8 V either side.
 
 Symbols and footprints are KiCad's, except the edge slot's footprint, kept in
 hardware/fujinet-kim1/fujinet-kim1.pretty and drawn from the maker's drawing (Wingtat KSD xxx ME,
@@ -54,8 +62,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 NS = uuid.UUID("5e7a1850-0000-4000-8000-6b696d316e74")
 NAME = "fujinet-kim1"
-TITLE = "fujinet-kim1: FujiNet for the KIM-1, teletype and expansion card"
-REV = "0.2"
+TITLE = "fujinet-kim1: FujiNet for the KIM-1, teletype, cassette and expansion card"
+REV = "0.3"
 NC = None
 
 # ------------------------------------------------------------------------------------------
@@ -86,6 +94,9 @@ LCSC = {
     "1k":                ("C11702",  "basic",    24024622),
     "2u2":               ("C12530",  "basic",    3064254),   # 0402 6.3 V
     "33":                ("C25105",  "basic",    4978034),
+    "8k2":               ("C25924",  "extended", 94300),
+    "LM311DR":           ("C12597",  "extended", None),     # TI, SOIC-8; JLCPCB's page showed no stock figure
+    "KF301-5.0-3P":      ("C474882", "extended", None),     # Cixi Kefa 3-way screw terminal, 5.0 mm; no stock figure
 }
 FIT_UNCHECKED = {   # the number is confirmed; the KiCad footprint has not been checked against the maker's drawing
     "EL817S1(C)(TU)-F": "KiCad's SMDIP-4_W9.53mm; LCSC links another maker's PC817 data sheet for this part",
@@ -94,6 +105,7 @@ FIT_UNCHECKED = {   # the number is confirmed; the KiCad footprint has not been 
                           "regulator; this Cenker part (KiCad's L_Cenker_CKCS201610) has its size and value, not its "
                           "guide-checked layout",
     "FEMDRW008G-88A39": "KiCad's LFBGA-153_11.5x13mm_Layout14x14_P0.5mm; escaping its inner balls on two layers is not checked",
+    "KF301-5.0-3P": "KiCad's Phoenix MKDS-1,5-3 5.00 mm footprint",
 }
 UNCONFIRMED = {}
 
@@ -120,8 +132,6 @@ ORIGIN = (100.0, 50.0)
 EDGE_X, EDGE_Y = 60.0, BOARD_H - 7.5                # J1's center: between its two rows
 EXP_DX = 159.0                                      # J3 from J1 along the KIM-1's edge (Casino's replica, P1 to P2)
 EDGE_PITCH = 3.96
-# the cassette stage's place (rev 2): kept clear of parts here
-CASSETTE = (3.0, 3.0, 50.0, 34.0)
 
 LETTERS = "ABCDEFHJKLMNPRSTUVWXYZ"                    # the KIM's lettered contacts (no G, I, O, Q)
 def edge_pin(c):
@@ -133,8 +143,8 @@ def edge_x(c, dx=0.0):
     return EDGE_X + dx + 41.58 - i * EDGE_PITCH
 
 # --- J1: the KIM-1's application connector (User Manual, appendix A / figure 3.5) ---
-APP = {1: "GND", 21: "KBTTY_A21", "A": "VKIM", "K": "DECEN", "R": "KBD_R", "S": "PTR_R", "T": "TTY_KBD",
-       "U": "PTR", "V": "KBTTY_V"}
+APP = {1: "GND", 21: "KBTTY_A21", "A": "VKIM", "K": "DECEN", "L": "AUDIN", "N": "V12", "P": "AUD_H",
+       "R": "KBD_R", "S": "PTR_R", "T": "TTY_KBD", "U": "PTR", "V": "KBTTY_V"}
 edge = {str(k): NC for k in range(1, 45)}
 for c, net in APP.items(): edge[edge_pin(c)] = net
 part("J1", "Connector_Generic:Conn_02x22_Top_Bottom", "KIM-1 APPLICATION", EDGE_FP, edge, bom="KSD44MEP03BK",
@@ -150,7 +160,8 @@ esp = {n: NC for n in ["IO4", "IO5", "IO6", "IO7", "IO15", "IO16", "IO8", "IO3",
                        "IO12", "IO13", "IO14", "IO21", "IO47", "IO48", "IO45", "IO35", "IO36", "IO37", "IO38",
                        "IO39", "IO40", "IO41", "IO42", "RXD0", "TXD0", "IO2", "IO1"]}
 esp.update({"GND": "GND", "3V3": "+3V3", "EN": "EN", "IO17": "TTY_TXD", "IO18": "TTY_RXD", "IO0": "IO0",
-            "USB_D-": "USB_CDM", "USB_D+": "USB_CDP", "IO4": "RP_TX", "IO5": "RP_RX"})
+            "USB_D-": "USB_CDM", "USB_D+": "USB_CDP", "IO4": "RP_TX", "IO5": "RP_RX", "IO6": "TAPE_RX",
+            "IO7": "TAPE_TX"})
 part("U1", "RF_Module:ESP32-S3-WROOM-1", "ESP32-S3-WROOM-1-N8R8", ESP_FP, esp, edge=("top", 90.0))
 part("R3", "Device:R", "10k", R0402, {"1": "+3V3", "2": "EN"}, near=("U1", "3", 3.0))
 part("C3", "Device:C", "1u", C0402, {"1": "EN", "2": "GND"}, near=("U1", "3", 4.5))
@@ -182,6 +193,31 @@ part("C1", "Device:C", "10u", C0805, {"1": "V5", "2": "GND"}, near=("U2", "3", 3
 part("C2", "Device:C", "22u", C0805, {"1": "+3V3", "2": "GND"}, near=("U2", "2", 3.5))
 part("R5", "Device:R", "5k1", R0402, {"1": "CC1", "2": "GND"}, near=("J2", "A5", 3.0))
 part("R6", "Device:R", "5k1", R0402, {"1": "CC2", "2": "GND"}, near=("J2", "B5", 3.0))
+
+# --- the power entry: the KIM-1's supply (User Manual figure 2.2), its leads moved here from the
+#     KIM's connector: ground to A-1, +5 V to A-A, +12 V to A-N ---
+part("J5", "Connector:Screw_Terminal_01x03", "KIM-1 SUPPLY", "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-3_1x03_P5.00mm_Horizontal",
+     {"1": "GND", "2": "VKIM", "3": "V12"}, bom="KF301-5.0-3P", edge=("left", 26.0))
+
+# --- the cassette: record (the KIM's DUMP into the FujiNet) and play (the FujiNet into the KIM's LOAD) ---
+# AUDIO OUT HIGH (A-P, about 1 V either side of ground) through C31 onto CMP_IN, held at 1.65 V by
+# R16/R17; U8, an LM311 on V5, against CMP_REF (1.49 V, R18/R19); its open collector on TAPE_RX
+# (IO6) against R20.
+part("U8", "Comparator:LM311", "LM311DR", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+     {"1": "GND", "2": "CMP_IN", "3": "CMP_REF", "4": "GND", "5": NC, "6": NC, "7": "TAPE_RX", "8": "V5"},
+     at=(30.0, 14.0, 0))
+part("C31", "Device:C", "1u", C0402, {"1": "AUD_H", "2": "CMP_IN"}, near=("U8", "2", 3.0))
+part("R16", "Device:R", "10k", R0402, {"1": "+3V3", "2": "CMP_IN"}, near=("U8", "2", 5.0))
+part("R17", "Device:R", "10k", R0402, {"1": "CMP_IN", "2": "GND"}, near=("U8", "2", 7.0))
+part("R18", "Device:R", "10k", R0402, {"1": "+3V3", "2": "CMP_REF"}, near=("U8", "3", 3.0))
+part("R19", "Device:R", "8k2", R0402, {"1": "CMP_REF", "2": "GND"}, near=("U8", "3", 5.0))
+part("R20", "Device:R", "10k", R0402, {"1": "+3V3", "2": "TAPE_RX"}, near=("U8", "7", 3.0))
+part("C32", "Device:C", "100n", C0402, {"1": "V5", "2": "GND"}, near=("U8", "8", 3.0))
+# TAPE_TX (IO7) through R21/R22 (1.65 V from 3.3 V: about 0.8 V either side, the level of the
+# KIM-1's own AUDIO OUT HIGH, "1 volt peak", that it loads from) and C33 onto AUDIO IN (A-L)
+part("R21", "Device:R", "1k", R0402, {"1": "TAPE_TX", "2": "TAPE_DIV"}, at=(30.0, 26.0, 0))
+part("R22", "Device:R", "1k", R0402, {"1": "TAPE_DIV", "2": "GND"}, near=("R21", "2", 2.0))
+part("C33", "Device:C", "1u", C0402, {"1": "TAPE_DIV", "2": "AUDIN"}, near=("R21", "2", 3.5))
 
 # --- the expansion card: J3 on the KIM-1's expansion connector (User Manual, figure 3.10) ---
 EXP = {7: "/RES", 21: "VKIM", 22: "GND", "U": "PHI2", "V": "R/W"}
@@ -241,8 +277,8 @@ for i, net in enumerate(("EMMC_CMD", "EMMC_DAT0", "EMMC_DAT1", "EMMC_DAT2", "EMM
          near=("U7", {"EMMC_CMD": "M5", "EMMC_DAT0": "A3", "EMMC_DAT1": "A4", "EMMC_DAT2": "A5", "EMMC_DAT3": "B2",
                       "EMMC_RST": "K5"}[net], 2.5))
 
-POWER_FLAGS = ["GND", "VKIM", "VBUS", "V5", "+1V1", "VREG_AVDD"]
-POWER_NETS = ["+3V3", "V5", "VKIM", "VBUS", "GND", "+1V1"]
+POWER_FLAGS = ["GND", "VKIM", "VBUS", "V5", "+1V1", "VREG_AVDD", "V12"]
+POWER_NETS = ["+3V3", "V5", "VKIM", "VBUS", "GND", "+1V1", "V12"]
 
 # --- routing: net classes (width, clearance, via diameter, via drill) ---
 CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.4, 0.15, 0.6, 0.3)}
@@ -438,8 +474,6 @@ def make_board(out, routed=False):
             cy = (b[1] + b[3]) / 2 - ORIGIN[1]
             fp.SetPosition(P(BOARD_W - (b[2] - ORIGIN[0]) if side == "right" else -(b[0] - ORIGIN[0]), along - cy))
             keep(ref, fp)
-    boxes.append((ORIGIN[0] + CASSETTE[0], ORIGIN[1] + CASSETTE[1], ORIGIN[0] + CASSETTE[2], ORIGIN[1] + CASSETTE[3]))
-    owners.append("the cassette stage's place")
 
     # 2. parts with a place of their own
     for ref, (value, fpname, table, place) in by_ref.items():
@@ -734,7 +768,8 @@ def supplier(key):
     """(LCSC number, status text) for a BOM key."""
     if key in LCSC:
         c, kind, stock = LCSC[key]
-        note = "confirmed: JLCPCB %s part, %d in stock on 2026-12-11" % (kind, stock)
+        note = ("confirmed: JLCPCB %s part, %d in stock on 2026-12-11" % (kind, stock) if stock is not None else
+                "confirmed: JLCPCB %s part; its stock was not shown on 2026-12-11" % kind)
         if key in FIT_UNCHECKED:
             note += "; footprint fit to the maker's drawing not checked" + (
                 " (" + FIT_UNCHECKED[key] + ")" if FIT_UNCHECKED[key] else "")

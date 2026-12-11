@@ -8,18 +8,29 @@
  *   - the RP2354B (blocks/rp2350; its firmware the card's, kim1card/fw_kim1card.h, once its flash
  *     is written) on the expansion connector's buses: the expansion card (docs/fujinet-kim1-card.md);
  *   - the eMMC, U7 (blocks/emmc), its supplies from its VCC, VCCQ and VSS balls' nets; its bus is a
- *     link to the RP2354B's PIO eMMC host on the card's own small bench.
+ *     link to the RP2354B's PIO eMMC host on the card's own small bench;
+ *   - U8 (blocks/lm311), the cassette record stage's comparator, on V5.
  * Parts the board models itself on its nets:
  *   - the two EL817 optocouplers (U3 printer loop, U4 keyboard loop): an LED lit while current
  *     can flow through it (its anode's net held high at a pull's strength or more, its cathode's
  *     net held low at a driver's strength or more), and a transistor that conducts while it is
  *     lit and has its collector's supply (U3: emitter driven up to its collector's +3V3; U4: a
  *     switch between collector and emitter, each side getting what the other's net carries);
- *   - D1 and D2, Schottky diodes from the KIM-1's +5 V (A-A) and from the USB-C socket's VBUS to
+ *   - J5, the screw terminal for the KIM-1's supply (User Manual figure 2.2): its +5 V lead onto
+ *     VKIM, which is the KIM-1's A-A, and its +12 V lead onto V12, the KIM-1's A-N; a supply
+ *     whose ground lead is not on the terminal brings nothing in (no return);
+ *   - D1 and D2, Schottky diodes from VKIM (the supply's +5 V) and from the USB-C socket's VBUS to
  *     V5: the cathode held up while the anode has a supply;
  *   - the AMS1117-3.3 (U2): +3V3 held up while its input V5 has a supply, let go otherwise;
  *   - R3 and R4, the module's EN and IO0 pull-ups to +3V3 (pulls from a supply that may be off);
- *   - JP2, a jumper: closed, each side gets what the other side's net carries.
+ *   - JP2, a jumper: closed, each side gets what the other side's net carries;
+ *   - R20, U8's output pull-up to +3V3 (TAPE_RX, IO6);
+ *   - the cassette's two stages, solved as circuits (analog.h) every 4 us from the board's own
+ *     parts and values: record, AUDIO OUT HIGH (A-P, the KIM-1's run on that contact) through C31
+ *     onto CMP_IN (R16/R17 from +3V3) against CMP_REF (R18/R19), the two voltages U8 compares;
+ *     play, TAPE_TX (IO7, high or low) through R21/R22 and C33 onto AUDIN, which goes out on A-L
+ *     as a run. The KIM-1's input network on A-L is the KIM-1's to model: this stage is not
+ *     loaded by it.
  * R1 (10K, IO18 down) and R7 (1K, DECODE ENABLE down: the User Manual's strap) are the solver's
  * pull-downs; R2 (150R) is copper to the solver. Nothing is plugged into the USB-C socket (J2, with
  * U5, its ESD part, and R5/R6 on CC) or the SWD header (J4), the BOOT and RESET buttons (SW1, SW2)
@@ -29,8 +40,12 @@
  *
  * Ports:
  *   "APPLICATION"  the edge socket that takes the KIM-1's application connector, family
- *                  kim1-application (links/kim1_edge.h). The board is powered from it (A-A, +5 V;
- *                  A-1, ground): with it unplugged, or the KIM-1 off, the board is off.
+ *                  kim1-application (links/kim1_edge.h). The KIM-1's supply goes to it through
+ *                  this board (A-1, A-A, A-N from J5), with the cassette's AUDIO OUT HIGH (A-P)
+ *                  and AUDIO IN (A-L).
+ *   "POWER"        J5, the supply's leads (family supply-5-12, links/supply_leads.h): ground,
+ *                  +5 V and +12 V. The board runs from the +5 V (or USB-C); with no supply on J5
+ *                  the KIM-1 has none either.
  *   "EXPANSION"    the edge socket that takes the KIM-1's expansion connector (J3), family
  *                  kim1-expansion: the 6502's buses for the card (its +5 V, E-21, joins A-A's).
  *
@@ -39,7 +54,9 @@
  * RP2354B is blank and the card is off the bus); "emmc image", the eMMC's contents as a file
  * (blocks/emmc; none: a new, erased eMMC); and the ESP32-S3 firmware's: "sd" (the SD card's
  * folder), "baud", "type" (text typed on the console), "load" (a file to feed the monitor's
- * paper tape loader, then optionally a hex address to start: "prog.ptp 0200"). */
+ * paper tape loader, then optionally a hex address to start: "prog.ptp 0200"), "play" (a program
+ * file played as a cassette into the monitor's LOAD: "prog.prg [id]") and "record" (the monitor's
+ * DUMP recorded into a file on the SD card). */
 #ifndef BLOCKS_FUJINET_KIM1_H
 #define BLOCKS_FUJINET_KIM1_H
 
@@ -60,5 +77,7 @@ const uint8_t *fujinet_kim1_typed(block_t *b, size_t *len);
 /* The card's chips, for a look inside: the RP2354B (blocks/rp2350) and the eMMC (blocks/emmc). */
 block_t    *fujinet_kim1_card(block_t *b);
 block_t    *fujinet_kim1_emmc(block_t *b);
+/* U8, the record stage's LM311 (blocks/lm311). */
+block_t    *fujinet_kim1_comparator(block_t *b);
 
 #endif

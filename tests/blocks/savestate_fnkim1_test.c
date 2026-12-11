@@ -1,11 +1,16 @@
 /* savestate_fnkim1_test.c - the save state proof (savestate_proof.h) on a KIM-1 with the FujiNet
- * for the KIM-1 cabled to both its connectors, saved in the middle of a paper tape load over the
- * teletype.
+ * for the KIM-1 cabled to both its connectors and the KIM-1's supply on the FujiNet's J5, saved in
+ * the middle of a paper tape load over the teletype, or (FNK_PROOF=cassette) in the middle of a
+ * cassette load.
  *
  * The KIM-1 is started with RS, the FujiNet brings the console up with RUBOUT, and is told to load
  * sum.prg (our own program, tests/fujinet_kim1/sum.s) from its SD folder and start it; the bench is
- * saved half a second into the tape, and the 45 frames compared run past the end of the load. The card's RP2354B runs its firmware (the flash file from
- * tools/kim1card_flash.py), its eMMC up. A frame is 1/60 s of the bench run through the graph; the
+ * saved half a second into the tape, and the 45 frames compared run past the end of the load. With
+ * FNK_PROOF=cassette the FujiNet types "00F1 00.17F9 01.1873 G" (the saved status cleared, the
+ * ID set, the monitor's LOAD) and plays sum.prg as a cassette (11.8 s long); the bench is saved a
+ * second before the tape's end, with every stage of the cassette in mid-swing, and the 2 s of
+ * frames compared run through the tape's end and the monitor's return ("KIM", "0000"). The card's
+ * RP2354B runs its firmware (the flash file from tools/kim1card_flash.py), its eMMC up. A frame is 1/60 s of the bench run through the graph; the
  * picture is the KIM-1's display as the eye sees it, the FujiNet's printout and what it has typed,
  * its status, and the card's state.
  *
@@ -16,6 +21,7 @@
 
 #include "blocks/kim1/kim1.h"
 #include "blocks/fujinet_kim1/fujinet_kim1.h"
+#include "blocks/kim1_supply/kim1_supply.h"
 #include "blocks/mos6502/mos6502.h"
 #include "blocks/rp2350/rp2350.h"
 #include "blocks/rp2350/kim1card/fw_kim1card.h"
@@ -61,16 +67,18 @@ static block_t *make(void *ctx, const char *type, const char *name, const state_
         return k;
     }
     if (!strcmp(type, "fujinet-kim1")) return state_make_block(&FUJINET_KIM1_BLOCK, params, nparams, why, len);
+    if (!strcmp(type, "kim1-supply")) return state_make_block(&KIM1_SUPPLY_BLOCK, params, nparams, why, len);
     snprintf(why, len, "no %s on this bench", type);
     return NULL;
 }
 
 static void run_ms(graph_t *g, uint64_t ms) { graph_run(g, g->now + ms * MS); }
 
+static bool cassette;
+
 /* the KIM-1 has no power-on reset: on, it waits 100 ms, then RS is pressed for 60 ms */
 static void start(graph_t *g) {
     block_t *kim = find(g, "kim1");
-    kim1_power_on(kim);
     run_ms(g, 100);
     block_set(kim, "key RS", "down");
     run_ms(g, 60);
@@ -93,8 +101,8 @@ static int kim_prompts(block_t *fn) {
 
 static bool build(graph_t *g) {
     char msg[256];
-    block_t *kim = make_kim(msg, sizeof msg), *fn = fujinet_kim1_create();
-    if (!kim || !fn) { printf("%s\n", msg); return false; }
+    block_t *kim = make_kim(msg, sizeof msg), *fn = fujinet_kim1_create(), *psu = kim1_supply_create();
+    if (!kim || !fn || !psu) { printf("%s\n", msg); return false; }
     snprintf(kim->name, sizeof kim->name, "KIM-1 1");
     snprintf(fn->name, sizeof fn->name, "FujiNet KIM-1 1");
     const char *sd = getenv("FNK_SD"), *card = getenv("FNK_CARD");
@@ -103,24 +111,37 @@ static bool build(graph_t *g) {
     if ((why = block_set(fn, "sd", sd)) || (why = block_set(fn, "card flash", card))) { printf("%s\n", why); return false; }
     graph_add(g, kim);
     graph_add(g, fn);
-    if (!graph_link(g, kim1_application_port(kim), block_port(fn, "APPLICATION")) ||
+    graph_add(g, psu);
+    if (!graph_link(g, block_port(psu, "LEADS"), block_port(fn, "POWER")) ||
+        !graph_link(g, kim1_application_port(kim), block_port(fn, "APPLICATION")) ||
         !graph_link(g, kim1_expansion_port(kim), block_port(fn, "EXPANSION"))) return false;
     start(g);
     for (int t = 0; t < 3000 && !kim_prompts(fn); t += 10) run_ms(g, 10);
     if (!kim_prompts(fn)) { printf("no KIM prompt on the teletype\n"); return false; }
+    if (cassette) {
+        size_t n0, n;
+        fujinet_kim1_typed(fn, &n0);
+        const char *keys = "00F1 00.17F9 01.1873 G";
+        if ((why = block_set(fn, "type", keys))) { printf("type: %s\n", why); return false; }
+        for (n = n0; n < n0 + strlen(keys) && g->now < 20000 * MS; fujinet_kim1_typed(fn, &n)) run_ms(g, 10);
+        run_ms(g, 50);
+        if ((why = block_set(fn, "play", "sum.prg 01"))) { printf("play: %s\n", why); return false; }
+        /* 198 characters of 7.452 ms each bit: a second before the end, less the frame proof_main runs */
+        run_ms(g, 198 * 8 * 7452 / 1000 - 1000 - 1000 / 60);
+        printf("console up; LOAD typed; playing sum.prg; at %.3f s\n", g->now / 1e12);
+        return true;
+    }
     if ((why = block_set(fn, "load", "sum.prg 0200"))) { printf("load: %s\n", why); return false; }
     printf("console up at %.3f s; loading sum.prg\n", g->now / 1e12);
     return true;
 }
 
-static bool powered = true;
-
 /* the load's end is printed once in each run, to show the save fell inside it */
 static void frame(graph_t *g) {
     static bool told;
-    if (powered) graph_run(g, g->now + 1000 * MS / 60);
+    graph_run(g, g->now + 1000 * MS / 60);
     const char *st = fujinet_kim1_status(find(g, "fujinet-kim1"));
-    if (!told && !strcmp(st, "loaded")) { told = true; printf("tape loaded at %.3f s\n", g->now / 1e12); }
+    if (!told && (!strcmp(st, "loaded") || !strcmp(st, "played"))) { told = true; printf("tape %s at %.3f s\n", st, g->now / 1e12); }
 }
 
 static uint32_t pc(graph_t *g) {
@@ -151,14 +172,17 @@ static uint64_t picture(graph_t *g) {
     return proof_fnv(&p, sizeof p);
 }
 
+/* the supply's switch: both boards go dark and come up again from cold */
 static void power(graph_t *g, bool on) {
-    powered = on;
+    block_set(find(g, "kim1-supply"), "power", on ? "on" : "off");
     if (on) start(g);
 }
 
 int main(int argc, char **argv) {
-    static const proof_machine_t pm = {
+    cassette = getenv("FNK_PROOF") && !strcmp(getenv("FNK_PROOF"), "cassette");
+    static proof_machine_t pm = {
         .name = "fujinet-kim1", .n = 30, .m = 45, .build = build, .make = make, .frame = frame, .pc = pc,
         .picture = picture, .power = power };
+    if (cassette) { pm.name = "fujinet-kim1-cassette"; pm.n = 1; pm.m = 120; }
     return proof_main(&pm, argc, argv);
 }

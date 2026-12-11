@@ -34,6 +34,8 @@
 #include "blocks/kim1/kim1.h"
 #include "links/kim1_edge.h"
 #include "blocks/kim1_hookup/kim1_hookup.h"
+#include "blocks/kim1_supply/kim1_supply.h"
+#include "links/supply_leads.h"
 #include "blocks/mos6502/mos6502.h"
 #include "png_out.h"
 
@@ -121,16 +123,19 @@ static void face_png(block_t *kim, const char *path) {
 
 typedef struct {
     block_t blk;
-    port_t  edge;
+    port_t  ports[2];       /* EDGE, POWER (the supply's leads, wired to A-1, A-A, A-N) */
     bool    mark;           /* the keyboard contact: closed (mark) or open (space) */
 } tty_t;
 
 static void tty_settle(block_t *b) {
     tty_t *t = b->self;
-    port_t *p = &t->edge;
+    port_t *p = &t->ports[0], *pw = &t->ports[1];
+    port_exchange(pw);
     for (int i = 1; i <= p->npins; i++) p->out[i] = DRV_Z;
     int k = kim1_edge_pin("K"), g = kim1_edge_pin("1"), a21 = kim1_edge_pin("21"), v = kim1_edge_pin("V");
-    p->out[k] = p->in[g]; p->out[g] = p->in[k];
+    p->out[k] = drive_join(p->in[g], pw->in[SUPPLY_GND]); p->out[g] = drive_join(p->in[k], pw->in[SUPPLY_GND]);
+    p->out[kim1_edge_pin("A")] = pw->in[SUPPLY_5V];
+    p->out[kim1_edge_pin("N")] = pw->in[SUPPLY_12V];
     p->out[a21] = p->in[v]; p->out[v] = p->in[a21];
     int r = kim1_edge_pin("R"), tt = kim1_edge_pin("T");
     if (t->mark) { p->out[tt] = p->in[r]; p->out[r] = p->in[tt]; }
@@ -144,15 +149,17 @@ static block_t *tty_create(void) {
     t->blk.self = t;
     t->mark = true;
     snprintf(t->blk.name, sizeof t->blk.name, "teletype");
-    port_init_wires(&t->edge, &t->blk, "EDGE", KIM1_APP_FAMILY, KIM1_EDGE_PINS);
-    t->blk.ports = &t->edge;
-    t->blk.nports = 1;
+    port_init_wires(&t->ports[0], &t->blk, "EDGE", KIM1_APP_FAMILY, KIM1_EDGE_PINS);
+    port_init_wires(&t->ports[1], &t->blk, "POWER", SUPPLY_LEADS_FAMILY, SUPPLY_PINS);
+    t->ports[1].tight = true;
+    t->blk.ports = t->ports;
+    t->blk.nports = 2;
     return &t->blk;
 }
 
 /* Current in the printer magnet: A-U sunk while A-S has the loop supply on it. */
 static bool tty_printer_current(block_t *b) {
-    port_t *p = &((tty_t *)b->self)->edge;
+    port_t *p = &((tty_t *)b->self)->ports[0];
     drive_t u = p->in[kim1_edge_pin("U")], s = p->in[kim1_edge_pin("S")];
     return DRV_STRENGTH(u) >= S_STRONG && !DRV_LEVEL(u) && DRV_STRENGTH(s) >= S_PULL && DRV_LEVEL(s);
 }
@@ -194,8 +201,10 @@ static void tty_type(block_t *kim, block_t *tty, int baud, int c) {
 }
 
 static int tty_test(block_t *kim, graph_t *g, int baud) {
-    block_t *tty = tty_create();
+    block_t *tty = tty_create(), *psu = kim1_supply_create();
     graph_add(g, tty);
+    graph_add(g, psu);
+    CHECK(graph_link(g, block_port(psu, "LEADS"), block_port(tty, "POWER")) != NULL);
     CHECK(graph_link(g, kim1_application_port(kim), block_port(tty, "EDGE")) != NULL);
     char why[256] = "";
     CHECK(graph_audit(g, why, sizeof why) == 0);
@@ -251,14 +260,18 @@ int main(void) {
     graph_init(&g);
     graph_add(&g, kim);
     if (getenv("KIM1_TTY")) return tty_test(kim, &g, atoi(getenv("KIM1_TTY")));
-    block_t *hook = NULL;
+    block_t *hook = NULL, *psu = NULL;
     const char *hk = getenv("KIM1_HOOKUP");
     if (!hk || strcmp(hk, "off")) {
         hook = kim1_hookup_create();
+        psu = kim1_supply_create();
         graph_add(&g, hook);
+        graph_add(&g, psu);
+        CHECK(graph_link(&g, block_port(psu, "LEADS"), block_port(hook, "POWER")) != NULL);
         CHECK(graph_link(&g, kim1_application_port(kim), block_port(hook, "EDGE")) != NULL);
     }
-    printf("application connector: %s\n", hook ? "hookup plugged in (DECODE ENABLE to ground)" : "nothing plugged in");
+    printf("application connector: %s\n", hook ? "hookup plugged in (DECODE ENABLE to ground, the supply's leads)" :
+                                                  "nothing plugged in (no supply)");
     char why[256] = "";
     int faults = graph_audit(&g, why, sizeof why);
     if (faults) printf("graph audit: %s\n", why);
@@ -327,7 +340,13 @@ int main(void) {
      * came up with the first time), nothing runs the monitor until RS, and after RS the display
      * is what it was after the first power-up's RS. */
     if (getenv("KIM1_COLD") && !dark_wanted) {
-        kim1_power_on(kim);
+        block_set(psu, "power", "off");
+        kim->cls->plugged(kim, kim1_application_port(kim));
+        run_ms(kim, 300);                   /* the eye's 20 ms persistence, many times over */
+        show("supply off", kim, seg);
+        CHECK(!(seg[0] | seg[1] | seg[2] | seg[3] | seg[4] | seg[5]));
+        block_set(psu, "power", "on");
+        kim->cls->plugged(kim, kim1_application_port(kim));
         int differ = 0;
         for (int i = 0; i < 24; i++) differ += kim1_peek_ram(kim, (uint16_t)(0x200 + i)) != cold_ram[i];
         printf("cold start: 0200-0217 differs from the first power-up's in %d bytes\n", differ);

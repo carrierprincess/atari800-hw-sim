@@ -3,7 +3,7 @@
  * (1873), as chapter 2 of the User Manual does it, over the bench's graph.
  *
  * The bench: a KIM-1 built with its 6530-002 and -003 from KIM1_U2_ROM and KIM1_U3_ROM, the
- * hookup on its application connector (DECODE ENABLE grounded, +12 V on A-N, and the recorder's
+ * hookup on its application connector (DECODE ENABLE grounded, a supply's leads on A-1, A-A and A-N, and the recorder's
  * leads: AUDIO OUT HIGH to the recorder's line in, its line out to AUDIO IN), and a cassette
  * recorder. Everything runs by graph_run; the keys are the KIM-1's own.
  *
@@ -25,7 +25,7 @@
  *
  * Settings for the failing cases: KIM1_TAPE_VR1 (VR1 in ohms, set before the load), KIM1_TAPE_FAULT
  * (a board fault put on before the load, as net_sim_apply_fault takes it: "KIM_C13:removed"),
- * KIM1_TAPE_12V=off (no +12 V on A-N). KIM1_TAPE_SAVE names a WAV file the tape is saved to after
+ * KIM1_TAPE_12V=off (the supply's +12 V lead left off: no +12 V on A-N). KIM1_TAPE_SAVE names a WAV file the tape is saved to after
  * the dump; KIM1_TAPE_PLAY names one loaded onto the tape before the load (the dump is then
  * skipped: the bytes come from that tape, given in KIM1_TAPE_BYTES). */
 #define _GNU_SOURCE
@@ -37,6 +37,7 @@
 
 #include "blocks/kim1/kim1.h"
 #include "blocks/kim1_hookup/kim1_hookup.h"
+#include "blocks/kim1_supply/kim1_supply.h"
 #include "blocks/cassette_deck/cassette_deck.h"
 #include "links/kim1_edge.h"
 #include "net_sim.h"
@@ -52,7 +53,7 @@ static double now_s(void) {
 }
 
 static graph_t g;
-static block_t *kim, *hook, *deck;
+static block_t *kim, *hook, *deck, *psu;
 
 /* KIM1_TAPE_BOX: the board's box "open", "closed", or "switch" (opened or closed every 997 us of
  * bench time). KIM1_TAPE_TRACE names a file that takes, for each millisecond of bench time, a hash
@@ -175,18 +176,21 @@ int main(void) {
     char msg[256];
     kim = kim1_create(&build, msg, sizeof msg);
     hook = kim1_hookup_create();
+    psu = kim1_supply_create();
     deck = cassette_deck_create();
-    if (!kim || !hook || !deck) { printf("FAIL: %s\n", kim ? "blocks" : msg); return 1; }
+    if (!kim || !hook || !deck || !psu) { printf("FAIL: %s\n", kim ? "blocks" : msg); return 1; }
     graph_init(&g);
     graph_add(&g, kim);
     graph_add(&g, hook);
     graph_add(&g, deck);
+    graph_add(&g, psu);
+    CHECK(graph_link(&g, block_port(psu, "LEADS"), block_port(hook, "POWER")) != NULL);
     CHECK(graph_link(&g, kim1_application_port(kim), block_port(hook, "EDGE")) != NULL);
     CHECK(graph_link(&g, block_port(hook, "TAPE OUT"), block_port(deck, "MIC")) != NULL);
     CHECK(graph_link(&g, block_port(deck, "EAR"), block_port(hook, "TAPE IN")) != NULL);
     CHECK(!block_set(hook, "audio", "deck"));
     const char *v12 = getenv("KIM1_TAPE_12V");
-    if (v12) CHECK(!block_set(hook, "12v", v12));
+    if (v12) CHECK(!block_set(psu, "12v", v12));
     const char *box = getenv("KIM1_TAPE_BOX");
     if (box && !strcmp(box, "switch")) box_switch = true;
     else if (box && *box) CHECK(!block_set(kim, "box", box));

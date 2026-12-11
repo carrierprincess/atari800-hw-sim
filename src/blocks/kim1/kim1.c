@@ -111,6 +111,9 @@ typedef struct kim {
     block_t  *cpu, *u2, *u3, *ram[8];
     port_t    ports[KIM_NPORTS];
     conn_t    conn[KIM_NPORTS];
+    /* the supply, from the application connector: +5 V on A-A against ground on A-1 */
+    bool      supplied;
+    bool      fresh;                            /* its chips as made, never yet run on a supply */
     /* the crystal */
     int       osc_part;
     bool      osc;
@@ -175,6 +178,27 @@ static drive_t net_rest(const net_sim_t *s, int pin) {
     return net_sim_drive_except((net_sim_t *)s, pin, pin);
 }
 
+/* What a chip's supply pin gets: the board's +5 V copper holds up only while the supply on the
+ * application connector does (+5 V on A-A, ground on A-1); its ground is the supply's ground. */
+static drive_t power_pin(const struct kim *v, const net_sim_t *s, int pin) {
+    int root = s->pins[pin].root;
+    int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
+    if (rail == RAIL_VCC) return v->supplied ? DRIVE(S_SUPPLY, 1) : DRV_Z;
+    if (rail == RAIL_GND) return DRIVE(S_SUPPLY, 0);
+    return DRIVE(S_SUPPLY, net_sim_read((net_sim_t *)s, pin));
+}
+
+/* What a connector contact on the supply's copper puts out: A-A and A-1, where the supply comes in,
+ * nothing of their own; another +5 V contact (the expansion connector's 21) the +5 V the board
+ * has, another ground contact its ground, through the board's copper (held, not a supply). */
+static drive_t rail_contact(const struct kim *v, const conn_t *cn, int k, int rail) {
+    bool app = cn == &v->conn[KIM_PORT_APP];
+    if (rail == RAIL_VCC) return app && k == kim1_edge_pin("A") ? DRV_Z : v->supplied ? DRIVE(S_STRONG, 1) : DRV_Z;
+    drive_t g = v->ports[KIM_PORT_APP].in[kim1_edge_pin("1")];
+    bool grounded = DRV_STRENGTH(g) >= S_STRONG && !DRV_LEVEL(g);
+    return app && k == kim1_edge_pin("1") ? DRV_Z : grounded ? DRIVE(S_STRONG, 0) : DRV_Z;
+}
+
 static void chip_eval(net_sim_t *s, sim_part_t *p) {
     bridge_t *br = p->user;
     block_t *b = br->chip;
@@ -189,12 +213,9 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
             pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
             break;
         }
-        case BP_POWER: {
-            int root = s->pins[pin].root;
-            int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-            pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? 1 : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
+        case BP_POWER:
+            pt->in[k] = power_pin(self(br->board), s, pin);
             break;
-        }
         case BP_IN:
             pt->in[k] = DRIVE(S_STRONG, net_sim_read(s, pin));
             break;
@@ -217,7 +238,7 @@ static void conn_eval(net_sim_t *s, sim_part_t *p) {
         if (pin < 0) { pt->out[k] = DRV_Z; continue; }
         int root = s->pins[pin].root;
         int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-        pt->out[k] = rail == RAIL_VCC ? DRIVE(S_SUPPLY, 1) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
+        pt->out[k] = rail != RAIL_NONE ? rail_contact(self(pt->owner), cn, k, rail) : net_rest(s, pin);
     }
     port_exchange(pt);
     for (int k = 1; k <= pt->npins; k++) {
@@ -261,19 +282,16 @@ typedef struct cbox {
 } cbox_t;
 
 /* What chip_eval puts on pin k of a chip's port. */
-static inline void read_pin(net_sim_t *s, port_t *pt, int k, int pin, int kind) {
+static inline void read_pin(const struct kim *v, net_sim_t *s, port_t *pt, int k, int pin, int kind) {
     switch (kind) {
     case BP_BOTH: {
         drive_t d = net_rest(s, pin);
         pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
         break;
     }
-    case BP_POWER: {
-        int root = s->pins[pin].root;
-        int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-        pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? 1 : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
+    case BP_POWER:
+        pt->in[k] = power_pin(v, s, pin);
         break;
-    }
     case BP_IN:
         pt->in[k] = DRIVE(S_STRONG, net_sim_read(s, pin));
         break;
@@ -300,7 +318,7 @@ static void cnet_push(kim_t *v, int c) {
     for (int i = 0; i < n->nrd; i++) {
         const crd_t *r = &n->rd[i];
         if (noisy_read(s, r->pin, r->ttl)) continue;
-        read_pin(s, &v->chip[r->chip]->ports[0], r->k, r->pin, r->kind);
+        read_pin(v, s, &v->chip[r->chip]->ports[0], r->k, r->pin, r->kind);
     }
     port_t *ex = &v->ports[KIM_PORT_EXP];
     const sim_part_t *jp = &s->parts[v->conn[KIM_PORT_EXP].part];
@@ -319,12 +337,12 @@ static void closed_eval(net_sim_t *s, sim_part_t *p) {
         /* a net it reads may wander: its pins are read in order, as chip_eval reads them */
         for (int j = 0, n = x->nev[i]; j < n; j++) {
             const cpin_t *e = &x->ev[i][j];
-            if (e->cnet < 0 || (s->nread[e->root] & 4)) read_pin(s, pt, e->k, e->pin, e->kind);
+            if (e->cnet < 0 || (s->nread[e->root] & 4)) read_pin(v, s, pt, e->k, e->pin, e->kind);
         }
     } else {
         for (int j = 0, n = x->nevo[i]; j < n; j++) {
             const cpin_t *e = &x->evo[i][j];
-            read_pin(s, pt, e->k, e->pin, e->kind);
+            read_pin(v, s, pt, e->k, e->pin, e->kind);
         }
     }
     b->cls->settle(b);
@@ -347,7 +365,7 @@ static void closed_conn_eval(net_sim_t *s, sim_part_t *p) {
         int k = x->exp_outer[j], pin = part_pin(p, k);
         int root = s->pins[pin].root;
         int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-        pt->out[k] = rail == RAIL_VCC ? DRIVE(S_SUPPLY, 1) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
+        pt->out[k] = rail != RAIL_NONE ? rail_contact(v, cn, k, rail) : net_rest(s, pin);
     }
     /* nothing is plugged in: no exchange, and what the connector drives (pt->in) stays as it was */
 }
@@ -408,7 +426,7 @@ static void box_build(kim_t *v) {
                 x->out[i][x->nout[i]++] = (cpin_t){ (int16_t)k, (uint8_t)kind, s->pins[pin].drive, pin, root, c };
             if (kind == BP_OUT) continue;
             if (kind == BP_POWER && root >= 0 && s->nets[root].rail != RAIL_NONE) {
-                read_pin(s, &v->chip[i]->ports[0], k, pin, kind);      /* a rail: the same at every read */
+                read_pin(v, s, &v->chip[i]->ports[0], k, pin, kind);   /* a rail: the same at every read */
                 continue;
             }
             if (c < 0 || !ttl) x->ev[i][x->nev[i]++] = (cpin_t){ (int16_t)k, (uint8_t)kind, 0, pin, root, c };
@@ -666,7 +684,7 @@ static void ema_to(kim_t *v, int i, ps_t t) {
 
 static void watch_display(kim_t *v, ps_t t) {
     uint64_t lit = 0;
-    for (int d = 0; d < 6; d++) {
+    for (int d = 0; d < 6 && v->supplied; d++) {           /* no +5 V, no current in the LEDs */
         if (!net_strong(v, v->net_an[d], 1)) continue;
         for (int s = 0; s < 7; s++)
             if (net_strong(v, v->net_seg[s], 0)) lit |= 1ull << (7 * d + s);
@@ -1020,8 +1038,49 @@ static void tape_tick(kim_t *v, ps_t t) {
 /* ------------------------------------------------------------------------ */
 
 /* One edge of the crystal, and everything that follows from it. */
+static void cold_start(block_t *b);
+
+/* The supply on the application connector, looked at: +5 V held up on A-A (a supply, not a pull
+ * or a lead's echo) against ground on A-1. Coming, the chips come up from cold (unless they are
+ * as made and have never run); going, every chip's supply pin goes dead and the crystal stops. */
+static void power_check(kim_t *v) {
+    const port_t *app = &v->ports[KIM_PORT_APP];
+    drive_t a = app->in[kim1_edge_pin("A")], g = app->in[kim1_edge_pin("1")];
+    bool on = a == DRIVE(S_SUPPLY, 1) && DRV_STRENGTH(g) >= S_STRONG && !DRV_LEVEL(g);
+    if (on == v->supplied) return;
+    bool was_closed = v->closed;
+    kim1_set_closed(&v->blk, false);
+    v->supplied = on;
+    if (on && !v->fresh) cold_start(&v->blk);
+    else {
+        if (v->osc) { v->osc = false; v->edges++; }
+        for (int i = 0; i < v->sim.nparts; i++) if (v->sim.parts[i].eval) net_sim_mark_dirty(&v->sim, i);
+        net_sim_settle(&v->sim);
+    }
+    if (!on && v->lit) {                                    /* the LEDs go out where they are */
+        ps_t t = v->edges * HALF_PS;
+        for (int i = 0; i < 42; i++) if ((v->lit >> i) & 1) ema_to(v, i, t);
+        v->lit = 0;
+    }
+    kim1_set_closed(&v->blk, was_closed);
+}
+
+/* With no supply the board does nothing: its crystal is still and nothing it holds moves. It is
+ * looked at every 10 us for the supply coming. */
+#define DEAD_EDGES 20
+
 static ps_t kim_step(block_t *b) {
     kim_t *v = self(b);
+    power_check(v);
+    if (!v->supplied) {
+        v->edges += DEAD_EDGES;
+        ps_t t = v->edges * HALF_PS;
+        conn_check(v);
+        net_sim_settle(&v->sim);
+        watch_display(v, t);
+        return t;
+    }
+    v->fresh = false;
     v->osc = !v->osc;
     v->edges++;
     ps_t t = v->edges * HALF_PS;
@@ -1047,7 +1106,8 @@ static ps_t kim_step(block_t *b) {
 }
 
 void kim1_run_cycles(block_t *b, uint64_t n) {
-    for (uint64_t i = 0; i < 2 * n; i++) b->now = kim_step(b);
+    ps_t end = b->now + n * 2 * HALF_PS;
+    while (b->now < end) b->now = kim_step(b);
 }
 
 /* A cable in or out: the connector's pads take what now reaches them. */
@@ -1057,12 +1117,14 @@ static void kim_plugged(block_t *b, port_t *p) {
     for (int i = 0; i < KIM_NPORTS; i++)
         if (v->conn[i].port == p) net_sim_mark_dirty(&v->sim, v->conn[i].part);
     net_sim_settle(&v->sim);
+    power_check(v);
 }
 
 static void kim_settle(block_t *b) {
     kim_t *v = self(b);
     conn_check(v);
     net_sim_settle(&v->sim);
+    power_check(v);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1252,6 +1314,7 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
     v->u27_part = net_sim_find_part(&v->sim, "KIM_U27");
     v->u28_part = net_sim_find_part(&v->sim, "KIM_U28");
     v->tape.vr1 = KIM1_VR1_FACTORY;
+    v->fresh = true;
     tape_build(v);
     net_sim_rebuild(&v->sim);
     for (int i = 0; i < v->sim.nparts; i++) net_sim_update_part_power(&v->sim, i);
@@ -1265,9 +1328,11 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
     return &v->blk;
 }
 
-void kim1_power_on(block_t *b) {
+/* The supply coming on after being off: every chip comes up as it does from cold (the 6502 with no
+ * reset, the RAMs and the 6530s' RAM holding what their cells settle to, the timers and ports at
+ * their power-up state), the debounce capacitors empty. The box is open. */
+static void cold_start(block_t *b) {
     kim_t *v = self(b);
-    if (v->closed) { kim1_set_closed(b, false); kim1_power_on(b); kim1_set_closed(b, true); return; }
     int nram = 0;
     for (int i = 0; i < v->nchips; i++) {
         block_t *fresh = make_chip(v, v->maker[i], v->maker_arg[i]);
@@ -1394,5 +1459,5 @@ const block_class_t KIM1_BLOCK = {
     .type = "kim1", .title = "KIM-1",
     .create = create_default, .destroy = kim_destroy, .step = kim_step, .settle = kim_settle, .plugged = kim_plugged,
     .set = kim_set, .board = kim_board, .sim = kim_sim,
-    .state_version = 2, .save = kim_save, .load = kim_load, .child = kim_child, .params = kim_params,
+    .state_version = 3, .save = kim_save, .load = kim_load, .child = kim_child, .params = kim_params,
 };
