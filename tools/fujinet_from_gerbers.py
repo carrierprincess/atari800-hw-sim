@@ -204,6 +204,10 @@ NUMBERING = {
     "DM3D": ("Connector_Card", "microSD_HC_Hirose_DM3D-SF"),
 }
 
+# How far from its center an unpatterned part's pads reach (mm), for sharing out the pads no pattern claimed.
+REACH = {"ESP32-WROVER-PAD": 17.0, "SIO Plug ThruHole": 20.0, "SIO Receptacle Lrg ThruHole": 20.0, "USB-C 16P": 6.0,
+         "SKHHLQA010": 4.5, "EG1213": 6.0, "QFN-24/4x4x0.5": 3.0, "SOT363": 1.6}
+
 
 def capsule(x, y, w, h, pts=None):
     """A pad as a fat line: its long axis and half its short side."""
@@ -426,22 +430,30 @@ def write_kicad(b, out):
                       for p in ref.Pads() if p.GetNumber() and p.IsOnCopperLayer()]
                 if layer == 1:
                     lp = [(n, -x, y) for n, x, y in lp]         # seen through the board
-                pairs, res = [], 0.0
-                for n, lx, ly in lp:
-                    d, i = min(((math.hypot(it[4][0] - px - lx, it[4][1] - py - ly), i) for i, it in cand), default=(9.0, -1))
-                    pairs.append((n, i))
-                    res += d
-                res /= max(1, len(lp))
                 gap = min((math.hypot(a[1] - c[1], a[2] - c[2]) for k, a in enumerate(lp) for c in lp[k + 1:]), default=1.0)
-                owner = {}
-                for n, i in pairs:
-                    owner.setdefault(i, set()).add(n)
-                if any(len(v) > 1 for v in owner.values()):
-                    res = 9.0                                   # two differently numbered pads landed on one real pad
-                if not fit or res < fit[0]:
-                    fit = (res, pairs, gap)
-            # the pattern only has to say which pad is which: a miss well under the pad spacing is enough
-            if fit and fit[0] < 0.3 * fit[2]:
+                # the list's position for a part is its origin, which is not always the middle of its pads:
+                # also try the pattern centered on the real pads within its reach
+                reach = max(math.hypot(lx, ly) for _, lx, ly in lp) + 0.5
+                inr = [it[4] for i, it in cand if math.hypot(it[4][0] - px, it[4][1] - py) <= reach]
+                shifts = [(0.0, 0.0)]
+                if len(inr) >= len(lp) - 1:
+                    shifts.append((sum(q[0] for q in inr) / len(inr) - px - sum(l[1] for l in lp) / len(lp),
+                                   sum(q[1] for q in inr) / len(inr) - py - sum(l[2] for l in lp) / len(lp)))
+                for sx, sy in shifts:
+                    # a library pad and a real pad are paired when each is the other's nearest
+                    near = {}
+                    for k, (n, lx, ly) in enumerate(lp):
+                        d, i = min(((math.hypot(it[4][0] - px - sx - lx, it[4][1] - py - sy - ly), i) for i, it in cand), default=(9.0, -1))
+                        if i >= 0 and (i not in near or d < near[i][0]):
+                            near[i] = (d, k)
+                    pairs = [(lp[k][0], i) for i, (d, k) in near.items() if d < 0.6 * gap]
+                    res = sum(d for d, k in near.values() if d < 0.6 * gap) / max(1, len(pairs))
+                    need = len({n for n, _, _ in lp})
+                    if len({n for n, _ in pairs}) < need - (1 if need > 8 else 0):  # a center pad may have no flash of its own
+                        res = 9.0
+                    if not fit or res < fit[0]:
+                        fit = (res, pairs, gap)
+            if fit and fit[0] < 9.0:
                 mine = [(n, i) for n, i in fit[1] if i >= 0]
                 numbered = True
             report.append((pl["ref"], pl["fp"], name, fit[0] if fit else 9.0, numbered))
@@ -453,7 +465,9 @@ def write_kicad(b, out):
     for i, it in pads:
         if i in claimed:
             continue
-        cands = [(math.hypot(it[4][0] - f[2], it[4][1] - f[3]), k) for k, f in enumerate(open_parts)]
+        # nearest part, measured in units of the part's own size: a pad 9 mm from the module's center
+        # belongs to the module, not to the small chip 5 mm away
+        cands = [(math.hypot(it[4][0] - f[2], it[4][1] - f[3]) / REACH.get(f[0]["fp"], 2.0), k) for k, f in enumerate(open_parts)]
         if cands:
             loose.setdefault(min(cands)[1], []).append(i)
     unnumbered = 0
@@ -556,6 +570,29 @@ SCHEMATIC = {
            "8": "SIO_INT", "9": "IO26/INT", "11": "GND", "13": "GND", "14": "VCC_BUF"},
     "U4": {"1": "IO27/CKIN", "2": "SIO_CKIN", "3": "SIO_CKOUT", "4": "IO32/CKOUT", "5": "IO21/DATIN", "6": "SIO_DATAIN",
            "7": "GND", "8": "IO33/DATOUT", "9": "SIO_DATAOUT", "11": "GND", "13": "GND", "14": "VCC_BUF"},
+    "U2": {"2": "GND", "3": "USB_D+", "4": "USB_D-", "5": "Net-(U2-6)", "6": "Net-(U2-6)", "7": "USB_5V", "8": "Net-(U2-8)",
+           "9": "CP2102_RESET", "19": "RTS", "20": "USB_RXI", "21": "USB_TXO", "23": "DTR"},
+    "J2": {"1": "GND", "2": "USB_5V", "4": "Net-(J2-4)", "5": "USB_D-", "6": "USB_D+", "7": "USB_D-", "8": "USB_D+",
+           "10": "Net-(J2-10)", "11": "USB_5V", "12": "GND", "13": "GND", "14": "GND", "15": "GND", "16": "GND"},
+    "U5": {"1": "VCC", "2": "GND", "3": "Net-(U5-3)", "5": "3V3"},
+    "SD1": {"1": "DAT2", "2": "IO5/SPI_CS", "3": "IO23/SPI_MOSI", "4": "3V3", "5": "IO18/SPI_CLK", "6": "GND",
+            "7": "IO19/SPI_MISO", "8": "DAT1"},
+}
+# Two-pin parts: the two nets, in no order (a symmetric part's pads cannot be told apart on the board).
+PAIRS = {
+    "R1": ("3V3", "Net-(U1-6)"), "R2": ("3V3", "IO36/MCTRL"), "R3": ("3V3", "IO14/TMS"), "R4": ("SIO_5V", "Net-(U1-7)"),
+    "R5": ("3V3", "EN"), "R6": ("3V3", "IO0"), "R7": ("GND", "Net-(U1-7)"), "R8": ("Net-(R8-1)", "Net-(U1-10)"),
+    "R9": ("GND", "Net-(U2-8)"), "R10": ("CP2102_RESET", "Net-(U2-6)"), "R11": ("Net-(U2-8)", "USB_5V"),
+    "R12": ("3V3", "IO39/CMD"), "R13": ("Net-(D1-1)", "IO2/LED1"), "R14": ("Net-(D2-1)", "IO13/LED3/TCK"),
+    "R15": ("Net-(D3-1)", "IO4/LED2"), "R16": ("SIO_DATAIN", "SIO_5V"), "R17": ("3V3", "IO19/SPI_MISO"),
+    "R18": ("3V3", "IO23/SPI_MOSI"), "R19": ("3V3", "IO5/SPI_CS"), "R20": ("Net-(Q2-G)", "VCC"), "R21": ("3V3", "Net-(Q3-G)"),
+    "R22": ("Net-(U5-3)", "GND"), "R23": ("3V3", "IO15/TDO"), "R24": ("GND", "SIO_MCTL"), "R25": ("Net-(J2-10)", "GND"),
+    "R26": ("Net-(J2-4)", "GND"), "R27": ("3V3", "DAT1"), "R28": ("3V3", "DAT2"), "R29": ("EN", "GND"),
+    "C1": ("3V3", "GND"), "C2": ("EN", "GND"), "C3": ("Net-(R8-1)", "SIO_AUDIOIN"), "C4": ("Net-(U2-6)", "GND"),
+    "C5": ("Net-(U2-6)", "GND"), "C6": ("VCC_BUF", "GND"), "C7": ("USB_5V", "GND"), "C8": ("USB_5V", "GND"),
+    "C9": ("VCC_BUF", "GND"), "C10": ("VCC", "GND"), "C11": ("3V3", "GND"), "C12": ("SIO_5V", "GND"),
+    "D1": ("3V3", "Net-(D1-1)"), "D2": ("3V3", "Net-(D2-1)"), "D3": ("3V3", "Net-(D3-1)"),
+    "D4": ("USB_D+", "GND"), "D5": ("USB_D-", "GND"), "D6": ("USB_5V", "GND"), "D7": ("USB_5V", "VCC"), "D8": ("SIO_5V", "VCC"),
 }
 
 
@@ -565,6 +602,7 @@ def apply_schematic(board):
     fps = {f.GetReference(): f for f in board.GetFootprints()}
     name = {}                               # board net code -> schematic name
     notes = []
+    odd = set()
     def agree(sch, pin_net):
         """How well a numbering fits: pins the schematic joins share copper, pins it separates do not."""
         pins = [p for p in sch if p in pin_net]
@@ -578,10 +616,18 @@ def apply_schematic(board):
         nums = {p.GetNumber() for p in pads}
         if not all(n.isdigit() for n in nums) or len(nums) < 4:
             continue
+        kind = f.GetFPID().GetLibItemName().wxString() if hasattr(f.GetFPID().GetLibItemName(), "wxString") else str(f.GetFPID().GetLibItemName())
         n = max(int(x) for x in nums)
+        if "QFN" in kind:                   # four ways round; the center pad keeps its number
+            n -= 1
+            turns = (0, n // 4, n // 2, 3 * n // 4)
+        elif "SOIC" in kind:
+            turns = (0, n // 2)
+        else:
+            turns = (0,)
         best = None
-        for turn in (0, n // 2):
-            renum = [str((int(p.GetNumber()) - 1 + turn) % n + 1) for p in pads]
+        for turn in turns:
+            renum = [p.GetNumber() if int(p.GetNumber()) > n else str((int(p.GetNumber()) - 1 + turn) % n + 1) for p in pads]
             got, of = agree(sch, {r: p.GetNetCode() for r, p in zip(renum, pads)})
             if not best or got > best[0]: best = (got, of, turn, renum)
         got, of, turn, renum = best
@@ -589,7 +635,7 @@ def apply_schematic(board):
             notes.append(f"{ref}: copper disagrees with the schematic on {of - got} of {of} pin pairs; left as it was")
             continue
         for r, p in zip(renum, pads): p.SetNumber(r)
-        notes.append(f"{ref}: pattern {'turned half way round' if turn else 'as fitted'}; all {of} pin pairs agree with the schematic")
+        notes.append(f"{ref}: pattern {'turned by %d pins' % turn if turn else 'as fitted'}; all {of} pin pairs agree with the schematic")
     def learn():
         changed = False
         for ref, sch in SCHEMATIC.items():
@@ -601,10 +647,26 @@ def apply_schematic(board):
                     have = name.get(p.GetNetCode())
                     if have is None:
                         name[p.GetNetCode()] = want; changed = True
-                    elif have != want:
+                    elif have != want and (ref, p.GetNumber()) not in odd:
+                        odd.add((ref, p.GetNumber()))
                         notes.append(f"{ref} pin {p.GetNumber()}: schematic says {want}, the copper there is already {have}")
+        for ref, (a, c) in PAIRS.items():   # the pad on net a's copper tells what the other pad is
+            f = fps.get(ref)
+            if f is None: continue
+            codes = sorted({p.GetNetCode() for p in f.Pads() if p.GetNetCode() > 0})
+            if len(codes) != 2:
+                if ref not in odd:
+                    odd.add(ref); notes.append(f"{ref}: its pads are on {len(codes)} nets on the board, the schematic has 2")
+                continue
+            for x, y in (codes, codes[::-1]):
+                for mine, other in ((a, c), (c, a)):
+                    if name.get(x) == mine and y not in name and a != c:
+                        name[y] = other; changed = True
+            got = {name.get(codes[0]), name.get(codes[1])}
+            if None not in got and got != {a, c} and ref not in odd:
+                odd.add(ref); notes.append(f"{ref}: schematic says {a} and {c}; the copper is {sorted(got)}")
         return changed
-    for _ in range(6):
+    for _ in range(12):
         learn()
         progress = False
         for ref, sch in SCHEMATIC.items():       # pads with no number: the pin whose net this copper is
@@ -613,12 +675,43 @@ def apply_schematic(board):
             by_net = {}
             for pin, net in sch.items(): by_net.setdefault(net, []).append(pin)
             taken = {p.GetNumber() for p in f.Pads()}
+            on_net = {}
+            for p in f.Pads(): on_net[p.GetNetCode()] = on_net.get(p.GetNetCode(), 0) + 1
             for p in f.Pads():
                 if not p.GetNumber().startswith("P"): continue
                 pins = [q for q in by_net.get(name.get(p.GetNetCode()), []) if q not in taken]
-                if len(by_net.get(name.get(p.GetNetCode()), [])) == 1 and pins:
+                # one pin on this net in the schematic and one pad on it on the board: that pad is that pin
+                if len(by_net.get(name.get(p.GetNetCode()), [])) == 1 and on_net[p.GetNetCode()] == 1 and pins:
                     p.SetNumber(pins[0]); taken.add(pins[0]); progress = True
         if not progress and not learn(): break
+    # pins in a row count up evenly: a pad between or beside numbered pads on the same line has the
+    # number its place in the row gives it, when two numbered pads on that line agree on the step
+    import pcbnew
+    filled = {}
+    for ref in SCHEMATIC:
+        f = fps.get(ref)
+        if f is None: continue
+        for _ in range(3):
+            pads = [(pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y), p) for p in f.Pads()]
+            taken = {p.GetNumber() for _, _, p in pads}
+            for axis in (0, 1):
+                rows = {}
+                for q in pads: rows.setdefault(round(q[1 - axis] * 4), []).append(q)
+                for row in rows.values():
+                    known = sorted((q[axis], int(q[2].GetNumber())) for q in row if q[2].GetNumber().isdigit())
+                    if len(known) < 2: continue
+                    steps = {round((b[1] - a[1]) / (b[0] - a[0]), 3) for a, b in zip(known, known[1:]) if abs(b[0] - a[0]) > 0.1}
+                    if len(steps) != 1: continue            # the numbered pads on this line do not count evenly
+                    step = steps.pop()
+                    for q in row:
+                        if not q[2].GetNumber().startswith("P"): continue
+                        v = known[0][1] + (q[axis] - known[0][0]) * step
+                        if abs(v - round(v)) < 0.08 and round(v) >= 1 and str(round(v)) not in taken:
+                            q[2].SetNumber(str(round(v))); taken.add(str(round(v)))
+                            filled[ref] = filled.get(ref, 0) + 1
+        if filled.get(ref): notes.append(f"{ref}: {filled[ref]} pads numbered from their place in a row of numbered pads")
+    for _ in range(6):
+        if not learn(): break
     used = set()
     for code, nm in sorted(name.items()):
         ni = board.FindNet(code)
@@ -627,7 +720,8 @@ def apply_schematic(board):
         elif nm in used:
             notes.append(f"{nm}: on more than one piece of copper (net {ni.GetNetname()}) - not joined on the board as read")
     left = {ref: sorted(p.GetNumber() for p in fps[ref].Pads() if p.GetNumber().startswith("P")) for ref in SCHEMATIC if ref in fps}
-    print(f"schematic: {len(used)} nets named")
+    total = len({p.GetNetCode() for f in board.GetFootprints() for p in f.Pads() if p.GetNetCode() > 0})
+    print(f"schematic: {len(used)} of the {total} nets that reach a pad are named")
     for ref, l in left.items():
         if l: print(f"   {ref}: {len(l)} pads still without a pin number (their copper could be more than one pin)")
     for nline in notes: print("   " + nline)
