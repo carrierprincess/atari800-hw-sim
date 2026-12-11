@@ -6,6 +6,7 @@ usage: make_multiserial.py sch     hardware/multiserial/multiserial.kicad_sch
        make_multiserial.py placed  hardware/multiserial/multiserial.kicad_pcb   (placed, not routed: input to the router)
        make_multiserial.py pcb     hardware/multiserial/multiserial.kicad_pcb   (placed and routed from multiserial.ses)
        make_multiserial.py bom     hardware/multiserial/multiserial-bom.csv
+       make_multiserial.py fab     hardware/multiserial/multiserial.kicad_pcb   (JLCPCB files in hardware/multiserial/fab)
        make_multiserial.py compare <netlist exported from the schematic> hardware/multiserial/multiserial.kicad_pcb
        make_multiserial.py render  <output folder>
 
@@ -1244,6 +1245,60 @@ def compare(netfile, pcbfile):
         len(mech), " ".join("%s.%s" % k for k in mech)))
     sys.exit(1 if bad else 0)
 
+FAB_LAYERS = "F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
+DATED = [(re.compile(r"^%TF\.CreationDate,.*\n", re.M), ""), (re.compile(r"^; #@! TF\.CreationDate,.*\n", re.M), ""),
+         (re.compile(r"(G04 Created by KiCad \(PCBNEW [^)]*\)) date [^*]*"), r"\1"),
+         (re.compile(r"(; DRILL file KiCad \S+) date \S+"), r"\1"),
+         (re.compile(r'\n\s*"CreationDate": "[^"]*",?'), "")]
+
+def write_fab(pcb):
+    """JLCPCB's files in fab/ beside the board, as tools/make_fujinet_c64.py writes them: Gerbers and
+    drill file with their dates taken out (the same bytes on every run), and the BOM and placement
+    list of the parts JLCPCB fits. Parts with no confirmed number are listed apart, fitted by hand."""
+    fab = os.path.join(os.path.dirname(os.path.abspath(pcb)), "fab")
+    os.makedirs(fab, exist_ok=True)
+    run = lambda *a: subprocess.run(["kicad-cli", "pcb"] + list(a), check=True,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run("export", "gerbers", "-l", FAB_LAYERS, "--no-protel-ext", "-o", fab + "/", pcb)
+    run("export", "drill", "--format", "excellon", "--excellon-units", "mm", "-o", fab + "/", pcb)
+    pos = os.path.join(fab, "pos.tmp.csv")
+    run("export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", pos, pcb)
+    for f in sorted(os.listdir(fab)):
+        if f.endswith((".gbr", ".gbrjob", ".drl")):
+            text = open(os.path.join(fab, f)).read()
+            for rx, rep_ in DATED: text = rx.sub(rep_, text)
+            open(os.path.join(fab, f), "w").write(text)
+    rows = list(csv.DictReader(open(pos)))
+    os.remove(pos)
+    packages = {r["Ref"]: r["Package"] for r in rows}
+    key = lambda r: (re.match(r"[A-Z]+", r).group(), int(re.search(r"\d+", r).group()))
+    groups, hand = {}, []
+    for ref, sym, value, fp, pins, place, bom in PARTS:
+        if ref.startswith("TP"): continue
+        c, status = supplier(bom)
+        if c == "unconfirmed": hand.append((ref, bom, status)); continue
+        groups.setdefault((bom, c), []).append(ref)
+    with open(os.path.join(fab, NAME + "-bom.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for (bom, c), refs in sorted(groups.items(), key=lambda kv: key(sorted(kv[1], key=key)[0])):
+            refs = sorted(refs, key=key)
+            w.writerow([bom, ",".join(refs), packages[refs[0]], c])
+    fitted = {r for refs in groups.values() for r in refs}
+    with open(os.path.join(fab, NAME + "-cpl.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        for r in sorted(rows, key=lambda r: key(r["Ref"])):
+            if r["Ref"] not in fitted: continue
+            w.writerow([r["Ref"], "%.3fmm" % float(r["PosX"]), "%.3fmm" % float(r["PosY"]),
+                        "Top" if r["Side"] == "top" else "Bottom", "%g" % (float(r["Rot"]) % 360)])
+    with open(os.path.join(fab, NAME + "-hand-assembled.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Part", "LCSC Part #", "Why"])
+        for ref, bom, status in sorted(hand, key=lambda h: key(h[0])):
+            w.writerow([ref, bom, "unconfirmed", status])
+    print("%s: Gerbers, drill, %d BOM lines, %d placements, %d parts by hand" % (fab, len(groups), len(fitted), len(hand)))
+
 def make_bom(out):
     """The JLCPCB parts list: one row per supplier number, with its stock status."""
     rows = {}
@@ -1287,6 +1342,7 @@ def render(outdir):
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "compare" and len(a) == 3: compare(a[1], a[2])
+    elif len(a) == 2 and a[0] == "fab": write_fab(a[1])
     elif len(a) == 2 and a[0] in ("sch", "pcb", "placed", "bom", "render"):
         if a[0] in ("pcb", "placed"): make_board(a[1], routed=a[0] == "pcb")
         else: {"sch": make_schematic, "bom": make_bom, "render": render}[a[0]](a[1])
