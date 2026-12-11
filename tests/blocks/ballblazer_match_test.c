@@ -19,6 +19,10 @@
  *
  * BB_LEAVE: "none"; "unplug": after GAME OVER (or at BB_LEAVE_TICK) the guest's power cord is
  * pulled and stays out; "replug": pulled and put back after a second.
+ * BB_SECS: the most 5200 time the match may take (default 900 s, room for a long sudden-death
+ * overtime: the scripted players can be scoreless for minutes). A match not over by then (or not
+ * at BB_LEAVE_TICK) fails as that, and the guest is pulled out there to end the run; its leave
+ * is not judged, since no match ended for it to leave.
  * BB_PROXY_MS: when set, both consoles reach the relay through a proxy in this process that
  * holds every byte that many milliseconds in each direction.
  * BB_HOST_NAME, BB_GUEST_NAME: the Lobby usernames (2-8 letters or digits; Roxxi and Candi).
@@ -333,7 +337,7 @@ int main(void) {
     int relay_port = getenv("BB_PORT") ? atoi(getenv("BB_PORT")) : 9802;
     int proxy_ms = getenv("BB_PROXY_MS") ? atoi(getenv("BB_PROXY_MS")) : 0;
     int leave_tick = getenv("BB_LEAVE_TICK") ? atoi(getenv("BB_LEAVE_TICK")) : 0;
-    int max_secs = getenv("BB_SECS") ? atoi(getenv("BB_SECS")) : 300;
+    int max_secs = getenv("BB_SECS") ? atoi(getenv("BB_SECS")) : 900;
     if (getenv("BB_OUT")) out_dir = getenv("BB_OUT");
     if (getenv("BB_SIM_EVERY")) sim_every = atoi(getenv("BB_SIM_EVERY"));
     if (sim_every <= 0) sim_every = sim_every_default;
@@ -376,8 +380,9 @@ int main(void) {
     ps_t t = 0;
     double w0 = now_s();
     int frames = 0, left_at = -1, replug_at = -1, end_at = -1, guest_on_at = 360;
-    bool lobby_shot = false, matched_shot = false, over_shot = false;
-    while (frames < max_secs * 60) {
+    bool lobby_shot = false, matched_shot = false, over_shot = false, capped = false;
+    const int cap = max_secs * 60;
+    while (frames < cap || left_at >= 0) {
         if (frames == guest_on_at) power(&guest, true);
         t += FRAME_PS;
         graph_run(&g, t);
@@ -423,7 +428,15 @@ int main(void) {
         }
         bool leave_now = strcmp(leave, "none") && left_at < 0 &&
                          (leave_tick ? (host.phase == 3 && tick_of(&host) >= leave_tick) : (over && frames > 0));
-        if (leave_now && (!over || frames % 1 == 0)) {
+        if (!leave_now && left_at < 0 && frames >= cap) {
+            if (!leave_tick && over_shot) break;    /* over, and the cap reached in the 2 s after */
+            capped = true;
+            printf("CAP frame %d host tick %d: %s\n", frames, tick_of(&host),
+                   leave_tick ? "the match has not reached the leave tick" : "the match is not over");
+            if (!strcmp(leave, "none")) break;
+            leave_now = true;                   /* pulled out to end the run; not judged */
+        }
+        if (leave_now) {
             stat_line(&host); stat_line(&guest);
             save_frame(&host, "before-leave"); save_frame(&guest, "before-leave");
             printf("LEAVE %s at frame %d host tick %d\n", leave, frames, tick_of(&host));
@@ -455,7 +468,12 @@ int main(void) {
     CHECK(differ == 0, "sim hashes differ at %d ticks, first %d", differ, first_diff);
     for (int i = 7; i <= 0x0A; i++) CHECK(h[STAT + i] == 0, "host diagnostic STAT+%02X = %02X", i, h[STAT + i]);
     CHECK(h[STAT + 0x18] == 0, "host CRC mismatches (MIS) = %02X", h[STAT + 0x18]);
-    if (!strcmp(leave, "none")) {
+    if (capped) {
+        if (leave_tick) CHECK(false, "match not at tick %d by frame %d", leave_tick, cap);
+        else CHECK(false, "match not over by frame %d", cap);
+        if (leave_tick) printf("RESULT match not at tick %d by frame %d\n", leave_tick, cap);
+        else printf("RESULT match not over by frame %d\n", cap);
+    } else if (!strcmp(leave, "none")) {
         CHECK(over_shot, "both reached GAME OVER");
         CHECK(host.over_tick == guest.over_tick, "GAME OVER at the same tick (%d, %d)", host.over_tick, guest.over_tick);
         CHECK(host.ram[SCORE0] == guest.ram[SCORE0] && host.ram[SCORE1] == guest.ram[SCORE1], "the same score on both");
