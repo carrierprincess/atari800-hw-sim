@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "links/atari5200_controller.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 typedef struct {
     block_t blk;
@@ -109,8 +111,19 @@ static void cx52_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the stick's pots and the keys and buttons held. */
+static void cx52_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "CX52", b->self, offsetof(cx52_t, parts), sizeof(cx52_t), NULL, 0);
+}
+
+static const char *cx52_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "CX52", b->self, offsetof(cx52_t, parts), sizeof(cx52_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t CX52_BLOCK = {
     .type = "cx52", .title = "CX52 controller",
     .create = cx52_create, .destroy = cx52_destroy, .step = cx52_step, .settle = cx52_settle,
     .set = cx52_set_param,
+    .state_version = 1, .save = cx52_save, .load = cx52_load,
 };

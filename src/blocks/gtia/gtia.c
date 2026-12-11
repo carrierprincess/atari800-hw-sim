@@ -7,6 +7,8 @@
 
 #include "../../chips/gtia.h"
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_VSS = 3, P_T0 = 8, P_S0 = 12, P_PAL = 16, P_AN0 = 18, P_AN1 = 19, P_AN2 = 20, P_COL = 21,
@@ -185,7 +187,18 @@ static void chip_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the chip's registers and counters, and what it last took from its pins. */
+static void chip_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "GTIA", b->self, offsetof(chip_t, g), sizeof(chip_t), NULL, 0);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "GTIA", b->self, offsetof(chip_t, g), sizeof(chip_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t GTIA_BLOCK = {
     .type = "gtia", .title = "GTIA",
     .create = gtia_chip_create, .destroy = chip_destroy, .power = chip_power, .settle = chip_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };

@@ -7,6 +7,8 @@
 #include "antic.h"
 #include "../../chips/antic.h"
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_VSS = 1, P_AN0 = 2, P_AN1 = 3, P_LP = 4, P_AN2 = 5, P_RNMI = 6, P_NMI = 7, P_REF = 8,
@@ -136,7 +138,18 @@ static void chip_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the chip's registers and counters, and what it last took from its pins. */
+static void chip_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "ANTIC", b->self, offsetof(chip_t, an), sizeof(chip_t), NULL, 0);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "ANTIC", b->self, offsetof(chip_t, an), sizeof(chip_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t ANTIC_BLOCK = {
     .type = "antic", .title = "ANTIC",
     .create = antic_chip_create, .destroy = chip_destroy, .power = chip_power, .settle = chip_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };

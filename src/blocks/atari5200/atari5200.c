@@ -13,6 +13,8 @@
 #include "links/atari5200_cart.h"
 #include "links/atari5200_controller.h"
 #include "chips/m6502.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 #define CYCLE_PS 558730ull              /* 1e12 / 1789772.5, to the picosecond */
 #define LINE_CYCLES 114
@@ -24,6 +26,7 @@ typedef struct {
     port_t   ports[NPORTS];
     a52_ctrl_parts_t jack_parts[2];
     block_t *cpu, *antic, *gtia, *pokey, *bios;
+    char     bios_file[256];            /* the file the BIOS mask was made from ("bios") */
     uint8_t  ram[16384];
     antic_cycle_t plan;
     uint8_t  bus;                       /* the last byte on the data bus */
@@ -259,7 +262,9 @@ static const char *a52_set(block_t *b, const char *key, const char *value) {
         block_t *chip = memchip_create("CO19156", msg, sizeof msg);
         if (!chip) return msg;
         if (!memchip_factory(chip, buf, n, msg, sizeof msg)) { chip->cls->destroy(chip); return msg; }
-        return atari5200_seat_bios(b, chip);
+        const char *why = atari5200_seat_bios(b, chip);
+        if (!why) snprintf(a->bios_file, sizeof a->bios_file, "%s", value);
+        return why;
     }
     (void)a;
     return "unknown parameter";
@@ -302,8 +307,42 @@ block_t *atari5200_create(void) {
     return &a->blk;
 }
 
+/* ---- save states ----
+ *
+ * The board's own record: the RAM, ANTIC's plan for the next cycle, the data bus, the power
+ * switch, the cycle count and what the board last saw of the keypad scan and CONSOL. Its chips
+ * (SALLY, ANTIC, GTIA, POKEY and the BIOS mask ROM) are blocks seated on it, saved by the graph in
+ * their own records; a bus probe stays this run's. */
+static const state_keep_t save_keep[] = { STATE_KEEP(a52_t, probe), STATE_KEEP(a52_t, probe_ctx) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void a52_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "Atari 5200 board", self(b), offsetof(a52_t, ram), sizeof(a52_t), save_keep, SAVE_NKEEP);
+}
+
+static const char *a52_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "Atari 5200 board", self(b), offsetof(a52_t, ram), sizeof(a52_t), save_keep, SAVE_NKEEP);
+    return NULL;
+}
+
+/* The BIOS file, so a bench made from a state file seats the same mask (the chip's own record
+ * then checks its contents). */
+static void a52_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    if (self(b)->bios_file[0]) put(ctx, "bios", self(b)->bios_file);
+}
+
+static block_t *a52_child(block_t *b, int i, const char **where) {
+    a52_t *a = self(b);
+    static const char *const names[5] = { "SALLY", "ANTIC", "GTIA", "POKEY", "BIOS" };
+    block_t *chips[5] = { a->cpu, a->antic, a->gtia, a->pokey, a->bios };
+    if (i < 0 || i >= 5 || !chips[i]) return NULL;
+    if (where) *where = names[i];
+    return chips[i];
+}
+
 const block_class_t ATARI5200_BLOCK = {
     .type = "atari5200", .title = "Atari 5200",
     .create = atari5200_create, .destroy = a52_destroy, .power = a52_power, .settle = a52_settle,
     .step = a52_step, .set = a52_set, .plugged = a52_plugged,
+    .state_version = 1, .save = a52_save, .load = a52_load, .child = a52_child, .params = a52_params,
 };

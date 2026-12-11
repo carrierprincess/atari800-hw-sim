@@ -7,6 +7,8 @@
 #include "chips/chips_common.h"
 #include "chips/m6502.h"
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_VSS = 1, P_RDY = 2, P_PHI1 = 3, P_IRQ = 4, P_NMI = 6, P_SYNC = 7, P_VCC = 8, P_VSS2 = 21,
@@ -133,7 +135,22 @@ void sally_regs(const block_t *b, sally_regs_t *r) {
     r->read = (c->bus & M6502_RW) != 0;
 }
 
+/* Save states: the processor, the cycle under way and what it sampled (the model holds no
+ * pointers in a 6502 build). */
+#define save_keep NULL
+#define SAVE_NKEEP 0
+
+static void cpu_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "SALLY", b->self, offsetof(cpu_t, cpu), sizeof(cpu_t), save_keep, SAVE_NKEEP);
+}
+
+static const char *cpu_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "SALLY", b->self, offsetof(cpu_t, cpu), sizeof(cpu_t), save_keep, SAVE_NKEEP);
+    return NULL;
+}
+
 const block_class_t SALLY_BLOCK = {
     .type = "sally", .title = "6502C SALLY processor",
     .create = sally_create, .destroy = cpu_destroy, .power = cpu_power, .settle = cpu_settle,
+    .state_version = 1, .save = cpu_save, .load = cpu_load,
 };

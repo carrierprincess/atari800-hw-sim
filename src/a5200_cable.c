@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "links/atari5200_controller.h"
+#include "graph/state.h"
 
 #define V_CAV 5.0f
 
@@ -46,6 +47,24 @@ bool a5200_cable_link_attach(link_t *l) {
     l->model = m;
     l->transfer = cable_transfer;
     return true;
+}
+
+const char *a5200_cable_link_kind(const link_t *l) {
+    return l && l->transfer == cable_transfer ? "cx52-cable" : NULL;
+}
+
+void a5200_cable_link_save(const link_t *l, state_out_t *o) {
+    const cable_t *m = l->model;
+    state_f64(o, m->v[0]);
+    state_f64(o, m->v[1]);
+}
+
+const char *a5200_cable_link_load(link_t *l, state_in_t *in) {
+    if (l->transfer != cable_transfer) return "the link is not a CX52 cable";
+    cable_t *m = l->model;
+    m->v[0] = (float)state_get_f64(in);
+    m->v[1] = (float)state_get_f64(in);
+    return NULL;
 }
 
 float a5200_cable_volts(const link_t *l, int line) {

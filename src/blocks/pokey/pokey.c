@@ -6,6 +6,8 @@
 
 #include "../../chips/pokey.h"
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_VSS = 1, P_PHI2 = 7, P_KR2 = 16, P_VCC = 17, P_SID = 24, P_KR1 = 25, P_BCLK = 26, P_OCLK = 27,
@@ -128,7 +130,18 @@ static void chip_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the chip's registers and counters, and what it last took from its pins. */
+static void chip_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "POKEY", b->self, offsetof(chip_t, pk), sizeof(chip_t), NULL, 0);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "POKEY", b->self, offsetof(chip_t, pk), sizeof(chip_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t POKEY_BLOCK = {
     .type = "pokey", .title = "POKEY",
     .create = pokey_chip_create, .destroy = chip_destroy, .power = chip_power, .settle = chip_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };

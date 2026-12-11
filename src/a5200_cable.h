@@ -17,4 +17,12 @@ bool a5200_cable_link_attach(link_t *l);
 /* The voltage on the capacitor of a console's pot line (0 X, 1 Y), for tests; -1 for no cable. */
 float a5200_cable_volts(const link_t *l, int line);
 
+/* Save states: the cable's kind ("cx52-cable", NULL for another link) and the charge on its two
+ * pot-line capacitors. */
+struct state_out;
+struct state_in;
+const char *a5200_cable_link_kind(const link_t *l);
+void        a5200_cable_link_save(const link_t *l, struct state_out *o);
+const char *a5200_cable_link_load(link_t *l, struct state_in *in);
+
 #endif
