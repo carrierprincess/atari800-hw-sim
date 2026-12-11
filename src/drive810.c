@@ -12,6 +12,9 @@
 /* Physical order of the 18 sectors around a track, each 7 after the last, as the 810 formats. */
 static const uint8_t sector_order[D810_SPT] = { 18, 7, 14, 3, 10, 17, 6, 13, 2, 9, 16, 5, 12, 1, 8, 15, 4, 11 };
 
+static bool flux_default = true;
+void drive810_default_flux(bool on) { flux_default = on; }
+
 void drive810_init(drive810_t *d) {
     memset(d, 0, sizeof(*d));
     d->drive_code = 0;
@@ -20,6 +23,10 @@ void drive810_init(drive810_t *d) {
     d->sio_data_in = 1;
     d->last_byte = -1;
     d->read_ok = d->write_ok = true;
+    d->flux_on = flux_default;
+    d->head_gain = d->head_noise = 1.0f;
+    d->fx.rng = 0x810F1u;
+    d->fx.period = 4.0;
     drive810_reset(d);
 }
 
@@ -98,8 +105,290 @@ static void format_track(drive810_t *d, int trk, const uint8_t *sectors, int nse
     }
 }
 
+/* ------------------------------------------------------------------------ */
+/* Flux                                                                      */
+/* ------------------------------------------------------------------------ */
+/* With flux on, the disk is not bytes. Each track is a ring of magnetization, and a 1 in FM is
+ * a reversal of it: a clock reversal at the start of every 8 us bit cell and a data reversal in
+ * the middle of the cell for a 1. Address marks leave some clock reversals out.
+ *
+ * Reading: the head passes over the surface at the spindle's actual speed and every reversal
+ * becomes a pulse. The read chain is a behavioral block (head, A109 comparator and the pulse
+ * shaping around it are not yet on the nets): pulses lose height and move apart when their
+ * neighbors crowd them, more on the inner tracks, they carry noise, and one that is too small
+ * is lost. A data separator locks a 4 us window onto the pulses, shifts clock and data bits
+ * into a 16 bit register, and finds the byte boundary from the address mark patterns, as the
+ * 1771 does. Only then does the 1771 model see a byte.
+ *
+ * Writing: the 1771 times its own bits (64 us a byte) and each 1 flips the write current; the
+ * surface under the head takes the current's direction. Writing at the wrong speed therefore
+ * puts the bits in the wrong place, and what was there before stays on either side. */
+
+#define FX_DELAY     24.0      /* us from reversal to separator: lets a pulse see its next neighbor */
+#define FX_SLICE     0.30      /* comparator threshold, as a fraction of a clean isolated pulse */
+
+static uint16_t *fx_track(const drive810_t *d, int trk) { return d->mag + (size_t)trk * D810_FLUX_HALFCELLS; }
+
+static bool fx_alloc(drive810_t *d) {
+    if (!d->mag) d->mag = calloc((size_t)D810_TRACKS * D810_FLUX_HALFCELLS, sizeof(uint16_t));
+    return d->mag != NULL;
+}
+
+/* The 16 half cells of a byte cell, first in bit 15: clock and data bits interleaved. */
+static uint16_t fx_cell_bits(uint16_t cell) {
+    uint8_t data = (uint8_t)cell, clock = 0xFF;
+    if (cell & FD_CELL_MARK) clock = data == 0xFC ? 0xD7 : 0xC7;
+    uint16_t v = 0;
+    for (int i = 7; i >= 0; i--) v = (uint16_t)(v << 2 | ((clock >> i) & 1) << 1 | ((data >> i) & 1));
+    return v;
+}
+
+/* A mark pattern in the shift register: returns the cell, or 0 when it is not one. */
+static uint16_t fx_mark(uint16_t sr) {
+    switch (sr) {
+    case 0xF57E: return FD_CELL_MARK | 0xFE;
+    case 0xF56F: return FD_CELL_MARK | 0xFB;
+    case 0xF56E: return FD_CELL_MARK | 0xFA;
+    case 0xF56B: return FD_CELL_MARK | 0xF9;
+    case 0xF56A: return FD_CELL_MARK | 0xF8;
+    case 0xF77A: return FD_CELL_MARK | 0xFC;
+    default:     return 0;
+    }
+}
+
+static uint8_t fx_data_bits(uint16_t sr) {
+    uint8_t b = 0;
+    for (int i = 7; i >= 0; i--) b = (uint8_t)(b << 1 | ((sr >> (2 * i)) & 1));
+    return b;
+}
+
+/* Lay a track's byte cells down as flux, as an ideal writer at exact speed would. */
+static void fx_encode_track(drive810_t *d, int trk) {
+    uint16_t *m = fx_track(d, trk);
+    const uint16_t *t = d->track[trk];
+    bool pol = false;
+    for (int i = 0; i < D810_TRACK_BYTES; i++) {
+        uint16_t bits = fx_cell_bits(t[i] & (FD_CELL_MARK | 0xFF));
+        for (int h = 0; h < 16; h++) {
+            if (bits & (0x8000u >> h)) pol = !pol;
+            m[i * 16 + h] = pol ? 0xFFFF : 0;
+        }
+    }
+    /* Close the ring: an odd number of reversals would leave a splice at the index. That is
+     * what a real first write leaves too, and the gap there is long enough to hide it. */
+    d->cells_stale[trk] = false;
+}
+
+/* Read a track's flux back into byte cells with a noiseless head at exact speed (for the disk
+ * view and for saving the image; the running drive never uses this). */
+static void fx_decode_track(drive810_t *d, int trk) {
+    const uint16_t *m = fx_track(d, trk);
+    uint16_t *t = d->track[trk];
+    int n = 0, nbits = 0, acc = 0;
+    uint16_t sr = 0;
+    int pol = m[D810_FLUX_HALFCELLS - 1] >> 15;
+    /* Window of 16 samples centered on where reversals are written (sample 0 of a half cell);
+     * a reversal that drifted is followed by re-centering on it. */
+    int phase = 8;
+    bool seen = false;
+    for (int i = 0; i < D810_FLUX_SAMPLES + 16 * 16 && n < D810_TRACK_BYTES; i++) {
+        int k = i % D810_FLUX_SAMPLES;
+        int b = (m[k >> 4] >> (k & 15)) & 1;
+        if (b != pol) { pol = b; seen = true; acc = phase - 8; phase -= acc / 2; }
+        if (++phase >= 16) {
+            phase = 0;
+            sr = (uint16_t)(sr << 1 | (seen ? 1 : 0));
+            seen = false;
+            nbits++;
+            uint16_t mk = fx_mark(sr);
+            if (mk) { t[n++] = mk; nbits = 0; }
+            else if (nbits == 16) { t[n++] = fx_data_bits(sr); nbits = 0; }
+        }
+    }
+    while (n < D810_TRACK_BYTES) t[n++] = 0;
+    d->cells_stale[trk] = false;
+}
+
+static void fx_fresh(const drive810_t *cd, int trk) {
+    drive810_t *d = (drive810_t *)cd;
+    if (d->flux_on && d->mag && d->media_in && d->cells_stale[trk]) fx_decode_track(d, trk);
+}
+
+static void fx_reader_reset(drive810_t *d) {
+    d->fx.have = 0;
+    d->fx.pq_n = 0;
+    d->fx.nbits = 0;
+    d->fx.sr = 0;
+    d->fx.seen = false;
+    d->fx.win_end = d->fx.t - FX_DELAY + d->fx.period;
+}
+
+void drive810_set_flux(drive810_t *d, bool on) {
+    if (on == d->flux_on && (!on || d->mag || !d->media_in)) return;
+    if (on) {
+        if (!fx_alloc(d)) return;
+        if (d->media_in) for (int t = 0; t < D810_TRACKS; t++) fx_encode_track(d, t);
+        d->flux_on = true;
+        d->fx.writing = false;
+        fx_reader_reset(d);
+    } else {
+        if (d->mag && d->media_in) for (int t = 0; t < D810_TRACKS; t++) fx_fresh(d, t);
+        d->flux_on = false;
+        d->last_byte = -1;
+    }
+}
+
+double drive810_flux_jitter(drive810_t *d) {
+    double j = d->fx.jitter_n ? d->fx.jitter_acc / d->fx.jitter_n : 0.0;
+    d->fx.jitter_acc = 0.0;
+    d->fx.jitter_n = 0;
+    return j;
+}
+
+static double fx_gauss(drive810_t *d) {      /* about unit variance: sum of four uniforms */
+    double s = 0.0;
+    for (int i = 0; i < 4; i++) {
+        d->fx.rng = d->fx.rng * 1664525u + 1013904223u;
+        s += (double)(d->fx.rng >> 8) / 16777216.0 - 0.5;
+    }
+    return s * 1.7320508;
+}
+
+/* A byte from the separator (or, while writing, the 1771's own byte clock) reaches the 1771. */
+static int fx_to_fdc(drive810_t *d, int trk, uint16_t cell) {
+    int w = fd1771_byte(&d->fdc, cell, d->write_protect);
+    if (trk >= 0 && d->fdc.active_sector >= 1 && d->fdc.active_sector <= D810_SPT)
+        d->touch[trk][d->fdc.active_sector] |= d->fdc.active_write ? 2 : 1;
+    return w;
+}
+
+/* The read chain: one reversal at `tc`, its neighbors `gp` before and `gn` after (us). */
+static void fx_pulse(drive810_t *d, int trk, double tc, double gp, double gn, double speed) {
+    double pw = (1.3 + 0.9 * (trk < 0 ? 0 : trk) / (D810_TRACKS - 1)) / (speed > 0.2 ? speed : 0.2);
+    double a = d->read_ok ? d->head_gain * speed : 0.0;
+    double xp = pw / gp, xn = pw / gn;
+    a *= 1.0 - 0.5 * (xp * xp + xn * xn);                     /* neighbors of opposite sign cancel */
+    a += fx_gauss(d) * 0.04 * d->head_noise;
+    if (a < FX_SLICE) { d->fx.dropped++; return; }
+    double shift = 0.25 * pw * (xp * xp * xp - xn * xn * xn);  /* pushed away from the closer one */
+    double jit = fx_gauss(d) * 0.05 * d->head_noise / a;
+    if (d->fx.pq_n < 32) {
+        d->fx.pq[(d->fx.pq_head + d->fx.pq_n) & 31] = tc + shift + jit + FX_DELAY;
+        d->fx.pq_n++;
+    }
+    d->fx.pulses++;
+}
+
+static void fx_reversal(drive810_t *d, int trk, double tt, double speed) {
+    if (d->fx.have == 2) fx_pulse(d, trk, d->fx.t_cur, d->fx.t_cur - d->fx.t_prev, tt - d->fx.t_cur, speed);
+    else if (d->fx.have == 1) fx_pulse(d, trk, d->fx.t_cur, 1e9, tt - d->fx.t_cur, speed);
+    d->fx.t_prev = d->fx.t_cur;
+    d->fx.t_cur = tt;
+    d->fx.have = d->fx.have ? 2 : 1;
+}
+
+/* The data separator, one controller clock (1 us) at a time. */
+static void fx_separate(drive810_t *d, int trk, double ts) {
+    if (ts >= d->fx.win_end) {               /* a half cell has ended: its bit goes in */
+        d->fx.win_end += d->fx.period;
+        if (ts >= d->fx.win_end) d->fx.win_end = ts + d->fx.period;     /* after a stall */
+        d->fx.sr = (uint16_t)(d->fx.sr << 1 | (d->fx.seen ? 1 : 0));
+        d->fx.seen = false;
+        d->fx.nbits++;
+        uint16_t mk = fx_mark(d->fx.sr);
+        if (mk) { d->fx.marks++; d->fx.nbits = 0; d->fx.period_locked = d->fx.period; fx_to_fdc(d, trk, mk); }
+        else if (d->fx.nbits >= 16) { d->fx.nbits = 0; fx_to_fdc(d, trk, fx_data_bits(d->fx.sr)); }
+    }
+    while (d->fx.pq_n && d->fx.pq[d->fx.pq_head] <= ts) {
+        double tp = d->fx.pq[d->fx.pq_head];
+        d->fx.pq_head = (d->fx.pq_head + 1) & 31;
+        d->fx.pq_n--;
+        double e = tp - (d->fx.win_end - d->fx.period * 0.5);          /* + = late in its window */
+        if (e < -d->fx.period * 0.5) e += d->fx.period;                 /* it belonged to the one just ended */
+        d->fx.jitter_acc += e < 0 ? -e : e;
+        d->fx.jitter_n++;
+        d->fx.seen = true;
+        d->fx.win_end += 0.3 * e;                                       /* pull the window onto it */
+        d->fx.period += 0.01 * e;
+        if (d->fx.period < 3.6) d->fx.period = 3.6;
+        if (d->fx.period > 4.4) d->fx.period = 4.4;
+    }
+}
+
+/* One drive clock (2 us) of surface passing the head. */
+static void fx_tick(drive810_t *d) {
+    d->fx.t += 2.0;
+    int trk = drive810_head_track(d);
+    bool surf = d->media_in && d->mag && trk >= 0;
+    int np = (int)(d->spin_pos * 256.0);
+    if (np >= D810_FLUX_SAMPLES) np -= D810_FLUX_SAMPLES;
+    int n = np - d->fx.pos;
+    if (n < 0) n += D810_FLUX_SAMPLES;
+    double speed = d->spin_rate / FULL_RATE;
+    uint16_t *m = surf ? fx_track(d, trk) : NULL;
+
+    if (d->fdc.wg && !d->fx.writing) {       /* write gate came on: the head stops reading */
+        d->fx.writing = true;
+        d->fx.wr_clock = 0;
+        d->fx.wr_bits = 0;
+    }
+    if (d->fx.writing) {
+        if ((d->fx.wr_clock & 31) == 0) {    /* a byte every 64 us of the 1771's own clock */
+            if (!d->fdc.wg) {
+                d->fx.writing = false;
+                fx_reader_reset(d);
+                d->fx.pos = np;
+                if (m) d->fx.pol = (m[np >> 4] >> (np & 15)) & 1;
+                return;
+            }
+            int w = fx_to_fdc(d, trk, FD_CELL_NONE);
+            d->fx.wr_bits = w >= 0 ? fx_cell_bits((uint16_t)w) : 0;
+        }
+        if ((d->fx.wr_clock & 1) == 0) {     /* a half cell every 4 us */
+            if (d->fx.wr_bits & 0x8000u) d->fx.wr_pol = !d->fx.wr_pol;
+            d->fx.wr_bits = (uint16_t)(d->fx.wr_bits << 1);
+        }
+        d->fx.wr_clock++;
+        if (m && d->write_ok && !d->write_protect && n > 0) {
+            int k = d->fx.pos;
+            for (int i = 0; i < n; i++) {
+                if (++k >= D810_FLUX_SAMPLES) k = 0;
+                uint16_t bit = (uint16_t)(1u << (k & 15));
+                if (d->fx.wr_pol) m[k >> 4] |= bit; else m[k >> 4] &= (uint16_t)~bit;
+            }
+            d->cells_stale[trk] = true;
+            d->dirty = true;
+        }
+        d->fx.pos = np;
+        return;
+    }
+
+    if (m && n > 0) {
+        int k = d->fx.pos;
+        for (int i = 1; i <= n; i++) {
+            if (++k >= D810_FLUX_SAMPLES) k = 0;
+            int b = (m[k >> 4] >> (k & 15)) & 1;
+            if (b != d->fx.pol) {
+                d->fx.pol = b;
+                fx_reversal(d, trk, d->fx.t - 2.0 + 2.0 * i / n, speed);
+            }
+        }
+    }
+    d->fx.pos = np;
+    if (d->fx.have && d->fx.t - d->fx.t_cur > 16.0) {      /* nothing follows it */
+        fx_pulse(d, trk, d->fx.t_cur, d->fx.have == 2 ? d->fx.t_cur - d->fx.t_prev : 1e9, 1e9, speed);
+        d->fx.have = 0;
+    }
+    fx_separate(d, trk, d->fx.t - FX_DELAY - 1.0);
+    fx_separate(d, trk, d->fx.t - FX_DELAY);
+}
+
 void drive810_insert(drive810_t *d, const uint8_t *sectors, int nsec, bool write_protect) {
     for (int t = 0; t < D810_TRACKS; t++) format_track(d, t, sectors, nsec);
+    if (d->flux_on && fx_alloc(d)) {
+        for (int t = 0; t < D810_TRACKS; t++) fx_encode_track(d, t);
+        fx_reader_reset(d);
+    }
     d->media_in = true;
     d->write_protect = write_protect;
     d->dirty = false;
@@ -113,6 +402,7 @@ void drive810_eject(drive810_t *d) {
 int drive810_extract(const drive810_t *d, uint8_t *sectors, int nsec) {
     int good = 0;
     for (int trk = 0; trk < D810_TRACKS; trk++) {
+        fx_fresh(d, trk);
         const uint16_t *t = d->track[trk];
         for (int p = 0; p < D810_TRACK_BYTES; p++) {
             if (t[p] != (FD_CELL_MARK | 0xFE)) continue;
@@ -158,6 +448,7 @@ double drive810_rpm(const drive810_t *d) {
 int drive810_scan_track(const drive810_t *d, int trk, d810_rec_t *out, int max) {
     int n = 0;
     if (trk < 0 || trk >= D810_TRACKS) return 0;
+    fx_fresh(d, trk);
     const uint16_t *t = d->track[trk];
     for (int p = 0; p < D810_TRACK_BYTES && n < max; p++) {
         if (t[p] != (FD_CELL_MARK | 0xFE)) continue;
@@ -233,6 +524,7 @@ static void spindle(drive810_t *d) {
     d->spin_rate += (target - d->spin_rate) / SPINUP_CLOCKS;
     d->spin_pos += d->spin_rate;
     if (d->spin_pos >= D810_TRACK_BYTES) d->spin_pos -= D810_TRACK_BYTES;
+    if (d->flux_on && (d->mag || !d->media_in)) { fx_tick(d); return; }
 
     int byte = (int)d->spin_pos;
     if (byte == d->last_byte) return;

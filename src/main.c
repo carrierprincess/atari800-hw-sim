@@ -72,6 +72,7 @@ static struct {
     int nhex;
     bool disk_view;
     int simple_drive;
+    int no_flux;
     int drive;              /* -1 default, 0 removed, 1 attached */
     bool fujinet;           /* plug the FujiNet into the SIO port */
     const char *fujinet_sd; /* folder served as the FujiNet's SD host */
@@ -313,6 +314,14 @@ static int run_headless(void) {
                    cb->a_rise[SIO_DATA_IN] < 1.0f ? -1e6 / ATARI_CPU_HZ / log(1.0 - cb->a_rise[SIO_DATA_IN]) : 0.0,
                    cb->glitches);
         }
+        if (board->disk1.chip && board->disk1.chip_active) {
+            drive810_t *dc = board->disk1.chip;
+            if (dc->flux_on)
+                printf("810 flux: %u read pulses, %u lost, %u address marks, pulses %.2f us off center, half cell %.3f us at the last mark\n",
+                       dc->fx.pulses, dc->fx.dropped, dc->fx.marks, drive810_flux_jitter(dc), dc->fx.period_locked);
+            else
+                printf("810 flux: off (the controller is handed whole bytes)\n");
+        }
     }
     if (args.nets) report_contentions();
     if (getenv("A800HW_POWER")) {          /* power state of every part whose ref starts with the value */
@@ -549,6 +558,7 @@ static void usage(const char *prog) {
            "  --hex PART            open a live hex editor on a chip (e.g. A401, S1_Z505, or\n"
            "                        810ROM / 810RAM / 810RIOT for the drive); up to 4\n"
            "  --simple-drive        answer the disk protocol directly instead of running the 810's chips\n"
+           "  --no-flux             hand the 810's controller whole bytes instead of reading magnetic flux\n"
            "  --drive / --no-drive  plug an empty 810 into the SIO cable / leave it off (a disk image plugs it in)\n"
            "  --fujinet             plug a FujiNet into the SIO port (it boots CONFIG on D1)\n"
            "  --fujinet-sd DIR      folder the FujiNet serves as its SD host\n"
@@ -581,6 +591,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--no-fast")) args.fast = 0;
         else if (!strcmp(a, "--810-rom") && i + 1 < argc) { args.rom810 = argv[i + 1]; i++; }
         else if (!strcmp(a, "--simple-drive")) args.simple_drive = 1;
+        else if (!strcmp(a, "--no-flux")) args.no_flux = 1;
         else if (!strcmp(a, "--drive")) args.drive = 1;
         else if (!strcmp(a, "--no-drive")) args.drive = 0;
         else if (!strcmp(a, "--fujinet")) args.fujinet = true;
@@ -635,6 +646,10 @@ int main(int argc, char **argv) {
             else fprintf(stderr, "%s\n", msg810);
         }
         if (args.simple_drive) sio_disk_set_chip(&board->disk1, false);
+        if (args.no_flux) {
+            drive810_default_flux(false);
+            if (board->disk1.chip) drive810_set_flux(board->disk1.chip, false);
+        }
         if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
         if (args.drive == 0) board->disk1.stay_off = true;
         if (args.fujinet_sd) snprintf(board->fn.sd_root, sizeof(board->fn.sd_root), "%s", args.fujinet_sd);

@@ -63,6 +63,19 @@ finish
 if [ -n "${A800HW_DISK:-}" ] && [ -f "${A800HW_DISK:-}" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     for m in "--800" "--xl" "--xe"; do
         for slice in 0 1000 2000; do
+            if [ "$m" = "--800" ] && [ "$slice" = 0 ]; then     # the same boot with the flux model off
+                start "810 boots the disk handed bytes (--no-flux), $m" "$A800HW_DISK_EXPECT" "" -- \
+                    $BIN $m --no-flux --headless 1400 --nobasic --text "$A800HW_DISK"
+                start "810 reads the disk as flux, $m" "810 flux: [0-9][0-9][0-9][0-9][0-9][0-9]* read pulses" "" -- \
+                    $BIN $m --headless 1400 --nobasic --regs --text "$A800HW_DISK"
+            fi
+            if [ "$m" = "--xl" ] && [ "$slice" = 0 ]; then      # write, then read back what was written
+                for fx in "" "--no-flux"; do
+                    start "810 saves a program and runs it back off the disk${fx:+ ($fx)}" "ABCD" "" -- \
+                        env A800HW_TYPE=$'10 ?"AB";"CD"\nSAVE "D:T"\n~~~~~~~~~~~~~~~~~~~~~~~~~NEW\nRUN "D:T"\n' A800HW_TYPE_AT=1400 \
+                        $BIN $m $fx --headless 5500 --text "$A800HW_DISK"
+                done
+            fi
             if [ "$m" = "--800" ]; then     # no cartridge: DOS comes up in its own menu
                 start "810 boots the disk, $m, pin slice $slice" "$A800HW_DISK_EXPECT" "" -- \
                     env A800HW_PIN_SLICE=$slice $BIN $m --headless 1400 --nobasic --text "$A800HW_DISK"

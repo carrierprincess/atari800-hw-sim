@@ -2793,6 +2793,30 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 nk_layout_row_push(ctx, 84);
                 if (nk_button_label(ctx, "Disk view")) diskview_open();
                 nk_layout_row_end(ctx);
+                if (a->disk1.chip_active && a->disk1.chip) {
+                    drive810_t *dc = a->disk1.chip;
+                    char fl[200];
+                    static double jit;
+                    static uint32_t jit_at;
+                    if (dc->fx.jitter_n > 2000 || dc->fx.pulses < jit_at) jit = drive810_flux_jitter(dc);
+                    jit_at = dc->fx.pulses;
+                    if (dc->flux_on)
+                        snprintf(fl, sizeof(fl), "head reads magnetic flux: %u pulses, %u lost, %.2f us off center, %.1f RPM",
+                                 dc->fx.pulses, dc->fx.dropped, jit, drive810_rpm(dc));
+                    else
+                        snprintf(fl, sizeof(fl), "controller is handed whole bytes (no head or data separator)");
+                    nk_layout_row_begin(ctx, NK_STATIC, 22, 2);
+                    nk_layout_row_push(ctx, 108);
+                    if (nk_button_label(ctx, dc->flux_on ? "Flux: on" : "Flux: off")) {
+                        drive810_set_flux(dc, !dc->flux_on);
+                        drive810_default_flux(dc->flux_on);
+                        snprintf(U.status, sizeof(U.status), dc->flux_on ? "810 reads and writes the disk as magnetic flux"
+                                                                         : "810 flux model off: the controller is handed bytes");
+                    }
+                    nk_layout_row_push(ctx, 420);
+                    nk_label_colored(ctx, fl, NK_TEXT_LEFT, on ? COL_DIMTEXT : COL_NONE);
+                    nk_layout_row_end(ctx);
+                }
             }
             {
                 bool on = atari800_fujinet_attached(a);

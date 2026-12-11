@@ -25,6 +25,8 @@
 #define D810_SPT             18
 #define D810_TRACK_BYTES     3255      /* 125 kbit/s FM at 288 RPM */
 #define D810_CPU_HZ          500000.0
+#define D810_FLUX_HALFCELLS  (D810_TRACK_BYTES * 16)    /* 4 us each at 288 RPM */
+#define D810_FLUX_SAMPLES    (D810_FLUX_HALFCELLS * 16) /* 250 ns each */
 #define D810_STEPS_PER_TRACK 1         /* full steps per track: the ROM steps 19 times to track 19 */
 
 typedef struct {
@@ -65,6 +67,37 @@ typedef struct {
     /* Sectors the 1771 found and read (1) or wrote (2) since the disk view last looked. */
     uint8_t     touch[D810_TRACKS][D810_SPT + 1];
 
+    /* Flux level (see drive810.c, "Flux"). The surface of each track is its magnetization
+     * sampled every 250 ns of a nominal revolution: one uint16_t per 4 us half bit cell. */
+    bool        flux_on;
+    uint16_t   *mag;                  /* D810_TRACKS x D810_FLUX_HALFCELLS, NULL until first used */
+    bool        cells_stale[D810_TRACKS];   /* track[] no longer matches the surface */
+    struct {
+        double   t;                   /* drive time, us */
+        int      pos;                 /* surface sample under the head */
+        int      pol;                 /* magnetization last seen by the head */
+        double   t_prev, t_cur;       /* the last two flux reversals; t_cur waits for its neighbor */
+        int      have;
+        double   pq[32];              /* read pulses on their way to the data separator */
+        int      pq_head, pq_n;
+        double   win_end, period;     /* data separator: end of the current half cell, its length */
+        double   period_locked;       /* its length when the last address mark was found */
+        bool     seen;
+        uint16_t sr;                  /* the last 16 half cells: clock and data bits interleaved */
+        int      nbits;
+        bool     writing;
+        int      wr_clock;            /* drive clocks into the byte being written */
+        uint16_t wr_bits;             /* its 16 half cells, first one in bit 15 */
+        bool     wr_pol;              /* write current direction */
+        uint32_t rng;
+        /* readout */
+        uint32_t pulses, dropped, marks;
+        double   jitter_acc;          /* sum of |pulse - half cell center|, us */
+        uint32_t jitter_n;
+    } fx;
+    float       head_gain;            /* read signal level, 1 = a clean head */
+    float       head_noise;           /* read chain noise, 1 = a healthy drive */
+
     double      clk_acc;              /* Atari PHI2 cycles accumulated toward a drive clock */
     uint64_t    cycles;
 } drive810_t;
@@ -95,6 +128,14 @@ int  drive810_clocks_due(drive810_t *d);
 
 /* Advance by one drive clock (500 kHz). */
 void drive810_clock(drive810_t *d, int cmd, int data_out);
+
+/* Read and write the disk as magnetic flux through a model of the head, the read chain and a
+ * data separator, instead of handing the 1771 whole bytes. On by default. Switching converts
+ * the disk in the drive, so it can be done at any time. */
+void drive810_set_flux(drive810_t *d, bool on);
+void drive810_default_flux(bool on);   /* for drives created from now on */
+/* Mean distance of read pulses from the middle of their half cell (us) since the last call. */
+double drive810_flux_jitter(drive810_t *d);
 
 int  drive810_head_track(const drive810_t *d);   /* -1 when between tracks */
 double drive810_rpm(const drive810_t *d);
