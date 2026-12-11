@@ -4,9 +4,10 @@
  *
  * The 2600 runs FN2600_FRAMES frames (default 120) with the cartridge in its slot and a set on its
  * RF lead. Checked: the graph audit; the program opened the control page's gate through the edge
- * (stores the cartridge recovered from the data lines with no read/write line); it launched at
- * least one request and the cartridge, whose link to the ESP32-S3 is not modeled, answered each
- * with ERR 1 (no link) and ACKSEQ equal to the sequence committed. The set's picture is written to
+ * (stores the cartridge recovered from the data lines with no read/write line); the USB channel
+ * between the RP2354A and the ESP32-S3 came up; CONFIG launched requests, the ESP32-S3 took them
+ * as FujiBus packets with no bad frame and answered at least one with an ACK, and the RP2354A
+ * painted the answers (ERR 0, REPLY_CMD ACK or NAK). The set's picture is written to
  * FN2600_OUT_tv.png for a look; what CONFIG draws needs the 36-column kernel, not modeled yet. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +15,9 @@
 
 #include "blocks/atari2600/atari2600.h"
 #include "blocks/atari_tia/atari_tia.h"
+#include "blocks/esp32s3_fn2600/esp32s3_fn2600.h"
 #include "blocks/fujinet2600/fujinet2600.h"
+#include "blocks/rp2354a_fn2600/rp2354a_fn2600.h"
 #include "blocks/monitor/monitor.h"
 #include "png_out.h"
 
@@ -60,15 +63,21 @@ int main(void) {
     snprintf(path, sizeof path, "%s_tv.png", out);
     png_write_rgba(path, monitor_image(tv), TV_W, monitor_rows(tv));
 
-    fujinet2600_state_t s;
-    fujinet2600_state(fn, &s);
-    printf("cartridge: powered %d, gate %s, bank %d, %u requests launched, last SEQ %u, ACKSEQ %u, ERR %u, "
-           "magic %c%c, %u stores to operations not modeled; TIA frames %u\n",
-           s.powered, s.armed ? "open" : "shut", s.bank, s.launches, s.reg[0x10], s.status[0x00], s.status[0x02],
-           s.status[0x09], s.status[0x0A], s.ignored, chip->frames);
-    CHECK(s.powered && s.armed);
-    CHECK(s.launches >= 1);
-    CHECK(s.status[0x00] == s.reg[0x10] && s.status[0x02] == 1);
-    printf(fails ? "FAIL: %d checks\n" : "PASS: CONFIG opens the mailbox and is answered: no link\n", fails);
+    rp2354a_fn2600_state_t s;
+    rp2354a_fn2600_state(fujinet2600_rp(fn), &s);
+    esp32s3_fn2600_state_t e;
+    esp32s3_fn2600_state(fujinet2600_esp(fn), &e);
+    printf("cartridge: RP2354A running %d, USB link %s, gate %s, bank %d, %u requests launched, %u answered, "
+           "last SEQ %u, ACKSEQ %u, ERR %u, REPLY_CMD $%02X, RXLEN %u, magic %c%c, %u stores to operations not modeled; "
+           "ESP32-S3: %u packets, %u ACK, %u NAK, %u bad, last $%02X/$%02X; TIA frames %u\n",
+           s.running, s.link_up ? "up" : "down", s.armed ? "open" : "shut", s.bank, s.launches, s.replies,
+           s.reg[0x10], s.status[0x00], s.status[0x02], s.status[0x03], s.status[0x04] | s.status[0x05] << 8,
+           s.status[0x09], s.status[0x0A], s.ignored, e.packets, e.acks, e.naks, e.bad, e.last_dev, e.last_cmd,
+           chip->frames);
+    CHECK(s.running && s.armed && s.link_up);
+    CHECK(s.launches >= 1 && s.replies >= 1 && e.packets >= 1 && e.bad == 0);
+    CHECK(s.status[0x02] == 0 && (s.status[0x03] == 0x06 || s.status[0x03] == 0x15));
+    CHECK(e.acks >= 1);
+    printf(fails ? "FAIL: %d checks\n" : "PASS: CONFIG talks to the ESP32-S3 through the mailbox and the USB link\n", fails);
     return fails != 0;
 }
