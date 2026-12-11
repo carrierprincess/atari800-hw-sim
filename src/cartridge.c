@@ -76,7 +76,8 @@ const char *atari_file_inspect(const char *path, char *info, int info_len, bool 
         snprintf(info, (size_t)info_len, "16K ROM Cartridge ($8000-$BFFF)");
     } else {
         *bad = true;
-        snprintf(info, (size_t)info_len, "unsupported ROM size (%ld bytes; expected 8K or 16K)", sz);
+        snprintf(info, (size_t)info_len, "unsupported ROM size (%ld bytes; expected 8K or 16K): "
+                 "a larger cartridge needs a .car header that names its board", sz);
     }
     return "cartridge";
 }

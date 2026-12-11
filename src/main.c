@@ -555,9 +555,12 @@ static void app_init(void) {
         char info[128], msg[256];
         bool bad = false;
         const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
-        if (kind && !bad && !strcmp(kind, "cartridge"))
-            atari800_load_file(board, args.file, false, msg, sizeof(msg));
-        else
+        if (kind && !bad && !strcmp(kind, "cartridge")) {
+            if (!atari800_load_file(board, args.file, false, msg, sizeof(msg))) {
+                fprintf(stderr, "%s: %s\n", args.file, msg);
+                if (args.screenshot) exit(1);       /* the picture would be of something else */
+            }
+        } else
             autoload_xex = args.file;
     }
     if (!args.fault_after) apply_initial_faults();
@@ -799,6 +802,18 @@ int main(int argc, char **argv) {
     if (args.headless_frames > 0) {
         if (!getenv("A800HW_FN_ASYNC")) setenv("A800HW_FN_SYNC", "1", 0);   /* ASYNC: as in the window */
         return run_headless();
+    }
+
+    /* A file the bench cannot load is said so here too, and it ends a screenshot run as it ends
+     * a headless one: the picture would be of a computer that started something else. */
+    if (args.file) {
+        char info[128];
+        bool bad = false;
+        const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
+        if (!kind || bad) {
+            fprintf(stderr, "%s: %s\n", args.file, info[0] ? info : "not a kind of file the bench loads");
+            if (args.screenshot) { atari800_destroy(board); return 1; }
+        }
     }
 
     sapp_run(&(sapp_desc){
