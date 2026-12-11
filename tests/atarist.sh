@@ -69,7 +69,7 @@ chiptest ym2149 tests/blocks/ym2149_test.c src/blocks/ym2149/ym2149.c
 chiptest st_shifter tests/blocks/st_shifter_test.c src/blocks/st_shifter/st_shifter.c
 chiptest wd1772 tests/blocks/wd1772_test.c src/chips/wd1772.c src/blocks/wd1772/wd1772.c
 chiptest atarist_dma tests/blocks/atarist_dma_test.c src/blocks/atarist_dma/atarist_dma.c src/blocks/wd1772/wd1772.c src/chips/wd1772.c
-chiptest st_glue tests/blocks/st_glue_test.c src/blocks/st_glue/st_glue.c
+chiptest st_glue tests/blocks/st_glue_test.c src/blocks/st_glue/st_glue.c src/blocks/atarist_dma/atarist_dma.c src/blocks/wd1772/wd1772.c src/chips/wd1772.c
 chiptest st_mmu tests/blocks/st_mmu_test.c src/blocks/st_mmu/st_mmu.c
 
 exit $fail
