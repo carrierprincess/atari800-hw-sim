@@ -1,0 +1,14 @@
+{
+  "default": "Fujibench Dark",
+  "themes": [
+    {"name": "Fujibench Dark", "background": "#001023", "copper": {"front": "#c83434", "back": "#4d7fc4", "inner1": "#7fc87f", "inner2": "#ce7d2c"}, "pad": null, "via": "#ececec", "viaHole": "#e3b72e", "padHole": "#c2c200", "silk": {"front": "#f2eda1", "back": "#e8b2a7"}, "edge": "#d0d2cd", "zoneAlpha": 153},
+    {"name": "Classic", "background": "#000000", "copper": {"front": "#840000", "back": "#008400", "inner1": "#c2c200", "inner2": "#c200c2"}, "pad": null, "via": "#ffffff", "viaHole": "#806600", "padHole": "#c2c200", "silk": {"front": "#008484", "back": "#840084"}, "edge": "#c2c200", "zoneAlpha": 153},
+    {"name": "Fuji Green", "background": "#0e4a28", "copper": {"front": "#2c8448", "back": "#186236", "inner1": "#145830", "inner2": "#12542e"}, "pad": "#c6c8c4", "via": "#c6c8c4", "viaHole": "#0a180e", "padHole": "#0a180e", "silk": {"front": "#f0f0e8", "back": "#bec8be"}, "edge": "#062814", "zoneAlpha": 230},
+    {"name": "Atari Tan", "background": "#806234", "copper": {"front": "#c6a668", "back": "#9c7c46", "inner1": "#967642", "inner2": "#927240"}, "pad": "#d4d4ce", "via": "#d4d4ce", "viaHole": "#281e0e", "padHole": "#281e0e", "silk": {"front": "#faf8f0", "back": "#dcd6c4"}, "edge": "#5a4624", "zoneAlpha": 230},
+    {"name": "Purple and Gold", "background": "#36145c", "copper": {"front": "#683a96", "back": "#4e267a", "inner1": "#482272", "inner2": "#44206e"}, "pad": "#e2ba4c", "via": "#e2ba4c", "viaHole": "#120620", "padHole": "#120620", "silk": {"front": "#f5f5f5", "back": "#c8bed7"}, "edge": "#1a082e", "zoneAlpha": 230},
+    {"name": "Black and Gold", "background": "#0c0c0e", "copper": {"front": "#3a3a3e", "back": "#242428", "inner1": "#202024", "inner2": "#1e1e22"}, "pad": "#e2ba4c", "via": "#e2ba4c", "viaHole": "#000000", "padHole": "#000000", "silk": {"front": "#f5f5f5", "back": "#aaaab0"}, "edge": "#46464c", "zoneAlpha": 230},
+    {"name": "Blueprint", "background": "#0c2c68", "copper": {"front": "#ecf4ff", "back": "#78aaec", "inner1": "#96bef0", "inner2": "#6496dc"}, "pad": null, "via": "#ffffff", "viaHole": "#0c2c68", "padHole": "#0c2c68", "silk": {"front": "#aad2ff", "back": "#6e96d7"}, "edge": "#ffffff", "zoneAlpha": 90},
+    {"name": "Green Phosphor", "background": "#020a04", "copper": {"front": "#40ff6e", "back": "#168234", "inner1": "#1ea042", "inner2": "#126e2c"}, "pad": null, "via": "#aaffbe", "viaHole": "#020a04", "padHole": "#020a04", "silk": {"front": "#28aa50", "back": "#14642c"}, "edge": "#64ff8c", "zoneAlpha": 90},
+    {"name": "Amber", "background": "#0c0600", "copper": {"front": "#ffb020", "back": "#965c0a", "inner1": "#b47210", "inner2": "#804e08"}, "pad": null, "via": "#ffd682", "viaHole": "#0c0600", "padHole": "#0c0600", "silk": {"front": "#be7c14", "back": "#784a0a"}, "edge": "#ffc450", "zoneAlpha": 90}
+  ]
+}
