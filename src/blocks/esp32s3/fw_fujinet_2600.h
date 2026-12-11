@@ -35,13 +35,17 @@
  *
  * Parameter "platform": the cartridge it serves, 2600 (the default) or 5200. For the 5200 (the
  * fujiversal-atari5200 build) MOUNT_IMAGE pushes a .a52 or .bin of up to 128K, or a .car with
- * its 16-byte header; the cart plans the mapper itself. */
+ * its 16-byte header; the cart plans the mapper itself. "coleco" (the fujiversal-coleco build)
+ * pushes a .col, .rom or .bin that carries the BIOS's cartridge header (ColecoROM), its .cfg
+ * sibling (mapper=) first when there is one. */
 #ifndef BLOCKS_ESP32S3_FW_FUJINET_2600_H
 #define BLOCKS_ESP32S3_FW_FUJINET_2600_H
 
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp32s3.h"
+
+enum { PLATFORM_COLECO = 1 };
 
 extern const esp32s3_fw_t FW_FUJINET_2600;
 

@@ -81,7 +81,7 @@ typedef struct {
         int      stage;
     } push;
     uint32_t mounts, pushed;            /* MOUNT_IMAGEs answered ACK; image bytes pushed */
-    int      platform;                  /* the cartridge it serves: 2600 or 5200 */
+    int      platform;                  /* the cartridge it serves: 2600, 5200 or PLATFORM_COLECO */
     /* the appkey open (OPEN_APPKEY): its file on the SD card, and for what */
     struct { bool open, write; char path[1100]; } ak;
     uint32_t appkey_reads;
@@ -389,6 +389,19 @@ static bool a5200_image(const char *dot, size_t n) {
     return (!strcasecmp(dot, ".a52") || !strcasecmp(dot, ".bin")) && n > 0 && n <= 131072;
 }
 
+/* The images the ColecoVision's cart takes (ColecoROM::attach(), FujiNetWIFI/fujinet-firmware
+ * lib/media/rom/ColecoROM.cpp, commit a1e3812): a .col, .rom or .bin whose first two bytes, or
+ * for an image over 32K in whole 16K banks those of its last bank, are the BIOS's cartridge
+ * header, AA 55 or 55 AA. */
+static bool coleco_image(const char *dot, const uint8_t *img, size_t n) {
+    if (strcasecmp(dot, ".col") && strcasecmp(dot, ".rom") && strcasecmp(dot, ".bin")) return false;
+    if (n < 2) return false;
+#define COLECO_HEADER(p) (((p)[0] == 0xAA && (p)[1] == 0x55) || ((p)[0] == 0x55 && (p)[1] == 0xAA))
+    if (COLECO_HEADER(img)) return true;
+    return n > 32768 && n % 16384 == 0 && COLECO_HEADER(img + n - 16384);
+#undef COLECO_HEADER
+}
+
 /* MOUNT_IMAGE for slot n: fujiDevice::mount_media() with the cartridge's ROM media. A .bin or
  * .a26 is pushed, its .cfg sibling first when there is one; anything else is mounted as a disk
  * the cartridge never reads. */
@@ -401,7 +414,9 @@ static void mount_image(s3_t *s, unsigned slot) {
     uint8_t *img;
     size_t n;
     if (!host_read(s, h, path, 1u << 20, &img, &n)) { answer(s, false, NULL, 0); return; }
-    if (s->platform == 5200) {
+    if (s->platform == PLATFORM_COLECO) {
+        if (!dot || !coleco_image(dot, img, n)) { free(img); answer(s, true, NULL, 0); return; }
+    } else if (s->platform == 5200) {
         if (!dot || (strcasecmp(dot, ".a52") && strcasecmp(dot, ".bin") && strcasecmp(dot, ".car"))) {
             free(img); answer(s, true, NULL, 0); return;
         }
@@ -833,7 +848,8 @@ static const char *fw_set(void *fw, const char *key, const char *value) {
     if (!strcmp(key, "platform")) {
         if (!strcmp(value, "2600")) s->platform = 2600;
         else if (!strcmp(value, "5200")) s->platform = 5200;
-        else return "2600 or 5200";
+        else if (!strcmp(value, "coleco")) s->platform = PLATFORM_COLECO;
+        else return "2600, 5200 or coleco";
         return NULL;
     }
     return "unknown parameter";

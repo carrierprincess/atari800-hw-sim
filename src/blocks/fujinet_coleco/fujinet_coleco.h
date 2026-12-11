@@ -19,8 +19,8 @@
  *   u5    a W25Q16JV chip record (tools/fncoleco_firmware_data.sh): what U1 runs
  *   sd    the SD card folder, as U6's firmware takes it
  *
- * Until the shared FujiNet firmware for the Fujiversal boards is in blocks/esp32s3, U6 runs the
- * FujiNet 2600's, which speaks the same FujiBus over USB. */
+ * U6 runs the Fujiversal FujiNet firmware (blocks/esp32s3, fw_fujinet_2600.c, the same FujiBus
+ * for every Fujiversal cartridge) with its platform set to "coleco". */
 #ifndef BLOCKS_FUJINET_COLECO_H
 #define BLOCKS_FUJINET_COLECO_H
 

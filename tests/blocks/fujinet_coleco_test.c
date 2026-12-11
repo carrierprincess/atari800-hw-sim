@@ -6,6 +6,10 @@
  *   FNC_SD      the SD card folder, as the FujiNet takes it (optional)
  *   CV_FRAMES   frames to run (default 300)
  *   CV_DUMP     frames whose picture is written to CV_OUT_<frame>_tv.png
+ *   CV_PRESS    the hands on controller 1, cabled to CONTROLLER 1: "frame:what:frames,..." where
+ *               what is up, down, left, right, fl, fr (the fire buttons) or a keypad key (0-9, *, #),
+ *               held from that frame for that many frames
+ *   CV_MOUNT    a frame by which the cartridge must have taken a pushed image (a game swapped in)
  *
  * Checked: the graph audit; the cartridge's RP2350A boots from its W25Q16JV; the console runs the
  * cartridge's code (the processor leaves the BIOS); the FujiNet answers the cartridge over USB. */
@@ -15,6 +19,7 @@
 #include <time.h>
 
 #include "blocks/colecovision/colecovision.h"
+#include "blocks/coleco_controller/coleco_controller.h"
 #include "coleco_bios.h"
 #include "blocks/fujinet_coleco/fujinet_coleco.h"
 #include "blocks/rp2350/rp2350.h"
@@ -68,6 +73,12 @@ int main(void) {
     if (!coleco_bios_chip(&g, cv, bios)) return 1;
     CHECK(graph_link(&g, colecovision_rf_port(cv), block_port(tv, "ANTENNA")) != NULL);
     CHECK(graph_link(&g, block_port(cv, "CARTRIDGE"), block_port(cart, "EDGE")) != NULL);
+    const char *press = getenv("CV_PRESS");
+    block_t *pad = NULL;
+    if (press && *press) {
+        pad = COLECO_CONTROLLER_BLOCK.create();
+        CHECK(pad && graph_add(&g, pad) && graph_link(&g, block_port(cv, "CONTROLLER 1"), block_port(pad, "PLUG")));
+    }
     tv_t *t = monitor_tv(tv);
     t->input = TV_IN_RF;
     t->channel_hz = 61.25e6;
@@ -94,6 +105,26 @@ int main(void) {
         tms9928a_frame(vdp, &n);
         if (n != nframes) {
             nframes = n;
+            if (pad) {
+                uint8_t bits = 0;
+                char key = 0;
+                for (const char *p = press; *p;) {
+                    int at = 0, len = 0;
+                    char what[8] = "";
+                    if (sscanf(p, "%d:%7[^:]:%d", &at, what, &len) == 3 && (int)n >= at && (int)n < at + len) {
+                        if (!strcmp(what, "up")) bits |= CC_UP;
+                        else if (!strcmp(what, "down")) bits |= CC_DOWN;
+                        else if (!strcmp(what, "left")) bits |= CC_LEFT;
+                        else if (!strcmp(what, "right")) bits |= CC_RIGHT;
+                        else if (!strcmp(what, "fl")) bits |= CC_FIRE_LEFT;
+                        else if (!strcmp(what, "fr")) bits |= CC_FIRE_RIGHT;
+                        else key = what[0];
+                    }
+                    p += strcspn(p, ",");
+                    p += *p == ',';
+                }
+                coleco_controller_set(pad, bits, key);
+            }
             if (getenv("CV_TRACE")) {
                 fujicoleco_state_t s;
                 fujicoleco_state(rp, &s);
@@ -111,8 +142,9 @@ int main(void) {
     fujicoleco_state_t s;
     fujicoleco_state(rp, &s);
     printf("ran %.2f s of a ColecoVision (%u frames) in %.2f s: %.1f%% of real time\n", real, nframes, secs, 100.0 * real / secs);
-    printf("cartridge: RP2350A %s, link %s, %u transactions, last error %u\n", booted ? "booted" : "never booted",
-           s.link_up ? "up" : "down", s.launches, s.last_err);
+    printf("cartridge: RP2350A %s, link %s, %u transactions, last error %u, %u swaps, serving %s\n", booted ? "booted" : "never booted",
+           s.link_up ? "up" : "down", s.launches, s.last_err, s.swaps, s.serving_config ? "CONFIG" : "a pushed image");
+    if (getenv("CV_MOUNT")) CHECK(s.swaps > 0 && !s.serving_config);
     CHECK(booted);
     CHECK(left_bios);
     printf("%s (%d failures)\n", fails ? "FAIL" : "ok", fails);

@@ -301,7 +301,7 @@ block_t *fujinet_coleco_create(void) {
     block_t *rp = v->chip[CH_U1].chip, *fl = v->chip[CH_U5].chip, *esp = v->chip[CH_U6].chip;
     link_t *qspi = NULL, *usb = NULL;
     graph_init(&v->board);
-    ok = ok && !block_set(esp, "firmware", "fujinet-2600") &&
+    ok = ok && !block_set(esp, "firmware", "fujinet-2600") && !block_set(esp, "platform", "coleco") &&
          graph_add(&v->board, rp) && graph_add(&v->board, fl) && graph_add(&v->board, esp) &&
          (qspi = graph_link(&v->board, block_port(rp, "QSPI"), block_port(fl, "QSPI"))) && qspi_link_attach(qspi) &&
          (usb = graph_link(&v->board, block_port(esp, "USB"), block_port(rp, "USB"))) && usb_cdc_link_attach(usb);

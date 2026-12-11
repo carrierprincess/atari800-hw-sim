@@ -54,7 +54,7 @@ CV_SRC="src/blocks/colecovision/colecovision.c src/blocks/colecovision/board_dat
   src/png_out.c src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c
   src/graph/state.c"
 FNC_SRC="src/blocks/fujinet_coleco/fujinet_coleco.c src/blocks/fujinet_coleco/board_data.c src/blocks/sn74lvc245/sn74lvc245.c
-  src/blocks/lvc1g/lvc1g.c src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujinet_kim1.c
+  src/blocks/lvc1g/lvc1g.c src/blocks/coleco_controller/coleco_controller.c src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujinet_kim1.c
   src/usb_cdc_link.c src/tnfs.c src/fn_netio.c"
 if [ -f "$BIOS" ] && [ -n "$(ls "$OUT"/chips/w25q16jv-*.chip 2>/dev/null)" ] &&
    gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -Itests/blocks -c -o "$OUT/fnc.o" tests/blocks/fujinet_coleco_test.c > "$OUT/fnc.log" 2>&1 &&
