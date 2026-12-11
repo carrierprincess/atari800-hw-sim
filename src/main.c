@@ -52,6 +52,8 @@
 #include "tv.h"
 #include "vidout.h"
 #include "bench_monitor.h"
+#include "bench_joystick.h"
+#include "blocks/joystick/joystick.h"
 #include "ui.h"
 #include "machine.h"
 #include <math.h>
@@ -225,7 +227,8 @@ static int run_headless(void) {
             bits |= *c == 'U' ? JOY_UP : *c == 'D' ? JOY_DOWN : *c == 'L' ? JOY_LEFT : *c == 'R' ? JOY_RIGHT :
                     *c == 'F' ? JOY_FIRE : 0;
         if (port < 0 || port > 3 || j[1] != ':') fprintf(stderr, "bad A800HW_JOY: %s\n", j);
-        else atari800_set_joystick(board, port, bits);
+        else if (!bench_joystick_in(board, port)) fprintf(stderr, "A800HW_JOY: no stick in CTRL %d\n", port + 1);
+        else joystick_set(bench_joystick_in(board, port), bits);
     }
     if (getenv("A800HW_LA")) la_headless_setup(getenv("A800HW_LA"));
 
@@ -792,6 +795,9 @@ int main(int argc, char **argv) {
     }
     board = args.xe ? atari800_create_xe(with_basic) :
             args.m800 && !args.xl ? atari800_create(with_basic) : atari800_create_xl(with_basic);
+    /* the default bench, made through the graph: the computer, and a stick in each controller jack */
+    graph_add(bench_graph(), &board->blk);
+    bench_joysticks_default(board);
 
     if (args.fuji_basic) bench_cart_push_fuji(board);
     else if (with_basic && !board->xl) bench_cart_push_basic(board);  /* the 800 has no BASIC of its own */

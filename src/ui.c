@@ -32,6 +32,8 @@
 #include "bench_cart.h"
 #include "bench_fujinet.h"
 #include "bench_monitor.h"
+#include "bench_joystick.h"
+#include "blocks/joystick/joystick.h"
 #include "atari800_roms.h"
 #include "pcb_gpu.h"
 #include <ctype.h>
@@ -4863,8 +4865,10 @@ static void joy_poll_pads(void) { JOY.npads = 0; }   /* gamepads: Linux and the 
 /* Once a frame: port 1 is the keyboard stick plus pad 1; ports 2-4 are pads 2-4. */
 static void joy_update(void) {
     joy_poll_pads();
-    atari800_set_joystick(U.a, 0, (uint8_t)(JOY.kb | JOY.pad[0]));
-    for (int i = 1; i < 4; i++) atari800_set_joystick(U.a, i, JOY.pad[i]);
+    for (int i = 0; i < 4; i++) {
+        block_t *j = bench_joystick_in(U.a, i);
+        if (j) joystick_set(j, (uint8_t)(JOY.pad[i] | (i ? 0 : JOY.kb)));
+    }
 }
 
 /* The Atari has no separate arrow keys: they are CTRL with - = + *. A host arrow presses CTRL

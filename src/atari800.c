@@ -629,7 +629,19 @@ static void slot_eval(net_sim_t *s, sim_part_t *p) {
     if (DRV_STRENGTH(cctl) > S_Z && !DRV_LEVEL(cctl)) a->f_valid = 0;      /* the banks may be moving */
 }
 
-static const block_class_t ATARI_COMPUTER_BLOCK = { .type = "atari-8bit", .title = "Atari computer" };
+/* What the computer takes in from outside: only what its ports' links bring. */
+static const char *computer_audit(block_t *b) {
+    atari800_t *a = b->self;
+    static char why[96];
+    for (int i = 0; i < a->nctrl; i++)
+        if (a->joy[i] && !a->ctrl_port[i]->link) {
+            snprintf(why, sizeof why, "CTRL %d reads a stick with nothing plugged in", i + 1);
+            return why;
+        }
+    return NULL;
+}
+
+static const block_class_t ATARI_COMPUTER_BLOCK = { .type = "atari-8bit", .title = "Atari computer", .audit = computer_audit };
 
 /* Makes a board connector a cartridge port. `rewire` lists fingers whose line is on a pad of
  * another name on this board ("" for a finger the slot leaves unconnected), ending with 0. */
@@ -699,6 +711,8 @@ static uint32_t jack_read(const video_jack_t *j, video_reader_t *rd, video_sink_
     return vidlink_read(rd, a, j == &a->video_jack[0], sink, to, max_backlog);
 }
 
+static void ctrl_ports_setup(atari800_t *a);
+
 /* Makes the computer's two video jacks ports. Called once the SIO ports are set up: they follow. */
 static void video_ports_setup(atari800_t *a) {
     if (a->video_port[0]) return;
@@ -714,6 +728,52 @@ static void video_ports_setup(atari800_t *a) {
         a->video_port[i] = pt;
         a->blk.nports++;
     }
+    ctrl_ports_setup(a);
+}
+
+/* Makes the controller jacks ports. Called once the video jacks are set up: they follow. Each
+ * jack holds its switch lines up and gives the plug +5 V and ground; a stick's closed switch
+ * brings ground back on its line. */
+static void ctrl_ports_setup(atari800_t *a) {
+    if (a->nctrl) return;
+    static const char *const names[4] = { "CTRL 1", "CTRL 2", "CTRL 3", "CTRL 4" };
+    int n = a->xl ? 2 : 4;
+    for (int i = 0; i < n; i++) {
+        port_t *pt = &a->ports[a->blk.nports];
+        if (!port_init_wires(pt, &a->blk, names[i], CTRL_FAMILY, CTRL_PINS)) return;
+        pt->tight = true;               /* the plug goes straight into the jack */
+        for (int k = 1; k <= CTRL_PINS; k++) pt->out[k] = DRV_PULLUP;
+        pt->out[CTRL_POT_A] = pt->out[CTRL_POT_B] = DRV_Z;
+        pt->out[CTRL_5V] = DRIVE(S_SUPPLY, 1);
+        pt->out[CTRL_GND] = DRIVE(S_SUPPLY, 0);
+        a->ctrl_port[i] = pt;
+        a->nctrl++;
+        a->blk.nports++;
+    }
+}
+
+port_t *atari800_ctrl_port(atari800_t *a, int jack) {
+    return jack >= 0 && jack < a->nctrl ? a->ctrl_port[jack] : NULL;
+}
+
+/* Reads the controller jacks' switch lines: a line pulled low past the jack's own pull-up is a
+ * closed switch. What changed goes onto the board's nets. */
+static void ctrl_poll(atari800_t *a) {
+    static const int pin_of[5] = { CTRL_UP, CTRL_DOWN, CTRL_LEFT, CTRL_RIGHT, CTRL_TRIGGER };
+    bool changed = false;
+    for (int i = 0; i < a->nctrl; i++) {
+        port_t *pt = a->ctrl_port[i];
+        uint8_t bits = 0;
+        if (pt->link) {
+            port_exchange(pt);
+            for (int k = 0; k < 5; k++) {
+                drive_t d = pt->in[pin_of[k]];
+                if (DRV_STRENGTH(d) > S_PULL && !DRV_LEVEL(d)) bits |= (uint8_t)(1u << k);
+            }
+        }
+        if (a->joy[i] != bits) { a->joy[i] = bits; changed = true; }
+    }
+    if (changed) atari800_rebuild(a);
 }
 
 port_t *atari800_rf_port(atari800_t *a) { return a->video_port[0]; }
@@ -1807,6 +1867,7 @@ static void run_mode(atari800_t *a, bool fast, int cycles) {
 }
 
 void atari800_run(atari800_t *a, int cycles) {
+    ctrl_poll(a);
     if (a->xl) { if (!a->xe) xl_osc_update(a); xl_audio_update(a); }
     if (a->disk1.chip) d810_board_health(&a->d810b, &a->sim, a->disk1.chip);
     bool can_fast = a->fast_enabled && a->cpu_running && !a->cpu_in_reset && board_is_healthy(a) &&
@@ -3190,16 +3251,6 @@ bool atari800_apply_fault_spec(atari800_t *a, const char *spec) {
 /* ------------------------------------------------------------------------ */
 /* Input Mapping (Host Keyboard & Console Switches)                          */
 /* ------------------------------------------------------------------------ */
-
-void atari800_set_joystick(atari800_t *a, int port, uint8_t bits) {
-    if (port < 0 || port > 3) return;
-    bits &= 0x1F;
-    if ((bits & (JOY_UP | JOY_DOWN)) == (JOY_UP | JOY_DOWN)) bits &= (uint8_t)~(JOY_UP | JOY_DOWN);
-    if ((bits & (JOY_LEFT | JOY_RIGHT)) == (JOY_LEFT | JOY_RIGHT)) bits &= (uint8_t)~(JOY_LEFT | JOY_RIGHT);
-    if (a->joy[port] == bits) return;
-    a->joy[port] = bits;
-    atari800_rebuild(a);
-}
 
 void atari800_key_down(atari800_t *a, int akey) {
     if (akey > 0 && akey < AKEY_COUNT && !a->keys[akey]) {

@@ -57,6 +57,9 @@ struct port {
     port_dir_t  dir;
     block_t    *owner;
     link_t     *link;                   /* NULL while nothing is plugged in */
+    /* A socket a plug goes straight into (a cartridge slot, a controller jack): any link made to
+     * it is tight. */
+    bool        tight;
 
     /* PORT_WIRES: pins are numbered from 1; entry 0 is unused. */
     int      npins;
@@ -96,6 +99,9 @@ typedef struct block_class {
      * the board from; NULL for a block with no such file. A block may have this picture before
      * it has board data or a simulation of its own. */
     const char              *(*board_file)(block_t *b);
+    /* Whether the block gets anything from outside other than through a linked port: NULL when
+     * all is well, or what it receives with no cable to carry it. For graph_audit. */
+    const char              *(*audit)(block_t *b);
 } block_class_t;
 
 struct block {
@@ -141,6 +147,12 @@ port_t  *block_port(block_t *b, const char *name);
 const char *link_refusal(const port_t *a, const port_t *b);
 link_t  *graph_link(graph_t *g, port_t *a, port_t *b);
 void     graph_unlink(graph_t *g, port_t *p);
+
+/* Checks that the bench is made of blocks and links only: every link joins two ports that name
+ * it, of blocks that are on the bench, and no block takes anything from outside except through a
+ * linked port (block_class.audit). Returns the number of faults found; the first is described in
+ * why (which may be NULL). */
+int      graph_audit(const graph_t *g, char *why, size_t len);
 
 /* Carries every link once: each port's in[] is brought up to date from the other end's out[]. */
 void     graph_carry(graph_t *g);

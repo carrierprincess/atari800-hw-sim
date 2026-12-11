@@ -43,7 +43,7 @@ src/antic.c src/gtia.c src/pokey.c src/pia6520.c
 src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c
 src/chips_impl.c src/logic.c
 src/tv.c src/vidout.c src/core/graph.c src/blocks/cart/cart.c firmware/cart/mapper.c
-src/bench_cart.c src/blocks/monitor/monitor.c
+src/bench_cart.c src/blocks/monitor/monitor.c src/blocks/joystick/joystick.c src/bench_joystick.c
 roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c
 ${WEBCORE_EXTRA_SRC:-}
 "

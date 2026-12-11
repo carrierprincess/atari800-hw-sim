@@ -1,6 +1,7 @@
 /* graph.c - blocks, ports and links: see block.h. */
 #include "block.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -60,6 +61,7 @@ link_t *graph_link(graph_t *g, port_t *a, port_t *b) {
     link_t *l = &g->links[g->nlinks++];
     memset(l, 0, sizeof *l);
     l->a = a; l->b = b; l->at = g->now;
+    l->tight = a->tight || b->tight;
     a->link = b->link = l;
     if (a->kind == PORT_SIGNAL) {
         port_t *src = a->dir == PORT_OUT ? a : b, *dst = src == a ? b : a;
@@ -90,6 +92,40 @@ void graph_unlink(graph_t *g, port_t *p) {
     link_t *la = a->kind == PORT_SIGNAL ? link_of(g, a) : NULL, *lb = b->kind == PORT_SIGNAL ? link_of(g, b) : NULL;
     if (la) a->link = la; else port_let_go(a);
     if (lb) b->link = lb; else port_let_go(b);
+}
+
+static bool on_bench(const graph_t *g, const block_t *b) {
+    for (int i = 0; i < g->nblocks; i++)
+        if (g->blocks[i] == b) return true;
+    return false;
+}
+
+int graph_audit(const graph_t *g, char *why, size_t len) {
+    int n = 0;
+    char first[160] = "";
+#define FAULT(...) do { if (!n++) snprintf(first, sizeof first, __VA_ARGS__); } while (0)
+    for (int i = 0; i < g->nlinks; i++) {
+        const link_t *l = &g->links[i];
+        if (!on_bench(g, l->a->owner) || !on_bench(g, l->b->owner))
+            FAULT("a cable from %s %s to %s %s ends at a block that is not on the bench",
+                  l->a->owner->name, l->a->name, l->b->owner->name, l->b->name);
+        if ((l->a->kind != PORT_SIGNAL && l->a->link != l) || (l->b->kind != PORT_SIGNAL && l->b->link != l))
+            FAULT("a cable from %s %s to %s %s is not the one its ports hold",
+                  l->a->owner->name, l->a->name, l->b->owner->name, l->b->name);
+    }
+    for (int i = 0; i < g->nblocks; i++) {
+        block_t *b = g->blocks[i];
+        for (int k = 0; k < b->nports; k++) {
+            const link_t *l = b->ports[k].link;
+            if (l && (l < g->links || l >= g->links + g->nlinks))
+                FAULT("%s %s holds a cable the bench does not have", b->name, b->ports[k].name);
+        }
+        const char *what = b->cls->audit ? b->cls->audit(b) : NULL;
+        if (what) FAULT("%s: %s", b->name, what);
+    }
+#undef FAULT
+    if (why && len) snprintf(why, len, "%s", first);
+    return n;
 }
 
 static bool carry_one(link_t *l, ps_t now) {

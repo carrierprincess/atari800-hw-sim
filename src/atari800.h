@@ -17,6 +17,7 @@
 #include "cartridge.h"
 #include "core/block.h"
 #include "links/atari_cart.h"
+#include "links/atari_controller.h"
 #include "links/atari_sio.h"
 #include "links/video.h"
 #include "sio_disk.h"
@@ -255,7 +256,7 @@ typedef struct atari800 {
      * another block, reached only through the slot's pins. Its SIO jack is a port too, after
      * the slots in ports[]. */
     block_t blk;
-    port_t  ports[6];
+    port_t  ports[10];
     /* The two video jacks, after the SIO ports in ports[]: signal outputs (links/video.h). */
     port_t *video_port[2];              /* [0] the RF jack, [1] the monitor jack */
     video_jack_t video_jack[2];
@@ -263,6 +264,10 @@ typedef struct atari800 {
     /* TEMPORARY, until the 810 is a block of its own: the 810's chain jack (D1_J108) as a second
      * SIO port of the computer block, since the 810's boards are still part of this simulation. */
     port_t *chain_port;
+    /* The controller jacks, after the video jacks in ports[]: four on the 800, two on the XL and
+     * XE. A stick reaches the machine only through one (links/atari_controller.h). */
+    port_t *ctrl_port[4];
+    int     nctrl;
     uint8_t sio_port_live;              /* bit per jack slot: its pins carry what a port brought */
     struct cart_slot {
         int  part;                      /* the slot connector on the board */
@@ -280,7 +285,7 @@ typedef struct atari800 {
     /* Keyboard matrix switches, console switches, joysticks in ports 1-4 */
     bool keys[AKEY_COUNT];
     bool console_sw[CON_SW_COUNT];
-    uint8_t joy[4];                 /* per port: bit0=up,1=down,2=left,3=right,4=fire */
+    uint8_t joy[4];                 /* each controller jack's switch lines as last read from its pins (JOY_*) */
     bool card_removed[CARD_COUNT];
 
     /* Net indices cached for fast joins (keyboard, console switches) */
@@ -360,10 +365,11 @@ bool atari800_apply_fault_spec(atari800_t *a, const char *spec);
 void atari800_key_down(atari800_t *a, int akey);
 void atari800_key_up(atari800_t *a, int akey);
 void atari800_set_console_switch(atari800_t *a, int sw, bool pressed);
-/* A joystick in port 0-3: JOY_UP|JOY_DOWN|JOY_LEFT|JOY_RIGHT|JOY_FIRE closes those switches
- * to ground on the port's connector. */
+/* The switches of a stick on a controller jack, as the computer reads them in joy[]. A stick is
+ * a block of its own (blocks/joystick); the computer reads only what its jack's pins carry. */
 enum { JOY_UP = 1, JOY_DOWN = 2, JOY_LEFT = 4, JOY_RIGHT = 8, JOY_FIRE = 16 };
-void atari800_set_joystick(atari800_t *a, int port, uint8_t bits);
+/* Controller jack 0-3 ("CTRL 1".."CTRL 4") as a port of family "atari-controller", or NULL. */
+port_t *atari800_ctrl_port(atari800_t *a, int jack);
 int  atari800_host_key(int sokol_keycode);
 void atari800_host_char(int ch, int *out_akey, bool *out_shift);
 
