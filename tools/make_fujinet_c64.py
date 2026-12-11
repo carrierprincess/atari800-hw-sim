@@ -75,7 +75,7 @@ REWIRE = {
     ("R15", "1"): "SRQ_3V3", ("R15", "2"): "+3V3",
     ("R16", "1"): "LSF_BIAS", ("R16", "2"): "+5V",
 }
-REVALUE = {"R11": "10K", "R13": "10K", "R14": "10K", "R15": "10K", "R16": "200K"}
+REVALUE = {"D3": "SS14", "R11": "10K", "R13": "10K", "R14": "10K", "R15": "10K", "R16": "200K"}
 
 # The serial bus socket as the computer numbers it (the footprint's shell pads are also numbered 2).
 DIN = {"1": "IEC_SRQ", "2": "GND", "3": "IEC_ATN", "4": "IEC_CLK", "5": "IEC_DATA", "6": "IEC_RESET"}
@@ -98,13 +98,55 @@ for i, line in enumerate(("ATN", "CLK", "DATA", "SRQ", "RESET")):
     NEW.append(("TP%d" % (1 + i), "Connector:TestPoint", line, TP, {"1": "IEC_" + line}, (140.0 + 5.5 * i, 135.3, 0)))
 NEW.append(("TP6", "Connector:TestPoint", "GND", TP, {"1": "GND"}, (167.5, 135.3, 0)))
 
-# Supplier numbers. Only a number read from a published FujiNet parts list is given; the rest are
-# to be looked up, and none has had its stock checked.
-LCSC = {"ESD5Z5.0T1G": ("C2879719", "from the FN32ROV 1.7.1 parts list; stock not checked")}
-LCSC_NONE = ("unconfirmed", "not looked up")
+# Supplier numbers, each read from JLCPCB's public parts search on 2026-12-11 with its stock then.
+# (refs, LCSC number, maker part number, status). "assembled" lines go to JLCPCB's BOM and
+# placement files; "not assembled" parts are fitted by hand after the board arrives.
+STOCK_DATE = "2026-12-11"
+PARTS = [
+    (["C1"], "C22036", "KYOCERA AVX TAJB476K010RNJ", "assembled; extended; 286209 in stock"),
+    (["D3"], "C2480", "MDD SS14", "assembled; basic; 2080714 in stock; 40 V 1 A SMA Schottky in place of B140-E3"),
+    (["R1", "R2"], "C17513", "UNI-ROYAL 0805W8F1001T5E", "assembled; basic; 34.4M in stock"),
+    (["R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15"], "C17414",
+     "UNI-ROYAL 0805W8F1002T5E", "assembled; basic; 39.3M in stock"),
+    (["R16"], "C17539", "UNI-ROYAL 0805W8F2003T5E", "assembled; basic; 436768 in stock"),
+    (["SW1", "SW2"], "C202388", "Alps SKRKAHE020", "assembled; extended; 39633 in stock"),
+    (["U1", "U2"], "C202288", "TI LSF0204PWR", "assembled; extended; 16299 in stock"),
+    (["J3"], "C158012", "JST B2B-XH-A(LF)(SN)", "assembled; extended; 346526 in stock"),
+    (["C3"], "C49678", "YAGEO CC0805KRX7R9BB104", "assembled; basic; 15.7M in stock"),
+    (["D4", "D5", "D6", "D7", "D8"], "C82044", "onsemi ESD5Z5.0T1G", "assembled; extended; 161393 in stock"),
+    (["D1"], "C2895458", "XINGLIGHT XL-302UWC (3 mm white)",
+     "not assembled: LED height is set against the case lid by hand; 40369 in stock"),
+    (["D2"], "C52034634", "Gui guang 3A4OUD (3 mm orange)",
+     "not assembled: LED height is set against the case lid by hand; 26078 in stock"),
+    (["U4"], "C2932678", "Kinghelm KH-2.54FH-1X19P-H8.5, two per board, for an ESP32-DevKitC-VE",
+     "not assembled: two 8.5 mm 1x19 sockets, 2797 in stock; the module (C20437001) has none in stock"),
+    (["J1", "J2"], "unconfirmed", "6-pin DIN socket, right angle",
+     "not assembled: the stocked candidate (Minlenda MLD-DS-6-03-08, C53056242, 242 in stock) has a "
+     "different hole pattern from this footprint"),
+    (["P1"], "unconfirmed", "SUNTECH ST-TF-003A",
+     "not assembled: not stocked at JLCPCB; no stocked socket confirmed to fit this footprint"),
+]
+LCSC = {ref: (num_, mpn, status) for refs, num_, mpn, status in PARTS for ref in refs}
 
 POWER_FLAGS = ["GND", "+5V", "+3V3", "CASS_5V", "LSF_BIAS"]
+
+# Net classes: (track width, clearance, via diameter, via drill) in mm. The bus lines leave the box,
+# so they get a little more width and clearance than the 3.3 V side.
+CLASSES = {"Default": (0.25, 0.2, 0.6, 0.3), "Power": (0.5, 0.2, 0.8, 0.4), "Bus": (0.3, 0.25, 0.6, 0.3)}
+CLASS_OF = {"+5V": "Power", "+3V3": "Power", "CASS_5V": "Power",
+            "IEC_ATN": "Bus", "IEC_CLK": "Bus", "IEC_DATA": "Bus", "IEC_SRQ": "Bus", "IEC_RESET": "Bus"}
+
+# The new connections are routed by Freerouting (tools/route_fujinet_c64.py, from the placed
+# board); its session file is kept beside the board and read back here, so the board is the same
+# bytes on every run. The base board's copper stays as it was.
+SES = os.path.join(HERE, "..", "hardware", "fujinet-c64", "fujinet-c64.ses")
+STITCH = 4.0                                         # ground via pitch (mm)
 OUTLINE = (134.286, 75.7102, 182.0, 163.0)           # the base board is 134.286, 75.7102 - 175.26, 132.6371
+# The base board's IO21 run from R12 to the module had its corner on a part that is gone; the
+# two kept pieces end 0.22 mm apart and are joined here.
+JOIN = [("RESET_3V3", "F_Cu", (136.43, 112.209), (136.271, 112.368), 0.2)]
+CREDIT_AT = (157.0, 131.0)                           # the back, between the module and the test points
+REF_AT = {"J1": (150.0, 143.0)}                      # reference text moved clear of D7's
 TITLE = "FujiNet for the Commodore serial bus"
 REV = "0.1"
 CREDIT = ("fujinet-c64 rev 0.1\nderived from FujiApple DevKit IDC-20 v1.0\n"
@@ -274,7 +316,7 @@ def make_schematic(out):
         pos["x"] += w + 4.0
         pos["shelf"] = max(pos["shelf"], h)
         top = min(p[1] for p in mine_box)
-        lcsc = LCSC.get(value, LCSC_NONE)
+        lcsc = LCSC.get(ref)
         fitted = not ref.startswith(("#", "H", "TP"))
         inst = ["symbol", ["lib_id", Q(symname)], ["at", num(sx), num(sy), "0"], ["unit", "1"],
                 ["exclude_from_sim", "no"], ["in_bom", "yes" if fitted else "no"], ["on_board", "yes"], ["dnp", "no"],
@@ -282,9 +324,12 @@ def make_schematic(out):
                 ["property", Q("Reference"), Q(ref), ["at", num(sx), num(sy + top - 6.35), "0"], font],
                 ["property", Q("Value"), Q(value), ["at", num(sx), num(sy + top - 3.81), "0"], font],
                 ["property", Q("Footprint"), Q(fp), ["at", num(sx), num(sy), "0"], hidden]]
+        desc = next((str(p[2]) for p in find(sdef, "property") if p[1] == "Description"), "")
+        if desc: inst.append(["property", Q("Description"), Q(desc), ["at", num(sx), num(sy), "0"], hidden])
         if fitted:
             inst += [["property", Q("LCSC"), Q(lcsc[0]), ["at", num(sx), num(sy), "0"], hidden],
-                     ["property", Q("LCSC status"), Q(lcsc[1]), ["at", num(sx), num(sy), "0"], hidden]]
+                     ["property", Q("MPN"), Q(lcsc[1]), ["at", num(sx), num(sy), "0"], hidden],
+                     ["property", Q("LCSC status"), Q("%s (JLCPCB, %s)" % (lcsc[2], STOCK_DATE)), ["at", num(sx), num(sy), "0"], hidden]]
         inst.append(["instances", ["project", Q("fujinet-c64"),
                                    ["path", Q("/" + root), ["reference", Q(ref)], ["unit", "1"]]]])
         items.append(inst)
@@ -321,11 +366,179 @@ def make_schematic(out):
 # ------------------------------------------------------------------------------------------
 # Board
 # ------------------------------------------------------------------------------------------
-def make_board(out):
+def set_netclasses(board, pcbnew):
+    ns = board.GetDesignSettings().m_NetSettings
+    for name, (w, c, vd, vh) in CLASSES.items():
+        nc = ns.GetDefaultNetclass() if name == "Default" else pcbnew.NETCLASS(name)
+        nc.SetTrackWidth(pcbnew.FromMM(w)); nc.SetClearance(pcbnew.FromMM(c))
+        nc.SetViaDiameter(pcbnew.FromMM(vd)); nc.SetViaDrill(pcbnew.FromMM(vh))
+        if name != "Default": ns.SetNetclass(name, nc)
+    for net, name in sorted(CLASS_OF.items()): ns.SetNetclassPatternAssignment(net, name)
+    ns.RecomputeEffectiveNetclasses()
+    board.SynchronizeNetsAndNetClasses(True)
+
+def pro_net_settings():
+    classes = []
+    for i, (name, (w, c, vd, vh)) in enumerate(CLASSES.items()):
+        classes.append({"name": name, "track_width": w, "clearance": c, "via_diameter": vd, "via_drill": vh,
+                        "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_gap": 0.25,
+                        "diff_pair_via_gap": 0.25, "diff_pair_width": 0.2, "bus_width": 12, "wire_width": 6,
+                        "line_style": 0, "pcb_color": "rgba(0, 0, 0, 0.000)",
+                        "schematic_color": "rgba(0, 0, 0, 0.000)",
+                        "priority": 2147483647 if name == "Default" else i})
+    return {"classes": classes, "meta": {"version": 5}, "net_colors": {}, "netclass_assignments": {},
+            "netclass_patterns": [{"netclass": c, "pattern": n} for n, c in sorted(CLASS_OF.items())]}
+
+def add_routes(board, pcbnew, netinfo, path, stable_id):
+    """The wires and vias of a Freerouting session, added to the board. A wire the board already
+    has (the base copper, which the router was given as fixed) is not added twice."""
+    ses = parse(open(path).read())
+    routes = first(ses, "routes")
+    unit = {"um": 1000.0, "mil": 25400.0, "mm": 1e6}[str(first(routes, "resolution")[1])] / float(first(routes, "resolution")[2])
+    pt = lambda x, y: pcbnew.VECTOR2I(int(round(float(x) * unit)), int(round(-float(y) * unit)))
+    have = set()
+    for t in board.GetTracks():
+        if t.GetClass() == "PCB_TRACK":
+            a, b = (t.GetStart().x, t.GetStart().y), (t.GetEnd().x, t.GetEnd().y)
+            have.add((t.GetNetname(), t.GetLayer(), min(a, b), max(a, b)))
+    layers = {"F.Cu": pcbnew.F_Cu, "B.Cu": pcbnew.B_Cu}
+    added = [0, 0]
+    for net in find(first(routes, "network_out"), "net"):
+        ni = netinfo[str(net[1])]
+        for w in find(net, "wire"):
+            path_ = first(w, "path")
+            layer, width, xy = layers[str(path_[1])], int(round(float(path_[2]) * unit)), path_[3:]
+            pts = [pt(xy[i], xy[i + 1]) for i in range(0, len(xy), 2)]
+            for a, b in zip(pts, pts[1:]):
+                key = (str(net[1]), layer, min((a.x, a.y), (b.x, b.y)), max((a.x, a.y), (b.x, b.y)))
+                if a == b or key in have: continue
+                t = pcbnew.PCB_TRACK(board)
+                t.SetStart(a); t.SetEnd(b); t.SetWidth(width); t.SetLayer(layer); t.SetNet(ni)
+                stable_id(t); board.Add(t); added[0] += 1
+        for v in find(net, "via"):
+            d, h = re.search(r"_(\d+):(\d+)_um", str(v[1])).groups()
+            via = pcbnew.PCB_VIA(board)
+            via.SetPosition(pt(v[2], v[3])); via.SetWidth(pcbnew.FromMM(int(d) / 1000.0))
+            via.SetDrill(pcbnew.FromMM(int(h) / 1000.0)); via.SetNet(ni)
+            stable_id(via); board.Add(via); added[1] += 1
+    return added
+
+def trim_dangling(board, pcbnew, rm):
+    """Remove base copper left with an end that reaches nothing (it led to a pin that moved). One
+    pass only: a stub's other end may be where a routed wire joins it."""
+    removed = 0
+    if True:
+        tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
+        vias = [t for t in board.GetTracks() if t.GetClass() == "PCB_VIA"]
+        pads = [p for fp in board.GetFootprints() for p in fp.Pads()]
+        def reached(t, at):
+            for o in tracks + vias:
+                if o is not t and o.GetNetCode() == t.GetNetCode() and o.IsOnLayer(t.GetLayer()) \
+                        and o.GetEffectiveShape(t.GetLayer()).Collide(at, 0):
+                    return True
+            for p in pads:
+                if p.GetNetCode() == t.GetNetCode() and p.IsOnLayer(t.GetLayer()) and p.GetEffectiveShape(t.GetLayer()).Collide(at, 0):
+                    return True
+            return False
+        dead = [t for t in tracks if not (reached(t, t.GetStart()) and reached(t, t.GetEnd()))]
+        for t in dead: rm(t); removed += 1
+    return removed
+
+def stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1):
+    """Ground vias on a grid wherever one fits clear of all other copper, holes, the outline and
+    the silkscreen, so the two ground pours are tied together across the board."""
+    d, h, gap = 0.6, 0.3, 0.3
+    obstacles = []
+    for fp in board.GetFootprints():
+        for p in fp.Pads():
+            for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+                if p.IsOnLayer(layer): obstacles.append(p.GetEffectiveShape(layer))
+            if p.GetDrillSizeX() > 0: obstacles.append(p.GetEffectiveHoleShape())
+        for g in list(fp.GraphicalItems()) + list(fp.GetFields()):
+            if g.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS) and (g.GetClass() != "PCB_FIELD" or g.IsVisible()):
+                obstacles.append(g.GetEffectiveShape(g.GetLayer()))
+    for t in board.GetTracks(): obstacles.append(t.GetEffectiveShape(t.GetLayer() if t.GetClass() == "PCB_TRACK" else pcbnew.F_Cu))
+    for g in board.GetDrawings():
+        if g.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS): obstacles.append(g.GetEffectiveShape(g.GetLayer()))
+    clear = pcbnew.FromMM(d / 2 + gap)
+    n = 0
+    y = y0 + 1.5
+    while y < y1 - 1.0:
+        x = x0 + 1.5
+        while x < x1 - 1.0:
+            at = pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
+            if not any(o.Collide(at, clear) for o in obstacles):
+                via = pcbnew.PCB_VIA(board)
+                via.SetPosition(at); via.SetWidth(pcbnew.FromMM(d)); via.SetDrill(pcbnew.FromMM(h))
+                via.SetNet(netinfo["GND"]); stable_id(via); board.Add(via); n += 1
+                obstacles.append(via.GetEffectiveShape(pcbnew.F_Cu))
+            x += STITCH
+        y += STITCH
+    return n
+
+FAB_LAYERS = "F.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
+DATED = [(re.compile(r"^%TF\.CreationDate,.*\n", re.M), ""), (re.compile(r"^; #@! TF\.CreationDate,.*\n", re.M), ""),
+         (re.compile(r"(G04 Created by KiCad \(PCBNEW [^)]*\)) date [^*]*"), r"\1"),
+         (re.compile(r"(; DRILL file KiCad \S+) date \S+"), r"\1"),
+         (re.compile(r'\n\s*"CreationDate": "[^"]*",?'), "")]
+
+def write_fab(out):
+    """JLCPCB's files, in fab/ beside the board: Gerbers and drill file from kicad-cli with their
+    dates taken out (so they are the same bytes on every run), and the BOM and placement lists
+    of the parts JLCPCB fits, in its column names. Parts fitted by hand are listed apart."""
+    fab = os.path.join(os.path.dirname(os.path.abspath(out)), "fab")
+    os.makedirs(fab, exist_ok=True)
+    name = os.path.basename(out)[:-len(".kicad_pcb")]
+    run = lambda *a: subprocess.run(["kicad-cli", "pcb"] + list(a), check=True,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run("export", "gerbers", "-l", FAB_LAYERS, "--no-protel-ext", "-o", fab + "/", out)
+    run("export", "drill", "--format", "excellon", "--excellon-units", "mm", "-o", fab + "/", out)
+    pos = os.path.join(fab, "pos.tmp.csv")
+    run("export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", pos, out)
+    for f in sorted(os.listdir(fab)):
+        if f.endswith((".gbr", ".gbrjob", ".drl")):
+            text = open(os.path.join(fab, f)).read()
+            for rx, rep in DATED: text = rx.sub(rep, text)
+            open(os.path.join(fab, f), "w").write(text)
+    import csv
+    rows = list(csv.DictReader(open(pos)))
+    os.remove(pos)
+    values, packages = {}, {}
+    for r in rows: values[r["Ref"]], packages[r["Ref"]] = r["Val"], r["Package"]
+    key = lambda r: (re.match(r"[A-Z]+", r).group(), int(re.search(r"\d+", r).group()))
+    fitted = [refs for refs, num_, mpn, status in PARTS if status.startswith("assembled")]
+    with open(os.path.join(fab, name + "-bom.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for refs, num_, mpn, status in PARTS:
+            if not status.startswith("assembled"): continue
+            refs = sorted(refs, key=key)
+            w.writerow([mpn, ",".join(refs), packages[refs[0]], num_])
+    with open(os.path.join(fab, name + "-cpl.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        wanted = {r for refs in fitted for r in refs}
+        for r in sorted(rows, key=lambda r: key(r["Ref"])):
+            if r["Ref"] not in wanted: continue
+            w.writerow([r["Ref"], "%.3fmm" % float(r["PosX"]), "%.3fmm" % float(r["PosY"]),
+                        "Top" if r["Side"] == "top" else "Bottom", "%g" % (float(r["Rot"]) % 360)])
+    with open(os.path.join(fab, name + "-hand-assembled.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Part", "LCSC Part #", "Why"])
+        for refs, num_, mpn, status in PARTS:
+            if status.startswith("assembled"): continue
+            w.writerow([",".join(sorted(refs, key=key)), mpn, num_, status])
+
+def make_board(out, routed=True):
     import pcbnew
     mm = lambda v: pcbnew.FromMM(float(v))
-    parts, _ = design()
+    parts, carried = design()
     nets = nets_of(parts)
+    def pin_names(sym):
+        lib, name = sym.split(":")
+        sdef = library_symbol(lib, name) or carried.get(sym)
+        desc = next((str(p[2]) for p in find(sdef, "property") if p[1] == "Description"), "")
+        return {pnum: pname for u, pnum, pname, x, y, a in symbol_pins(sdef)}, desc
     want = {(ref, pad): net for ref, sym, value, fp, table, at in parts for pad, net in table.items()}
     board = pcbnew.LoadBoard(BASE + ".kicad_pcb")
     gone = []                                   # removed items are kept until the end: the library still refers to them
@@ -366,11 +579,21 @@ def make_board(out):
     def stable_id(item):
         ids[0] += 1
         item.SetUuid(pcbnew.KIID(str(uuid.uuid5(NS, "board %d" % ids[0]))))
-    def wire(fp, ref, value, table):
+    set_netclasses(board, pcbnew)
+    for net, layer, a, b, w in JOIN:                 # base copper whose join went with a removed part
+        t = pcbnew.PCB_TRACK(board)
+        t.SetStart(pcbnew.VECTOR2I(mm(a[0]), mm(a[1]))); t.SetEnd(pcbnew.VECTOR2I(mm(b[0]), mm(b[1])))
+        t.SetWidth(mm(w)); t.SetLayer(getattr(pcbnew, layer)); t.SetNet(netinfo[net])
+        stable_id(t); board.Add(t)
+
+    def wire(fp, ref, value, table, symbol):
+        pin_names, desc = symbol
         fp.SetReference(ref); fp.SetValue(value)
+        fp.SetField("Description", desc)              # as the schematic's symbol has it
+        if ref.startswith("H"): fp.SetExcludedFromBOM(True)
         if not ref.startswith(("H", "TP")):
-            lcsc = LCSC.get(value, LCSC_NONE)
-            for name, text in (("LCSC", lcsc[0]), ("LCSC status", lcsc[1])):
+            lcsc = LCSC[ref]
+            for name, text in (("LCSC", lcsc[0]), ("MPN", lcsc[1]), ("LCSC status", "%s (JLCPCB, %s)" % (lcsc[2], STOCK_DATE))):
                 fp.SetField(name, text)
                 field = next(f for f in fp.GetFields() if f.GetName() == name)
                 field.SetVisible(False)
@@ -381,13 +604,17 @@ def make_board(out):
             if pad not in numbers: sys.exit("%s: footprint has no pad %s" % (ref, pad))
         for p in fp.Pads():
             net = table.get(p.GetNumber())
+            if net is None and p.GetNumber() in pin_names:   # a pin marked no-connect: named as KiCad names it
+                net = "unconnected-(%s-%s-Pad%s)" % (ref, pin_names[p.GetNumber()], p.GetNumber())
+                if net not in netinfo:
+                    netinfo[net] = pcbnew.NETINFO_ITEM(board, net); board.Add(netinfo[net])
             if net is None: p.SetNetCode(0)
             else: p.SetNet(netinfo[net])
 
     on_board = {fp.GetReference(): fp for fp in board.GetFootprints()}
     for ref, sym, value, fpname, table, at in parts:
         if at is None:
-            wire(on_board[ref], ref, value, table)
+            wire(on_board[ref], ref, value, table, pin_names(sym))
             continue
         lib, name = fpname.split(":")
         fp = pcbnew.FootprintLoad(C64_FPS if lib == "c64c-library" else "%s/%s.pretty" % (FPS, lib), name)
@@ -396,12 +623,20 @@ def make_board(out):
         stable_id(fp)
         for item in list(fp.Pads()) + list(fp.GraphicalItems()) + list(fp.GetFields()): stable_id(item)
         board.Add(fp)
-        wire(fp, ref, value, table)
+        wire(fp, ref, value, table, pin_names(sym))
         fp.SetOrientationDegrees(at[2])
         fp.SetPosition(pcbnew.VECTOR2I(mm(at[0]), mm(at[1])))
         fp.Reference().SetTextSize(pcbnew.VECTOR2I(mm(0.8), mm(0.8)))
         fp.Reference().SetTextThickness(mm(0.15))
         fp.Value().SetLayer(pcbnew.F_Fab)
+
+    for fp in board.GetFootprints():              # silkscreen of the module's USB end that falls off the board
+        if fp.GetReference() == "U4":
+            for g in list(fp.GraphicalItems()):
+                if g.GetLayer() == pcbnew.F_SilkS and min(g.GetStart().y, g.GetEnd().y) < mm(OUTLINE[1]):
+                    fp.Remove(g); gone.append(g)
+        if fp.GetReference() in REF_AT:
+            fp.Reference().SetPosition(pcbnew.VECTOR2I(mm(REF_AT[fp.GetReference()][0]), mm(REF_AT[fp.GetReference()][1])))
 
     x0, y0, x1, y1 = OUTLINE
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
@@ -419,10 +654,18 @@ def make_board(out):
     t.SetMirrored(True)
     t.SetTextSize(pcbnew.VECTOR2I(mm(1.0), mm(1.0)))
     t.SetTextThickness(mm(0.15))
-    t.SetPosition(pcbnew.VECTOR2I(mm(155.0), mm(109.0)))
+    t.SetPosition(pcbnew.VECTOR2I(mm(CREDIT_AT[0]), mm(CREDIT_AT[1])))
     stable_id(t)
     board.Add(t)
 
+    routing = ""
+    if routed:
+        if not os.path.exists(SES): sys.exit("%s: no routing session; run tools/route_fujinet_c64.py" % SES)
+        wires, vias = add_routes(board, pcbnew, netinfo, SES, stable_id)
+        trimmed = trim_dangling(board, pcbnew, rm)
+        stitched = stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1)
+        routing = "; routed: %d segments and %d vias added, %d dangling base segments removed, %d ground vias" % (
+            wires, vias, trimmed, stitched)
     for layer in (pcbnew.F_Cu, pcbnew.B_Cu):       # ground on both sides, as the base board has
         z = pcbnew.ZONE(board)
         z.SetLayer(layer)
@@ -444,7 +687,7 @@ def make_board(out):
     rules = {"min_clearance": 0.15, "min_track_width": 0.15, "min_via_diameter": 0.5,
              "min_through_hole_diameter": 0.3, "min_via_annular_width": 0.1, "min_copper_edge_clearance": 0.3,
              "min_hole_clearance": 0.25, "min_hole_to_hole": 0.25}
-    pro = {"board": {"design_settings": {"rules": rules}},
+    pro = {"board": {"design_settings": {"rules": rules}}, "net_settings": pro_net_settings(),
            "meta": {"filename": os.path.basename(out).replace(".kicad_pcb", ".kicad_pro"), "version": 3}}
     open(out.replace(".kicad_pcb", ".kicad_pro"), "w").write(json.dumps(pro, indent=2) + "\n")
 
@@ -455,11 +698,13 @@ def make_board(out):
         return '(uuid "%s")' % uuid.uuid5(NS, "pcb %d" % count[0])
     text = re.sub(r'\(uuid "[0-9a-f-]+"\)', stable, open(out).read())
     open(out, "w").write(text)
-    print("%s: %d footprints, %d nets; base copper kept on %d nets (%d segments and vias), removed %d" % (
-        out, len(board.GetFootprints()), len(nets), len(set(keep_copper.values())), kept, removed))
+    if routed: write_fab(out)
+    print("%s: %d footprints, %d nets; base copper kept on %d nets (%d segments and vias), removed %d%s" % (
+        out, len(board.GetFootprints()), len(nets), len(set(keep_copper.values())), kept, removed, routing))
     sys.stdout.flush()
     os._exit(0)                                 # skip the library's teardown of the removed items
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb"): sys.exit(__doc__)
-    {"sch": make_schematic, "pcb": make_board}[sys.argv[1]](sys.argv[2])
+    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "placed"): sys.exit(__doc__)
+    if sys.argv[1] == "sch": make_schematic(sys.argv[2])
+    else: make_board(sys.argv[2], routed=sys.argv[1] == "pcb")

@@ -1,0 +1,6 @@
+Designator,Part,LCSC Part #,Why
+D1,XINGLIGHT XL-302UWC (3 mm white),C2895458,not assembled: LED height is set against the case lid by hand; 40369 in stock
+D2,Gui guang 3A4OUD (3 mm orange),C52034634,not assembled: LED height is set against the case lid by hand; 26078 in stock
+U4,"Kinghelm KH-2.54FH-1X19P-H8.5, two per board, for an ESP32-DevKitC-VE",C2932678,"not assembled: two 8.5 mm 1x19 sockets, 2797 in stock; the module (C20437001) has none in stock"
+"J1,J2","6-pin DIN socket, right angle",unconfirmed,"not assembled: the stocked candidate (Minlenda MLD-DS-6-03-08, C53056242, 242 in stock) has a different hole pattern from this footprint"
+P1,SUNTECH ST-TF-003A,unconfirmed,not assembled: not stocked at JLCPCB; no stocked socket confirmed to fit this footprint

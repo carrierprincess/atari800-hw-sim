@@ -1489,8 +1489,16 @@
       (at 38.1 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 38.1 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 38.1 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Polarized capacitor, small US symbol"
+      (at 38.1 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C22036" (at 38.1 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "KYOCERA AVX TAJB476K010RNJ" (at 38.1 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 286209 in stock (JLCPCB, 2026-12-11)"
+      (at 38.1 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "C1") (unit 1))))
   )
   (global_label "+3V3"
@@ -1517,8 +1525,19 @@
     (property "Reference" "D1" (at 83.82 41.91 0) (effects (font (size 1.27 1.27))))
     (property "Value" "WIFI" (at 83.82 44.45 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "LED_THT:LED_D3.0mm" (at 83.82 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC" "unconfirmed" (at 83.82 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 83.82 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Light emitting diode"
+      (at 83.82 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C2895458" (at 83.82 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "XINGLIGHT XL-302UWC (3 mm white)"
+      (at 83.82 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC status" "not assembled: LED height is set against the case lid by hand; 40369 in stock (JLCPCB, 2026-12-11)"
+      (at 83.82 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "D1") (unit 1))))
   )
   (global_label "WIFI_LED_K"
@@ -1545,8 +1564,19 @@
     (property "Reference" "D2" (at 154.94 41.91 0) (effects (font (size 1.27 1.27))))
     (property "Value" "BUS" (at 154.94 44.45 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "LED_THT:LED_D3.0mm" (at 154.94 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC" "unconfirmed" (at 154.94 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 154.94 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Light emitting diode"
+      (at 154.94 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C52034634" (at 154.94 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "Gui guang 3A4OUD (3 mm orange)"
+      (at 154.94 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC status" "not assembled: LED height is set against the case lid by hand; 26078 in stock (JLCPCB, 2026-12-11)"
+      (at 154.94 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "D2") (unit 1))))
   )
   (global_label "BUS_LED_K"
@@ -1571,10 +1601,18 @@
     (dnp no)
     (uuid "17ac30e1-cc51-578a-b88d-3920da2b9128")
     (property "Reference" "D3" (at 226.06 41.91 0) (effects (font (size 1.27 1.27))))
-    (property "Value" "B140-E3" (at 226.06 44.45 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "SS14" (at 226.06 44.45 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "Diode_SMD:D_SMA" (at 226.06 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC" "unconfirmed" (at 226.06 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 226.06 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "40V 1A Schottky Barrier Rectifier Diode, SMA(DO-214AC)"
+      (at 226.06 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C2480" (at 226.06 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "MDD SS14" (at 226.06 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 2080714 in stock; 40 V 1 A SMA Schottky in place of B140-E3 (JLCPCB, 2026-12-11)"
+      (at 226.06 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "D3") (unit 1))))
   )
   (global_label "+5V"
@@ -1604,6 +1642,10 @@
       (at 271.78 48.26 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "Mounting Hole without connection"
+      (at 271.78 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "H1") (unit 1))))
   )
   (symbol
@@ -1618,6 +1660,10 @@
     (property "Reference" "H2" (at 292.1 41.91 0) (effects (font (size 1.27 1.27))))
     (property "Value" "MountingHole" (at 292.1 44.45 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "MountingHole:MountingHole_2.7mm_M2.5"
+      (at 292.1 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "Mounting Hole without connection"
       (at 292.1 48.26 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -1639,7 +1685,11 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "unconfirmed" (at 340.36 63.5 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 340.36 63.5 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "SUNTECH ST-TF-003A" (at 340.36 63.5 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not assembled: not stocked at JLCPCB; no stocked socket confirmed to fit this footprint (JLCPCB, 2026-12-11)"
+      (at 340.36 63.5 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "P1") (unit 1))))
   )
   (global_label "SD_DAT2"
@@ -1717,8 +1767,16 @@
       (at 375.92 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 375.92 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 375.92 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 375.92 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17513" (at 375.92 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1001T5E" (at 375.92 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 34.4M in stock (JLCPCB, 2026-12-11)"
+      (at 375.92 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R1") (unit 1))))
   )
   (global_label "WIFI_LED_K"
@@ -1748,8 +1806,16 @@
       (at 396.24 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 396.24 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 396.24 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 396.24 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17513" (at 396.24 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1001T5E" (at 396.24 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 34.4M in stock (JLCPCB, 2026-12-11)"
+      (at 396.24 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R2") (unit 1))))
   )
   (global_label "BUS_LED_K"
@@ -1779,8 +1845,16 @@
       (at 416.56 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 416.56 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 416.56 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 416.56 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 416.56 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 416.56 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 416.56 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R3") (unit 1))))
   )
   (global_label "SD_CD"
@@ -1810,8 +1884,16 @@
       (at 436.88 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 436.88 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 436.88 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 436.88 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 436.88 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 436.88 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 436.88 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R4") (unit 1))))
   )
   (global_label "SD_MOSI"
@@ -1841,8 +1923,16 @@
       (at 457.2 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 457.2 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 457.2 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 457.2 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 457.2 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 457.2 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 457.2 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R5") (unit 1))))
   )
   (global_label "SD_MISO"
@@ -1872,8 +1962,16 @@
       (at 477.52 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 477.52 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 477.52 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 477.52 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 477.52 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 477.52 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 477.52 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R6") (unit 1))))
   )
   (global_label "SD_DAT1"
@@ -1903,8 +2001,16 @@
       (at 497.84 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 497.84 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 497.84 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 497.84 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 497.84 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 497.84 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 497.84 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R7") (unit 1))))
   )
   (global_label "SD_DAT2"
@@ -1934,8 +2040,16 @@
       (at 515.62 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 515.62 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 515.62 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 515.62 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 515.62 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 515.62 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 515.62 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R8") (unit 1))))
   )
   (global_label "SD_CS"
@@ -1965,8 +2079,16 @@
       (at 535.94 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 535.94 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 535.94 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 535.94 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 535.94 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 535.94 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 535.94 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R9") (unit 1))))
   )
   (global_label "BUTTON_A"
@@ -1996,8 +2118,16 @@
       (at 556.26 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 556.26 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 556.26 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 556.26 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 556.26 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 556.26 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 556.26 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R10") (unit 1))))
   )
   (global_label "SAFE_RESET"
@@ -2027,8 +2157,16 @@
       (at 576.58 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 576.58 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 576.58 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 576.58 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 576.58 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 576.58 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 576.58 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R11") (unit 1))))
   )
   (global_label "ATN_3V3"
@@ -2058,8 +2196,16 @@
       (at 596.9 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 596.9 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 596.9 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 596.9 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 596.9 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 596.9 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 596.9 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R12") (unit 1))))
   )
   (global_label "RESET_3V3"
@@ -2089,8 +2235,16 @@
       (at 617.22 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 617.22 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 617.22 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 617.22 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 617.22 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 617.22 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 617.22 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R13") (unit 1))))
   )
   (global_label "CLK_3V3"
@@ -2120,8 +2274,16 @@
       (at 637.54 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 637.54 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 637.54 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 637.54 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 637.54 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 637.54 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 637.54 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R14") (unit 1))))
   )
   (global_label "DATA_3V3"
@@ -2151,8 +2313,16 @@
       (at 657.86 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 657.86 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 657.86 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 657.86 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17414" (at 657.86 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F1002T5E" (at 657.86 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 39.3M in stock (JLCPCB, 2026-12-11)"
+      (at 657.86 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R15") (unit 1))))
   )
   (global_label "SRQ_3V3"
@@ -2182,8 +2352,16 @@
       (at 675.64 73.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 675.64 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 675.64 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor, small US symbol"
+      (at 675.64 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C17539" (at 675.64 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "UNI-ROYAL 0805W8F2003T5E" (at 675.64 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 436768 in stock (JLCPCB, 2026-12-11)"
+      (at 675.64 73.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R16") (unit 1))))
   )
   (global_label "LSF_BIAS"
@@ -2213,8 +2391,16 @@
       (at 723.9 48.26 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 723.9 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 723.9 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Single Pole Single Throw (SPST) switch"
+      (at 723.9 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C202388" (at 723.9 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "Alps SKRKAHE020" (at 723.9 48.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 39633 in stock (JLCPCB, 2026-12-11)"
+      (at 723.9 48.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "SW1") (unit 1))))
   )
   (global_label "BUTTON_A"
@@ -2244,8 +2430,16 @@
       (at 66.04 119.38 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 66.04 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 66.04 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Single Pole Single Throw (SPST) switch"
+      (at 66.04 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C202388" (at 66.04 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "Alps SKRKAHE020" (at 66.04 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 39633 in stock (JLCPCB, 2026-12-11)"
+      (at 66.04 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "SW2") (unit 1))))
   )
   (global_label "SAFE_RESET"
@@ -2275,8 +2469,12 @@
       (at 147.32 129.54 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 147.32 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 147.32 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C202288" (at 147.32 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "TI LSF0204PWR" (at 147.32 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 16299 in stock (JLCPCB, 2026-12-11)"
+      (at 147.32 129.54 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "U1") (unit 1))))
   )
   (global_label "+3V3"
@@ -2368,8 +2566,12 @@
       (at 236.22 129.54 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 236.22 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 236.22 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C202288" (at 236.22 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "TI LSF0204PWR" (at 236.22 129.54 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 16299 in stock (JLCPCB, 2026-12-11)"
+      (at 236.22 129.54 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "U2") (unit 1))))
   )
   (global_label "+3V3"
@@ -2431,8 +2633,15 @@
       (at 332.74 142.24 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 332.74 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 332.74 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C2932678" (at 332.74 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "Kinghelm KH-2.54FH-1X19P-H8.5, two per board, for an ESP32-DevKitC-VE"
+      (at 332.74 142.24 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC status" "not assembled: two 8.5 mm 1x19 sockets, 2797 in stock; the module (C20437001) has none in stock (JLCPCB, 2026-12-11)"
+      (at 332.74 142.24 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "U4") (unit 1))))
   )
   (global_label "+3V3"
@@ -2583,8 +2792,19 @@
       (at 424.18 149.86 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "6-pin DIN connector"
+      (at 424.18 149.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (property "LCSC" "unconfirmed" (at 424.18 149.86 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 424.18 149.86 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "6-pin DIN socket, right angle"
+      (at 424.18 149.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC status" "not assembled: the stocked candidate (Minlenda MLD-DS-6-03-08, C53056242, 242 in stock) has a different hole pattern from this footprint (JLCPCB, 2026-12-11)"
+      (at 424.18 149.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "J1") (unit 1))))
   )
   (global_label "IEC_SRQ"
@@ -2638,8 +2858,19 @@
       (at 505.46 149.86 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "6-pin DIN connector"
+      (at 505.46 149.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (property "LCSC" "unconfirmed" (at 505.46 149.86 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 505.46 149.86 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "6-pin DIN socket, right angle"
+      (at 505.46 149.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC status" "not assembled: the stocked candidate (Minlenda MLD-DS-6-03-08, C53056242, 242 in stock) has a different hole pattern from this footprint (JLCPCB, 2026-12-11)"
+      (at 505.46 149.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "J2") (unit 1))))
   )
   (global_label "IEC_SRQ"
@@ -2693,8 +2924,16 @@
       (at 581.66 119.38 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 581.66 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 581.66 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+      (at 581.66 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C158012" (at 581.66 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "JST B2B-XH-A(LF)(SN)" (at 581.66 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 346526 in stock (JLCPCB, 2026-12-11)"
+      (at 581.66 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "J3") (unit 1))))
   )
   (global_label "CASS_5V"
@@ -2724,8 +2963,16 @@
       (at 617.22 144.78 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 617.22 144.78 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 617.22 144.78 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 617.22 144.78 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C49678" (at 617.22 144.78 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "YAGEO CC0805KRX7R9BB104" (at 617.22 144.78 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; basic; 15.7M in stock (JLCPCB, 2026-12-11)"
+      (at 617.22 144.78 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "C3") (unit 1))))
   )
   (global_label "LSF_BIAS"
@@ -2755,8 +3002,13 @@
       (at 662.94 119.38 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C2879719" (at 662.94 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "from the FN32ROV 1.7.1 parts list; stock not checked"
+    (property "Description" "ESD Protection Diode, SOD-523"
+      (at 662.94 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C82044" (at 662.94 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "onsemi ESD5Z5.0T1G" (at 662.94 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 161393 in stock (JLCPCB, 2026-12-11)"
       (at 662.94 119.38 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -2789,6 +3041,7 @@
       (at 708.66 142.24 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "test point" (at 708.66 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "TP1") (unit 1))))
   )
   (global_label "IEC_ATN"
@@ -2812,8 +3065,13 @@
       (at 754.38 119.38 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C2879719" (at 754.38 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "from the FN32ROV 1.7.1 parts list; stock not checked"
+    (property "Description" "ESD Protection Diode, SOD-523"
+      (at 754.38 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C82044" (at 754.38 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "onsemi ESD5Z5.0T1G" (at 754.38 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 161393 in stock (JLCPCB, 2026-12-11)"
       (at 754.38 119.38 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -2846,6 +3104,7 @@
       (at 800.1 142.24 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "test point" (at 800.1 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "TP2") (unit 1))))
   )
   (global_label "IEC_CLK"
@@ -2866,8 +3125,13 @@
     (property "Reference" "D6" (at 63.5 194.31 0) (effects (font (size 1.27 1.27))))
     (property "Value" "ESD5Z5.0T1G" (at 63.5 196.85 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "Diode_SMD:D_SOD-523" (at 63.5 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC" "C2879719" (at 63.5 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "from the FN32ROV 1.7.1 parts list; stock not checked"
+    (property "Description" "ESD Protection Diode, SOD-523"
+      (at 63.5 200.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C82044" (at 63.5 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "onsemi ESD5Z5.0T1G" (at 63.5 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 161393 in stock (JLCPCB, 2026-12-11)"
       (at 63.5 200.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -2900,6 +3164,7 @@
       (at 109.22 223.52 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "test point" (at 109.22 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "TP3") (unit 1))))
   )
   (global_label "IEC_DATA"
@@ -2923,8 +3188,13 @@
       (at 154.94 200.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C2879719" (at 154.94 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "from the FN32ROV 1.7.1 parts list; stock not checked"
+    (property "Description" "ESD Protection Diode, SOD-523"
+      (at 154.94 200.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C82044" (at 154.94 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "onsemi ESD5Z5.0T1G" (at 154.94 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 161393 in stock (JLCPCB, 2026-12-11)"
       (at 154.94 200.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -2957,6 +3227,7 @@
       (at 200.66 223.52 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "test point" (at 200.66 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "TP4") (unit 1))))
   )
   (global_label "IEC_SRQ"
@@ -2980,8 +3251,13 @@
       (at 246.38 200.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C2879719" (at 246.38 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "from the FN32ROV 1.7.1 parts list; stock not checked"
+    (property "Description" "ESD Protection Diode, SOD-523"
+      (at 246.38 200.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C82044" (at 246.38 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "MPN" "onsemi ESD5Z5.0T1G" (at 246.38 200.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "assembled; extended; 161393 in stock (JLCPCB, 2026-12-11)"
       (at 246.38 200.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -3014,6 +3290,7 @@
       (at 292.1 223.52 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "test point" (at 292.1 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "TP5") (unit 1))))
   )
   (global_label "IEC_RESET"
@@ -3037,6 +3314,7 @@
       (at 312.42 223.52 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
+    (property "Description" "test point" (at 312.42 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "TP6") (unit 1))))
   )
   (global_label "GND"
@@ -3057,6 +3335,10 @@
     (property "Reference" "#FLG01" (at 332.74 217.17 0) (effects (font (size 1.27 1.27))))
     (property "Value" "PWR_FLAG" (at 332.74 219.71 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "" (at 332.74 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 332.74 223.52 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances
       (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "#FLG01") (unit 1)))
     )
@@ -3079,6 +3361,10 @@
     (property "Reference" "#FLG02" (at 353.06 217.17 0) (effects (font (size 1.27 1.27))))
     (property "Value" "PWR_FLAG" (at 353.06 219.71 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "" (at 353.06 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 353.06 223.52 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances
       (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "#FLG02") (unit 1)))
     )
@@ -3101,6 +3387,10 @@
     (property "Reference" "#FLG03" (at 373.38 217.17 0) (effects (font (size 1.27 1.27))))
     (property "Value" "PWR_FLAG" (at 373.38 219.71 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "" (at 373.38 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 373.38 223.52 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances
       (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "#FLG03") (unit 1)))
     )
@@ -3123,6 +3413,10 @@
     (property "Reference" "#FLG04" (at 393.7 217.17 0) (effects (font (size 1.27 1.27))))
     (property "Value" "PWR_FLAG" (at 393.7 219.71 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "" (at 393.7 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 393.7 223.52 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances
       (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "#FLG04") (unit 1)))
     )
@@ -3145,6 +3439,10 @@
     (property "Reference" "#FLG05" (at 414.02 217.17 0) (effects (font (size 1.27 1.27))))
     (property "Value" "PWR_FLAG" (at 414.02 219.71 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "" (at 414.02 223.52 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 414.02 223.52 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (instances
       (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "#FLG05") (unit 1)))
     )
