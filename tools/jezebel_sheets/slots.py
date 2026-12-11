@@ -18,8 +18,8 @@ TITLE = "Card slots"
 BOARD = "main"          # built for the ATX main board only
 
 ALL = (1, 2, 3, 4, 5, 6, 7)
-LANE_SLOTS = (1, 2, 3, 4, 5, 6, 7)   # slots 1 to 3 on the first FPGA, 4 to 7 on Cleo
-DIRECT = 5                  # direct pairs a slot (ten lines)
+LANE_SLOTS = (1, 2, 3, 4, 5, 6, 7)   # slots 1 to 3 on the first FPGA, 4 to 7 on the third
+DIRECT = 14                 # direct pairs a slot (28 lines): with three FPGAs the neighbour pairs and the bused pair became direct pairs
 
 LCSC = {
     "3113-113T": ("C404104", 584),                # 164 contacts, surface mount; second sources C21263088 (264), C5711214 (172, through-hole)
@@ -57,10 +57,10 @@ AN1_P:PERp3 AN1_N:PERn3 GND:GND -12V:reserved
 AN3_P:PERp7 AN3_N:PERn7 GND:GND""".split()
 assert len(_A) == len(_B) == 49
 # Contacts 50 to 82: PCI Express lanes 8 to 15, pair by pair. Side B (the main board's transmit pairs there):
-# the fifth direct pair, the 10 MHz reference, the sync pulse, four pairs to the next slot up and one bused pair. Side A (the card's
+# the fifth direct pair, the 10 MHz reference, the sync pulse and five more direct pairs. Side A (the card's
 # transmit pairs there, which a PCI Express card couples through capacitors): four pairs of +12 V, four pairs to the next slot down.
-_B_EXT = ["DL4", "REF10", "SYNC", "NU0", "NU1", "NU2", "NU3", "BLP"]
-_A_EXT = ["+12VH", "+12VH", "+12VH", "+12VH", "ND0", "ND1", "ND2", "ND3"]
+_B_EXT = ["DL4", "REF10", "SYNC", "DL5", "DL6", "DL7", "DL8", "DL13"]
+_A_EXT = ["+12VH", "+12VH", "+12VH", "+12VH", "DL9", "DL10", "DL11", "DL12"]
 
 def contacts(kind=None):
     """[(contact, our signal, the PCI Express name)] in the order B1, A1, B2, A2 and so on."""
@@ -189,9 +189,9 @@ def slots_md():
          "| X3183WV-164B1-46V01 | C5711214 | 172 | through-hole | second source; stronger in the board, soldered by hand or wave |",
          "| 10018784-10202TLF (98 contacts) | C4879333 | 1,258 | through-hole | too small, see below |",
          "\n**Why 164 and not 98.** With PCI Express's grounds kept, the 98-contact size has 14 signal pairs past the lane.\n"
-         "This slot needs 15 (four link pairs, five direct pairs, the 10 MHz reference, the sync pulse, four analog\n"
-         "pairs) plus four pairs' worth of contacts for +5 V and -12 V, and the 164-contact size also gives eight more\n"
-         "+12 V contacts, eight pairs to the neighbouring slots and twelve bused spare lines. The three 164-contact parts are taken to share one footprint pattern\n"
+         "This slot has 24 (four link pairs, fourteen direct pairs, the 10 MHz reference, the sync pulse, four analog\n"
+         "pairs) plus four pairs' worth of contacts for +5 V and -12 V, eight more +12 V contacts and ten bused spare\n"
+         "lines. The owner's rule is the largest connector, with every contact used. The three 164-contact parts are taken to share one footprint pattern\n"
          "except for mounting; **none of their drawings has been read** (contact rating, footprint, height: 11.25 mm by\n"
          "one listing).\n",
          "Contacts are numbered as the PCI Express Card Electromechanical specification numbers them: side B (the\n"
@@ -228,47 +228,43 @@ def slots_md():
         ("SCL, SDA", 2, "the slot's own piece of the service bus: the ID chip at 0x50 and the card's own parts"),
         ("PRSNT1, PRSNT2", 1 + count["PRSNT2"], "presence"),
         ("RSTn", 1, "reset, low at power-on, from the slot manager"), ("INTn", 1, "interrupt to the board FPGA, open drain"),
-        ("TX, RX", 4, "one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board). **Wired on slots %s only**: the board FPGA has eight lanes, and the M.2 drive, SATA and the two compute sockets take four" % ", ".join(str(x) for x in LANE_SLOTS)),
+        ("TX, RX", 4, "one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board), on every slot: slots 1 to 3 on the first FPGA, 4 to 7 on the third"),
         ("REFCLK", 2, "the lane's reference clock from the main board; **no clock generator is drawn yet**"),
         ("LNK_M2C_CK, LNK_M2C_D, LNK_C2M_CK, LNK_C2M_D", 8, "the Wishbone packet link: a clock and a data pair each way, LVDS, in 2.5 V banks of the board FPGA; the card's clock comes in on a clock-capable pair"),
-        ("DL0 to DL%d" % (DIRECT - 1), 2 * DIRECT, "%d direct pairs straight to the board FPGA, with no packet framing in the way: each is one LVDS pair or two single lines" % DIRECT),
+        ("DL0 to DL%d" % (DIRECT - 1), 2 * DIRECT, "%d direct pairs straight to the slot's FPGA (the first FPGA for slots 1 to 3, the third for 4 to 7), with no packet framing in the way: each is one LVDS pair or two single lines. DL9 to DL12 are on contacts where a PCI Express card has its own transmitters" % DIRECT),
         ("REF10", 2, "the 10 MHz reference, LVDS, to every slot; **not driven yet: no oscillator or fan-out is drawn**"),
         ("SYNC", 2, "the time-base sync pulse, LVDS, to every slot; **not driven yet**"),
         ("AN0, AN1", 4, "two analog pairs bused across all seven slots, for one card to hand a signal to another"),
         ("AN2", 2, "the case's front headphone jack, left on P and right on N (the front audio header), on all slots"),
         ("AN3", 2, "the case's front microphone jack, left on P and right on N, on all slots"),
-        ("NU0 to NU3", 8, "four pairs to the next slot up (slot n's NU pairs are slot n+1's ND pairs), for two neighbouring cards to talk with nothing in between. Not connected on slot 7, which has no slot above it"),
-        ("ND0 to ND3", 8, "four pairs to the next slot down. Not connected on slot 1"),
-        ("BL0 to BL9, BLP", 12, "twelve spare lines bused across all seven slots (ten single lines and one pair), for triggers and whatever cards agree between themselves. Nothing on the main board drives, terminates or protects them. BL0 to BL4 are on contacts PCI Express reserves and BL5 to BL9 on its JTAG contacts")]:
+        ("BL0 to BL9", 10, "ten spare single lines bused across all seven slots, for triggers and whatever cards agree between themselves. Nothing on the main board drives, terminates or protects them. BL0 to BL4 are on contacts PCI Express reserves and BL5 to BL9 on its JTAG contacts")]:
         w.append("| %s | %d | %s |" % (names, k, what))
     link, lane, clk, svc_n, an = 8, 6, 4, 2 + 1 + count["PRSNT2"] + 2 + 1, 8
     sup = sum(count[k] for k in ("+12V", "+12VH", "+5V", "+3V3", "-12V"))
     kinds = [("Supplies", sup, "+12 V %d, +12VH %d, +5 V %d, +3.3 V %d, -12 V %d" % tuple(count[k] for k in ("+12V", "+12VH", "+5V", "+3V3", "-12V"))),
              ("Ground", count["GND"], ""), ("Packet link", link, "four pairs"),
-             ("Transceiver lane and its reference clock", lane, "three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 7 to the second); **no lane reference clock source is drawn, so each REFCLK pair is a label only**"),
+             ("Transceiver lane and its reference clock", lane, "three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 7 to the third)"),
              ("10 MHz reference and sync pulse", clk, "two pairs"),
              ("Service: bus, presence, reset, interrupt, ID supply", svc_n, ""),
              ("Analog pairs", an, "four pairs"),
              ("Direct lines to the board FPGA", 2 * DIRECT, "%d pairs" % DIRECT),
-             ("Lines to the neighbouring slots", 16, "four pairs up, four pairs down; the outer eight are not connected on slots 1 and 7"),
-             ("Bused spare lines", 12, "ten single lines and one pair")]
+             ("Bused spare lines", 10, "ten single lines")]
     assert sum(k for _, k, _ in kinds) == 164, sum(k for _, k, _ in kinds)
     w.append("\n## Contacts of each kind, per slot\n\n| Kind | Contacts | |\n| --- | --- | --- |")
     for row in kinds: w.append("| %s | %d | %s |" % row)
     w.append("| all | 164 | none reserved |")
     w.append("\nEvery contact has a use. The contacts left after supplies, grounds, the link, the lane, the clocks, service\n"
-             "and the analog pairs number 38. The board FPGA has pins for %d of them a slot (see below), so the other 28 are\n"
-             "16 lines to the neighbouring slots and 12 bused spare lines.\n" % (2 * DIRECT))
-    w.append("\n**The direct lines run at 2.5 V.** A supply chosen by each card is not practical: the board FPGA's banks are\n"
-             "shared (three 2.5 V banks carry all seven slots' links and direct lines), so one card's choice would be every\n"
-             "card's. A card uses them as LVDS_25 pairs or as LVCMOS25 lines from a 2.5 V bank of its own FPGA; a 3.3 V\n"
-             "part may listen to them but must not drive them.\n")
-    w.append("**Why %d pairs.** The board FPGA has 300 I/O pins. The bus bridge, configuration, the service lines and the\n"
-             "link to the module take 87; storage, HDMI out, USB, the compute sockets and the M.2 drive take 71. Each slot\n"
-             "takes 8 for the packet link, 1 for the interrupt and %d for the direct pairs: %d a slot, %d for seven. That\n"
-             "leaves 9 pins: eight in 2.5 V banks and one in a 3.3 V bank. Six pairs a slot would need 14 more than there are. Five of the eight are held for the main-board audio codec, which is not drawn yet; without that, one more single line a slot would fit. The pins that the two 5 V parallel buses would have\n"
-             "used were the Zynq module's, not the board FPGA's, so dropping them frees 68 module pins, which are still free.\n"
-             % (DIRECT, 2 * DIRECT, 9 + 2 * DIRECT, 7 * (9 + 2 * DIRECT)))
+             "and the analog pairs number 38: %d are direct lines to an FPGA and 10 are bused spare lines. There are no\n"
+             "lines between neighbouring slots any more: with three FPGAs every one of those contacts reaches an FPGA,\n"
+             "and two cards that want a private line use a direct pair each and logic in the FPGA.\n" % (2 * DIRECT))
+    w.append("\n**The direct lines run at 2.5 V.** A supply chosen by each card is not practical: an FPGA's banks are\n"
+             "shared between slots, so one card's choice would be every card's. A card uses them as LVDS_25 pairs or as\n"
+             "LVCMOS25 lines from a 2.5 V bank of its own FPGA; a 3.3 V part may listen to them but must not drive them.\n")
+    w.append("**Why %d pairs.** Each slot takes 8 pins for the packet link, 1 for the interrupt and %d for the direct pairs:\n"
+             "%d a slot. Slots 1 to 3 are on the first FPGA's three 2.5 V banks beside the module link and the two FPGA links;\n"
+             "slots 4 to 7 are on the third FPGA's four 2.5 V banks. The ten bused lines are single contacts on PCI Express's\n"
+             "reserved and JTAG positions and stay bused. The pin tables are in the board README and `budget.md`.\n"
+             % (DIRECT, 2 * DIRECT, 9 + 2 * DIRECT))
     w.append("## Current per slot\n")
     w.append("Contact rating taken as %.1f A (the PCI Express figure as remembered; **not read from the connector's\n"
              "drawing**). The limit is what the main board's switch is set to.\n" % CONTACT_AMPS)
@@ -407,8 +403,6 @@ def build(g):
         pins = {}
         for contact, sig, cem in contacts():
             if sig.startswith("BL"): net = "SLBUS_" + sig                       # bused spare lines, all seven slots
-            elif sig.startswith("NU"): net = "SLNB%d%d_%s" % (s, s + 1, sig[2:]) if s < 7 else None
-            elif sig.startswith("ND"): net = "SLNB%d%d_%s" % (s - 1, s, sig[2:]) if s > 1 else None
             elif s not in LANE_SLOTS and sig.startswith(("TX_", "RX_", "REFCLK")): net = None    # no lane on slots 5, 6 and 7
             elif sig in local: net = local[sig]
             else: net = S + sig
@@ -515,12 +509,12 @@ README = [
     "the M.2 expander at 0x77 and the M.2 monitors (INA226) at 0x44 and 0x45. SLOTB: managers at 0x21 and 0x22 (slots 6 and 7). Each "
     "slot's INA3221 answers at 0x42 behind that slot's monitor switch, and each card's own bus sits behind that slot's ID switch; the "
     "firmware closes one such switch at a time.",
-    "**Board FPGA.** Per slot: four LVDS pairs (the packet link), five direct pairs and the interrupt, 19 pins; slots 1 to 4 also have one "
-    "transceiver lane. Reset comes from the slot manager, not the FPGA.",
+    "**FPGAs.** Per slot: four LVDS pairs (the packet link), fourteen direct pairs and the interrupt, 37 pins, and one "
+    "transceiver lane; slots 1 to 3 on the first FPGA, 4 to 7 on the third. Reset comes from the slot manager, not the FPGA.",
     "**M.2.** The key M drive socket (one transceiver lane) and the key E radio socket, as drawn before, now fed from the PC supply's "
     "3.3 V. The key E socket's USB pair and the drive's reference clock are still not joined to anything.",
     "**Not drawn or not checked.** No reference clock generator or fan-out, no 10 MHz reference, no sync pulse driver: each slot's "
-    "REFCLK, REF10 and SYNC pairs are labels. No card JTAG. The neighbour pairs and the bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. "
+    "REFCLK, REF10 and SYNC pairs are labels. No card JTAG. The bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. "
     "-12 V current is not read per slot. The connector's drawing is not read. The 665 ohm and 1k1 limit resistors are scaled from two "
     "table rows, not read from the table.",
 ]

@@ -39,7 +39,7 @@ NS = uuid.UUID("5e7a1850-0000-4000-8000-6a657a6562ff")
 NAME = "jezebel"
 HW = os.path.join(ROOT, "hardware", NAME)
 DATA = os.path.join(ROOT, "data", "atari130xe_board.json")
-TITLE = "Jezebel: ATX main board"
+TITLE = "Jezebel: E-ATX main board"
 REV = "0.1"
 
 # ------------------------------------------------------------------------------------------
@@ -309,7 +309,7 @@ ALL_IN_ONE = "--all" in sys.argv
 if ALL_IN_ONE: sys.argv.remove("--all")
 MAIN = not ALL_IN_ONE
 SHEETS = ([("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA")]
-          + ([("cleo", "Second FPGA (Cleo) and reference clock")] if MAIN else [])
+          + ([("cleo", "Second FPGA (Cleo) and reference clock"), ("f3", "Third FPGA")] if MAIN else [])
           + [("power", "Power (PC supply)" if MAIN else "Power"), ("svc", "Service controller")])
 # Sheet modules built for the main board, and what each is cut down to there. A rule keeps or drops a part by
 # the nets on its pins: "only" keeps parts with a net starting with one of the prefixes, "drop" drops them;
@@ -338,8 +338,11 @@ MAIN_RULES = {
 }
 # Which FPGA a sheet's requests go to: Cleo takes the outside world, the first FPGA keeps the Atari side, the
 # module link, slots, storage, compute and USB. A net prefix can override its sheet.
-FPGA_OF = {"audio": "cleo", "comms": "cleo", "io": "cleo", "proto": "cleo", "video": "cleo", "modem": "cleo"}
-FPGA_OF_NET = {"VID_HDO": "fpga"}
+# The third FPGA (a third XC7A100T, the owner's decision of 2026-12-11) takes slots 4 to 7 whole (packet link, direct
+# pairs, interrupt, lane), the modem, the prototype area, the compute modules' dedicated lines and their camera lanes.
+FPGA_OF = {"audio": "cleo", "comms": "cleo", "io": "cleo", "proto": "f3", "video": "cleo", "modem": "f3"}
+FPGA_OF_NET = {"VID_HDO": "fpga", "SL4_": "f3", "SL5_": "f3", "SL6_": "f3", "SL7_": "f3", "CM1_X": "f3", "CM2_X": "f3",
+               "CM1_CSI": "f3", "CM2_CSI": "f3"}
 RAIL_NETS = {"GND", "+5V", "+3V3", "+3V3_AON", "+1V8", "+2V5", "+1V2", "+1V0", "+12V", "-12V"}
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
 NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0, "guard": []}
@@ -751,7 +754,7 @@ if MAIN:
     LINK_FPGA = {7: "ZL_A2Z_CLK", 1: "ZL_A2Z_D0", 2: "ZL_A2Z_D1", 3: "ZL_A2Z_D2", 12: "ZL_Z2A_CLK", 4: "ZL_Z2A_D0", 5: "ZL_Z2A_D1", 6: "ZL_Z2A_D2"}
     BANK_USE = {"13": "bus bridge overflow, service controller; then single-ended lines", "14": "configuration flash, 50 MHz clock; then single-ended lines and HDMI out",
                 "15": "bus bridge; then single-ended lines", "16": "link to the module; slot links and direct pairs (2.5 V)", "34": "slot links and direct pairs (2.5 V)", "35": "slot links and direct pairs (2.5 V)"}
-FPS = {"fpga": {}, "cleo": {}}      # each FPGA's pin tables, kept for assign_pins()
+FPS = {"fpga": {}, "cleo": {}, "f3": {}}      # each FPGA's pin tables, kept for assign_pins()
 FP = FPS["fpga"]
 SOMP = {}           # the module connectors' pin tables, kept for assign_som()
 # Cleo, the second XC7A100T: every bank at 3.3 V but bank 16, which is 2.5 V for the link to the first FPGA,
@@ -759,15 +762,24 @@ SOMP = {}           # the module connectors' pin tables, kept for assign_som()
 CLEO_SUPPLY = {"0": "+3V3", "13": "+3V3", "14": "+3V3", "15": "+3V3", "16": "+2V5", "34": "+3V3", "35": "+3V3", "12": "+3V3", "33": "+3V3"}
 CLEO_USE = {"13": "outside world, 3.3 V", "14": "configuration flash, clocks; outside world, 3.3 V", "15": "outside world, 3.3 V",
             "16": "link to the first FPGA, display pairs, level-bank lines 0 to 14 (2.5 V)", "34": "outside world, 3.3 V", "35": "outside world, 3.3 V"}
-SUPPLY_OF = {"fpga": BANK_SUPPLY, "cleo": CLEO_SUPPLY}
-USE_OF = {"fpga": BANK_USE, "cleo": CLEO_USE}
-FPGA_NAME = {"fpga": "first FPGA (U60)", "cleo": "Cleo (U62)"}
-# The link between the two FPGAs: three single-ended 2.5 V lines each way (a strobe and two data lines) and one
-# transceiver lane for the bulk. Not LVDS pairs: the first FPGA's 2.5 V banks hold 72 pairs, the module link takes
-# 8 and the seven slots 63, so what is left there is one pair and the six pins that belong to no pair. Both FPGAs
-# run from the same 10 MHz reference, so the lines can be clocked from it; the strobes are there for a
-# source-synchronous link if the logic wants one (on the first FPGA the incoming strobe is not on a clock pin).
-XLINK = ["XL_A2C_STB", "XL_A2C_D0", "XL_A2C_D1", "XL_C2A_STB", "XL_C2A_D0", "XL_C2A_D1"]
+# The third FPGA: banks 13 and 14 at 3.3 V (configuration, the modem, the prototype area, the compute modules'
+# dedicated lines, four slot interrupts), banks 15, 16, 34 and 35 at 2.5 V (slots 4 to 7, the link to the first
+# FPGA, the 10 MHz reference, the camera lanes' high-speed pairs).
+F3_SUPPLY = {"0": "+3V3", "13": "+3V3", "14": "+3V3", "15": "+2V5", "16": "+2V5", "34": "+2V5", "35": "+2V5", "12": "+3V3", "33": "+3V3"}
+F3_USE = {"13": "modem, prototype area, compute modules' dedicated lines (3.3 V)", "14": "configuration flash, 50 MHz clock; then as bank 13",
+          "15": "slots 4 to 7: packet links and direct pairs (2.5 V)", "16": "10 MHz reference, link to the first FPGA; then slot pairs and camera lanes (2.5 V)",
+          "34": "slot pairs (2.5 V)", "35": "slot pairs (2.5 V)"}
+SUPPLY_OF = {"fpga": BANK_SUPPLY, "cleo": CLEO_SUPPLY, "f3": F3_SUPPLY}
+USE_OF = {"fpga": BANK_USE, "cleo": CLEO_USE, "f3": F3_USE}
+FPGA_NAME = {"fpga": "first FPGA (U60)", "cleo": "Cleo (U62)", "f3": "third FPGA (U67)"}
+PX = {"fpga": "", "cleo": "CL_", "f3": "F3_"}
+# The links between the FPGAs are LVDS again (the third FPGA took four slots off the first FPGA's 2.5 V banks):
+# a clock pair and a data pair each way, and one transceiver lane for the bulk. First FPGA to Cleo: XL_ nets, in the
+# first FPGA's bank 34 and Cleo's bank 16, with a lane. First FPGA to the third: XT_ nets, in the first FPGA's bank 35
+# and the third's bank 16; the first FPGA has no lane left, so the third's lane goes to Cleo. Each clock that comes
+# in is on a clock-capable pair. (pair number on the first FPGA, pair number on the other FPGA, net)
+XLINK = {"cleo": ("34", [(1, 13, "XL_A2C_CK"), (2, 1, "XL_A2C_D"), (12, 2, "XL_C2A_CK"), (3, 3, "XL_C2A_D")]),
+         "f3": ("35", [(1, 13, "XT_A2T_CK"), (2, 1, "XT_A2T_D"), (12, 2, "XT_T2A_CK"), (3, 3, "XT_T2A_D")])}
 
 def bridge_nets():
     return ([vname(n) for n in READ] + ["VD%d" % i for i in range(8)] + ["VD_DIR", "VD_OEn"]
@@ -777,10 +789,11 @@ def fpga(key="fpga"):
     """One XC7A100T with its configuration flash, decoupling and supplies. key "fpga" is the first FPGA (bus
     bridge, module link, service lines); key "cleo" is the second, on its own sheet, with its own nets (CL_...)."""
     cleo = key == "cleo"
-    two = MAIN                                   # the main board has both, in one JTAG chain
-    px = "CL_" if cleo else ""
+    first = key == "fpga"
+    two = MAIN                                   # the main board has all three, in one JTAG chain
+    px = PX[key]
     supply = SUPPLY_OF[key]
-    U, UF, base = ("U62", "U63", 13800) if cleo else ("U60", "U61", 800)
+    U, UF, base = {"fpga": ("U60", "U61", 800), "cleo": ("U62", "U63", 13800), "f3": ("U67", "U68", 15800)}[key]
     sp = symbol_pins(symbol_def(FPGA_SYM))
     pins, io = {}, {}
     for unit, number, name, *_ in sp:
@@ -796,9 +809,9 @@ def fpga(key="fpga"):
         elif name.startswith("MGTRREF"): pins[number] = px + name
         elif name.startswith("MGT") or name in ("DXP_0", "DXN_0"): pins[number] = None
         else:
-            # JTAG: one chain on the main board, the header's TDI into the first FPGA, its TDO into Cleo, Cleo's TDO back
-            tdi = "JTAG_MID" if cleo else "JTAG_TDI"
-            tdo = "JTAG_TDO" if (cleo or not two) else "JTAG_MID"
+            # JTAG: one chain on the main board: the header's TDI into the first FPGA, on into Cleo, on into the third, and back
+            tdi = {"fpga": "JTAG_TDI", "cleo": "JTAG_MID", "f3": "JTAG_MID2"}[key]
+            tdo = {"fpga": "JTAG_MID" if two else "JTAG_TDO", "cleo": "JTAG_MID2", "f3": "JTAG_TDO"}[key]
             pins[number] = {"CCLK_0": px + "CFG_CCLK", "CFGBVS_0": "+3V3", "DONE_0": px + "CFG_DONE", "INIT_B_0": px + "CFG_INIT_B",
                             "PROGRAM_B_0": px + "CFG_PROGRAM_B", "M0_0": px + "CFG_M0", "M1_0": "GND", "M2_0": "GND",
                             "TCK_0": "JTAG_TCK", "TDI_0": tdi, "TDO_0": tdo, "TMS_0": "JTAG_TMS"}[name]
@@ -817,18 +830,22 @@ def fpga(key="fpga"):
         give("14", lambda nm, t=tag: t in nm, px + net)
     give("14", lambda nm: "L12P_T1_MRCC" in nm, px + "CLK50")
     plain = lambda nm: "MRCC" not in nm and "SRCC" not in nm
+    def give_pair(bank, n, base_net):
+        for pn in "PN": give(bank, lambda nm, pn=pn: nm.startswith("IO_L%d%s_" % (n, pn)), "%s_%s" % (base_net, pn))
     if two:
-        # the 10 MHz reference on a clock-capable pin of each FPGA (the first FPGA's from the fan-out on the
-        # Cleo sheet; Cleo's is the Headers sheet's own line from the oscillator, IO_REF_10M, given by assign_pins)
-        if not cleo: give("14", lambda nm: "L13P_T2_MRCC" in nm, "REF10_A7")
-        if cleo:
-            give("16", lambda nm: "L13P_T2_MRCC" in nm, "XL_A2C_STB")
-            for net in XLINK[1:]: give("16", plain, net)
+        # the 10 MHz reference on a clock-capable pin of each FPGA: the first FPGA's from the CDCLVC1104 on the Cleo
+        # sheet, Cleo's the Headers sheet's own line (IO_REF_10M, given by assign_pins), the third's an LVDS pair
+        # from the slot fan-out's eighth output
+        if first:
+            give("14", lambda nm: "L13P_T2_MRCC" in nm, "REF10_A7")
+            give("13", plain, "SYNC_SRC")                       # the sync pulse is made here and fanned out on the Cleo sheet
+            for other in ("cleo", "f3"):
+                bank, pairs = XLINK[other]
+                for n_first, n_other, net in pairs: give_pair(bank, n_first, net)
         else:
-            lone = [(b, e[2]) for b in ("16", "34", "35") for e in io[b] if not e[0]]
-            if len(lone) < len(XLINK): sys.exit("first FPGA: fewer unpaired 2.5 V pins than the FPGA link needs")
-            for (b, nm0), net in zip(lone, XLINK): give(b, lambda nm, nm0=nm0: nm == nm0, net)
-    if not cleo:
+            if key == "f3": give_pair("16", 12, "REF10_F3")
+            for n_first, n_other, net in XLINK[key][1]: give_pair("16", n_other, net)
+    if first:
         # the bus bridge: PHI2 and the color-clock oscillator on clock-capable pins of bank 15
         nets = bridge_nets()
         give("15", lambda nm: "L12P_T1_MRCC" in nm, "VPHI2"); nets.remove("VPHI2")
@@ -841,7 +858,7 @@ def fpga(key="fpga"):
             for pn in "PN":
                 give("16", lambda nm, n=n, pn=pn: nm.startswith("IO_L%d%s_" % (n, pn)), "%s_%s" % (base_net, pn))
     part(key, U, FPGA_SYM, "XC7A100T-2FGG676I", "Package_BGA:Xilinx_FGG676", pins, bom="XC7A100T-2FGG676I")
-    if not cleo:
+    if first:
         NOTES["budget"] = [(b, len(io[b]), len(used[b]), supply[b], BANK_USE[b]) for b in sorted(io, key=int)]
         NOTES["gtp"] = sum(1 for u, nb, nm, *_ in sp if nm.startswith("MGTPTXP"))
     FPS[key].update(io=io, pins=pins, sp=sp, fixed={n for n, v in pins.items() if v is not None})
@@ -881,14 +898,15 @@ def fpga(key="fpga"):
     r("4k7", px + "CFG_FCS_B", "+3V3"); r("4k7", px + "CFG_D2", "+3V3"); r("4k7", px + "CFG_D3", "+3V3"); c("100nF", "+3V3")
     # No write-protect jumper: the IQ part's four-line bit is fixed at 1 (Winbond W25Q128JV data sheet,
     # section on the QE bit), which makes this pin IO2 and never a write-protect input.
-    if not cleo:
+    if first:
         # JTAG: the 2 x 7, 2 mm header AMD's cables use (odd pins ground, 2 reference, 4 TMS, 6 TCK, 8 TDO, 10 TDI)
         jt = {str(i): "GND" for i in range(1, 15, 2)}
         jt.update({"2": "+3V3", "4": "JTAG_TMS", "6": "JTAG_TCK", "8": "JTAG_TDO", "10": "JTAG_TDI", "12": None, "14": None})
         part(key, "J60", "Connector_Generic:Conn_02x07_Odd_Even", "JTAG", "Connector_PinHeader_2.00mm:PinHeader_2x07_P2.00mm_Vertical", jt, bom="header 2x7 2mm")
     # oscillators: 50 MHz for the logic, and on the first FPGA the 130XE's 14.31818 MHz master, a quarter of
     # which is the NTSC color clock the dropped oscillator fed to GTIA (COLOR_OSC)
-    for ref, value, net in ((("Y62", "50MHz", "CL_CLK50"),) if cleo else (("Y60", "50MHz", "CLK50"), ("Y61", "14.31818MHz", "CLK14"))):
+    for ref, value, net in {"cleo": (("Y62", "50MHz", "CL_CLK50"),), "f3": (("Y63", "50MHz", "F3_CLK50"),),
+                            "fpga": (("Y60", "50MHz", "CLK50"), ("Y61", "14.31818MHz", "CLK14"))}[key]:
         part(key, ref, "Oscillator:ASE-xxxMHz", value, "Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm",
              {"EN": "+3V3", "GND": "GND", "OUT": net, "Vdd": "+3V3"}, bom="oscillator " + value)
         c("100nF", "+3V3")
@@ -919,6 +937,7 @@ def refclock(r, c):
         pins = {"GND": "GND", "PAD": "GND", "VCC": "+2V5", "IN_SEL": "GND", "INP0": t + "IN", "INN0": t + "VREF", "VAC_REF0": t + "VREF",
                 "INP1": t + "U1P", "INN1": t + "U1N", "VAC_REF1": None, "OUTP7": None, "OUTN7": None}
         for i in range(7): pins["OUTP%d" % i], pins["OUTN%d" % i] = "SL%d_%s_P" % (i + 1, sig), "SL%d_%s_N" % (i + 1, sig)
+        if sig == "REF10": pins["OUTP7"], pins["OUTN7"] = "REF10_F3_P", "REF10_F3_N"       # the third FPGA's reference
         part(K, ref, sym, "CDCLVD1208", "Package_DFN_QFN:VQFN-28-1EP_5x5mm_P0.5mm_EP3.25x3.25mm", pins, bom="CDCLVD1208RHDR")
         # a 3.3 V line into a 2.5 V input: 82 ohm then 270 ohm to ground gives 2.53 V; the unused negative input
         # sits on the chip's own bias (VAC_REF) with 100 nF, as the data sheet asks for a single-ended clock
@@ -1418,6 +1437,7 @@ POWER_FLAGS += [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D
                ("core", "U22_VCC"), ("venus", "VCCIO_34"), ("venus", "VCCIO_35"),
                ("fpga", "MGTAVCC"), ("fpga", "MGTAVTT"), ("fpga", "VCCADC"), ("fpga", "MGTRREF_213"), ("fpga", "MGTRREF_216"),
                ("cleo", "CL_MGTAVCC"), ("cleo", "CL_MGTAVTT"), ("cleo", "CL_VCCADC"), ("cleo", "CL_MGTRREF_213"), ("cleo", "CL_MGTRREF_216"),
+               ("f3", "F3_MGTAVCC"), ("f3", "F3_MGTAVTT"), ("f3", "F3_VCCADC"), ("f3", "F3_MGTRREF_213"), ("f3", "F3_MGTRREF_216"),
                ("power", "HUSB_VDD"), ("svc", "+3V3_AON"), ("svc", "VBUS_DBG"), ("svc", "RTC_VBAT"),
                ("power", "+5V"), ("power", "+3V3"), ("power", "+1V0"), ("power", "+1V8"), ("power", "+2V5"), ("power", "+1V2"),
                ("power", "VIN"), ("power", "VIN_OR"), ("power", "VIN_FUSED"), ("power", "VBUS_C"), ("power", "VBAT"), ("power", "VJACK"),
@@ -1721,10 +1741,14 @@ def assign_pins(nets):
             ("fpga", "213", 2, "compute socket 1", "CM1_PCIE_RX_", "CM1_PCIE_TX_"), ("fpga", "213", 3, "slot 1", "SL1_TX_", "SL1_RX_"),
             ("fpga", "216", 0, "compute socket 2", "CM2_PCIE_RX_", "CM2_PCIE_TX_"), ("fpga", "216", 1, "slot 2", "SL2_TX_", "SL2_RX_"),
             ("fpga", "216", 2, "slot 3", "SL3_TX_", "SL3_RX_"), ("fpga", "216", 3, "link to Cleo", "XL_A2C_LANE_", "XL_C2A_LANE_"),
-            ("cleo", "213", 0, "link to the first FPGA", "XL_C2A_LANE_", "XL_A2C_LANE_"), ("cleo", "213", 1, "slot 4", "SL4_TX_", "SL4_RX_"),
-            ("cleo", "213", 2, "slot 5", "SL5_TX_", "SL5_RX_"), ("cleo", "213", 3, "slot 6", "SL6_TX_", "SL6_RX_"),
-            ("cleo", "216", 0, "slot 7", "SL7_TX_", "SL7_RX_"), ("cleo", "216", 1, "free", None, None),
-            ("cleo", "216", 2, "free", None, None), ("cleo", "216", 3, "free", None, None)]
+            ("cleo", "213", 0, "link to the first FPGA", "XL_C2A_LANE_", "XL_A2C_LANE_"), ("cleo", "213", 1, "link to the third FPGA", "XL_C2T_LANE_", "XL_T2C_LANE_"),
+            ("cleo", "213", 2, "free", None, None), ("cleo", "213", 3, "free", None, None),
+            ("cleo", "216", 0, "free", None, None), ("cleo", "216", 1, "free", None, None),
+            ("cleo", "216", 2, "free", None, None), ("cleo", "216", 3, "free", None, None),
+            ("f3", "213", 0, "link to Cleo", "XL_T2C_LANE_", "XL_C2T_LANE_"), ("f3", "213", 1, "slot 4", "SL4_TX_", "SL4_RX_"),
+            ("f3", "213", 2, "slot 5", "SL5_TX_", "SL5_RX_"), ("f3", "213", 3, "slot 6", "SL6_TX_", "SL6_RX_"),
+            ("f3", "216", 0, "slot 7", "SL7_TX_", "SL7_RX_"), ("f3", "216", 1, "free", None, None),
+            ("f3", "216", 2, "free", None, None), ("f3", "216", 3, "free", None, None)]
     def lane_net(base, q):
         for cand in (base + q, base + "_" + q):                     # SL1_TX_P, STO_SATA_TXP, CARD_M2M_TX_P, CM1_PCIE_RX_P
             if cand in nets: return cand
@@ -1751,6 +1775,9 @@ def assign_pins(nets):
     if FPS["cleo"]:
         io, pins = FPS["cleo"]["io"], FPS["cleo"]["pins"]
         NOTES["budget_cleo"] = [(b, len(io[b]), sum(1 for e in io[b] if pins[e[3]] is not None), CLEO_SUPPLY[b], CLEO_USE[b]) for b in sorted(io, key=int)]
+    if FPS["f3"]:
+        io, pins = FPS["f3"]["io"], FPS["f3"]["pins"]
+        NOTES["budget_f3"] = [(b, len(io[b]), sum(1 for e in io[b] if pins[e[3]] is not None), F3_SUPPLY[b], F3_USE[b]) for b in sorted(io, key=int)]
 
 def assign_som(nets):
     """The module's pins: 3.3 V requests go to its bank 34 and then bank 13 FPGA pins, the USB host
@@ -1776,7 +1803,7 @@ def assign_som(nets):
                 _, ref, n, e = free.pop(0)
             else: SOM_UNASSIGNED.append((m.TITLE, name, kind)); continue
             SOMP[ref][0][str(n)] = name; SOM_ASSIGNED.append((m.TITLE, name, ref, n, e))
-    for name in ("REF10_ZQ", "SYNC_SRC"):                    # the time base: the reference in, the sync pulse out
+    for name in ("REF10_ZQ",):                               # the time base: the reference in (the sync pulse is the first FPGA's)
         if name in nets and free:
             _, ref, n, e = free.pop(0); SOMP[ref][0][str(n)] = name; SOM_ASSIGNED.append(("Second FPGA (Cleo) and reference clock", name, ref, n, e))
     for title, name in OVERFLOW:
@@ -1803,6 +1830,11 @@ def main_budget():
         w.append("| all | | %d | %d | %d | |" % (sum(b[1] for b in bc), sum(b[2] for b in bc), sum(b[1] - b[2] for b in bc)))
         w.append("\n%d plain 3.3 V requests did not fit Cleo's 3.3 V banks and are on the module's free 3.3 V FPGA pins%s\n"
                  % (len(OVERFLOW), (": " + ", ".join("`%s`" % n for _, n in OVERFLOW) + ".") if OVERFLOW else "."))
+    if NOTES.get("budget_f3"):
+        w.append("\n### Third FPGA pins, by bank\n\n| Bank | Supply | Pins | Used | Free | Use |\n| --- | --- | --- | --- | --- | --- |")
+        bc = NOTES["budget_f3"]
+        for b, total, used, supply, use in bc: w.append("| %s | %s | %d | %d | %d | %s |" % (b, supply, total, used, total - used, use))
+        w.append("| all | | %d | %d | %d | |\n" % (sum(b[1] for b in bc), sum(b[2] for b in bc), sum(b[1] - b[2] for b in bc)))
     if NO_PIN:
         w.append("**NOT ASSIGNED: %d requests have no pin.** Cleo's 3.3 V banks and the module's free 3.3 V pins are both full. These nets "
                  "are labels only and the board is over its pin budget by this many until something is decided: %s.\n"
@@ -2028,7 +2060,7 @@ def make_sheet(out, key, page_title, root, sheet_uuid, resolved, WIDTH=900.0):
 
 def make_schematic(out):
     core(); venus(); bridge(); fpga(); power()
-    if MAIN: fpga("cleo")
+    if MAIN: fpga("cleo"); fpga("f3")
     for m in MODULES:
         acc = SheetAccess(m); m.build(acc)
         if acc.dropped: CUT[m.KEY] = acc.dropped
