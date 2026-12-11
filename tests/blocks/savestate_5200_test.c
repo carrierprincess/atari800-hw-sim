@@ -1,14 +1,15 @@
 /* savestate_5200_test.c - the save state proof (savestate_proof.h) on an Atari 5200 with a CX52 on
  * jack 1, running its BIOS with no cartridge in the slot. The BIOS is read from A5200_BIOS
  * (default ~/.cache/fujibench/a5200/altirra_5200_os.rom, the BIOS FujiNet uses, kept outside the
- * repository). The picture is what GTIA last drew whole; the stick is held off center and the
- * fire button down, so the pot and trigger lines carry something through the cable. */
+ * repository). Its RF lead goes into an NTSC set tuned to channel 3, and the picture is what the
+ * set shows; the stick is held off center and the fire button down, so the pot and trigger lines
+ * carry something through the cable. */
 #include "savestate_proof.h"
 
 #include "a5200_cable.h"
 #include "blocks/atari5200/atari5200.h"
 #include "blocks/cx52/cx52.h"
-#include "blocks/gtia/gtia.h"
+#include "blocks/monitor/monitor.h"
 #include "blocks/sally/sally.h"
 #include "links/atari5200_controller.h"
 
@@ -17,7 +18,7 @@ static block_t *find(graph_t *g, const char *type) {
     return NULL;
 }
 
-static const block_class_t *const classes[] = { &ATARI5200_BLOCK, &CX52_BLOCK, NULL };
+static const block_class_t *const classes[] = { &ATARI5200_BLOCK, &CX52_BLOCK, &MONITOR_BLOCK, NULL };
 
 static void link_made(void *ctx, link_t *l) {
     (void)ctx;
@@ -28,21 +29,29 @@ static bool build(graph_t *g) {
     static char def[512];
     snprintf(def, sizeof def, "%s/.cache/fujibench/a5200/altirra_5200_os.rom", getenv("HOME") ? getenv("HOME") : "");
     const char *bios = getenv("A5200_BIOS") && *getenv("A5200_BIOS") ? getenv("A5200_BIOS") : def;
-    block_t *con = atari5200_create(), *pad = cx52_create();
+    block_t *con = atari5200_create(), *pad = cx52_create(), *tv = monitor_create(TV_STD_NTSC);
     const char *why = block_set(con, "bios", bios);
     if (why) { printf("%s: %s\n", bios, why); return false; }
     graph_add(g, con);
     graph_add(g, pad);
+    snprintf(tv->name, sizeof tv->name, "TV 1");
+    graph_add(g, tv);
     link_t *cab = graph_link(g, atari5200_controller_port(con, 0), &pad->ports[0]);
-    if (!cab) return false;
+    if (!cab || !graph_link(g, atari5200_rf_port(con), block_port(tv, "ANTENNA"))) return false;
+    monitor_tv(tv)->input = TV_IN_RF;
+    monitor_tv(tv)->channel_hz = 61.25e6;
     link_made(NULL, cab);
     cx52_set(pad, 0.4f, -0.7f, 0, true, false);
     return block_set(con, "power", "on") == NULL;
 }
 
-/* a frame: 262 lines of 114 cycles */
+/* a frame: 262 lines of 114 cycles, the set reading each line as it comes */
 static void frame(graph_t *g) {
-    graph_run(g, g->now + (ps_t)262 * 114 * 558730ull);
+    block_t *tv = find(g, "tv");
+    for (int i = 0; i < 262; i++) {
+        graph_run(g, g->now + (ps_t)114 * 558730ull);
+        monitor_run(tv, 0, 0);
+    }
 }
 
 static uint32_t pc(graph_t *g) {
@@ -52,9 +61,8 @@ static uint32_t pc(graph_t *g) {
 }
 
 static uint64_t picture(graph_t *g) {
-    uint64_t n;
-    const uint8_t *pic = atari5200_frame(find(g, "atari5200"), &n);
-    return proof_fnv(pic, (size_t)GTIA_FRAME_W * GTIA_FRAME_H) ^ n;
+    block_t *tv = find(g, "tv");
+    return proof_fnv(monitor_image(tv), (size_t)TV_W * monitor_rows(tv) * 4);
 }
 
 static void power(graph_t *g, bool on) {

@@ -43,9 +43,8 @@
 #include "blocks/cx52/cx52.h"
 #include "blocks/esp32s3/fw_fujinet_2600.h"
 #include "blocks/fujinet5200/fujinet5200.h"
-#include "blocks/gtia/gtia.h"
+#include "blocks/monitor/monitor.h"
 #include "blocks/rp2350/fn5200/fw_fn5200.h"
-#include "chips/gtia.h"
 #include "png_out.h"
 
 #define FRAME_PS  16683000000ull       /* one NTSC field, near enough: the pacing step */
@@ -78,12 +77,12 @@ static bool load_regions(const char *path) {
 /* ---- one console ---- */
 typedef struct {
     const char *name;
-    block_t *con, *cart, *pad;
+    block_t *con, *cart, *pad, *tv;      /* tv: the set on the console's RF lead */
     const uint8_t *ram;
     uint32_t sim[MAX_TICK / 1];        /* the hash at each sampled tick, 0 none */
     bool     have[MAX_TICK];
     int      shot_pending;              /* the tick whose frame to save next, -1 none */
-    uint64_t shot_frame;
+    int      shot_wait;                 /* frames still to show before it is saved */
     int      frame;                     /* frames since this console was switched on */
     bool     on;
     /* the script */
@@ -124,14 +123,11 @@ static void probe(void *ctx, uint16_t addr, uint8_t data) {
     if (shot_at[tick] && c->shot_pending < 0) c->shot_pending = tick;
 }
 
+/* What the console's set shows. */
 static void save_frame(console_t *c, const char *tag) {
-    uint64_t nf;
-    const uint8_t *pic = atari5200_frame(c->con, &nf);
-    static uint32_t rgba[GTIA_FRAME_W * GTIA_FRAME_H];
-    for (int i = 0; i < GTIA_FRAME_W * GTIA_FRAME_H; i++) rgba[i] = gtia_ntsc_palette_tbl[pic[i]] | 0xFF000000u;
     char p[1024];
     snprintf(p, sizeof p, "%s/%s-%s.png", out_dir, c->name, tag);
-    png_write_rgba(p, rgba, GTIA_FRAME_W, GTIA_FRAME_H);
+    png_write_rgba(p, monitor_image(c->tv), TV_W, monitor_rows(c->tv));
 }
 
 static int tick_of(const console_t *c) { return c->ram[STAT + 5] | c->ram[STAT + 6] << 8; }
@@ -191,12 +187,17 @@ static const char *make_console(console_t *c, const char *name, const char *bios
                                 const char *sd, uint32_t seed, graph_t *g) {
     c->name = name;
     c->con = atari5200_create(); c->cart = fujinet5200_create(); c->pad = cx52_create();
-    if (!c->con || !c->cart || !c->pad) return "out of memory";
+    c->tv = monitor_create(TV_STD_NTSC);
+    if (!c->con || !c->cart || !c->pad || !c->tv) return "out of memory";
+    snprintf(c->tv->name, sizeof c->tv->name, "TV %s", name);
     const char *why = block_set(c->con, "bios", bios);
     if (!why) why = fujinet5200_program(c->cart, flash, n);
     if (!why) why = block_set(c->cart, "sd", sd);
     if (why) return why;
-    graph_add(g, c->con); graph_add(g, c->cart); graph_add(g, c->pad);
+    graph_add(g, c->con); graph_add(g, c->cart); graph_add(g, c->pad); graph_add(g, c->tv);
+    if (!graph_link(g, atari5200_rf_port(c->con), block_port(c->tv, "ANTENNA"))) return "RF lead";
+    monitor_tv(c->tv)->input = TV_IN_RF;
+    monitor_tv(c->tv)->channel_hz = 61.25e6;
     if (!graph_link(g, atari5200_cart_port(c->con), &c->cart->ports[0])) return "cart link";
     link_t *cab = graph_link(g, atari5200_controller_port(c->con, 0), &c->pad->ports[0]);
     if (!cab || !a5200_cable_link_attach(cab)) return "controller cable";
@@ -380,6 +381,8 @@ int main(void) {
         if (frames == guest_on_at) power(&guest, true);
         t += FRAME_PS;
         graph_run(&g, t);
+        monitor_run(host.tv, 0, 0);
+        monitor_run(guest.tv, 0, 0);
         frames++;
         /* pace: never run ahead of the wall clock (the relay and the network are real) */
         double ahead = (double)t / 1e12 - (now_s() - w0);
@@ -389,15 +392,14 @@ int main(void) {
             console_t *c = cs[i];
             if (!c->on) continue;
             c->frame++;
-            uint64_t nf;
-            atari5200_frame(c->con, &nf);
-            if (c->shot_pending >= 0 && nf != c->shot_frame) {
+            /* the shot: the whole frame the set shows one frame after the tick */
+            if (c->shot_pending >= 0 && ++c->shot_wait > 1) {
                 char tag[32];
                 snprintf(tag, sizeof tag, "tick%05d", c->shot_pending);
                 save_frame(c, tag);
                 c->shot_pending = -1;
+                c->shot_wait = 0;
             }
-            c->shot_frame = nf;
             if (left_at < 0 || c == &host) play(c, c == &host);
         }
         if (!lobby_shot && ses(&host) == 3 && ses(&guest) == 3 && guest.frame > 900) {

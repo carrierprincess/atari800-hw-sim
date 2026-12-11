@@ -1,6 +1,7 @@
 /* atari5200.c - the Atari 5200 (2-port) as a closed box: see atari5200.h. */
 #include "atari5200.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,8 @@
 #include "blocks/memchip/memchip.h"
 #include "links/atari5200_cart.h"
 #include "links/atari5200_controller.h"
+#include "links/video.h"
+#include "chips/gtia.h"
 #include "chips/m6502.h"
 #include <stddef.h>
 #include "graph/state.h"
@@ -19,7 +22,22 @@
 #define CYCLE_PS 558730ull              /* 1e12 / 1789772.5, to the picosecond */
 #define LINE_CYCLES 114
 
-enum { PORT_CART, PORT_C1, PORT_C2, NPORTS };
+#define CC_HZ 3579545.0                 /* the crystal: the color clock, and the subcarrier */
+#define RING  (1u << 17)                /* video stage records kept, in color clocks (over two frames) */
+#define TWO_PI 6.283185307179586
+
+enum { PORT_CART, PORT_C1, PORT_C2, PORT_RF, NPORTS };
+
+/* What the video stage made of one color clock: GTIA's two halves (luminance, hue), sync, the
+ * burst, and POKEY's audio level. */
+enum { REC_SYNC = 1u << 16, REC_BURST = 1u << 17 };
+#define REC_AUD(r) ((r) >> 24 & 63)
+
+typedef struct {
+    const video_reader_t *who;
+    uint64_t rd;
+    double   snd_phase;
+} rf_reader_t;
 
 typedef struct {
     block_t  blk;
@@ -36,6 +54,13 @@ typedef struct {
     uint8_t  kscan_seen, consol_seen;
     atari5200_probe_fn probe;           /* a clip on the bus: told of every CPU write */
     void    *probe_ctx;
+    /* the video stage and the RF modulator */
+    double   carrier_hz;
+    uint32_t *ring;
+    uint64_t wr;
+    video_jack_t rf;
+    rf_reader_t readers[4];
+    rf_iq_t *iq;                        /* 4 x 2048 samples: a reader's run */
 } a52_t;
 
 static a52_t *self(const block_t *b) { return b->self; }
@@ -113,12 +138,86 @@ static uint8_t bus_read(a52_t *a, uint16_t ad, uint8_t trig, uint8_t consol) {
     }
 }
 
+/* ---- the video stage and the RF lead ---- */
+
+static float pal_y[256], pal_u[256], pal_v[256];
+
+/* The video stage's levels for each of GTIA's colors, in IRE: the luminance lines through their
+ * resistors over a 7.5 IRE setup, the chroma at its phase and swing. */
+static void video_levels(void) {
+    static bool done;
+    if (done) return;
+    for (int i = 0; i < 256; i++) {
+        uint32_t c = gtia_ntsc_palette_tbl[i];
+        float r = (c & 0xFF) / 255.0f, g = ((c >> 8) & 0xFF) / 255.0f, b = ((c >> 16) & 0xFF) / 255.0f;
+        float y = 0.299f * r + 0.587f * g + 0.114f * b;
+        pal_y[i] = 7.5f + 92.5f * y;
+        pal_u[i] = 92.5f * 0.492f * (b - y);
+        pal_v[i] = 92.5f * 0.877f * (r - y);
+    }
+    done = true;
+}
+
+/* The color clock GTIA has just put out, with POKEY's level, into the video stage. */
+static void video_stage(a52_t *a) {
+    bool sync, burst;
+    uint32_t r = gtia_video(a->gtia, &sync, &burst);
+    if (sync) r |= REC_SYNC;
+    else if (burst) r |= REC_BURST;
+    r |= (uint32_t)pokey_level(a->pokey) << 24;
+    a->ring[a->wr & (RING - 1)] = r;
+    __atomic_store_n(&a->wr, a->wr + 1, __ATOMIC_RELEASE);
+}
+
+static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn sink, void *to, uint32_t max_backlog) {
+    a52_t *a = j->ctx;
+    rf_reader_t *r = NULL;
+    for (int i = 0; i < 4 && !r; i++) if (a->readers[i].who == rd) r = &a->readers[i];
+    for (int i = 0; i < 4 && !r; i++) if (!a->readers[i].who) { r = &a->readers[i]; r->who = rd; }
+    if (!r) return 0;
+    uint64_t wr = __atomic_load_n(&a->wr, __ATOMIC_ACQUIRE);
+    if (!rd->ready) { r->rd = wr; rd->ready = true; }
+    uint64_t keep = max_backlog ? (uint64_t)max_backlog * 262 * 228 : RING / 2;
+    if (keep > RING / 2) keep = RING / 2;
+    if (wr - r->rd > keep) r->rd = wr - keep;
+    if (rd->budget && wr - r->rd > rd->budget) wr = r->rd + rd->budget;
+    static const float SIN4[4] = { 0, 1, 0, -1 }, COS4[4] = { 1, 0, -1, 0 };
+    const double fs = 4.0 * CC_HZ;
+    uint32_t sent = 0;
+    while (r->rd < wr) {
+        size_t n = 0;
+        while (r->rd < wr && n < 2048) {
+            uint32_t rec = a->ring[r->rd & (RING - 1)];
+            /* the sound carrier, 4.5 MHz above the picture, swung +-25 kHz by the audio */
+            double dev = ((double)REC_AUD(rec) / 60.0 - 0.5) * 2.0 * 25e3;
+            for (int k = 0; k < 4; k++) {
+                int ci = k < 2 ? (int)(rec & 0xFF) : (int)(rec >> 8 & 0xFF);
+                float s = rec & REC_SYNC ? -40.0f
+                        : rec & REC_BURST ? 7.5f - 20.0f * SIN4[k]
+                        : pal_y[ci] + pal_u[ci] * SIN4[k] + pal_v[ci] * COS4[k];
+                float env = 1.0f - 0.875f * (s + 40.0f) / 140.0f;
+                if (env < 0.0f) env = 0.0f;
+                r->snd_phase += (4.5e6 + dev) / fs;
+                r->snd_phase -= floor(r->snd_phase);
+                a->iq[4 * n + (size_t)k].i = env + 0.22f * (float)cos(TWO_PI * r->snd_phase);
+                a->iq[4 * n + (size_t)k].q = 0.22f * (float)sin(TWO_PI * r->snd_phase);
+            }
+            n++;
+            r->rd++;
+        }
+        sink(to, NULL, a->iq, 4 * n, fs, a->carrier_hz);
+        sent += (uint32_t)n;
+    }
+    return sent;
+}
+
 static void cycle(a52_t *a) {
     port_t *j1 = &a->ports[PORT_C1], *j2 = &a->ports[PORT_C2];
     antic_cycle_t plan = a->plan;
     uint8_t trig = (uint8_t)(0x0C | pin_high(j1->in[A52K_TRIG]) | (pin_high(j2->in[A52K_TRIG]) << 1));
     uint8_t consol = gtia_consol_pins(a->gtia);
     gtia_clock(a->gtia, plan.an1);
+    video_stage(a);
     bool cpu_wr = false;
     uint16_t ad;
     uint8_t data;
@@ -140,6 +239,7 @@ static void cycle(a52_t *a) {
     if (ad < 0x4000u || ad >= 0xC000u) { if (a->cart_sel) cart_idle(a); }
     a->bus = data;
     gtia_clock(a->gtia, plan.an2);
+    video_stage(a);
     /* PHI0 falls */
     bool irq = pokey_irq_low(a->pokey);
     if (!plan.halt)
@@ -221,6 +321,7 @@ static void a52_plugged(block_t *b, port_t *p) {
 
 port_t *atari5200_cart_port(block_t *b) { return &self(b)->ports[PORT_CART]; }
 port_t *atari5200_controller_port(block_t *b, int jack) { return &self(b)->ports[jack ? PORT_C2 : PORT_C1]; }
+port_t *atari5200_rf_port(block_t *b) { return &self(b)->ports[PORT_RF]; }
 const uint8_t *atari5200_ram(const block_t *b) { return self(b)->ram; }
 void atari5200_probe(block_t *b, atari5200_probe_fn fn, void *ctx) { self(b)->probe = fn; self(b)->probe_ctx = ctx; }
 uint64_t atari5200_cycles(const block_t *b) { return self(b)->cycles; }
@@ -252,6 +353,12 @@ static const char *a52_set(block_t *b, const char *key, const char *value) {
         a52_power(b, !strcmp(value, "on"));
         return NULL;
     }
+    if (!strcmp(key, "channel")) {
+        if (!strcmp(value, "2")) a->carrier_hz = 55.25e6;
+        else if (!strcmp(value, "3")) a->carrier_hz = 61.25e6;
+        else return "2 or 3";
+        return NULL;
+    }
     if (!strcmp(key, "bios")) {
         FILE *f = fopen(value, "rb");
         if (!f) return "cannot open the BIOS file";
@@ -275,6 +382,8 @@ static void a52_destroy(block_t *b) {
     block_t *chips[5] = { a->cpu, a->antic, a->gtia, a->pokey, a->bios };
     for (int i = 0; i < 5; i++) if (chips[i]) chips[i]->cls->destroy(chips[i]);
     for (int i = 0; i < NPORTS; i++) port_free(&a->ports[i]);
+    free(a->ring);
+    free(a->iq);
     free(a);
 }
 
@@ -287,12 +396,18 @@ block_t *atari5200_create(void) {
     bool ok = port_init_wires(&a->ports[PORT_CART], &a->blk, "CARTRIDGE", A52_CART_FAMILY, A52_CART_PINS) &&
               port_init_wires(&a->ports[PORT_C1], &a->blk, "CONTROLLER 1", A52_CTRL_FAMILY, A52_CTRL_PINS) &&
               port_init_wires(&a->ports[PORT_C2], &a->blk, "CONTROLLER 2", A52_CTRL_FAMILY, A52_CTRL_PINS);
+    a->rf = (video_jack_t){ .ctx = a, .read = rf_read };
+    ok = ok && port_init_source(&a->ports[PORT_RF], &a->blk, "RF", VIDEO_RF_FAMILY, &a->rf);
+    a->carrier_hz = 61.25e6;
+    a->ring = calloc(RING, sizeof *a->ring);
+    a->iq = calloc(4 * 2048, sizeof *a->iq);
     a->cpu = sally_create();
     a->antic = antic_chip_create();
     a->gtia = gtia_chip_create();
     a->pokey = pokey_chip_create();
-    if (!ok || !a->cpu || !a->antic || !a->gtia || !a->pokey) { a52_destroy(&a->blk); return NULL; }
-    for (int i = 0; i < NPORTS; i++) a->ports[i].tight = true;
+    if (!ok || !a->ring || !a->iq || !a->cpu || !a->antic || !a->gtia || !a->pokey) { a52_destroy(&a->blk); return NULL; }
+    video_levels();                     /* GTIA's palette is made with the chip */
+    for (int i = PORT_CART; i <= PORT_C2; i++) a->ports[i].tight = true;
     for (int j = 0; j < 2; j++) {
         a52_ctrl_parts_t *pp = &a->jack_parts[j];
         pp->r_pot[0] = pp->r_pot[1] = -1.0f;
@@ -310,18 +425,27 @@ block_t *atari5200_create(void) {
 /* ---- save states ----
  *
  * The board's own record: the RAM, ANTIC's plan for the next cycle, the data bus, the power
- * switch, the cycle count and what the board last saw of the keypad scan and CONSOL. Its chips
- * (SALLY, ANTIC, GTIA, POKEY and the BIOS mask ROM) are blocks seated on it, saved by the graph in
- * their own records; a bus probe stays this run's. */
-static const state_keep_t save_keep[] = { STATE_KEEP(a52_t, probe), STATE_KEEP(a52_t, probe_ctx) };
+ * switch, the cycle count, what the board last saw of the keypad scan and CONSOL, the channel and
+ * the video stage's records a set may still read. Its chips (SALLY, ANTIC, GTIA, POKEY and the
+ * BIOS mask ROM) are blocks seated on it, saved by the graph in their own records; a bus probe
+ * stays this run's. A set reading the RF lead takes up its place again at its first read. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(a52_t, probe), STATE_KEEP(a52_t, probe_ctx), STATE_KEEP(a52_t, ring), STATE_KEEP(a52_t, rf),
+    STATE_KEEP(a52_t, readers[0].who), STATE_KEEP(a52_t, readers[1].who), STATE_KEEP(a52_t, readers[2].who),
+    STATE_KEEP(a52_t, readers[3].who), STATE_KEEP(a52_t, iq) };
 #define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
 
 static void a52_save(block_t *b, state_out_t *o) {
-    state_put_struct(o, "Atari 5200 board", self(b), offsetof(a52_t, ram), sizeof(a52_t), save_keep, SAVE_NKEEP);
+    a52_t *a = self(b);
+    state_put_struct(o, "Atari 5200 board", a, offsetof(a52_t, ram), sizeof *a, save_keep, SAVE_NKEEP);
+    state_blob(o, a->ring, (size_t)RING * sizeof *a->ring);
 }
 
 static const char *a52_load(block_t *b, state_in_t *in) {
-    state_get_struct(in, "Atari 5200 board", self(b), offsetof(a52_t, ram), sizeof(a52_t), save_keep, SAVE_NKEEP);
+    a52_t *a = self(b);
+    state_get_struct(in, "Atari 5200 board", a, offsetof(a52_t, ram), sizeof *a, save_keep, SAVE_NKEEP);
+    for (int i = 0; i < 4; i++) a->readers[i].who = NULL;
+    state_get_blob(in, a->ring, (size_t)RING * sizeof *a->ring);
     return NULL;
 }
 
@@ -329,6 +453,7 @@ static const char *a52_load(block_t *b, state_in_t *in) {
  * then checks its contents). */
 static void a52_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
     if (self(b)->bios_file[0]) put(ctx, "bios", self(b)->bios_file);
+    put(ctx, "channel", self(b)->carrier_hz < 58e6 ? "2" : "3");
 }
 
 static block_t *a52_child(block_t *b, int i, const char **where) {

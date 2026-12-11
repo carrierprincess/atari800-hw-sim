@@ -27,9 +27,14 @@
  *                    (jack 2). +CAV is on while GTIA's S2 is low. POT X and POT Y are POKEY's P0,
  *                    P1 (jack 1) and P2, P3 (jack 2), through 1.8 kohm into 47 nF each, read high
  *                    at 2.5 V; the CX52's cable (a5200_cable.h) does the charging.
+ *   "RF"             the lead to the set, family tv-rf (links/video.h): the video stage sums
+ *                    GTIA's LUM0-LUM3 and COL (with the burst GTIA puts on COL) and CSYNC into
+ *                    composite, and the modulator puts it on channel 2 or 3 with POKEY's AUDIO
+ *                    frequency modulating the sound carrier 4.5 MHz above (+-25 kHz). Switched
+ *                    off, nothing is on the lead.
  *
  * Parameters: "bios", the path of a 2K file to make the BIOS mask ROM from (the factory's
- * contents); "power" (on, off). */
+ * contents); "power" (on, off); "channel" (2, 3: the switch on the RF box, 3 to start). */
 #ifndef BLOCKS_ATARI5200_H
 #define BLOCKS_ATARI5200_H
 
@@ -45,6 +50,7 @@ block_t *atari5200_create(void);
 
 port_t  *atari5200_cart_port(block_t *b);
 port_t  *atari5200_controller_port(block_t *b, int jack);    /* jack 0 or 1 */
+port_t  *atari5200_rf_port(block_t *b);
 
 /* Seats a BIOS chip (a memchip block of 2048 bytes); the board owns it from then on. */
 const char *atari5200_seat_bios(block_t *b, block_t *chip);

@@ -38,7 +38,7 @@ run c64 tests/blocks/savestate_c64_test.c "$C64_SRC src/tv.c src/blocks/monitor/
 run atari5200 tests/blocks/savestate_5200_test.c "src/blocks/atari5200/atari5200.c src/blocks/sally/sally.c
   src/blocks/antic/antic.c src/blocks/gtia/gtia.c src/blocks/pokey/pokey.c src/chips/antic.c src/chips/gtia.c
   src/chips/pokey.c src/chips/chips_impl.c src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c
-  src/chips/chip_record.c src/blocks/cx52/cx52.c src/a5200_cable.c $STATE"
+  src/chips/chip_record.c src/blocks/cx52/cx52.c src/a5200_cable.c src/blocks/monitor/monitor.c src/tv.c $STATE"
 KIM_SRC=$(sed -n '/^SRC="/,/"$/p' tests/kim1.sh | tr -d '"' | sed 's/^SRC=//')
 run kim1 tests/blocks/savestate_kim1_test.c "$KIM_SRC"
 [ $fail = 0 ] && rm -rf "$OUT"

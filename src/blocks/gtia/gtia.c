@@ -38,6 +38,9 @@ typedef struct {
     bool     vsync;
     bool     osc, phi2;
     bool     powered;
+    /* the video pins over the last color clock */
+    uint16_t vid_cols;
+    bool     vid_sync, vid_burst;
 } chip_t;
 
 static chip_t *self(const block_t *b) { return b->self; }
@@ -64,6 +67,9 @@ void gtia_clock(block_t *b, uint8_t an) {
     uint8_t m = (c->pm_got & 0x10) ? c->pm_m : c->g.grafm;
     if (valid) c->pm_got = 0;
     uint16_t cols = gtia_cycle(&c->g, an, c->line, c->cclk, p, m, valid);
+    c->vid_cols = cols;
+    c->vid_sync = c->g.cur_csync;
+    c->vid_burst = !c->g.cur_csync && c->cclk >= 20 && c->cclk < 28;
     if (c->line < GTIA_FRAME_H) {
         uint8_t *row = c->frame[c->shown ^ 1] + c->line * GTIA_FRAME_W + c->cclk * 2;
         row[0] = (uint8_t)cols;
@@ -91,6 +97,13 @@ void gtia_cycle_end(block_t *b, bool write, uint8_t addr, uint8_t data, bool hal
 
 uint8_t gtia_cycle_read(const block_t *b, uint8_t addr, uint8_t trig, uint8_t consol) {
     return gtia_read(&self(b)->g, addr & 0x1F, trig, consol);
+}
+
+uint16_t gtia_video(const block_t *b, bool *sync, bool *burst) {
+    const chip_t *c = self(b);
+    *sync = c->vid_sync;
+    *burst = c->vid_burst;
+    return c->vid_cols;
 }
 
 uint8_t gtia_consol_pins(const block_t *b) { return (uint8_t)(self(b)->g.consol_out & 0x0F); }

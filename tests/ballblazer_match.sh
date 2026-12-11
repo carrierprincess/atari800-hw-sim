@@ -41,7 +41,7 @@ RP="src/blocks/rp2350/rp2350.c src/blocks/rp2350/coleco/fw_fujicoleco.c src/bloc
 A52="src/blocks/atari5200/atari5200.c src/blocks/sally/sally.c src/blocks/antic/antic.c src/blocks/gtia/gtia.c
   src/blocks/pokey/pokey.c src/chips/antic.c src/chips/gtia.c src/chips/pokey.c src/chips/chips_impl.c
   src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/chip_record.c src/chips/memparts.c src/graph/state.c
-  src/blocks/cx52/cx52.c src/a5200_cable.c"
+  src/blocks/cx52/cx52.c src/a5200_cable.c src/blocks/monitor/monitor.c src/tv.c"
 if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Isrc -c -o "$OUT/match.o" tests/blocks/ballblazer_match_test.c &&
        gcc -std=gnu11 -O2 -w -Isrc -o "$OUT/match_test" "$OUT/match.o" \
        src/blocks/fujinet5200/fujinet5200.c $RP $A52 src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c \

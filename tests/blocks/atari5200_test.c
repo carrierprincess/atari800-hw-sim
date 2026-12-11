@@ -8,7 +8,9 @@
  * and put the count in COLBK. Checked through the graph: the audit; the BIOS reached the
  * cartridge; the stick's three positions read as POT counts near 1, 114 and 227 on both axes;
  * a held key gives its KBCODE and SKSTAT's key-down bit; the fire button reads on TRIG0; the
- * frames come at 262 lines of 114 cycles; GTIA's picture carries COLBK. */
+ * frames come at 262 lines of 114 cycles; GTIA's picture carries COLBK; an NTSC set on the RF
+ * lead, tuned to channel 3, locks to it and shows it in color (the burst and the chroma), and
+ * with the lead pulled shows no picture. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +19,7 @@
 #include "blocks/atari5200/atari5200.h"
 #include "blocks/cx52/cx52.h"
 #include "blocks/gtia/gtia.h"
+#include "blocks/monitor/monitor.h"
 #include "blocks/sally/sally.h"
 #include "links/atari5200_cart.h"
 
@@ -87,7 +90,11 @@ int main(void) {
     if (why) { printf("FAIL: %s: %s\n", bios, why); return 1; }
     graph_t g;
     graph_init(&g);
-    graph_add(&g, con); graph_add(&g, cart); graph_add(&g, pad);
+    block_t *tv = monitor_create(TV_STD_NTSC);
+    graph_add(&g, con); graph_add(&g, cart); graph_add(&g, pad); graph_add(&g, tv);
+    CHECK(graph_link(&g, atari5200_rf_port(con), block_port(tv, "ANTENNA")) != NULL);
+    monitor_tv(tv)->input = TV_IN_RF;
+    monitor_tv(tv)->channel_hz = 61.25e6;
     graph_link(&g, atari5200_cart_port(con), &((romcart_t *)cart->self)->edge);
     link_t *cab = graph_link(&g, atari5200_controller_port(con, 0), &pad->ports[0]);
     CHECK(cab && a5200_cable_link_attach(cab));
@@ -139,6 +146,33 @@ int main(void) {
     for (int i = 0; i < GTIA_FRAME_W * GTIA_FRAME_H; i++) if (pic[i] & 0xFE) colbk++;
     printf("GTIA frames %llu, pixels with a color %d\n", (unsigned long long)nf, colbk);
     CHECK(colbk > 10000);
+
+    /* the set on the RF lead: a line at a time for half a second */
+    for (int f = 0; f < 30; f++)
+        for (int l = 0; l < 262; l++) {
+            t += 114 * 558730ull;
+            graph_run(&g, t);
+            monitor_run(tv, 0, 0);
+        }
+    const tv_t *set = monitor_tv_const(tv);
+    const uint32_t *img = monitor_image(tv);
+    int colored = 0, rows = monitor_rows(tv);
+    for (int i = 0; i < TV_W * rows; i++) {
+        int r = img[i] & 0xFF, gr = img[i] >> 8 & 0xFF, b = img[i] >> 16 & 0xFF;
+        if (abs(r - gr) > 24 || abs(gr - b) > 24) colored++;
+    }
+    printf("set on RF: h lock %d, v lock %d, color %d, colored pixels %d\n", set->h_locked, set->v_locked,
+           set->color_on, colored);
+    CHECK(set->h_locked && set->v_locked && set->color_on);
+    CHECK(colored > TV_W * rows / 4);
+    graph_unlink(&g, atari5200_rf_port(con));
+    for (int l = 0; l < 262 * 30; l++) {
+        t += 114 * 558730ull;
+        graph_run(&g, t);
+        if (!monitor_run(tv, 0, 0)) monitor_run_dead(tv, 114 / 1789772.5);
+    }
+    printf("lead pulled: h lock %d, v lock %d, color %d\n", set->h_locked, set->v_locked, set->color_on);
+    CHECK(!set->color_on);
     if (fails) { printf("%d failed\n", fails); return 1; }
     printf("atari5200: BIOS to cartridge, pots, keypad, fire and frames through the graph\n");
     return 0;

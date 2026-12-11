@@ -46,6 +46,10 @@ void    gtia_clock(block_t *b, uint8_t an);
 void    gtia_cycle_end(block_t *b, bool write, uint8_t addr, uint8_t data, bool halt_low, uint8_t trig);
 /* A register read at addr (A0-A4) with these levels on T0-T3 and S0-S3. */
 uint8_t gtia_cycle_read(const block_t *b, uint8_t addr, uint8_t trig, uint8_t consol);
+/* What the video pins put out over the last color clock: its two halves as they leave LUM0-LUM3
+ * and COL (low byte the first: bits 0-3 the luminance, 4-7 the hue, hue 0 no subcarrier), CSYNC
+ * low (sync), and the color burst on COL (burst), cycles 10-13 of a line out of sync. */
+uint16_t gtia_video(const block_t *b, bool *sync, bool *burst);
 /* The levels the chip holds S0-S3 at (bit n for Sn; 1 where it lets the pull-up have it). */
 uint8_t gtia_consol_pins(const block_t *b);
 
