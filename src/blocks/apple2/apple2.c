@@ -401,17 +401,23 @@ bool apple2_set_ram_kb(block_t *b, int kb) {
     return true;
 }
 
+static bool set_image(uint8_t *out, size_t size, const uint8_t *data, size_t len, const char *what, char *msg, int msglen) {
+    if (len != size) { snprintf(msg, (size_t)msglen, "the %s is %zu bytes, not %zu", what, size, len); return false; }
+    memcpy(out, data, size);
+    snprintf(msg, (size_t)msglen, "Apple II Plus %s: %zu bytes", what, size);
+    return true;
+}
+
 static bool load_image(const char *path, uint8_t *out, size_t size, const char *what, char *msg, int msglen) {
     FILE *f = fopen(path, "rb");
     if (!f) { snprintf(msg, (size_t)msglen, "cannot open %s", path); return false; }
     uint8_t *buf = malloc(size + 1);
     size_t n = buf ? fread(buf, 1, size + 1, f) : 0;
     fclose(f);
-    if (n != size) { free(buf); snprintf(msg, (size_t)msglen, "%s: %s is %zu bytes, not %zu", path, what, n, size); return false; }
-    memcpy(out, buf, size);
+    bool ok = set_image(out, size, buf, n, what, msg, msglen);
     free(buf);
-    snprintf(msg, (size_t)msglen, "Apple II Plus %s from %s", what, path);
-    return true;
+    if (ok) snprintf(msg, (size_t)msglen, "Apple II Plus %s from %s", what, path);
+    return ok;
 }
 
 bool apple2_load_rom(block_t *b, const char *path, char *msg, int msglen) {
@@ -420,6 +426,14 @@ bool apple2_load_rom(block_t *b, const char *path, char *msg, int msglen) {
 
 bool apple2_load_chargen(block_t *b, const char *path, char *msg, int msglen) {
     return load_image(path, self(b)->chargen, sizeof self(b)->chargen, "character generator", msg, msglen);
+}
+
+bool apple2_set_rom(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen) {
+    return set_image(self(b)->rom, sizeof self(b)->rom, data, len, "system ROM", msg, msglen);
+}
+
+bool apple2_set_chargen(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen) {
+    return set_image(self(b)->chargen, sizeof self(b)->chargen, data, len, "character generator", msg, msglen);
 }
 
 /* The II Plus keyboard has no lower case: letters go in as capitals. */
@@ -493,8 +507,10 @@ static void a2_destroy(block_t *b) {
     free(a);
 }
 
+static const char *a2_board_file(block_t *b) { (void)b; return "hardware/apple2/apple2.kicad_pcb"; }
+
 const block_class_t APPLE2_BLOCK = {
     .type = "apple2plus", .title = "Apple II Plus",
     .create = a2_create, .destroy = a2_destroy,
-    .step = a2_step,
+    .step = a2_step, .board_file = a2_board_file,
 };

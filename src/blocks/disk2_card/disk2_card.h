@@ -22,6 +22,7 @@
 #define BLOCKS_DISK2_CARD_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "core/block.h"
@@ -36,6 +37,9 @@ enum { DISK2_CARD_SLOT = 0, DISK2_CARD_DRIVE1 = 1, DISK2_CARD_DRIVE2 = 2 };
  * address order. */
 bool disk2_card_load_p5(block_t *b, const char *path, char *msg, int msglen);
 bool disk2_card_load_p6(block_t *b, const char *path, char *msg, int msglen);
+/* The same from bytes already read. */
+bool disk2_card_set_p5(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen);
+bool disk2_card_set_p6(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen);
 
 /* Inspection */
 bool disk2_card_motor(const block_t *b);        /* the 556 holds a drive enabled */

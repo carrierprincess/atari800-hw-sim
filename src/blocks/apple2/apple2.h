@@ -24,6 +24,7 @@
 #define BLOCKS_APPLE2_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "core/block.h"
@@ -50,6 +51,9 @@ enum {
 bool apple2_set_ram_kb(block_t *b, int kb);                     /* 16, 32 or 48 */
 bool apple2_load_rom(block_t *b, const char *path, char *msg, int msglen);      /* 12K, $D000-$FFFF */
 bool apple2_load_chargen(block_t *b, const char *path, char *msg, int msglen);  /* 2K */
+/* The same from bytes already read (the page hands over a file's contents). */
+bool apple2_set_rom(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen);
+bool apple2_set_chargen(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen);
 
 /* Switching on: RAM in its power-up pattern, /RES held low for the first cycles. */
 void apple2_power_on(block_t *b);

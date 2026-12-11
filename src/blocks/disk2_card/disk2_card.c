@@ -45,28 +45,39 @@ static void set_p6(d2card_t *c, const uint8_t *prom) {
     }
 }
 
-static bool load_prom(const char *path, uint8_t out[256], char *msg, int msglen) {
+static bool prom_bytes(size_t len, char *msg, int msglen) {
+    if (len == 256) return true;
+    snprintf(msg, (size_t)msglen, "a PROM image is 256 bytes, this is %zu", len);
+    return false;
+}
+
+bool disk2_card_set_p5(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen) {
+    if (!prom_bytes(len, msg, msglen)) return false;
+    memcpy(self(b)->p5, data, 256);
+    snprintf(msg, (size_t)msglen, "Disk II card P5 PROM: 256 bytes");
+    return true;
+}
+
+bool disk2_card_set_p6(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen) {
+    if (!prom_bytes(len, msg, msglen)) return false;
+    set_p6(self(b), data);
+    snprintf(msg, (size_t)msglen, "Disk II card P6 PROM: 256 bytes");
+    return true;
+}
+
+static bool load_prom(block_t *b, const char *path, bool p6, char *msg, int msglen) {
     FILE *f = fopen(path, "rb");
     if (!f) { snprintf(msg, (size_t)msglen, "cannot open %s", path); return false; }
     uint8_t buf[257];
     size_t n = fread(buf, 1, sizeof buf, f);
     fclose(f);
-    if (n != 256) { snprintf(msg, (size_t)msglen, "%s: a PROM image is 256 bytes, this is %zu", path, n); return false; }
-    memcpy(out, buf, 256);
-    snprintf(msg, (size_t)msglen, "Disk II card PROM from %s", path);
-    return true;
+    bool ok = p6 ? disk2_card_set_p6(b, buf, n, msg, msglen) : disk2_card_set_p5(b, buf, n, msg, msglen);
+    if (ok) snprintf(msg, (size_t)msglen, "Disk II card %s PROM from %s", p6 ? "P6" : "P5", path);
+    return ok;
 }
 
-bool disk2_card_load_p5(block_t *b, const char *path, char *msg, int msglen) {
-    return load_prom(path, self(b)->p5, msg, msglen);
-}
-
-bool disk2_card_load_p6(block_t *b, const char *path, char *msg, int msglen) {
-    uint8_t p6[256];
-    if (!load_prom(path, p6, msg, msglen)) return false;
-    set_p6(self(b), p6);
-    return true;
-}
+bool disk2_card_load_p5(block_t *b, const char *path, char *msg, int msglen) { return load_prom(b, path, false, msg, msglen); }
+bool disk2_card_load_p6(block_t *b, const char *path, char *msg, int msglen) { return load_prom(b, path, true, msg, msglen); }
 
 bool disk2_card_motor(const block_t *b) { return self(b)->motor; }
 

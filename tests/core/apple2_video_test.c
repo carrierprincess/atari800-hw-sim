@@ -100,6 +100,10 @@ int main(void) {
     /* the RAM fitted is the board's own parameter: Applesoft finds the top of 16K */
     block_t *small = APPLE2_BLOCK.create();
     CHECK(apple2_set_ram_kb(small, 16) && !apple2_set_ram_kb(small, 24));
+    char msg[160];
+    static const uint8_t short_image[16];
+    CHECK(!apple2_set_rom(small, short_image, sizeof short_image, msg, sizeof msg));       /* not 12K: refused */
+    CHECK(!apple2_set_chargen(small, short_image, sizeof short_image, msg, sizeof msg));
     apple2_power_on(small);
     graph_add(&g, small);
     graph_unlink(&g, vin);
