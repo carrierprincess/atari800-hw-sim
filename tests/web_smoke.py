@@ -102,16 +102,28 @@ def main():
         check("PAL 130XE boots to Ready", "Ready" in text)
         check("PAL computer on the NTSC set shows no color", f.get("color") == "0", str(f))
 
-        click(BTN["tv"], TOOLBAR_Y, 10)         # swap the set for a PAL one
+        slot = page.evaluate("Module._wasm_bench_add_display(1)")   # a PAL set beside the NTSC one, on the RF cable
+        page.evaluate("Module._wasm_bench_display_cable(%d, 2)" % slot)  # move its cable to the monitor jack...
+        time.sleep(6)
+        f, _ = report("5-pal-tv-wrong-input")
+        check("a second set goes on the bench", f.get("displays") == "2" and f.get("tv2", "").startswith("pal/mon"), str(f))
+        check("PAL set with its cable in the monitor jack but its selector on antenna: no lock",
+              "/h0/v0/c0" in f.get("tv2", ""), str(f))
+        page.evaluate("Module._wasm_bench_display_cable(%d, 1)" % slot)  # ...and back to RF, where its selector is
+        time.sleep(10)
         f, _ = report("5-pal-tv")
-        check("TV button swaps in a PAL set", f.get("tv_pal") == "1", str(f))
-        check("PAL computer on the PAL set: locked with color", locked(f), str(f))
+        check("PAL computer on the PAL set: locked with color", f.get("tv2") == "pal/rf/h1/v1/c1", str(f))
+        check("the NTSC set beside it still shows no color", f.get("tv_pal") == "0" and f.get("color") == "0", str(f))
+        check("host CPU load is reported", int(f.get("cpu", "0")) > 0, str(f))
 
-        click(BTN["parts"], TOOLBAR_Y, 4)
-        click(BTN["tv"], TOOLBAR_Y, 10)
+        click(BTN["parts"], TOOLBAR_Y, 10)
         f, text = report("6-back-to-ntsc")
-        check("back to NTSC parts and set: Ready, locked, color",
-              f.get("pal") == "0" and f.get("tv_pal") == "0" and locked(f) and "Ready" in text, str(f))
+        check("back to NTSC parts: the NTSC set has Ready, locked, color; the PAL set loses color",
+              f.get("pal") == "0" and locked(f) and "Ready" in text and f.get("tv2", "").endswith("/c0"), str(f))
+        page.evaluate("Module._wasm_bench_remove_display(%d)" % slot)
+        time.sleep(1)
+        f, _ = report("6-one-set")
+        check("the PAL set comes off the bench", f.get("displays") == "1", str(f))
 
         click(BTN["machine"], TOOLBAR_Y, 12)    # 130XE -> 800
         f, text = report("7-800")

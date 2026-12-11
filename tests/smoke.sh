@@ -131,6 +131,20 @@ if [ -z "${SMOKE_NO_WINDOW:-}" ] && command -v xvfb-run > /dev/null; then
         if [ $ok = 1 ]; then pass=$((pass + 1)); printf 'PASS  window %s   (%s%% of real time)\n' "$m" "$speed"
         else fail=$((fail + 1)); printf 'FAIL  window %s   (%s; see %s)\n' "$m" "${line:-no report}" "$log"; fi
     done
+    # several sets on one computer: each shows what its own cable and standard give it
+    wintv() { # name, machine flags, displays, pattern the report must match
+        n=$((n + 1)); log="$OUT/$n.log"
+        env -u WAYLAND_DISPLAY A800HW_STATS=1 A800HW_DISPLAYS="$3" timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" \
+            $BIN $2 --frames 500 --screenshot "$OUT/win$n.png" > "$log" 2>&1
+        line=$(grep "^FBTEST" "$log" | tail -1)
+        if grep -q "$4" <<< "$line"; then pass=$((pass + 1)); printf 'PASS  %s\n' "$1"
+        else fail=$((fail + 1)); printf 'FAIL  %s   (%s; see %s)\n' "$1" "${line:-no report}" "$log"; fi
+    }
+    wintv "four sets on an NTSC 130XE: NTSC locks, PAL sets roll, unplugged set has nothing" "--xe" \
+        "ntsc,pal,pal:mon,ntsc:none" "h=1 v=1 color=1 .*displays=4 tv2=pal/rf/h./v0/c0 tv3=pal/mon/h./v0/c0 tv4=ntsc/none/h0/v0/c0"
+    wintv "PAL 130XE on the monitor jack: PAL set locks, NTSC set does not" "--xe --pal" \
+        "ntsc:mon,pal:mon" "v=0 color=0 .*displays=2 tv2=pal/mon/h1/v1/c1"
+    wintv "no displays on the bench: the computer still runs" "--xl" "none" "displays=0"
 fi
 
 echo "Summary: $pass passed, $fail failed (logs in $OUT)"

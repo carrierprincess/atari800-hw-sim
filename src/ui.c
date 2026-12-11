@@ -65,17 +65,10 @@ typedef struct { float x0, y0, x1, y1; } box_t;
 static struct {
     atari800_t *a;
     int cs_tab;                         /* open tab in the Chip State window */
-    tv_t tv;                            /* the TV set on the bench */
-    vidlink_t tv_link;                  /* the computer's video jacks and the cable to the set */
-    int tv_idle;                        /* UI frames with no video coming from the board */
-    bool tv_panel;                      /* TV adjustment panel open */
-    bool tv_off;                        /* TV mode off: show GTIA's colors directly */
-    struct nk_rect tv_panel_rect;       /* where the TV panel was last drawn */
+    bool tv_off;                        /* docked picture shows GTIA's colors directly, no set */
+    bool palette;                       /* Devices window open */
     int hover_cable;                    /* SIO link under the mouse, or -1 */
     int cable_panel;                    /* SIO link whose settings are open, or -1 */
-    sg_image tv_img;
-    sg_view tv_view;
-    snk_image_t tv_snk;
     int pinned[MAX_PINNED_CARDS];       /* parts with a live state card on the board */
     int npinned;
     float zoom, ox, oy;
@@ -115,6 +108,81 @@ static struct {
     bool trigger;
     char status[512];
 } U;
+
+/* Displays are objects on the bench like any other: each set has its own circuits, its own
+ * thread and its own cable, and is what it is (an NTSC set does not become a PAL set). What
+ * reaches it depends only on that cable and on the input its selector is on; a set with nothing
+ * on the selected input shows what a real one shows. */
+#define MAX_DISPLAYS 4
+
+/* What the bench costs the host: processor time each thread spent working, shown as a share of
+ * one core. Natively this is the thread's own CPU clock; in the browser, where threads have no
+ * such clock, it is the wall time of their working stretches. */
+typedef struct { _Atomic uint64_t ns; uint64_t last; float pct; } cpu_meter_t;
+static cpu_meter_t CPU_SIM, CPU_UI, CPU_TV[MAX_DISPLAYS];
+static float cpu_total_pct;
+static uint64_t meter_now(void) {
+#ifdef __EMSCRIPTEN__
+    return (uint64_t)(stm_ns(stm_now()));
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+#endif
+}
+static void meter_add(cpu_meter_t *m, uint64_t t0) { atomic_fetch_add(&m->ns, meter_now() - t0); }
+static void meter_roll(cpu_meter_t *m, double wall_ns) {
+    uint64_t n = atomic_load(&m->ns);
+    m->pct = (float)(100.0 * (double)(n - m->last) / wall_ns);
+    m->last = n;
+}
+/* Once a second: turn the counters into percentages. */
+static void cpu_meters_update(void) {
+    static uint64_t t_last, proc_last;
+    uint64_t now = (uint64_t)stm_ns(stm_now());
+    if (!t_last) { t_last = now; return; }
+    if (now - t_last < 1000000000ull) return;
+    double wall = (double)(now - t_last);
+    t_last = now;
+    meter_roll(&CPU_SIM, wall);
+    meter_roll(&CPU_UI, wall);
+    float sum = CPU_SIM.pct + CPU_UI.pct;
+    for (int i = 0; i < MAX_DISPLAYS; i++) { meter_roll(&CPU_TV[i], wall); sum += CPU_TV[i].pct; }
+#ifdef __EMSCRIPTEN__
+    (void)proc_last;
+    cpu_total_pct = sum;
+#else
+    struct timespec ts;                 /* the whole process, graphics driver and sound threads included */
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    uint64_t proc = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    cpu_total_pct = proc_last ? (float)(100.0 * (double)(proc - proc_last) / wall) : sum;
+    proc_last = proc;
+#endif
+}
+enum { CABLE_NONE = 0, CABLE_RF, CABLE_MONITOR };
+typedef struct {
+    bool used;
+    tv_t tv;
+    vidlink_t link;                     /* the computer's video jacks and the cable to this set */
+    int cable;                          /* which of the computer's jacks the cable is plugged into */
+    int idle;                           /* UI frames with no video coming down the cable */
+    bool panel;                         /* knobs window open */
+    struct nk_rect panel_rect;
+    sg_image img;
+    sg_view view;
+    snk_image_t snk;
+    pthread_t th;
+    pthread_mutex_t mx;
+    atomic_bool threaded;
+    char title[24];
+} display_t;
+static display_t DISP[MAX_DISPLAYS];
+
+/* The set shown in the docked picture panel: the first one on the bench, or -1. */
+static int disp_docked(void) {
+    for (int i = 0; i < MAX_DISPLAYS; i++) if (DISP[i].used) return i;
+    return -1;
+}
 
 #define TOOLBAR_H 46.0f   /* the toolbar across the top of the bench */
 
@@ -1014,7 +1082,8 @@ static void board_input(struct nk_context *ctx, struct nk_rect area) {
     struct nk_rect ir;
     if (inspector_bounds(&ir) && nk_input_is_mouse_hovering_rect(in, ir)) inside = false;
     if (file_browser_bounds(&ir) && nk_input_is_mouse_hovering_rect(in, ir)) inside = false;
-    if (U.tv_panel && nk_input_is_mouse_hovering_rect(in, U.tv_panel_rect)) inside = false;
+    for (int i = 0; i < MAX_DISPLAYS; i++)
+        if (DISP[i].used && DISP[i].panel && nk_input_is_mouse_hovering_rect(in, DISP[i].panel_rect)) inside = false;
     /* Any other open window (hex editors, disk view, chip state...) owns the mouse over it; their
      * bounds are last frame's, which is where they are drawn on top of the board. */
     for (struct nk_window *w = ctx->begin; w && inside; w = w->next) {
@@ -1377,64 +1446,124 @@ static void board_window(struct nk_context *ctx, float w, float h) {
 /* ------------------------------------------------------------------------ */
 
 /* Feed the TV everything the board has sent since the last frame. */
-/* The television runs on its own thread: it takes what the computer put on the cable (the video tap,
- * a ring the machine thread writes) and works through its tuner, sync and color circuits without
- * holding up the machine or the window. tv_mx guards the set, its link and which machine it is on. */
-static pthread_mutex_t tv_mx = PTHREAD_MUTEX_INITIALIZER;
-static pthread_t tv_thread;
-static atomic_bool tv_quit, tv_threaded;
-static void tv_lock(void)   { if (atomic_load(&tv_threaded)) pthread_mutex_lock(&tv_mx); }
-static void tv_unlock(void) { if (atomic_load(&tv_threaded)) pthread_mutex_unlock(&tv_mx); }
+/* Every set runs on its own thread: it takes what the computer put on its cable (the video tap,
+ * a ring the machine thread writes, read by each set at its own place) and works through its
+ * tuner, sync and color circuits without holding up the machine, the window or the other sets.
+ * Each set's lock guards the set and its link. */
+static atomic_bool tv_quit, tv_locks_ready, tv_threads_ok;
+static void tv_lock(void)   { if (atomic_load(&tv_locks_ready)) for (int i = 0; i < MAX_DISPLAYS; i++) pthread_mutex_lock(&DISP[i].mx); }
+static void tv_unlock(void) { if (atomic_load(&tv_locks_ready)) for (int i = MAX_DISPLAYS - 1; i >= 0; i--) pthread_mutex_unlock(&DISP[i].mx); }
 
-/* One helping of the cable for the set. Returns the tap records taken. */
-static uint32_t tv_feed(void) {
-    if (U.tv_off) {                              /* TV switched off: nothing to decode */
-        U.tv_link.rd = __atomic_load_n(&U.a->vtap_wr, __ATOMIC_ACQUIRE);
+/* Whether the set is being watched at all (the docked panel can show the direct picture instead). */
+static bool disp_listening(const display_t *d) {
+    return d->used && !(U.tv_off && d == &DISP[disp_docked() < 0 ? 0 : disp_docked()]);
+}
+/* Whether the cable ends in the jack the set's input selector is on. */
+static bool disp_has_signal(const display_t *d) {
+    return (d->cable == CABLE_RF && d->tv.input == TV_IN_RF) || (d->cable == CABLE_MONITOR && d->tv.input == TV_IN_MONITOR);
+}
+
+/* One helping of the cable for a set. Returns the tap records taken. */
+static uint32_t disp_feed(display_t *d) {
+    if (!disp_listening(d) || !disp_has_signal(d)) {
+        d->link.rd = __atomic_load_n(&U.a->vtap_wr, __ATOMIC_ACQUIRE);
         return 0;
     }
-    return vidlink_run(&U.tv_link, U.a, &U.tv, 4);
+    return vidlink_run(&d->link, U.a, &d->tv, 4);
 }
 
 static void *tv_worker(void *arg) {
-    (void)arg;
+    display_t *d = arg;
     double last_signal = stm_sec(stm_now());
     while (!atomic_load(&tv_quit)) {
-        pthread_mutex_lock(&tv_mx);
-        U.tv_link.budget = 8192;                /* short turns, so the window never waits long for the set */
-        uint32_t sent = tv_feed();
-        double now = stm_sec(stm_now());
-        bool dead = false;
-        if (sent) last_signal = now;
-        else if (!U.tv_off && !U.paused && now - last_signal > 0.13) {
-            /* Board not clocking (off, dead crystal) and not just paused: the set keeps scanning noise. */
-            tv_run_dead(&U.tv, 1.0 / 60.0);
-            dead = true;
+        pthread_mutex_lock(&d->mx);
+        uint64_t m0 = meter_now();
+        bool used = d->used, dead = false;
+        uint32_t sent = 0;
+        if (used) {
+            d->link.budget = 8192;              /* short turns, so the window never waits long for the set */
+            sent = disp_feed(d);
+            double now = stm_sec(stm_now());
+            if (sent) last_signal = now;
+            else if (disp_listening(d) && !U.paused && now - last_signal > 0.13) {
+                /* Nothing on the selected input (no cable, wrong jack, board not clocking): the set
+                 * keeps scanning what it has, which is noise. */
+                tv_run_dead(&d->tv, 1.0 / 60.0);
+                dead = true;
+            }
         }
-        pthread_mutex_unlock(&tv_mx);
-        if (dead) usleep(16000);
+        meter_add(&CPU_TV[d - DISP], m0);
+        pthread_mutex_unlock(&d->mx);
+        if (!used) usleep(30000);
+        else if (dead) usleep(16000);
         else if (!sent) usleep(1500);
     }
     return NULL;
 }
-/* Give the set its own thread. Without threads (a browser page that is not cross-origin isolated)
- * it is run from the window's frame instead. */
-static void tv_thread_start(void) {
-    pthread_mutexattr_t at;         /* the window may take the lock again inside a handler that holds it */
+
+static void tv_locks_init(void) {
+    pthread_mutexattr_t at;         /* the window may take a lock again inside a handler that holds it */
     pthread_mutexattr_init(&at);
     pthread_mutexattr_settype(&at, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&tv_mx, &at);
+    for (int i = 0; i < MAX_DISPLAYS; i++) pthread_mutex_init(&DISP[i].mx, &at);
     pthread_mutexattr_destroy(&at);
-    if (!getenv("A800HW_TV_INLINE"))
-        atomic_store(&tv_threaded, pthread_create(&tv_thread, NULL, tv_worker, NULL) == 0);
+    atomic_store(&tv_locks_ready, true);
+}
+
+/* Put a set on the bench, cabled to the computer's RF jack and tuned to the channel its own
+ * country's computers use. Returns its slot, or -1 when the bench is full. */
+static int disp_add(int standard) {
+    for (int i = 0; i < MAX_DISPLAYS; i++) {
+        display_t *d = &DISP[i];
+        if (d->used) continue;
+        pthread_mutex_lock(&d->mx);
+        tv_init(&d->tv, standard);
+        d->tv.channel_hz = vidlink_carrier_hz(standard == TV_STD_PAL);
+        memset(&d->link, 0, sizeof(d->link));
+        d->link.rd = U.a ? __atomic_load_n(&U.a->vtap_wr, __ATOMIC_ACQUIRE) : 0;
+        d->cable = CABLE_RF;
+        d->idle = 0;
+        d->panel = false;
+        int n = 0;
+        for (int k = 0; k < MAX_DISPLAYS; k++) if (DISP[k].used && DISP[k].tv.standard == standard) n++;
+        if (n) snprintf(d->title, sizeof(d->title), "%s TV %d", standard == TV_STD_PAL ? "PAL" : "NTSC", n + 1);
+        else snprintf(d->title, sizeof(d->title), "%s TV", standard == TV_STD_PAL ? "PAL" : "NTSC");
+        d->used = true;
+        /* Without threads (a browser page that is not cross-origin isolated) the window's frame runs it. */
+        if (atomic_load(&tv_threads_ok) && !atomic_load(&d->threaded))
+            atomic_store(&d->threaded, pthread_create(&d->th, NULL, tv_worker, d) == 0);
+        pthread_mutex_unlock(&d->mx);
+        return i;
+    }
+    return -1;
+}
+
+/* Threads are available: give every set on the bench its own, and every set added from now on. */
+static void tv_thread_start(void) {
+    if (getenv("A800HW_TV_INLINE")) return;
+    atomic_store(&tv_threads_ok, true);
+    for (int i = 0; i < MAX_DISPLAYS; i++) {
+        display_t *d = &DISP[i];
+        if (d->used && !atomic_load(&d->threaded))
+            atomic_store(&d->threaded, pthread_create(&d->th, NULL, tv_worker, d) == 0);
+    }
+}
+
+static void disp_remove(int i) {
+    display_t *d = &DISP[i];
+    pthread_mutex_lock(&d->mx);
+    if (d->used) { d->used = false; tv_free(&d->tv); }
+    pthread_mutex_unlock(&d->mx);
 }
 
 static void tv_update(void) {
-    if (atomic_load(&tv_threaded)) return;
-    if (tv_feed() == 0) {
-        if (!U.tv_off && !U.paused && ++U.tv_idle > 8) tv_run_dead(&U.tv, 1.0 / 60.0);
-        return;
+    for (int i = 0; i < MAX_DISPLAYS; i++) {
+        display_t *d = &DISP[i];
+        if (!d->used || atomic_load(&d->threaded)) continue;
+        if (disp_feed(d) == 0) {
+            if (disp_listening(d) && !U.paused && ++d->idle > 8) tv_run_dead(&d->tv, 1.0 / 60.0);
+        } else d->idle = 0;
     }
-    U.tv_idle = 0;
 }
 
 static void tv_row(struct nk_context *ctx, const char *label, float *v, float lo, float hi, float step, const char *fmt) {
@@ -1464,20 +1593,30 @@ static void tv_readout(struct nk_context *ctx, const char *k, bool good, const c
     nk_layout_row_end(ctx);
 }
 
-/* Front and back panel of the TV, plus what its circuits are doing. */
-static void tv_panel_window(struct nk_context *ctx, float right_edge) {
-    if (!U.tv_panel) return;
-    tv_t *tv = &U.tv;
-    struct nk_rect r = nk_rect(right_edge - 330, 4, 326, 560);
-    if (nk_begin(ctx, "TV Set", r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE |
-                                   NK_WINDOW_CLOSABLE | NK_WINDOW_NO_SCROLLBAR)) {
-        U.tv_panel_rect = nk_window_get_bounds(ctx);
+/* Front and back panel of one set, plus what its circuits are doing. */
+static void tv_panel_window(struct nk_context *ctx, float right_edge, int slot) {
+    display_t *d = &DISP[slot];
+    if (!d->used || !d->panel) return;
+    tv_t *tv = &d->tv;
+    char name[40];
+    snprintf(name, sizeof(name), "%s knobs", d->title);
+    struct nk_rect r = nk_rect(right_edge - 330 - 24.0f * slot, 4 + 24.0f * slot, 326, 610);
+    if (nk_begin(ctx, name, r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE |
+                               NK_WINDOW_CLOSABLE | NK_WINDOW_NO_SCROLLBAR)) {
+        d->panel_rect = nk_window_get_bounds(ctx);
         nk_layout_row_dynamic(ctx, 18, 1);
-        nk_label_colored(ctx, "Input", NK_TEXT_LEFT, COL_GOLD);
+        nk_label_colored(ctx, "Cable from the computer", NK_TEXT_LEFT, COL_GOLD);
+        nk_layout_row_dynamic(ctx, 22, 3);
+        nk_bool c0 = d->cable == CABLE_NONE, c1 = d->cable == CABLE_RF, c2 = d->cable == CABLE_MONITOR;
+        if (nk_selectable_label(ctx, "Unplugged", NK_TEXT_CENTERED, &c0) && c0) d->cable = CABLE_NONE;
+        if (nk_selectable_label(ctx, "RF out", NK_TEXT_CENTERED, &c1) && c1) d->cable = CABLE_RF;
+        if (nk_selectable_label(ctx, "Monitor jack", NK_TEXT_CENTERED, &c2) && c2) d->cable = CABLE_MONITOR;
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label_colored(ctx, "Input selector on the set", NK_TEXT_LEFT, COL_GOLD);
         nk_layout_row_dynamic(ctx, 22, 2);
         nk_bool rf = tv->input == TV_IN_RF, mon = !rf;
-        if (nk_selectable_label(ctx, "RF, channel 3", NK_TEXT_CENTERED, &rf) && rf) tv->input = TV_IN_RF;
-        if (nk_selectable_label(ctx, "Monitor jack", NK_TEXT_CENTERED, &mon) && mon) tv->input = TV_IN_MONITOR;
+        if (nk_selectable_label(ctx, "Antenna", NK_TEXT_CENTERED, &rf) && rf) tv->input = TV_IN_RF;
+        if (nk_selectable_label(ctx, "Video in", NK_TEXT_CENTERED, &mon) && mon) tv->input = TV_IN_MONITOR;
 
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "Front panel", NK_TEXT_LEFT, COL_GOLD);
@@ -1523,7 +1662,104 @@ static void tv_panel_window(struct nk_context *ctx, float right_edge) {
             tv->input = input;
         }
     } else {
-        U.tv_panel = false;
+        d->panel = false;
+    }
+    nk_end(ctx);
+}
+
+/* What a set's status line says. */
+static bool disp_status(const display_t *d, char *st, int len) {
+    const tv_t *tv = &d->tv;
+    snprintf(st, (size_t)len, "%s  %s  %s  %s", d->cable == CABLE_NONE ? "no cable" : tv->input == TV_IN_RF ? "antenna" : "video in",
+             tv->h_locked ? "H lock" : "H TEAR", tv->v_locked ? "V lock" : "V ROLL", tv->color_on ? "color" : "no color");
+    return tv->h_locked && tv->v_locked && tv->color_on;
+}
+
+/* A set that is not in the docked panel gets a window of its own on the bench. */
+static void display_window(struct nk_context *ctx, float bench_w, float bench_h, int slot) {
+    display_t *d = &DISP[slot];
+    if (!d->used || slot == disp_docked()) return;
+    int k = 0;                              /* its place in the row along the bottom of the bench */
+    for (int i = 0; i < slot; i++) if (DISP[i].used && i != disp_docked()) k++;
+    size_t bytes = (size_t)TV_W * TV_H * sizeof(uint32_t);
+    sg_update_image(d->img, &(sg_image_data){ .mip_levels[0] = { tv_image(&d->tv), bytes } });
+    float w = fminf(330.0f, (bench_w - 32.0f) / 3.0f), h = w * 0.80f;
+    struct nk_rect r = nk_rect(8.0f + (float)k * (w + 8.0f), bench_h - h - 8.0f, w, h);
+    if (nk_begin(ctx, d->title, r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE |
+                                   NK_WINDOW_NO_SCROLLBAR)) {
+        struct nk_rect c = nk_window_get_content_region(ctx);
+        float h = fmaxf(60.0f, c.h - 34.0f);
+        nk_layout_row_dynamic(ctx, h, 1);
+        nk_image(ctx, nk_subimage_handle(snk_nkhandle(d->snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)d->tv.rows)));
+        char st[96];
+        bool good = disp_status(d, st, sizeof(st));
+        nk_layout_row_begin(ctx, NK_DYNAMIC, 22, 2);
+        nk_layout_row_push(ctx, 0.74f);
+        nk_label_colored(ctx, st, NK_TEXT_LEFT, good ? COL_DIMTEXT : COL_FAULT);
+        nk_layout_row_push(ctx, 0.26f);
+        if (nk_button_label(ctx, d->panel ? "Close knobs" : "Knobs")) d->panel = !d->panel;
+        nk_layout_row_end(ctx);
+    }
+    nk_end(ctx);
+}
+
+/* The palette: what is on the bench and what can be put on it. */
+static void palette_window(struct nk_context *ctx, float right_edge) {
+    if (!U.palette) return;
+    atari800_t *a = U.a;
+    struct nk_rect r = nk_rect(right_edge - 390, TOOLBAR_H + 6, 384, 500);
+    if (nk_begin(ctx, "Devices", r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_CLOSABLE)) {
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label_colored(ctx, "Atari computers", NK_TEXT_LEFT, COL_GOLD);
+        static const char *const mnames[3] = { "800", "800XL", "130XE" };
+        nk_layout_row_dynamic(ctx, 24, 3);
+        int cur = machine_index(a);
+        for (int i = 0; i < 3; i++) {
+            if (nk_option_label(ctx, mnames[i], i == cur) && i != cur) {
+                for (int k = (i - cur + 3) % 3; k > 0; k--) ui_switch_machine();
+                a = U.a;
+            }
+        }
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label_colored(ctx, "On the SIO bus", NK_TEXT_LEFT, COL_GOLD);
+        nk_layout_row_dynamic(ctx, 24, 2);
+        bool drive = atari800_drive_attached(a), fn = atari800_fujinet_attached(a);
+        if (nk_button_label(ctx, drive ? "Remove 810 drive" : "Add 810 drive")) atari800_set_drive_attached(a, !drive);
+        if (nk_button_label(ctx, fn ? "Remove FujiNet" : "Add FujiNet")) atari800_set_fujinet_attached(a, !fn);
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label_colored(ctx, "Displays", NK_TEXT_LEFT, COL_GOLD);
+        nk_layout_row_dynamic(ctx, 24, 2);
+        if (nk_button_label(ctx, "Add NTSC TV") && disp_add(TV_STD_NTSC) < 0)
+            snprintf(U.status, sizeof(U.status), "The bench holds four displays");
+        if (nk_button_label(ctx, "Add PAL TV") && disp_add(TV_STD_PAL) < 0)
+            snprintf(U.status, sizeof(U.status), "The bench holds four displays");
+        static const char *const cables[] = { "unplugged", "RF out", "monitor jack" };
+        for (int i = 0; i < MAX_DISPLAYS; i++) {
+            display_t *d = &DISP[i];
+            if (!d->used) continue;
+            nk_layout_row_begin(ctx, NK_DYNAMIC, 24, 4);
+            nk_layout_row_push(ctx, 0.22f);
+            nk_label_colored(ctx, d->title, NK_TEXT_LEFT, COL_TEXT);
+            nk_layout_row_push(ctx, 0.40f);
+            d->cable = nk_combo(ctx, cables, 3, d->cable, 22, nk_vec2(170, 90));
+            nk_layout_row_push(ctx, 0.17f);
+            if (nk_button_label(ctx, "Knobs")) d->panel = !d->panel;
+            nk_layout_row_push(ctx, 0.21f);
+            if (nk_button_label(ctx, "Remove")) disp_remove(i);
+            nk_layout_row_end(ctx);
+        }
+        /* what each thing on the bench costs the host, as a share of one processor core */
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label_colored(ctx, "Load on this computer's processor", NK_TEXT_LEFT, COL_GOLD);
+        char ln[64];
+        snprintf(ln, sizeof(ln), "%.0f%% of one core", cpu_total_pct);
+        tv_readout(ctx, "Everything", true, "%s", ln);
+        tv_readout(ctx, mnames[cur], true, "%.0f%%  (with its drive and FujiNet)", CPU_SIM.pct);
+        for (int i = 0; i < MAX_DISPLAYS; i++)
+            if (DISP[i].used) tv_readout(ctx, DISP[i].title, true, "%.0f%%", CPU_TV[i].pct);
+        tv_readout(ctx, "This window", true, "%.0f%%", CPU_UI.pct);
+    } else {
+        U.palette = false;
     }
     nk_end(ctx);
 }
@@ -1596,13 +1832,16 @@ static void cable_panel_window(struct nk_context *ctx, float right_edge) {
 
 static float monitor_window(struct nk_context *ctx, float x, float y, float rw, float max_h) {
     tv_update();
-    if (U.tv_off) {
+    int dock = disp_docked();
+    display_t *dd = dock >= 0 ? &DISP[dock] : NULL;
+    bool direct = U.tv_off || !dd;       /* no set on the bench: the picture as GTIA made it */
+    if (direct) {
         atari800_monitor(U.a, U.monitor);
         size_t bytes = (size_t)GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t);
         sg_update_image(U.img, &(sg_image_data){ .mip_levels[0] = { U.monitor, bytes } });
     } else {
         size_t bytes = (size_t)TV_W * TV_H * sizeof(uint32_t);
-        sg_update_image(U.tv_img, &(sg_image_data){ .mip_levels[0] = { tv_image(&U.tv), bytes } });
+        sg_update_image(dd->img, &(sg_image_data){ .mip_levels[0] = { tv_image(&dd->tv), bytes } });
     }
 
     float avail_w = rw - 22.0f;
@@ -1613,32 +1852,29 @@ static float monitor_window(struct nk_context *ctx, float x, float y, float rw, 
 
     float total_h = h + 64.0f;
     struct nk_rect r = nk_rect(x, y, rw, total_h);
-    nk_window_set_bounds(ctx, "TV", r);
-    if (nk_begin(ctx, "TV", r, NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
+    nk_window_set_bounds(ctx, "Picture", r);
+    if (nk_begin_titled(ctx, "Picture", direct ? "Direct picture" : dd->title, r,
+                        NK_WINDOW_TITLE | NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
         nk_layout_row_begin(ctx, NK_STATIC, h, 2);
         nk_layout_row_push(ctx, fmaxf(0.0f, (avail_w - w) / 2.0f));
         nk_spacing(ctx, 1);
         nk_layout_row_push(ctx, w);
-        if (U.tv_off) nk_image(ctx, nk_image_handle(snk_nkhandle(U.snk_img)));
-        else nk_image(ctx, nk_subimage_handle(snk_nkhandle(U.tv_snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)U.tv.rows)));
+        if (direct) nk_image(ctx, nk_image_handle(snk_nkhandle(U.snk_img)));
+        else nk_image(ctx, nk_subimage_handle(snk_nkhandle(dd->snk), TV_W, TV_H, nk_rect(0, 0, TV_W, (float)dd->tv.rows)));
         nk_layout_row_end(ctx);
-        const tv_t *tv = &U.tv;
         char st[96];
-        if (U.tv_off)
-            snprintf(st, sizeof(st), "Direct GTIA colors (no TV)");
-        else
-            snprintf(st, sizeof(st), "%s  %s  %s  %s", tv->input == TV_IN_RF ? "RF ch 3" : "Monitor",
-                     tv->h_locked ? "H lock" : "H TEAR", tv->v_locked ? "V lock" : "V ROLL",
-                     tv->color_on ? "color" : "no color");
+        bool good = true;
+        if (!dd) snprintf(st, sizeof(st), "No display on the bench: GTIA's colors directly");
+        else if (direct) snprintf(st, sizeof(st), "Direct GTIA colors (no TV)");
+        else good = disp_status(dd, st, sizeof(st));
         nk_layout_row_begin(ctx, NK_DYNAMIC, 22, 3);
         nk_layout_row_push(ctx, 0.56f);
-        nk_label_colored(ctx, st, NK_TEXT_LEFT,
-                         (U.tv_off || (tv->h_locked && tv->v_locked && tv->color_on)) ? COL_DIMTEXT : COL_FAULT);
+        nk_label_colored(ctx, st, NK_TEXT_LEFT, good ? COL_DIMTEXT : COL_FAULT);
         nk_layout_row_push(ctx, 0.18f);
         nk_bool on = !U.tv_off;
-        if (nk_checkbox_label(ctx, "TV", &on)) U.tv_off = !on;
+        if (dd && nk_checkbox_label(ctx, "TV", &on)) U.tv_off = !on;
         nk_layout_row_push(ctx, 0.26f);
-        if (nk_button_label(ctx, U.tv_panel ? "Close knobs" : "TV knobs")) U.tv_panel = !U.tv_panel;
+        if (dd && nk_button_label(ctx, dd->panel ? "Close knobs" : "TV knobs")) dd->panel = !dd->panel;
         nk_layout_row_end(ctx);
     }
     nk_end(ctx);
@@ -2318,18 +2554,12 @@ static void toolbar_window(struct nk_context *ctx, float w) {
             atari800_set_pal_fitted(a, !pal_parts);
             atari800_power_on(a);
             select_scope_pin(a->scope_pin);
-            U.tv.channel_hz = vidlink_carrier_hz(!pal_parts);   /* retune the set to the computer's channel */
-            U.tv_link.ready = false;
+            /* The sets on the bench stay as they are: a PAL computer on an NTSC set looks the way it does. */
+            for (int i = 0; i < MAX_DISPLAYS; i++) DISP[i].link.ready = false;
         }
-        bool pal_tv = U.tv.standard == TV_STD_PAL;
-        if (tb_button(ctx, IC_WAVE, pal_tv ? "PAL TV" : "NTSC TV", pal_tv,
-                      pal_tv ? "A PAL television is on the RF cable. Click to swap it for an NTSC set."
-                             : "An NTSC television is on the RF cable. Click to swap it for a PAL set.")) {
-            double channel = U.tv.channel_hz;
-            tv_init(&U.tv, pal_tv ? TV_STD_NTSC : TV_STD_PAL);
-            U.tv.channel_hz = channel;
-            U.tv_link.ready = false;
-        }
+        if (tb_button(ctx, IC_WAVE, "Devices", U.palette,
+                      "What is on the bench: add and remove computers, drives, network adapters and TV sets, and choose their cables."))
+            U.palette = !U.palette;
         tb_gap(ctx, 12);
         if (tb_button(ctx, IC_POWER, "Power", false, "Power cycle the Atari: a cold start.")) {
             atari800_power_on(a);
@@ -2665,8 +2895,8 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
         #else
         const char *gfx_api = "OpenGL";
         #endif
-        snprintf(stats, sizeof(stats), "%s %.0f FPS   sim %.0f%%   time %.2f s   6502B: %s",
-                 gfx_api, U.ui_fps, U.speed * 100.0, (double)s->cycle / atari800_cpu_hz(U.a), atari800_cpu_status(a));
+        snprintf(stats, sizeof(stats), "%s %.0f FPS   sim %.0f%%   CPU %.0f%%   time %.2f s   6502B: %s",
+                 gfx_api, U.ui_fps, U.speed * 100.0, cpu_total_pct, (double)s->cycle / atari800_cpu_hz(U.a), atari800_cpu_status(a));
         nk_layout_row_dynamic(ctx, 19, 1);
         nk_label(ctx, stats, NK_TEXT_LEFT);
 
@@ -2953,8 +3183,10 @@ static void *sim_worker(void *arg) {
     while (!atomic_load(&sim_quit)) {
         pthread_mutex_lock(&sim_lock);
         bool running = !U.paused, warp = U.warp;
+        uint64_t m0 = meter_now();
         if (running)
             atari800_run(U.a, SIM_CHUNK);
+        meter_add(&CPU_SIM, m0);
         uint64_t cycle = U.a->sim.cycle;
         pthread_mutex_unlock(&sim_lock);
 
@@ -3119,24 +3351,43 @@ void ui_init(atari800_t *a, const char *autoload_xex, const char *scope_spec) {
     U.view = sg_make_view(&(sg_view_desc){ .texture.image = U.img });
     U.snk_img = snk_make_image(&(snk_image_desc_t){ .texture_view = U.view, .sampler = U.smp });
 
-    tv_init(&U.tv, atari800_pal_fitted(a) ? TV_STD_PAL : TV_STD_NTSC);
-    U.tv.channel_hz = vidlink_carrier_hz(atari800_pal_fitted(a));
-    if (getenv("A800HW_TV_PANEL")) U.tv_panel = true;
     if (getenv("A800HW_TV_OFF")) U.tv_off = true;
+    if (getenv("A800HW_PALETTE")) U.palette = true;
     sg_sampler tv_smp = sg_make_sampler(&(sg_sampler_desc){
         .min_filter = SG_FILTER_LINEAR,
         .mag_filter = SG_FILTER_LINEAR,
         .wrap_u = SG_WRAP_CLAMP_TO_EDGE,
         .wrap_v = SG_WRAP_CLAMP_TO_EDGE
     });
-    U.tv_img = sg_make_image(&(sg_image_desc){
-        .width = TV_W,
-        .height = TV_H,
-        .pixel_format = SG_PIXELFORMAT_RGBA8,
-        .usage.dynamic_update = true
-    });
-    U.tv_view = sg_make_view(&(sg_view_desc){ .texture.image = U.tv_img });
-    U.tv_snk = snk_make_image(&(snk_image_desc_t){ .texture_view = U.tv_view, .sampler = tv_smp });
+    tv_locks_init();
+    for (int i = 0; i < MAX_DISPLAYS; i++) {
+        DISP[i].img = sg_make_image(&(sg_image_desc){
+            .width = TV_W,
+            .height = TV_H,
+            .pixel_format = SG_PIXELFORMAT_RGBA8,
+            .usage.dynamic_update = true
+        });
+        DISP[i].view = sg_make_view(&(sg_view_desc){ .texture.image = DISP[i].img });
+        DISP[i].snk = snk_make_image(&(snk_image_desc_t){ .texture_view = DISP[i].view, .sampler = tv_smp });
+    }
+    /* The bench starts with one set that suits the computer; A800HW_DISPLAYS names others
+     * ("ntsc,pal:mon", or "none"). */
+    {
+        const char *spec = getenv("A800HW_DISPLAYS");
+        if (!spec) disp_add(atari800_pal_fitted(a) ? TV_STD_PAL : TV_STD_NTSC);
+        else for (const char *q = spec; *q; ) {
+            int slot = !strncmp(q, "pal", 3) ? disp_add(TV_STD_PAL) : !strncmp(q, "ntsc", 4) ? disp_add(TV_STD_NTSC) : -1;
+            while (*q && *q != ',' && *q != ':') q++;
+            if (*q == ':' && slot >= 0) {            /* its cable: rf (default), mon, none */
+                if (!strncmp(q + 1, "mon", 3)) { DISP[slot].cable = CABLE_MONITOR; DISP[slot].tv.input = TV_IN_MONITOR; }
+                else if (!strncmp(q + 1, "none", 4)) DISP[slot].cable = CABLE_NONE;
+            }
+            while (*q && *q != ',') q++;
+            if (*q == ',') q++;
+        }
+        int dk = disp_docked();
+        if (dk >= 0 && getenv("A800HW_TV_PANEL")) DISP[dk].panel = true;
+    }
 
     file_browser_init();
 
@@ -3179,10 +3430,22 @@ static void test_report(void) {
     static const char *names[3] = { "800", "800XL", "130XE" };
     lock_board();
     tv_lock();
-    printf("FBTEST machine=%s pal=%d vbxe=%d speed=%.0f fps=%.0f tv_pal=%d h=%d v=%d color=%d thread=%d\n",
+    int dk = disp_docked(), nd = 0;
+    for (int i = 0; i < MAX_DISPLAYS; i++) nd += DISP[i].used;
+    const tv_t *t0 = dk >= 0 ? &DISP[dk].tv : NULL;
+    printf("FBTEST machine=%s pal=%d vbxe=%d speed=%.0f fps=%.0f tv_pal=%d h=%d v=%d color=%d thread=%d displays=%d",
            names[machine_index(U.a)], atari800_pal_fitted(U.a), atari800_vbxe_fitted(U.a),
-           U.speed * 100.0, U.ui_fps, U.tv.standard == TV_STD_PAL,
-           U.tv.h_locked, U.tv.v_locked, U.tv.color_on, U.use_thread);
+           U.speed * 100.0, U.ui_fps, t0 && t0->standard == TV_STD_PAL,
+           t0 && t0->h_locked, t0 && t0->v_locked, t0 && t0->color_on, U.use_thread, nd);
+    /* every set after the docked one: its standard, cable and what it locked to */
+    for (int i = 0, k = 2; i < MAX_DISPLAYS; i++) {
+        if (!DISP[i].used || i == dk) continue;
+        const tv_t *t = &DISP[i].tv;
+        printf(" tv%d=%s/%s/h%d/v%d/c%d", k++, t->standard == TV_STD_PAL ? "pal" : "ntsc",
+               DISP[i].cable == CABLE_NONE ? "none" : DISP[i].cable == CABLE_RF ? "rf" : "mon",
+               t->h_locked, t->v_locked, t->color_on);
+    }
+    printf(" cpu=%.0f\n", cpu_total_pct);
     tv_unlock();
     atari800_print_text(U.a);
     unlock_board();
@@ -3192,15 +3455,36 @@ static void test_report(void) {
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE
 void wasm_test_report(void) { test_report(); }
+/* Put a display on the bench (0 = NTSC TV, 1 = PAL TV); returns its slot or -1. */
+EMSCRIPTEN_KEEPALIVE
+int wasm_bench_add_display(int standard) {
+    tv_lock();
+    int i = disp_add(standard ? TV_STD_PAL : TV_STD_NTSC);
+    tv_unlock();
+    return i;
+}
+/* Move a display's cable: 0 unplugged, 1 RF out, 2 monitor jack. */
+EMSCRIPTEN_KEEPALIVE
+void wasm_bench_display_cable(int slot, int cable) {
+    if (slot < 0 || slot >= MAX_DISPLAYS || cable < 0 || cable > 2) return;
+    tv_lock();
+    DISP[slot].cable = cable;
+    tv_unlock();
+}
+EMSCRIPTEN_KEEPALIVE
+void wasm_bench_remove_display(int slot) {
+    if (slot >= 0 && slot < MAX_DISPLAYS) disp_remove(slot);
+}
 #endif
 
 void ui_shutdown(void) {
     if (getenv("A800HW_STATS")) test_report();
-    if (atomic_load(&tv_threaded)) {
-        atomic_store(&tv_quit, true);
-        pthread_join(tv_thread, NULL);
-        atomic_store(&tv_threaded, false);
-    }
+    atomic_store(&tv_quit, true);
+    for (int i = 0; i < MAX_DISPLAYS; i++)
+        if (atomic_load(&DISP[i].threaded)) {
+            pthread_join(DISP[i].th, NULL);
+            atomic_store(&DISP[i].threaded, false);
+        }
     if (U.use_thread) {
         atomic_store(&sim_quit, true);
         pthread_join(sim_thread, NULL);
@@ -3248,14 +3532,15 @@ void ui_switch_machine(void) {
     U.dragging = U.drag_moved = U.mid_dragging = false;
     U.fitted = false;
     U.view_set = false;
-    U.tv_link.ready = false;
-    U.tv_idle = 0;
+    for (int i = 0; i < MAX_DISPLAYS; i++) { DISP[i].link.ready = false; DISP[i].idle = 0; }
     snprintf(U.status, sizeof(U.status), "%s", machine_names[machine_index(U.a)]);
     tv_unlock();
     unlock_board();
 }
 
 void ui_frame(void) {
+    uint64_t ui_m0 = meter_now();
+    cpu_meters_update();
     if (!lock_board_timed(100)) return;             /* the sim is waiting on the network: keep the last picture */
     for (int i = 0; i < evq_n; i++) ui_event(&evq[i]);
     evq_n = 0;
@@ -3367,7 +3652,13 @@ void ui_frame(void) {
     controls_window(ctx, bw, mon_total_h + state_h, right_w, ctrl_h);
     scope_window(ctx, bw, mon_total_h + state_h + ctrl_h, right_w, scope_h);
     tv_lock();
-    tv_panel_window(ctx, bw);
+    for (int i = 0; i < MAX_DISPLAYS; i++) {
+        display_window(ctx, bw, board_h, i);
+        tv_panel_window(ctx, bw, i);
+    }
+    lock_board();
+    palette_window(ctx, bw);
+    unlock_board();
     tv_unlock();
     cable_panel_window(ctx, bw);
 
@@ -3405,6 +3696,7 @@ void ui_frame(void) {
     snk_render((int)roundf(W), (int)roundf(H));
     sg_end_pass();
     sg_commit();
+    meter_add(&CPU_UI, ui_m0);
     U.frame++;
 
     /* Precision frame pacer when running with immediate/unlocked Vulkan present (e.g. 120 FPS on 240 Hz panel) */

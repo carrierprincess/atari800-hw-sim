@@ -45,9 +45,9 @@ if(EMSCRIPTEN)
   target_compile_options(fujibench PRIVATE -msimd128 -pthread ${SOKOL_WARN})
   target_link_options(fujibench PRIVATE
     -msimd128 -pthread
-    -sUSE_WEBGL2=1 -sFULL_ES3=1 -sPTHREAD_POOL_SIZE=3
+    -sUSE_WEBGL2=1 -sFULL_ES3=1 -sPTHREAD_POOL_SIZE=6
     -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=2097152
-    "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_wasm_load_uploaded_file\",\"_wasm_boot_fujinet\",\"_wasm_test_report\"]"
+    "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_wasm_load_uploaded_file\",\"_wasm_boot_fujinet\",\"_wasm_test_report\",\"_wasm_bench_add_display\",\"_wasm_bench_display_cable\",\"_wasm_bench_remove_display\"]"
     "-sEXPORTED_RUNTIME_METHODS=[\"HEAPU8\",\"stringToUTF8\",\"lengthBytesUTF8\"]"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/carts@/carts"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/web/assets@/assets"
