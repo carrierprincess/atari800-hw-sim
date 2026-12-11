@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum { P_GND = 8, P_D = 12, P_C = 13, P_B = 14, P_A = 15, P_VCC = 16 };
 static const int outs[10] = { 1, 2, 3, 4, 5, 6, 7, 9, 10, 11 };
@@ -42,7 +44,12 @@ static void dec_destroy(block_t *b) {
     free(d);
 }
 
+/* Save states: the chip keeps nothing of its own; its pins are saved with its port. */
+static void dec_save(block_t *b, state_out_t *o) { (void)b; (void)o; }
+static const char *dec_load(block_t *b, state_in_t *in) { (void)b; (void)in; return NULL; }
+
 const block_class_t SN74145_BLOCK = {
     .type = "sn74145", .title = "74145 BCD-to-decimal driver",
     .create = sn74145_create, .destroy = dec_destroy, .settle = dec_settle,
+    .state_version = 1, .save = dec_save, .load = dec_load,
 };

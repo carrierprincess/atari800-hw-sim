@@ -10,6 +10,8 @@
 #include "chips/memchip.h"
 #include "links/chip_pins.h"
 #include "links/chip_socket.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 typedef struct {
     block_t   blk;
@@ -178,7 +180,46 @@ static block_t *create_default(void) {
     return memchip_create("27C128", msg, sizeof msg);
 }
 
+/* ---- save states ----
+ *
+ * The chip's own record: which part it is (a chip of another part is refused: the part sets the
+ * package and the pins, made with the block), then everything it holds and is doing: its
+ * contents, each EPROM bit's charge, wear, damage, the read timing, a program pulse or self-timed
+ * write under way, the voltages on its pins and the light on its window. */
+static const state_keep_t save_keep[] = { STATE_KEEP(mc_t, chip.part), STATE_KEEP(mc_t, chip.bytes),
+                                          STATE_KEEP(mc_t, chip.u), STATE_KEEP(mc_t, chip.wear) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void mc_save(block_t *b, state_out_t *o) {
+    const mc_t *m = self(b);
+    const memchip_t *c = &m->chip;
+    state_str(o, c->part->part);
+    state_put_struct(o, "memory chip", m, offsetof(mc_t, chip), offsetof(mc_t, json), save_keep, SAVE_NKEEP);
+    state_blob(o, c->bytes, c->part->size);
+    state_blob(o, c->u, c->u ? (size_t)c->part->size * 8 * sizeof *c->u : 0);
+    state_blob(o, c->wear, (size_t)c->nwear * sizeof *c->wear);
+}
+
+static const char *mc_load(block_t *b, state_in_t *in) {
+    mc_t *m = self(b);
+    memchip_t *c = &m->chip;
+    char part[32];
+    if (!state_get_str(in, part, sizeof part)) return NULL;
+    if (strcmp(part, c->part->part)) {
+        snprintf(in->why, sizeof in->why, "it is a %s in the state file and a %s on the bench", part, c->part->part);
+        return in->why;
+    }
+    uint32_t nwear = c->nwear;
+    state_get_struct(in, "memory chip", m, offsetof(mc_t, chip), offsetof(mc_t, json), save_keep, SAVE_NKEEP);
+    if (state_ok(in) && c->nwear != nwear) return "its wear table does not fit its part";
+    state_get_blob(in, c->bytes, c->part->size);
+    state_get_blob(in, c->u, c->u ? (size_t)c->part->size * 8 * sizeof *c->u : 0);
+    state_get_blob(in, c->wear, (size_t)c->nwear * sizeof *c->wear);
+    return NULL;
+}
+
 const block_class_t MEMCHIP_BLOCK = {
     .type = "memchip", .title = "Memory chip",
     .create = create_default, .destroy = mc_destroy, .settle = mc_settle, .plugged = mc_plugged,
+    .state_version = 1, .save = mc_save, .load = mc_load,
 };

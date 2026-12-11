@@ -13,7 +13,7 @@ OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-chips.XXXXXX")
 export FUJIBENCH_CHIPS="$OUT/shelf"
 gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Isrc -o "$OUT/chips" tools/chips.c src/chips/chip_shelf.c \
     src/chips/chip_record.c src/chips/memchip.c src/chips/memparts.c src/blocks/memchip/memchip.c \
-    src/blocks/eprom_programmer/eprom_programmer.c src/graph/graph.c -lm || { echo "FAIL  build"; exit 1; }
+    src/blocks/eprom_programmer/eprom_programmer.c src/graph/graph.c src/graph/state.c -lm || { echo "FAIL  build"; exit 1; }
 python3 -c "import sys; sys.stdout.buffer.write(bytes((i * 7 + (i >> 8)) & 255 for i in range(16384)))" > "$OUT/img.bin"
 fail=0
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; fail=$((fail + 1)); fi; }

@@ -7,6 +7,8 @@
 #include "chips_common.h"
 #include "m6502.h"
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_VSS = 1, P_RDY = 2, P_PHI1 = 3, P_IRQ = 4, P_NMI = 6, P_SYNC = 7, P_VCC = 8, P_VSS2 = 21,
@@ -121,7 +123,22 @@ void mos6502_regs(const block_t *b, mos6502_regs_t *r) {
     r->read = (c->bus & M6502_RW) != 0;
 }
 
+/* Save states: the processor and the cycle under way; the model's callbacks stay this run's. */
+static const state_keep_t save_keep[] = { STATE_KEEP(cpu_t, cpu.user_data), STATE_KEEP(cpu_t, cpu.in_cb),
+                                          STATE_KEEP(cpu_t, cpu.out_cb) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void cpu_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "6502", b->self, offsetof(cpu_t, cpu), sizeof(cpu_t), save_keep, SAVE_NKEEP);
+}
+
+static const char *cpu_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "6502", b->self, offsetof(cpu_t, cpu), sizeof(cpu_t), save_keep, SAVE_NKEEP);
+    return NULL;
+}
+
 const block_class_t MOS6502_BLOCK = {
     .type = "mos6502", .title = "6502 processor",
     .create = mos6502_create, .destroy = cpu_destroy, .power = cpu_power, .settle = cpu_settle,
+    .state_version = 1, .save = cpu_save, .load = cpu_load,
 };

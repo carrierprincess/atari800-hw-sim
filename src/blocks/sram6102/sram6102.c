@@ -6,6 +6,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum { P_RW = 3, P_GND = 9, P_VCC = 10, P_DI = 11, P_DO = 12, P_CS = 13 };
 static const int addr_pins[10] = { 8, 4, 5, 6, 7, 2, 1, 16, 15, 14 };
@@ -51,7 +53,18 @@ static void sram_destroy(block_t *b) {
     free(m);
 }
 
+/* Save states: the cells. */
+static void sram_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "6102", b->self, offsetof(sram_t, cells), sizeof(sram_t), NULL, 0);
+}
+
+static const char *sram_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "6102", b->self, offsetof(sram_t, cells), sizeof(sram_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t SRAM6102_BLOCK = {
     .type = "sram6102", .title = "6102 static RAM (1K x 1)",
     .create = sram6102_create, .destroy = sram_destroy, .settle = sram_settle,
+    .state_version = 1, .save = sram_save, .load = sram_load,
 };

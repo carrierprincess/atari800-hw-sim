@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum { P_VSS = 1, P_PHI2 = 3, P_RS0 = 4, P_RW = 9, P_RES = 16, P_PB7 = 17, P_CS1 = 18, P_VCC = 20 };
 static const int addr_pins[10] = { 15, 14, 13, 12, 11, 10, 8, 7, 6, 5 };
@@ -126,7 +128,31 @@ static void rriot_destroy(block_t *b) {
 /* There is no 6530 without a mask: one is made only with its contents (mos6530_create). */
 static block_t *create_default(void) { return NULL; }
 
+/* Save states: which mask it is and the mask itself (a chip with another mask is refused), the
+ * RAM, ports and timer, and the access under way. */
+static const state_keep_t save_keep[] = { STATE_KEEP(rriot_t, chip.rom) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void rriot_save(block_t *b, state_out_t *o) {
+    const rriot_t *r = b->self;
+    state_u32(o, (uint32_t)r->part);
+    state_blob(o, r->rom, sizeof r->rom);
+    state_put_struct(o, "6530", r, offsetof(rriot_t, chip), sizeof *r, save_keep, SAVE_NKEEP);
+}
+
+static const char *rriot_load(block_t *b, state_in_t *in) {
+    rriot_t *r = b->self;
+    uint8_t rom[sizeof r->rom];
+    uint32_t part = state_get_u32(in);
+    state_get_blob(in, rom, sizeof rom);
+    if (!state_ok(in)) return NULL;
+    if (part != (uint32_t)r->part || memcmp(rom, r->rom, sizeof rom)) return "the 6530 has another mask in the state file";
+    state_get_struct(in, "6530", r, offsetof(rriot_t, chip), sizeof *r, save_keep, SAVE_NKEEP);
+    return NULL;
+}
+
 const block_class_t MOS6530_BLOCK = {
     .type = "mos6530", .title = "6530 ROM-RAM-I/O-timer",
     .create = create_default, .destroy = rriot_destroy, .settle = rriot_settle,
+    .state_version = 1, .save = rriot_save, .load = rriot_load,
 };

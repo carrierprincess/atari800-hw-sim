@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 static const int gates[4][3] = { {1, 2, 3}, {4, 5, 6}, {10, 9, 8}, {13, 12, 11} };   /* /OE, A, Y */
 
@@ -41,7 +43,12 @@ static void buf_destroy(block_t *b) {
     free(t);
 }
 
+/* Save states: the chip keeps nothing of its own; its pins are saved with its port. */
+static void buf_save(block_t *b, state_out_t *o) { (void)b; (void)o; }
+static const char *buf_load(block_t *b, state_in_t *in) { (void)b; (void)in; return NULL; }
+
 const block_class_t SN74125_BLOCK = {
     .type = "sn74125", .title = "74125 three-state buffer",
     .create = sn74125_create, .destroy = buf_destroy, .settle = buf_settle,
+    .state_version = 1, .save = buf_save, .load = buf_load,
 };

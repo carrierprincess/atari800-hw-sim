@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 /* DIS, THR, /R, Q, TR of each half */
 static const int halves[2][5] = { {1, 2, 4, 5, 6}, {13, 12, 10, 9, 8} };
@@ -48,7 +50,18 @@ static void t_destroy(block_t *b) {
     free(t);
 }
 
+/* Save states: each timer's flip-flop. */
+static void timer_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "556", b->self, offsetof(timer_t556, q), sizeof(timer_t556), NULL, 0);
+}
+
+static const char *timer_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "556", b->self, offsetof(timer_t556, q), sizeof(timer_t556), NULL, 0);
+    return NULL;
+}
+
 const block_class_t NE556_BLOCK = {
     .type = "ne556", .title = "556 dual timer",
     .create = ne556_create, .destroy = t_destroy, .settle = t_settle,
+    .state_version = 1, .save = timer_save, .load = timer_load,
 };
