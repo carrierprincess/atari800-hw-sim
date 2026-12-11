@@ -19,16 +19,40 @@
 #include "blocks/disk2_card/disk2_card.h"
 #include "blocks/fujinet_a2/fujiapple.h"
 #include "blocks/usb_power/usb_power.h"
+#include "blocks/monitor/monitor.h"
 #include "apple2_test_roms.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-typedef struct { block_t *a2, *card, *fn, *usb; graph_t g; } bench_t;
+typedef struct { block_t *a2, *card, *fn, *usb, *tv; graph_t g; } bench_t;
 
 static char sd[256];
+static const char *shots;               /* FA2_SHOTS: a folder for pictures of the set's screen */
 
-static void frames(bench_t *b, int n) { while (n-- > 0) apple2_run(b->a2, APPLE2_FRAME_CYCLES); }
+static void frames(bench_t *b, int n) {
+    while (n-- > 0) {
+        apple2_run(b->a2, APPLE2_FRAME_CYCLES);
+        if (b->tv && !monitor_run(b->tv, 0, 0)) monitor_run_dead(b->tv, APPLE2_FRAME_CYCLES / APPLE2_CPU_HZ);
+    }
+}
+
+/* The set's screen, as it shows it, as a binary PPM in the shots folder. */
+static void shot(bench_t *b, const char *name) {
+    if (!b->tv) return;
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.ppm", shots, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    int rows = monitor_rows(b->tv);
+    const uint32_t *px = monitor_image(b->tv);
+    fprintf(f, "P6\n%d %d\n255\n", TV_W, rows);
+    for (int i = 0; i < TV_W * rows; i++) {
+        uint8_t rgb[3] = { (uint8_t)(px[i] >> 16), (uint8_t)(px[i] >> 8), (uint8_t)px[i] };
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+}
 
 static void audit(bench_t *b) {
     char why[200];
@@ -53,6 +77,12 @@ static void bench_up(bench_t *b, bool cable, const char *disk) {
     graph_add(&b->g, b->card);
     graph_add(&b->g, b->fn);
     graph_add(&b->g, b->usb);
+    if (shots) {
+        b->tv = monitor_create(TV_STD_NTSC);
+        graph_add(&b->g, b->tv);
+        monitor_tv(b->tv)->input = TV_IN_MONITOR;
+        CHECK(graph_link(&b->g, block_port(b->a2, "VIDEO OUT"), block_port(b->tv, "VIDEO IN")) != NULL);
+    }
     CHECK(!b->fn->cls->set(b->fn, "sd", sd));
     CHECK(!b->fn->cls->set(b->fn, "disk2 1", disk ? disk : ""));
     CHECK(graph_link(&b->g, block_port(b->a2, "SLOT 6"), block_port(b->card, "SLOT")) != NULL);
@@ -67,6 +97,7 @@ static void bench_up(bench_t *b, bool cable, const char *disk) {
 static void bench_down(bench_t *b) {
     while (b->g.nblocks) graph_remove(&b->g, b->g.blocks[0]);
     b->usb->cls->destroy(b->usb);
+    if (b->tv) b->tv->cls->destroy(b->tv);
     FUJIAPPLE_BLOCK.destroy(b->fn);
     DISK2_CARD_BLOCK.destroy(b->card);
     APPLE2_BLOCK.destroy(b->a2);
@@ -111,6 +142,8 @@ int main(int argc, char **argv) {
     snprintf(sd, sizeof sd, "/tmp/fujibench-a2sd.XXXXXX");
     if (!mkdtemp(sd)) { printf("not run: no temporary SD folder\n"); return 1; }
     const char *master = link_into_sd(argv[1], "master.dsk");
+    shots = getenv("FA2_SHOTS");
+    if (shots && !*shots) shots = NULL;
     bench_t b;
 
     /* the DOS 3.3 System Master, served by the FujiNet */
@@ -127,6 +160,7 @@ int main(int argc, char **argv) {
     show(&b);
     CHECK(on_screen(&b, "DISK VOLUME 254"));
     CHECK(on_screen(&b, "HELLO"));
+    shot(&b, "catalog");
     printf("head at quarter track %d by the FujiNet's count\n", fujiapple_quarter_track(b.fn, 1));
 
     /* the ribbon pulled: DOS gets no answer from the disk and says so, and the FujiNet's head
@@ -141,6 +175,7 @@ int main(int argc, char **argv) {
     frames(&b, 900);
     show(&b);
     CHECK(on_screen(&b, "I/O ERROR") && !on_screen(&b, "DISK VOLUME"));
+    shot(&b, "ribbon-pulled");
     CHECK(fujiapple_quarter_track(b.fn, 1) == qt);
     bench_down(&b);
 
@@ -168,6 +203,7 @@ int main(int argc, char **argv) {
         frames(&b, 1500);
         show(&b);
         CHECK(!apple2_text_mode(b.a2) || !on_screen(&b, "APPLE ]["));   /* past the boot ROM's screen */
+        shot(&b, "woz");
         bench_down(&b);
     }
 
