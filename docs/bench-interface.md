@@ -66,7 +66,13 @@ instrument panel attached to the window.
 - An instrument draws its display on its own face. Resizing the block resizes the display.
   Nothing opens in a separate window.
 - Figures about the program itself (frame rate, percent of real time) are a quiet status line
-  along the bottom edge of the desk.
+  along the bottom edge of the desk. The frame rate is shown twice: the computer's video frames a
+  second (60 NTSC, 50 PAL) and the display refreshes a second that drew the screens.
+- A television's screen is redrawn at every refresh of the display, however fast the display
+  runs, showing the picture as the set's beam has painted it by that moment: rows the beam has
+  already repainted in this field show the new field, the rest still show the one before. The
+  computer is run in step with the display, for exactly the time between two refreshes, so the
+  beam moves on evenly. The pixels are the set's own, unchanged: no filter or effect is added.
 
 ## Signal processing blocks
 
