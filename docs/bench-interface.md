@@ -1,0 +1,75 @@
+# The bench interface
+
+This is the specification the bench's interface is built to. It records decisions, not the
+current state of the program: where the program differs, the program is behind.
+
+## The model: a flowgraph
+
+The bench is a canvas in the manner of a signal flowgraph editor. Everything on it is a block.
+Blocks have ports. Cables join ports. Nothing else exists.
+
+- Every object is a block that can be placed and moved anywhere on the desk: computers, drives,
+  network adapters, cartridges, televisions, joysticks, power supplies and instruments alike.
+  Nothing is docked, and no object has a fixed home.
+- A block's ports are visible on its edges and labeled as the jacks they are.
+- A cable is made by dragging from one port to another, and removed the same way a real one is:
+  by pulling it. Cables are colored by kind (video, serial bus, power, controller, probe).
+- Nothing is cabled automatically. A miswired or unpowered bench shows the real symptom: no
+  correction, no block on the action, no warning text.
+- The layout of a bench (blocks, positions, sizes, cables) is saved and restored.
+
+## The palette
+
+The palette is a slim strip of colored icons, one per kind of block, and nothing else: no
+headings, no text labels, no buttons, no settings. The name of a part appears on hover.
+
+- It stacks vertically on a side edge of the desk and horizontally on the top or bottom edge.
+- Pressing an icon and dragging onto the desk creates that block where it is dropped.
+- Icons are colored by family so kinds read apart at a glance: computers, storage and network
+  devices, displays, controllers, power, instruments.
+
+## The toolbar
+
+One short row holding only actions on the bench as a whole: run/stop, reset, pause, speed,
+fit view, help. An action that concerns one block is on that block. Adding a block is the
+palette. Crowding is fixed by removing controls, never by wrapping or shrinking them.
+
+## Blocks
+
+- A block is a closed box by default: a compact titled shape with its ports. A closed box runs
+  in emulation, at full speed.
+- A box can be opened. An opened box shows the live circuit board and runs at pin level, and
+  gives access to that machine's schematic, service manual and parts. Faults and repairs belong
+  to the opened box.
+- Controls that exist on the real device are on the block's face, where the device has them. A
+  television's knobs and switches are on its cabinet, and its jacks are its ports. A computer's
+  console keys are on the computer.
+- Each block has one small menu on its title strip for its own actions (load a file, choose an
+  image, remove).
+
+## Instruments
+
+Instruments are blocks, as sinks are in a flowgraph. There is no fixed side column and no
+instrument panel attached to the window.
+
+| Instrument | As a block |
+| --- | --- |
+| Oscilloscope | A probe port; the trace, time base and trigger on its face |
+| Logic analyzer | Several probe ports; the timing diagram on its face |
+| Chip inspector | Attached to a machine; registers and the instruction stream on its face |
+| Bus monitor | Sits on a serial bus cable and lists the traffic |
+| Bench power supply | Feeds a machine; volts and current drawn on its face |
+| Speaker | A sink for an audio output |
+
+- An instrument is connected by dragging its probe or cable to a port, or to a pin of an opened
+  box.
+- An instrument draws its display on its own face. Resizing the block resizes the display.
+  Nothing opens in a separate window.
+- Figures about the program itself (frame rate, percent of real time) are a quiet status line
+  along the bottom edge of the desk.
+
+## Look
+
+One theme, applied everywhere: one typeface family for interface text and one for readouts, a
+fixed spacing grid, one corner radius, few colors and each with a meaning. Empty desk is part of
+the design. The name on screen is fujibench.
