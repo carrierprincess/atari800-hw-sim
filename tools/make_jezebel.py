@@ -72,14 +72,18 @@ LCSC = {
     "INA3221AIRGVR":     ("C181255",  4031),
     "BLM18PG121SN1D":    ("C14709",   1314760),
     "TS-1187A-B-A-B":    ("C318884",  393235),
+    "SMBJ24A":           ("C123819",  43153),
+    "SMBJ20A":           ("C364296",  152279),
+    "SRP4020TA-1R0M":    ("C913245",  1405),
+    "TYPE-C 16PIN 2MD(073)": ("C2765186", 1066783),
 }
 UNCONFIRMED = {
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
     "DIP-40 socket": "not looked up",
-    "XT60PW-M": "the search shows only the female XT60PW-F (C428722); the board wants the male part",
-    "oscillator 50MHz": "the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part",
-    "oscillator 14.31818MHz": "the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part",
-    "USB-C receptacle": "not looked up",
+    "XT60PW-M": "searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801)",
+    "oscillator 50MHz": "searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found",
+    "oscillator 14.31818MHz": "searches for 14.31818MHz and 14.318 found nothing",
+    "L 7.2uH": "searches for 7.2uH and 'SRP1038' found nothing; 6.8 uH parts found are too small (MS1350-6R8M C380073 is 10 A, 333 in stock, a different footprint)",
 }
 
 # ------------------------------------------------------------------------------------------
@@ -617,17 +621,29 @@ def fpga():
 # Power
 # ------------------------------------------------------------------------------------------
 # Rails: (net, volts, converter, upper feedback resistor with 100k below it, shunt, what enables it)
+# The upper resistor is the data sheet's RH = (out - 0.6 V) x RL / 0.6 V with RL = 100k, to the nearest 1 % value:
+# 66k5 gives 0.999 V, 200k 1.800 V, 453k 3.318 V, 316k 2.496 V, 100k 1.200 V.
 LOW_RAILS = [("+1V0", "1.0", "U75", "66k5", "20mR", "EN_1V0"), ("+1V8", "1.8", "U76", "200k", "20mR", "EN_1V8"),
              ("+3V3", "3.3", "U77", "453k", "20mR", "EN_IO"), ("+2V5", "2.5", "U78", "316k", "20mR", "EN_IO"),
              ("+1V2", "1.2", "U79", "100k", None, "EN_IO")]
 RAILS_NOTE = [
-    ("VIN", "7 to 23 V", "XT60 or USB-C through an ideal diode each, then the fuse", "4.45 A limit (R(ILM) 750 ohm, data sheet table)", "limit from the data sheet; the load is not added up"),
+    ("VIN", "6.4 to 22.6 V", "XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse", "4.45 A limit (R(ILM) 750 ohm, data sheet table)", "limit from the data sheet; the load is not added up"),
     ("+5V", "5.0 V", "TPS54560, the data sheet's 5 V 5 A example at 400 kHz", "5 A converter rating", "values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A"),
     ("+1V0", "1.0 V", "SY8089A1 from +5V", "2 A converter rating", "FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess"),
     ("+1V8", "1.8 V", "SY8089A1 from +5V, after +1V0", "2 A rating", "FPGA auxiliary and XADC; a guess of under 0.3 A"),
     ("+3V3", "3.3 V", "SY8089A1 from +5V, after +1V8", "2 A rating", "FPGA banks, flash, oscillators, bus bridge, module bank 34; a guess of under 1 A in this stage"),
     ("+2V5", "2.5 V", "SY8089A1 from +5V, after +1V8", "2 A rating", "the link banks at both ends; a guess of under 0.2 A"),
     ("+1V2", "1.2 V", "SY8089A1 from +5V, after +1V8", "2 A rating", "transceiver termination supply; unused in this stage"),
+]
+
+POWER_SOURCES = [
+    ("U70 HUSB238A", "11k on SNK_VSET = 15 V; 21k on SNK_ISET = 3 A; ADDR open = resistor mode; 900k (910k fitted) from DEBUG_N and EN_HVDCP to ground; 1 uF at VDD", "Hynetek HUSB238A data sheet rev 1.2, pin table, tables 8 and 9"),
+    ("U71, U72 LM74700-Q1", "100 nF charge pump capacitor from VCAP to ANODE", "TI LM74700-Q1 data sheet (read for stage 2)"),
+    ("U73 TPS259474L", "1.20 V rising thresholds on EN/UVLO, OVLO and PGTH: on at 6.36 V, off at 22.6 V; 750 ohm = 4.45 A; 3300 pF on dVdt = 0.61 V/ms at 12 V", "TI TPS25947 data sheet, electrical and switching tables, limit table"),
+    ("U74 TPS54560B", "every value around it", "TI TPS54560B data sheet, the 5 V 5 A 400 kHz example (read for stage 2)"),
+    ("U75-U79 SY8089A1", "pins 1 EN, 2 GND, 3 LX, 4 IN, 5 FB; 0.6 V reference; RL 100k and RH from the formula; 1.0 uH; 10 uF in; 2 x 22 uF out; 22 pF feed-forward", "Silergy AN_SY8089A1 rev 0.0, pin table, selection table, application section"),
+    ("U80 TPS3839L30", "2.63 V falling threshold (2.564 to 2.669 V), 26 mV hysteresis, push-pull output", "TI TPS3839 data sheet"),
+    ("D51 SMBJ24A, D52 SMBJ20A", "24 V and 20 V stand-off; 38.9 V and 32.4 V clamp", "the JLCPCB stock listing, not a data sheet"),
 ]
 
 def power():
@@ -642,16 +658,27 @@ def power():
     part("power", "J50", box_symbol("XT60", [(1, "+"), (2, "-")], ref="J"), "XT60 male", OWN + "XT60PW-M", {"1": "VBAT", "2": "GND"}, bom="XT60PW-M")
     part("power", "J51", "Connector:USB_C_Receptacle_USB2.0_16P", "USB-C", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
          {"GND": "GND", "VBUS": "VBUS_C", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "D+": "USBC_DP", "D-": "USBC_DM",
-          "SBU1": None, "SBU2": None, "SHIELD": "GND"}, bom="USB-C receptacle")
-    # USB-C sink controller. The two resistors that pick the requested voltage and current are not
-    # chosen: their table is in Hynetek's data sheet, which was not read. Until they are, the part asks
-    # for nothing above 5 V, which is too low for the 5 V converter.
+          "SBU1": None, "SBU2": None, "SHIELD": "GND"}, bom="TYPE-C 16PIN 2MD(073)")
+    # USB-C sink controller, set by resistors (Hynetek HUSB238A data sheet rev 1.2, read 2026-12-11).
+    # ADDR/ORIENT left open selects resistor ("GPIO") mode. Table 8: 11k on SNK_VSET asks for 15 V.
+    # Table 9 and the electrical table: 21k on SNK_ISET asks for 3 A. The part takes the highest source
+    # offer that is not above 15 V and gives at least 3 A; what it does when none fits (the next lower
+    # voltage, or 5 V at once) is a factory option the data sheet does not give for this order code.
+    # DEBUG_N and EN_HVDCP each take the 900k to ground the pin table asks for (910k, the nearest
+    # standard value; EN_HVDCP low: no HVDCP). FLGIN is an input and is grounded; GATE (for an
+    # outside switch) is not used: the ideal diode and the fuse follow.
     part("power", "U70", "Interface_USB:HUSB238A-xxxxx-QN16R", "HUSB238A", "Package_DFN_QFN:WQFN-16-1EP_3x3mm_P0.5mm_EP1.75x1.75mm",
-         {"D+": "USBC_DP", "D-": "USBC_DM", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "VDD": "HUSB_VDD", "~{DEBUG}": None,
-          "EN_HVDCP/OUT1": None, "ADDR/ORIENT": None, "SDA/SNK_VSET": "HUSB_VSET", "SCL/SNK_ISET": "HUSB_ISET", "~{INT}": None,
-          "~{EN}": "GND", "FAULT/OUT2": None, "FLGIN": None, "GATE": None, "VBUS": "VBUS_C", "GND": "GND"}, bom="HUSB238A-BB001-QN16R")
+         {"D+": "USBC_DP", "D-": "USBC_DM", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "VDD": "HUSB_VDD", "~{DEBUG}": "HUSB_DEBUG",
+          "EN_HVDCP/OUT1": "HUSB_HVDCP", "ADDR/ORIENT": None, "SDA/SNK_VSET": "HUSB_VSET", "SCL/SNK_ISET": "HUSB_ISET", "~{INT}": None,
+          "~{EN}": "GND", "FAULT/OUT2": "USBC_FAULT", "FLGIN": "GND", "GATE": None, "VBUS": "VBUS_C", "GND": "GND"}, bom="HUSB238A-BB001-QN16R")
     c("1uF", "HUSB_VDD"); c("10uF", "VBUS_C", fp=C1206)
-    r("see data sheet", "HUSB_VSET", "GND"); r("see data sheet", "HUSB_ISET", "GND")
+    r("11k", "HUSB_VSET", "GND"); r("21k", "HUSB_ISET", "GND"); r("910k", "HUSB_DEBUG", "GND"); r("910k", "HUSB_HVDCP", "GND")
+    r("100k", "USBC_FAULT", "GND")
+    # Surge diodes at both inputs, ahead of the ideal diodes. SMBJ24A at the battery input: 24 V
+    # stand-off, above the 22.6 V the fuse lets through. SMBJ20A at USB-C: 20 V stand-off, clamping
+    # at 32.4 V, under the sink controller's 33 V limit (figures from the stock listing).
+    part("power", "D51", "Device:D_TVS", "SMBJ24A", "Diode_SMD:D_SMB", {"A1": "VBAT", "A2": "GND"}, bom="SMBJ24A")
+    part("power", "D52", "Device:D_TVS", "SMBJ20A", "Diode_SMD:D_SMB", {"A1": "VBUS_C", "A2": "GND"}, bom="SMBJ20A")
     # an ideal diode on each input: LM74700 driving an N-channel FET, source at the input
     for u, q, src in (("U71", "Q50", "VBAT"), ("U72", "Q51", "VBUS_C")):
         gate, cap = "%s_GATE" % u, "%s_VCAP" % u
@@ -660,7 +687,11 @@ def power():
         part("power", q, "Device:Q_NMOS", "AON7544", "Package_DFN_QFN:DFN-8-1EP_3x3mm_P0.65mm_EP1.55x2.4mm", {"D": "VIN_OR", "G": gate, "S": src}, bom="AON7544")
         c("100nF", cap, src)                                    # charge pump capacitor, VCAP to ANODE (data sheet: 0.1 uF)
     c("10uF", "VBAT", fp=C1206); c("10uF", "VIN_OR", fp=C1206)
-    # electronic fuse: on above 6.4 V, off above 22.6 V, 4.45 A limit (thresholds 1.20 V rising, data sheet)
+    # Electronic fuse (TI TPS25947 data sheet). EN/UVLO, OVLO and PGTH all switch at 1.20 V rising
+    # (VUVLO(R), VOV(R), VPGTH(R), each 1.183 to 1.223 V): on above 1.20 x 530k/100k = 6.36 V, off above
+    # 1.20 x 1056k/56k = 22.6 V, power good above 6.36 V at the output. 3300 pF on dVdt is the value of
+    # the data sheet's own table and example: 0.61 V/ms at 12 V in, 0.71 V/ms at 23 V. 750 ohm on ILM
+    # is the limit table's 4.45 A.
     part("power", "U73", box_symbol("TPS259474", [(1, "EN/UVLO"), (2, "OVLO"), (3, "PG"), (4, "PGTH"), (5, "IN"), (6, "OUT"), (7, "DVDT"),
                                                  (8, "GND"), (9, "ILM"), (10, "ITIMER")]), "TPS259474L", OWN + "Texas_RPW0010A_VQFN-HR-10_2x2mm",
          {"1": "EF_UV", "2": "EF_OV", "3": "VIN_PG", "4": "EF_PGTH", "5": "VIN_OR", "6": "VIN_FUSED", "7": "EF_DVDT", "8": "GND",
@@ -668,7 +699,7 @@ def power():
     r("430k", "VIN_OR", "EF_UV"); r("100k", "EF_UV", "GND")
     r("1M", "VIN_OR", "EF_OV"); r("56k", "EF_OV", "GND")
     r("430k", "VIN_FUSED", "EF_PGTH"); r("100k", "EF_PGTH", "GND")
-    r("750R", "EF_ILM", "GND"); c("10nF", "EF_DVDT")
+    r("750R", "EF_ILM", "GND"); c("3.3nF", "EF_DVDT")
     r("10mR", "VIN_FUSED", "VIN", R2512)
     # 5 V: the TPS54560 data sheet's own example (7 to 60 V in, 5 V at 5 A, 400 kHz), part for part
     part("power", "U74", "Regulator_Switching:TPS54560BDDA", "TPS54560B", "Package_SO:Texas_R-PDSO-G8_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias",
@@ -682,14 +713,19 @@ def power():
     part("power", "L50", "Device:L", "7.2uH", "Inductor_SMD:L_Bourns_SRP1038C_10.0x10.0mm", {"1": "BUCK_SW", "2": "+5V_REG"}, bom="L 7.2uH")
     c("47uF", "+5V_REG", count=3, fp=C1206)
     r("10mR", "+5V_REG", "+5V", R2512)
-    # low rails: SY8089A1 (0.6 V reference; out = 0.6 x (1 + upper/100k)), each enabled by the rail before it
+    # Low rails: SY8089A1 (Silergy data sheet AN_SY8089A1 rev 0.0). Pins: 1 EN, 2 GND, 3 LX, 4 IN, 5 FB.
+    # 0.6 V reference (591 to 609 mV). Its selection table gives 1.0 uH with 22 uF or 2 x 22 uF for
+    # 1.2, 1.8 and 3.3 V out; the formula L = Vout (1 - Vout/Vin) / (1.5 MHz x 2 A x 40 %) gives 0.67 uH
+    # (1.0 V) to 0.94 uH (3.3 V) from 5 V. At least 10 uF at IN; 22 pF across the upper feedback
+    # resistor as in its typical circuit. EN is high above 1.2 V and must not float.
+    sy = box_symbol("SY8089A1", [(1, "EN"), (2, "GND"), (3, "LX"), (5, "FB"), (4, "IN")])
     for net, volts, u, upper, shunt, en in LOW_RAILS:
         reg, sw, fb = (net + "_REG") if shunt else net, "%s_SW" % u, "%s_FB" % u
-        part("power", u, "Regulator_Switching:TLV62569DBV", "SY8089A1", "Package_TO_SOT_SMD:SOT-23-5",
-             {"EN": en, "GND": "GND", "SW": sw, "VIN": "+5V", "FB": fb}, bom="SY8089A1AAC")
-        part("power", "L%d" % (50 + int(u[1:]) - 74), "Device:L", "2.2uH", "Inductor_SMD:L_Coilcraft_XFL4020", {"1": sw, "2": reg}, bom="L 2.2uH")
+        part("power", u, sy, "SY8089A1", "Package_TO_SOT_SMD:SOT-23-5",
+             {"EN": en, "GND": "GND", "LX": sw, "IN": "+5V", "FB": fb}, bom="SY8089A1AAC")
+        part("power", "L%d" % (50 + int(u[1:]) - 74), "Device:L", "1.0uH", OWN + "L_Bourns_SRP4020TA_4.5x4.1mm", {"1": sw, "2": reg}, bom="SRP4020TA-1R0M")
         c("10uF", "+5V"); c("22uF", reg, count=2)
-        r(upper, reg, fb); r("100k", fb, "GND")
+        r(upper, reg, fb); r("100k", fb, "GND"); c("22pF", reg, fb)
         if shunt: r(shunt, reg, net, R2512)
     # sequence: +1V0 when 5 V is up; +1V8 when +1V0 is above a base-emitter drop; the rest when +1V8 is up.
     # That is the FPGA's order (core, auxiliary, banks), and the module's bank supplies follow its 5 V.
@@ -698,7 +734,9 @@ def power():
     part("power", "Q52", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B1", "E": "GND", "C": "SEQ_A"})
     part("power", "Q53", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B2", "E": "GND", "C": "EN_1V8"})
     r("10k", "+1V8", "EN_IO"); c("100nF", "EN_IO")
-    # supervisor: holds the FPGA unconfigured (and so the bus bridge off) until 3.3 V is good
+    # supervisor: holds the FPGA unconfigured (and so the bus bridge off) until 3.3 V is good. TPS3839L30
+    # (TI data sheet): trips at 2.63 V falling (2.564 to 2.669 V), 26 mV hysteresis, push-pull output,
+    # which is why it reaches PROGRAM_B through 1k: anything else may pull that line low.
     part("power", "U80", "Power_Supervisor:TPS3839DBZ", "TPS3839L30", SOT23, {"GND": "GND", "~{RESET}": "nPOR", "VDD": "+3V3"}, bom="TPS3839L30DBZR")
     r("1k", "nPOR", "CFG_PROGRAM_B"); c("100nF", "+3V3")
     # current and voltage monitors, three rails each, on the FPGA's power monitor bus
@@ -740,7 +778,7 @@ def supplier(key):
 def title_block(page_title):
     return ["title_block", ["title", Q(TITLE)], ["rev", Q(REV)], ["company", Q("fujibench.com")],
             ["comment", "1", Q(page_title)],
-            ["comment", "2", Q("Jezebel, stage 2 of the schematic; see hardware/jezebel/README.md")],
+            ["comment", "2", Q("Jezebel, stage 3 of the schematic; see hardware/jezebel/README.md")],
             ["comment", "3", Q("Generated by tools/make_jezebel.py")]]
 
 def make_sheet(out, key, page_title, root, sheet_uuid, resolved):
@@ -866,7 +904,7 @@ def write_readme(path, counts, nets):
     w.append("Our 130XE-compatible main board: the five large chips in sockets, the 130XE's own video, keyboard,\n"
              "controller, SIO, cartridge and ECI circuits, and an FPGA module in place of the RAM, ROM, decoding\n"
              "and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.\n")
-    w.append("Stage 2 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.\n")
+    w.append("Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.\n")
     w.append("## Sheets\n\n| Sheet | File | Parts | Nets |\n| --- | --- | --- | --- |")
     for t, f, n, m in counts: w.append("| %s | `%s` | %d | %d |" % (t, f, n, m))
     w.append("\n## 130XE parts left out\n\nThe netlist is `data/atari130xe_board.json` (C070067).\n\n| Parts | Why |\n| --- | --- |")
@@ -912,11 +950,15 @@ def write_readme(path, counts, nets):
              "lets it go on its usual timing.\n")
     w.append("## Power rails\n\n| Rail | Voltage | Source | Limit | Load |\n| --- | --- | --- | --- | --- |")
     for row in RAILS_NOTE: w.append("| `%s` | %s | %s | %s | %s |" % row)
-    w.append("\nOrder: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together. Values taken from data sheets read on\n"
-             "2026-12-11: the 5 V converter (TI's example design), the fuse's thresholds and limit table, the ideal\n"
-             "diode's charge pump capacitor. Values from memory, to be checked: the SY8089A1's pin order, 0.6 V reference,\n"
-             "inductor and capacitors; the fuse's overvoltage threshold (taken as 1.20 V, like its other two); the\n"
-             "supervisor's threshold; the decoupling counts at the FPGA.\n")
+    w.append("\nOrder: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together.\n")
+    w.append("### Where the power sheet's values come from\n\nData sheets read on 2026-12-11.\n\n| Part | Values | Source |\n| --- | --- | --- |")
+    for row in POWER_SOURCES: w.append("| %s | %s | %s |" % row)
+    w.append("\n**Input range.** The specification asks for up to 26 V. This board runs from 6.4 to 22.6 V: the limiting part\n"
+             "is the TPS259474L fuse, recommended to 23 V and rated 28 V absolute. That is a deviation from the specification.\n")
+    w.append("**USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's\n"
+             "6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.\n")
+    w.append("Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor\n"
+             "sequencer's resistor values; the decoupling counts at the FPGA.\n")
     w.append("## Open points\n")
     for line in OPEN_POINTS: w.append("- " + line)
     w.append("\n## Supplier numbers\n\nFrom a search of JLCPCB's parts list on 2026-12-11.\n\n| Part | LCSC | Stock that day |\n| --- | --- | --- |")
@@ -931,17 +973,24 @@ OPEN_POINTS = [
     "GTIA luminance pins: the generator and the netlist have L0 on pin 31 and L1-L3 on pins 22-24. The bench's own "
     "table (IC_GTIA in src/blocks/atari800/atari800.c) names pins 22, 23, 24, 31 LUM0-LUM3. No data sheet is on disk "
     "to settle which numbering is Atari's.",
-    "The USB-C sink controller's two setting resistors (R for voltage and current) are marked 'see data sheet': "
-    "Hynetek's table was not read. Until they are chosen the USB-C input cannot run the board.",
-    "The input range is 7 to 23 V, not 26 V: the TPS25947 fuse is rated to 23 V. A six-cell battery is too much for it.",
-    "No oscillator for PAL (14.187576 MHz and 4.433619 MHz); stock for the two fitted oscillators was not found by the search.",
+    "USB-C: when the source has no offer at or under 15 V with 3 A, the HUSB238A either tries the next lower voltage or "
+    "asks for 5 V at once, by a factory option (RDO_VOLTAGE_SELECT) the data sheet does not state for the BB001 order "
+    "code. A 9 V or 12 V result runs the board with less power in hand; a 5 V result leaves it off.",
+    "The input range is 6.4 to 22.6 V, not the specification's 26 V: the TPS259474L fuse is recommended to 23 V. A "
+    "six-cell battery is too much for it.",
+    "Surge diodes: the SMBJ24A clamps at 38.9 V at its full 15.5 A pulse (stock listing figures), above the fuse's 28 V "
+    "absolute rating; no stocked 600 W part both stands off 23 V and clamps under 28 V. The fuse's input needs a second "
+    "look (a lower input limit, or a higher-rated fuse) before the board is built.",
+    "The USB-C receptacle's supplier number is a generic 16-pin part (C2765186); the footprint named is still the HRO "
+    "TYPE-C-31-M-12's and has to be matched to the part bought.",
+    "Not found in JLCPCB's list: a male XT60, the two oscillators, a 7.2 uH 5 V inductor of the example's size.",
+    "No oscillator for PAL (14.187576 MHz and 4.433619 MHz).",
     "The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.",
     "The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is "
     "a draft, not what AMD recommends for a transceiver supply.",
     "Sequencing is by enable chaining with two transistors, not by measured power-good signals; +1V8 enabling the "
     "last three converters leaves little margin on their enable threshold.",
     "The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.",
-    "No input protection (TVS diodes, fuse for a reversed battery beyond the ideal diode's rating) is drawn.",
     "The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.",
     "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.",
     "Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to "

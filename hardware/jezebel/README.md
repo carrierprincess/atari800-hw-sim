@@ -4,7 +4,7 @@ Our 130XE-compatible main board: the five large chips in sockets, the 130XE's ow
 controller, SIO, cartridge and ECI circuits, and an FPGA module in place of the RAM, ROM, decoding
 and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.
 
-Stage 2 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.
+Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.
 
 ## Sheets
 
@@ -14,7 +14,7 @@ Stage 2 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). T
 | Venus module | `jezebel-venus.kicad_sch` | 8 | 22 |
 | Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
 | Board FPGA | `jezebel-fpga.kicad_sch` | 105 | 107 |
-| Power | `jezebel-power.kicad_sch` | 101 | 61 |
+| Power | `jezebel-power.kicad_sch` | 111 | 64 |
 
 ## 130XE parts left out
 
@@ -150,7 +150,7 @@ lets it go on its usual timing.
 
 | Rail | Voltage | Source | Limit | Load |
 | --- | --- | --- | --- | --- |
-| `VIN` | 7 to 23 V | XT60 or USB-C through an ideal diode each, then the fuse | 4.45 A limit (R(ILM) 750 ohm, data sheet table) | limit from the data sheet; the load is not added up |
+| `VIN` | 6.4 to 22.6 V | XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse | 4.45 A limit (R(ILM) 750 ohm, data sheet table) | limit from the data sheet; the load is not added up |
 | `+5V` | 5.0 V | TPS54560, the data sheet's 5 V 5 A example at 400 kHz | 5 A converter rating | values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A |
 | `+1V0` | 1.0 V | SY8089A1 from +5V | 2 A converter rating | FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess |
 | `+1V8` | 1.8 V | SY8089A1 from +5V, after +1V0 | 2 A rating | FPGA auxiliary and XADC; a guess of under 0.3 A |
@@ -158,24 +158,45 @@ lets it go on its usual timing.
 | `+2V5` | 2.5 V | SY8089A1 from +5V, after +1V8 | 2 A rating | the link banks at both ends; a guess of under 0.2 A |
 | `+1V2` | 1.2 V | SY8089A1 from +5V, after +1V8 | 2 A rating | transceiver termination supply; unused in this stage |
 
-Order: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together. Values taken from data sheets read on
-2026-12-11: the 5 V converter (TI's example design), the fuse's thresholds and limit table, the ideal
-diode's charge pump capacitor. Values from memory, to be checked: the SY8089A1's pin order, 0.6 V reference,
-inductor and capacitors; the fuse's overvoltage threshold (taken as 1.20 V, like its other two); the
-supervisor's threshold; the decoupling counts at the FPGA.
+Order: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together.
+
+### Where the power sheet's values come from
+
+Data sheets read on 2026-12-11.
+
+| Part | Values | Source |
+| --- | --- | --- |
+| U70 HUSB238A | 11k on SNK_VSET = 15 V; 21k on SNK_ISET = 3 A; ADDR open = resistor mode; 900k (910k fitted) from DEBUG_N and EN_HVDCP to ground; 1 uF at VDD | Hynetek HUSB238A data sheet rev 1.2, pin table, tables 8 and 9 |
+| U71, U72 LM74700-Q1 | 100 nF charge pump capacitor from VCAP to ANODE | TI LM74700-Q1 data sheet (read for stage 2) |
+| U73 TPS259474L | 1.20 V rising thresholds on EN/UVLO, OVLO and PGTH: on at 6.36 V, off at 22.6 V; 750 ohm = 4.45 A; 3300 pF on dVdt = 0.61 V/ms at 12 V | TI TPS25947 data sheet, electrical and switching tables, limit table |
+| U74 TPS54560B | every value around it | TI TPS54560B data sheet, the 5 V 5 A 400 kHz example (read for stage 2) |
+| U75-U79 SY8089A1 | pins 1 EN, 2 GND, 3 LX, 4 IN, 5 FB; 0.6 V reference; RL 100k and RH from the formula; 1.0 uH; 10 uF in; 2 x 22 uF out; 22 pF feed-forward | Silergy AN_SY8089A1 rev 0.0, pin table, selection table, application section |
+| U80 TPS3839L30 | 2.63 V falling threshold (2.564 to 2.669 V), 26 mV hysteresis, push-pull output | TI TPS3839 data sheet |
+| D51 SMBJ24A, D52 SMBJ20A | 24 V and 20 V stand-off; 38.9 V and 32.4 V clamp | the JLCPCB stock listing, not a data sheet |
+
+**Input range.** The specification asks for up to 26 V. This board runs from 6.4 to 22.6 V: the limiting part
+is the TPS259474L fuse, recommended to 23 V and rated 28 V absolute. That is a deviation from the specification.
+
+**USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's
+6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.
+
+Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor
+sequencer's resistor values; the decoupling counts at the FPGA.
 
 ## Open points
 
 - PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).
 - GTIA luminance pins: the generator and the netlist have L0 on pin 31 and L1-L3 on pins 22-24. The bench's own table (IC_GTIA in src/blocks/atari800/atari800.c) names pins 22, 23, 24, 31 LUM0-LUM3. No data sheet is on disk to settle which numbering is Atari's.
-- The USB-C sink controller's two setting resistors (R for voltage and current) are marked 'see data sheet': Hynetek's table was not read. Until they are chosen the USB-C input cannot run the board.
-- The input range is 7 to 23 V, not 26 V: the TPS25947 fuse is rated to 23 V. A six-cell battery is too much for it.
-- No oscillator for PAL (14.187576 MHz and 4.433619 MHz); stock for the two fitted oscillators was not found by the search.
+- USB-C: when the source has no offer at or under 15 V with 3 A, the HUSB238A either tries the next lower voltage or asks for 5 V at once, by a factory option (RDO_VOLTAGE_SELECT) the data sheet does not state for the BB001 order code. A 9 V or 12 V result runs the board with less power in hand; a 5 V result leaves it off.
+- The input range is 6.4 to 22.6 V, not the specification's 26 V: the TPS259474L fuse is recommended to 23 V. A six-cell battery is too much for it.
+- Surge diodes: the SMBJ24A clamps at 38.9 V at its full 15.5 A pulse (stock listing figures), above the fuse's 28 V absolute rating; no stocked 600 W part both stands off 23 V and clamps under 28 V. The fuse's input needs a second look (a lower input limit, or a higher-rated fuse) before the board is built.
+- The USB-C receptacle's supplier number is a generic 16-pin part (C2765186); the footprint named is still the HRO TYPE-C-31-M-12's and has to be matched to the part bought.
+- Not found in JLCPCB's list: a male XT60, the two oscillators, a 7.2 uH 5 V inductor of the example's size.
+- No oscillator for PAL (14.187576 MHz and 4.433619 MHz).
 - The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.
 - The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is a draft, not what AMD recommends for a transceiver supply.
 - Sequencing is by enable chaining with two transistors, not by measured power-good signals; +1V8 enabling the last three converters leaves little margin on their enable threshold.
 - The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.
-- No input protection (TVS diodes, fuse for a reversed battery beyond the ideal diode's rating) is drawn.
 - The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.
 - Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, fuse) are still to be drawn.
 - Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to the remaining chips one by one.
@@ -201,20 +222,24 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | MMBT3904 | C7420353 | 6889880 |
 | MMBTA56LT1G | C85394 | 115499 |
 | NE555DR | C7593 | 174420 |
+| SMBJ20A | C364296 | 152279 |
+| SMBJ24A | C123819 | 43153 |
 | SN74AHCT245PWR | C10910 | 3879 |
 | SN74LVC07APWR | C7809 | 5724 |
 | SN74LVC245APWR | C7848 | 47133 |
 | SN74LVC8T245PWR | C27643 | 50660 |
+| SRP4020TA-1R0M | C913245 | 1405 |
 | SY8089A1AAC | C479074 | 123095 |
 | TPS259474LRPWR | C2864845 | 8691 |
 | TPS3839L30DBZR | C702205 | 408 |
 | TPS54560BDDAR | C1850354 | 20675 |
 | TS-1187A-B-A-B | C318884 | 393235 |
+| TYPE-C 16PIN 2MD(073) | C2765186 | 1066783 |
 | W25Q128JVSIQ | C97521 | 69118 |
 | XC7A100T-2FGG676I | C1521803 | 197 |
 | 74HCT08 | unconfirmed | no 74HCT08 found in the search; any SOIC-14 74HCT08 fits |
 | DIP-40 socket | unconfirmed | not looked up |
-| USB-C receptacle | unconfirmed | not looked up |
-| XT60PW-M | unconfirmed | the search shows only the female XT60PW-F (C428722); the board wants the male part |
-| oscillator 14.31818MHz | unconfirmed | the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part |
-| oscillator 50MHz | unconfirmed | the search does not find oscillators by frequency; any 3.3 V 3.2x2.5 mm part |
+| L 7.2uH | unconfirmed | searches for 7.2uH and 'SRP1038' found nothing; 6.8 uH parts found are too small (MS1350-6R8M C380073 is 10 A, 333 in stock, a different footprint) |
+| XT60PW-M | unconfirmed | searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801) |
+| oscillator 14.31818MHz | unconfirmed | searches for 14.31818MHz and 14.318 found nothing |
+| oscillator 50MHz | unconfirmed | searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found |
