@@ -95,11 +95,14 @@ int main(void) {
            s.reg[0x10], s.status[0x00], s.status[0x02], s.status[0x03], s.status[0x04] | s.status[0x05] << 8,
            s.status[0x09], s.status[0x0A], s.ignored, e.packets, e.acks, e.naks, e.bad, e.last_dev, e.last_cmd,
            chip->frames);
-    printf("boot: state $%02X, error %u, game %s%s%s; ESP32-S3: %u MOUNT_IMAGE done, %u image bytes pushed\n",
-           s.boot_state, s.boot_err, s.game ? "booted on " : "not booted", s.board, "", e.mounts, e.pushed);
+    printf("boot: state $%02X, error %u, game %s%s%s; ESP32-S3: %u MOUNT_IMAGE done, %u image bytes and %u mapper info bytes pushed\n",
+           s.boot_state, s.boot_err, s.game ? "booted on " : "not booted", s.board, "", e.mounts, e.pushed, e.pushed_cfg);
     if (boot) {
         /* CONFIG mounted a game from the SD folder and booted it: the cart now serves it on its board */
         CHECK(s.game && !strcmp(s.board, boot) && e.mounts >= 1 && e.pushed > 0);
+        /* FN2600_EXPECT_CFG: the mapper info bytes the ESP32-S3 pushed ("mapper=4K\n", read off a
+         * 4K image with no .cfg beside it, is 10) */
+        if (getenv("FN2600_EXPECT_CFG")) CHECK(e.pushed_cfg == (uint32_t)atoi(getenv("FN2600_EXPECT_CFG")));
         printf(fails ? "FAIL: %d checks\n" : "PASS: CONFIG booted a game through MOUNT_IMAGE and the swap\n", fails);
         return fails != 0;
     }

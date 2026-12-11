@@ -56,6 +56,8 @@ typedef struct {
     uint8_t  last_dev, last_cmd;
     uint32_t ssid_sets;                 /* SET_SSID packets taken */
     uint32_t mounts, pushed;            /* MOUNT_IMAGEs done; image bytes pushed */
+    uint32_t pushed_cfg;                /* mapper info bytes pushed: the .cfg, or "mapper=..." read off a
+                                         * plain image's code when it has none */
     uint32_t appkey_reads;              /* READ_APPKEYs answered with a key */
     char     ssid[33];
 } fn2600_state_t;

@@ -110,7 +110,7 @@ ROM=$ROMS/kibalchish/kibalchish_NTSC.bin
 mkdir -p "$OUT/sd"
 if [ -f "$ROM" ] && cp "$ROM" "$OUT/sd/" &&
    FN2600_U1=$(ls "$OUT"/chips/rp2354a-*.chip) FN2600_SD="$OUT/sd" FN2600_OUT="$SHOTS/fn2600-boot" \
-   FN2600_FIRE=300-306,450-456 FN2600_FRAMES=900 FN2600_EXPECT_BOOT=FLAT "$OUT/fn_test" > "$OUT/boot.out" 2>&1
+   FN2600_FIRE=300-306,450-456 FN2600_FRAMES=900 FN2600_EXPECT_BOOT=FLAT FN2600_EXPECT_CFG=10 "$OUT/fn_test" > "$OUT/boot.out" 2>&1
 then echo "PASS  fujinet2600-boot   ($(grep '^boot:' "$OUT/boot.out"); picture $SHOTS/fn2600-boot_tv.png)"
 else echo "FAIL  fujinet2600-boot   (see $OUT/boot.out)"; fail=$((fail + 1)); fi
 

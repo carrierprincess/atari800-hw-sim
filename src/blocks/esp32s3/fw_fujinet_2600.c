@@ -1,5 +1,6 @@
 /* fw_fujinet_2600.c - the FujiNet 2600 cartridge's ESP32-S3 firmware: see fw_fujinet_2600.h. */
 #include "fw_fujinet_2600.h"
+#include "a2600_mapper.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -81,6 +82,7 @@ typedef struct {
         int      stage;
     } push;
     uint32_t mounts, pushed;            /* MOUNT_IMAGEs answered ACK; image bytes pushed */
+    uint32_t pushed_cfg;                /* mapper info bytes pushed (the .cfg, or the board read off the image) */
     int      platform;                  /* the cartridge it serves: 2600, 5200 or PLATFORM_COLECO */
     /* the appkey open (OPEN_APPKEY): its file on the SD card, and for what */
     struct { bool open, write; char path[1100]; } ak;
@@ -289,13 +291,18 @@ static bool host_read(s3_t *s, int h, const char *path, size_t max, uint8_t **da
     return s->tnfs[h] && tnfs_read_file(s->tnfs[h], path, max, data, len) == 0;
 }
 
-/* Atari2600ROM.cpp's attach(): the sizes the cart maps (or an ELF or ACE image) */
-static bool a2600_size_ok(const uint8_t *img, size_t n) {
+/* Atari2600ROM.cpp's isPlainSize(): the sizes the cart maps a plain image of */
+static bool a2600_plain_size(size_t n) {
     static const size_t fixed[] = { 2048, 4096, 8192, 8192 + 3, 12288, 16384, 29696, 32768, 65536, 131072, 262144 };
     for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++) if (n == fixed[i]) return true;
     if (n >= 10240 && n <= 10240 + 256) return true;
     if (n % 8448 == 0 && n <= 65536) return true;
-    if (n % 1024 == 0 && n <= 65536) return true;
+    return n % 1024 == 0 && n <= 65536;
+}
+
+/* Atari2600ROM.cpp's attach(): a plain size, or an ELF or ACE image */
+static bool a2600_size_ok(const uint8_t *img, size_t n) {
+    if (a2600_plain_size(n)) return true;
     if (n >= 4 && !memcmp(img, "\x7F" "ELF", 4)) return true;
     return n >= 8 && (!memcmp(img, "ACE-UF00", 8) || !memcmp(img, "ACE-PC00", 8) || !memcmp(img, "ACE-UC00", 8));
 }
@@ -342,6 +349,7 @@ static void push_write(s3_t *s, const uint8_t *buf, size_t len, int stage) {
     push_send(s, 'W', false, buf + s->push.off, n);
     s->push.off += n;
     if (stage == PS_IMG_WRITE) s->pushed += (uint32_t)n;
+    else s->pushed_cfg += (uint32_t)n;
 }
 
 static void push_done(s3_t *s, bool ok) {
@@ -433,6 +441,18 @@ static void mount_image(s3_t *s, unsigned slot) {
     if (!host_read(s, h, sib, 16384, &cfg, &cn)) {
         snprintf(sib, sizeof sib, "%.*s.CFG", base, path);
         host_read(s, h, sib, 16384, &cfg, &cn);
+    }
+    /* Atari2600ROM::readMapper(): with no .cfg beside a plain image (64K at most, MegaBoy's, the
+     * biggest board the cart serves), the board read off the image's code, as a mapper= line */
+    if (!cfg && s->platform == 2600 && a2600_plain_size(n) && n <= 65536) {
+        const char *board = a2600_mapper(img, n);
+        if (board) {
+            char line[32];
+            cn = (size_t)snprintf(line, sizeof line, "mapper=%s\n", board);
+            cfg = malloc(cn);
+            if (cfg) memcpy(cfg, line, cn);
+            else cn = 0;
+        }
     }
     s->push = (typeof(s->push)){ .on = true, .dev = s->last_dev, .cmd = s->last_cmd, .img = img, .img_len = n,
                                  .cfg = cfg, .cfg_len = cn };
@@ -835,6 +855,7 @@ void fn2600_state(const block_t *module, fn2600_state_t *out) {
     out->ssid_sets = s->ssid_sets;
     out->mounts = s->mounts;
     out->pushed = s->pushed;
+    out->pushed_cfg = s->pushed_cfg;
     out->appkey_reads = s->appkey_reads;
     memcpy(out->ssid, s->ssid, sizeof out->ssid);
 }
