@@ -4,7 +4,8 @@
 # run on recording the program counter and picture, then load the file into a fresh process, into
 # the same bench and into a power-cycled bench, and run again: every frame must match. An older
 # format must be refused. The machines use real ROMs and disks, never made up; each is found as
-# its own test says (defaults in the research folder; the 5200's BIOS in ~/.cache/fujibench/a5200), and a
+# its own test says (defaults in the research folder; the 5200's BIOS and cc65 sample cartridge in
+# ~/.cache/fujibench/a5200, the cartridge from tools/a5200_cc65_carts.sh), and a
 # test without them fails.
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-state.XXXXXX")
@@ -38,7 +39,8 @@ run c64 tests/blocks/savestate_c64_test.c "$C64_SRC src/tv.c src/blocks/monitor/
 run atari5200 tests/blocks/savestate_5200_test.c "src/blocks/atari5200/atari5200.c src/blocks/sally/sally.c
   src/blocks/antic/antic.c src/blocks/gtia/gtia.c src/blocks/pokey/pokey.c src/chips/antic.c src/chips/gtia.c
   src/chips/pokey.c src/chips/chips_impl.c src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c
-  src/chips/chip_record.c src/blocks/cx52/cx52.c src/a5200_cable.c src/blocks/monitor/monitor.c src/tv.c $STATE"
+  src/chips/chip_record.c src/blocks/cx52/cx52.c src/a5200_cable.c src/blocks/atari5200_cart/atari5200_cart.c
+  src/blocks/monitor/monitor.c src/tv.c $STATE"
 KIM_SRC=$(sed -n '/^SRC="/,/"$/p' tests/kim1.sh | tr -d '"' | sed 's/^SRC=//')
 run kim1 tests/blocks/savestate_kim1_test.c "$KIM_SRC"
 [ $fail = 0 ] && rm -rf "$OUT"

@@ -1,13 +1,15 @@
 /* savestate_5200_test.c - the save state proof (savestate_proof.h) on an Atari 5200 with a CX52 on
- * jack 1, running its BIOS with no cartridge in the slot. The BIOS is read from A5200_BIOS
- * (default ~/.cache/fujibench/a5200/altirra_5200_os.rom, the BIOS FujiNet uses, kept outside the
- * repository). Its RF lead goes into an NTSC set tuned to channel 3, and the picture is what the
+ * jack 1 and a 32K ROM cartridge in the slot holding cc65's 5200 sample (A5200_CART_32K, default
+ * ~/.cache/fujibench/a5200/carts/hello-32k.bin, made by tools/a5200_cc65_carts.sh). The BIOS is
+ * read from A5200_BIOS (default ~/.cache/fujibench/a5200/altirra_5200_os.rom, the BIOS FujiNet
+ * uses). Both stay outside the repository. Its RF lead goes into an NTSC set tuned to channel 3, and the picture is what the
  * set shows; the stick is held off center and the fire button down, so the pot and trigger lines
  * carry something through the cable. */
 #include "savestate_proof.h"
 
 #include "a5200_cable.h"
 #include "blocks/atari5200/atari5200.h"
+#include "blocks/atari5200_cart/atari5200_cart.h"
 #include "blocks/cx52/cx52.h"
 #include "blocks/monitor/monitor.h"
 #include "blocks/sally/sally.h"
@@ -18,7 +20,8 @@ static block_t *find(graph_t *g, const char *type) {
     return NULL;
 }
 
-static const block_class_t *const classes[] = { &ATARI5200_BLOCK, &CX52_BLOCK, &MONITOR_BLOCK, NULL };
+static const block_class_t *const classes[] = { &ATARI5200_BLOCK, &ATARI5200_CART_BLOCK, &CX52_BLOCK, &MONITOR_BLOCK,
+                                                NULL };
 
 static void link_made(void *ctx, link_t *l) {
     (void)ctx;
@@ -29,15 +32,23 @@ static bool build(graph_t *g) {
     static char def[512];
     snprintf(def, sizeof def, "%s/.cache/fujibench/a5200/altirra_5200_os.rom", getenv("HOME") ? getenv("HOME") : "");
     const char *bios = getenv("A5200_BIOS") && *getenv("A5200_BIOS") ? getenv("A5200_BIOS") : def;
+    static char defcart[512];
+    snprintf(defcart, sizeof defcart, "%s/.cache/fujibench/a5200/carts/hello-32k.bin", getenv("HOME") ? getenv("HOME") : "");
+    const char *image = getenv("A5200_CART_32K") && *getenv("A5200_CART_32K") ? getenv("A5200_CART_32K") : defcart;
     block_t *con = atari5200_create(), *pad = cx52_create(), *tv = monitor_create(TV_STD_NTSC);
+    block_t *cart = atari5200_cart_create();
     const char *why = block_set(con, "bios", bios);
     if (why) { printf("%s: %s\n", bios, why); return false; }
+    if ((why = block_set(cart, "image", image))) { printf("%s: %s\n", image, why); return false; }
+    graph_add(g, cart);
     graph_add(g, con);
     graph_add(g, pad);
     snprintf(tv->name, sizeof tv->name, "TV 1");
     graph_add(g, tv);
     link_t *cab = graph_link(g, atari5200_controller_port(con, 0), &pad->ports[0]);
-    if (!cab || !graph_link(g, atari5200_rf_port(con), block_port(tv, "ANTENNA"))) return false;
+    if (!cab || !graph_link(g, atari5200_rf_port(con), block_port(tv, "ANTENNA")) ||
+        !graph_link(g, atari5200_cart_port(con), &cart->ports[0]))
+        return false;
     monitor_tv(tv)->input = TV_IN_RF;
     monitor_tv(tv)->channel_hz = 61.25e6;
     link_made(NULL, cab);
