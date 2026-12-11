@@ -72,6 +72,17 @@ else
     else echo "FAIL  $name-power   (see $OUT/power.out)"; fail=$((fail + 1)); fi
 fi
 
+# Sound through the board's audio net: flappy (BSD-2, flappy-bird/flappy_NTSC.bin) sounds once fire
+# starts it; with both of the TIA's audio pads lifted it is silent
+ROM=$ROMS/flappy-bird/flappy_NTSC.bin
+for case in "on:" "off:VCS_A201.12:open,VCS_A201.13:open"; do
+    want=${case%%:*} fault=${case#*:}
+    if [ -f "$ROM" ] && VCS_ROM="$ROM" VCS_FRAMES=200 VCS_HOLD="fire:59-63" VCS_SOUND=$want VCS_FAULT="$fault" \
+       "$OUT/vcs_test" > "$OUT/sound_$want.out" 2>&1
+    then echo "PASS  flappy-sound-$want   ($(grep '^sound' "$OUT/sound_$want.out")${fault:+, $fault})"
+    else echo "FAIL  flappy-sound-$want   (see $OUT/sound_$want.out)"; fail=$((fail + 1)); fi
+done
+
 # The FujiNet 2600 cartridge running CONFIG: the gate opened, the USB channel up, requests answered
 # by the ESP32-S3, the screens drawn by the 36-column kernel. FIRE picks the network the WiFi screen
 # lists, SELECT opens the password keyboard's menu, FIRE accepts: CONFIG sends SET_SSID.

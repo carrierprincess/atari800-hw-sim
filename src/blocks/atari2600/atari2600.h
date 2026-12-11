@@ -53,5 +53,7 @@ block_t *atari2600_cpu(block_t *b);
 block_t *atari2600_tia(block_t *b);
 block_t *atari2600_riot(block_t *b);
 int      atari2600_probe(block_t *b, const char *net);
+/* What the RF modulator's sound input last took: the audio net's run as a level, 0-30. */
+int      atari2600_sound(const block_t *b);
 
 #endif

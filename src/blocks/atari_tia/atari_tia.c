@@ -50,10 +50,41 @@ static void sample(tia_block_t *t) {
 
 static inline drive_t open_drain(bool high) { return high ? DRV_Z : DRV_LO; }
 
+/* At each color clock: COL's waveform through the clock, and the two audio levels. */
+static void analog_out(tia_block_t *t, ps_t now) {
+    port_t *p = &t->pins;
+    double hz = t->period ? 1e12 / (double)t->period : 3579545.0;
+    /* COL: the subcarrier (OSC itself) through the delay chain, one fourteenth of a cycle later
+     * for each hue after hue 1, which is also the burst's; held up while there is no chroma */
+    int hue = t->chip.burst_out ? 1 : t->chip.color_out >> 4;
+    if (hue) {
+        float v[ATARI_TIA_COL_POINTS];
+        for (int k = 0; k < ATARI_TIA_COL_POINTS; k++)
+            v[k] = (k - (hue - 1) + 2 * ATARI_TIA_COL_POINTS) % ATARI_TIA_COL_POINTS < ATARI_TIA_COL_POINTS / 2 ? 5.0f : 0.0f;
+        pin_drive_samples(p, P_COL, v, ATARI_TIA_COL_POINTS, hz * ATARI_TIA_COL_POINTS, now);
+    } else {
+        pin_drive_no_samples(p, P_COL);
+    }
+    /* AUD0, AUD1: current outputs, which the board's load sums */
+    for (int ch = 0; ch < 2; ch++) {
+        float v = (float)tia_audio_level(&t->chip, ch) * ATARI_TIA_AUD_VOLTS_PER_STEP;
+        pin_drive_samples(p, ch ? P_AUD1 : P_AUD0, &v, 1, hz, now);
+        p->run[ch ? P_AUD1 : P_AUD0].sum = 1;
+    }
+}
+
 static void tia_settle(block_t *b) {
     tia_block_t *t = self(b);
     port_t *p = &t->pins;
-    if (!chip_powered(p, P_VCC, P_VSS)) { chip_release(p); t->osc = t->phi2 = false; t->was_off = true; return; }
+    if (!chip_powered(p, P_VCC, P_VSS)) {
+        chip_release(p);
+        pin_drive_no_samples(p, P_COL);
+        pin_drive_no_samples(p, P_AUD0);
+        pin_drive_no_samples(p, P_AUD1);
+        t->osc = t->phi2 = false;
+        t->was_off = true;
+        return;
+    }
     if (t->was_off) {                   /* the supply came back: the chip starts as a fresh one */
         tia_free(&t->chip);
         tia_init(&t->chip);
@@ -68,6 +99,7 @@ static void tia_settle(block_t *b) {
         tia_inputs(&t->chip, chip_in(p, input_pins[4]), chip_in(p, input_pins[5]));
         tia_clock(&t->chip);
         t->div3 = (uint8_t)((t->div3 + 1) % 3);
+        analog_out(t, b->now);
     }
     t->osc = osc;
     bool phi2 = chip_in(p, P_PHI2);
@@ -95,17 +127,10 @@ static void tia_settle(block_t *b) {
     p->out[P_LUM0] = open_drain(c >> 1 & 1);
     p->out[P_LUM1] = open_drain(c >> 2 & 1);
     p->out[P_LUM2] = open_drain(c >> 3 & 1);
-    /* COL: the subcarrier (OSC itself) through the delay chain, one fourteenth of a cycle later
-     * for each hue after hue 1, which is also the burst's; constant while there is no chroma */
-    int hue = t->chip.burst_out ? 1 : c >> 4;
-    bool col = true;
-    if (hue && t->period) {
-        int sub = (int)((b->now - t->rise) * 14 / t->period) % 14;
-        col = (sub - (hue - 1) + 28) % 14 < 7;
-    }
-    p->out[P_COL] = open_drain(col);
-    p->out[P_AUD0] = DRV_BIT(tia_audio_level(&t->chip, 0) != 0);
-    p->out[P_AUD1] = DRV_BIT(tia_audio_level(&t->chip, 1) != 0);
+    /* COL and AUD0-1: their levels as the color clock starts; their waveforms are the runs */
+    p->out[P_COL] = p->run[P_COL].n && p->run[P_COL].v[0] < 2.5f ? DRV_LO : DRV_Z;
+    p->out[P_AUD0] = DRV_Z;
+    p->out[P_AUD1] = DRV_Z;
 }
 
 block_t *atari_tia_create(void) {
@@ -114,7 +139,7 @@ block_t *atari_tia_create(void) {
     t->blk.cls = &ATARI_TIA_BLOCK;
     t->blk.self = t;
     snprintf(t->blk.name, sizeof t->blk.name, "TIA");
-    if (!port_init_wires(&t->pins, &t->blk, "PINS", "pins-dip40", 40)) { free(t); return NULL; }
+    if (!port_init_wires(&t->pins, &t->blk, "PINS", "pins-dip40", 40) || !port_init_runs(&t->pins)) { free(t); return NULL; }
     t->blk.ports = &t->pins;
     t->blk.nports = 1;
     tia_init(&t->chip);
@@ -128,11 +153,7 @@ static void tia_destroy(block_t *b) {
     free(t);
 }
 
-void atari_tia_audio(const block_t *b, uint8_t *aud0, uint8_t *aud1) {
-    const tia_block_t *t = self(b);
-    *aud0 = tia_audio_level(&t->chip, 0);
-    *aud1 = tia_audio_level(&t->chip, 1);
-}
+
 
 const tia_t *atari_tia_chip(const block_t *b) { return &self(b)->chip; }
 

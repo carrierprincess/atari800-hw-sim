@@ -10,11 +10,12 @@
  * lines counted from the line VSYNC was cleared on) and the set's picture to
  * VCS_OUT_<frame>_tv.png. tests/atari2600.sh compares the dots with Stella's.
  *
- * VCS_FAULT puts a fault on the 2600's board first ("VCS_A201.9:open", as net_sim_apply_fault
- * reads it); VCS_COLOR (default "on") is whether the set must then find color.
+ * VCS_FAULT puts faults on the 2600's board first ("VCS_A201.9:open", as net_sim_apply_fault
+ * reads them, separated by commas); VCS_COLOR (default "on") is whether the set must then find color.
  *
  * Checked here: the graph audit; the set locks to the 2600 and finds its burst (or not, as
- * VCS_COLOR says); with VCS_POWER_CYCLE, the power switch (below); and the speed, as a share
+ * VCS_COLOR says); the loudest sound level the RF stage took, printed, and checked against
+ * VCS_SOUND ("on": some, "off": none) when set; with VCS_POWER_CYCLE, the power switch (below); and the speed, as a share
  * of a real 2600's, printed. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +83,13 @@ int main(void) {
     CHECK(graph_link(&g, atari2600_controller_port(vcs, 0), block_port(stick, "PLUG")) != NULL);
     CHECK(graph_link(&g, atari2600_rf_port(vcs), block_port(tv, "ANTENNA")) != NULL);
     const char *fault = getenv("VCS_FAULT");
-    if (fault && !net_sim_apply_fault(vcs->cls->sim(vcs), fault)) { printf("FAIL: the board takes no fault %s\n", fault); return 1; }
+    for (const char *f = fault; f && *f;) {             /* faults, separated by commas */
+        char one[64];
+        size_t l = strcspn(f, ",");
+        snprintf(one, sizeof one, "%.*s", (int)(l < sizeof one ? l : sizeof one - 1), f);
+        if (!net_sim_apply_fault(vcs->cls->sim(vcs), one)) { printf("FAIL: the board takes no fault %s\n", one); return 1; }
+        f += l + (f[l] == ',');
+    }
     bool want_color = !getenv("VCS_COLOR") || strcmp(getenv("VCS_COLOR"), "off");
     tv_t *t = monitor_tv(tv);
     t->input = TV_IN_RF;
@@ -98,12 +105,15 @@ int main(void) {
     double t0 = now_s();
     ps_t clock_ps = (ps_t)(1e12 / 3579545.0);
     uint64_t clocks = 0;
+    int loudest = 0;
     int frame = -1;
     const char *dump = getenv("VCS_DUMP");
     while (frame < frames) {
         /* a line at a time */
         graph_run(&g, g.now + 228 * clock_ps);
         clocks += 228;
+        int snd = atari2600_sound(vcs);
+        if (snd > loudest) loudest = snd;
         monitor_run(tv, 0, 0);
         uint32_t n = chip->frames;
         if (!started && n) { started = true; first = n; }
@@ -143,6 +153,8 @@ int main(void) {
            t->h_locked ? "locked" : "unlocked", t->v_locked ? "locked" : "unlocked", t->color_on ? "on" : "off",
            t->h_freq, t->v_freq, t->burst_ire);
     CHECK(t->h_locked && t->v_locked && t->color_on == want_color);
+    printf("sound: loudest %d of 30\n", loudest);
+    if (getenv("VCS_SOUND")) CHECK(!strcmp(getenv("VCS_SOUND"), "on") ? loudest > 0 : loudest == 0);
 
     /* VCS_POWER_CYCLE: the power switch off for half a second, then on again. Off, the set loses
      * the 2600; on, the console starts from cold and draws its frame VCS_FRAMES - 1 (counted from

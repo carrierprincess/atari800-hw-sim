@@ -14,20 +14,24 @@
  *
  * The video pins: SYNC and LUM0-2 are open drain (the board holds them up), low for sync and for
  * a luminance bit of 0; BLK, which the board takes through 680 ohms with no pull-up, is driven
- * both ways, low for blank. COL (open drain) is the chroma: the subcarrier, a square wave at
- * the OSC frequency, put through the chip's delay chain, one fourteenth of a cycle later for each
- * hue after hue 1 (the burst's phase): the step the service manual's setting of the color-delay
- * trimmer gives (hue 15 a whole cycle after hue 1). Its edges fall between OSC's, so a board
- * that wants them settles the chip at fourteen points of each cycle; the chip times them from
- * its OSC edges by the bench's clock (the block's `now`, which the board sets). With no chroma
- * (hue 0, outside the burst) COL is held up. DEL, the delay chain's bias, is not modeled.
- * AUD0 and AUD1 are, on the real chip, each channel's 4-bit level as a current; a pin of this
- * bench carries no level between low and high, so the pins show only whether the channel is
- * sounding and the board takes the levels from atari_tia_audio(). */
+ * both ways, low for blank. COL (open drain) is the chroma: the subcarrier, a square wave at the
+ * OSC frequency, put through the chip's delay chain, one fourteenth of a cycle later for each hue
+ * after hue 1 (the burst's phase): the step the service manual's setting of the color-delay
+ * trimmer gives (hue 15 a whole cycle after hue 1). It changes between OSC's edges, so the pin
+ * carries it as an analog run (graph/wire.h): at each rising edge of OSC, the voltage at
+ * ATARI_TIA_COL_POINTS points of the cycle to come (5 V where the board's pull-up holds it, 0 V
+ * where the chip pulls it down). With no chroma (hue 0, outside the burst) it has no run and is
+ * held up. DEL, the delay chain's bias, is not modeled.
+ * AUD0 and AUD1 are current outputs, each channel's 4-bit level; each puts out a run of one
+ * sample a color clock, ATARI_TIA_AUD_VOLTS_PER_STEP a step (the drop across the board's load,
+ * taken as linear), marked to sum with the other on the shared net. */
 #ifndef BLOCKS_ATARI_TIA_H
 #define BLOCKS_ATARI_TIA_H
 
 #include <stdint.h>
+
+#define ATARI_TIA_COL_POINTS 14
+#define ATARI_TIA_AUD_VOLTS_PER_STEP (5.0f / 30.0f)
 #include "graph/block.h"
 #include "tia.h"
 
@@ -36,8 +40,6 @@ extern const char ATARI_TIA_PIN_LIST[];
 
 block_t *atari_tia_create(void);
 
-/* The two audio channels' levels, 0-15 each. */
-void    atari_tia_audio(const block_t *b, uint8_t *aud0, uint8_t *aud1);
 /* For instruments and comparisons: the chip's logic and its last whole frame. */
 const tia_t *atari_tia_chip(const block_t *b);
 

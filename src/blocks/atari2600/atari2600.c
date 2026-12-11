@@ -49,7 +49,6 @@ enum { REC_SYNC = 1u << 8, REC_BLANK = 1u << 9 };
 #define REC_LUM(r)  ((r) >> 12 & 7)
 #define REC_CU(r)   ((float)(int8_t)((r) >> 24))    /* the chroma's two components, in IRE */
 #define REC_CV(r)   ((float)(int8_t)((r) >> 0))
-#define COL_SAMPLES 14                      /* points of each subcarrier cycle COL is looked at */
 #define REC_AUD(r)  ((r) >> 16 & 31)
 
 typedef struct {
@@ -85,9 +84,7 @@ typedef struct vcs {
     bool      sw_closed[SW_N];
     double    carrier_hz;
     /* the video stage */
-    int       net_sync, net_blk, net_lum[3], net_col;
-    int       tia_part;
-    uint8_t   col[COL_SAMPLES];             /* COL through the last subcarrier cycle */
+    int       net_sync, net_blk, net_lum[3], net_col, net_aud;
     float     col_ref_u, col_ref_v;         /* the fundamental of a full COL swing at the burst's phase */
     uint32_t *ring;
     uint64_t  wr;
@@ -222,6 +219,9 @@ static bool seat(vcs_t *v, const char *ref, block_t *chip, const char *pins) {
     v->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
     ic_bind_type(&v->sim, part, &v->type[i]);
     bridge_init(&v->sim, &v->sim.parts[part], &v->bridge[i], chip);
+    /* the chip's analog outputs: their runs reach the nets through the pads */
+    if (chip->ports[0].run)
+        for (int k = 1; k <= chip->ports[0].npins; k++) net_sim_pin_run(&v->sim, part_pin(&v->sim.parts[part], k), &chip->ports[0].run[k]);
     v->bridge[i].on = &v->on;
     v->sim.parts[part].user = &v->bridge[i];
     return true;
@@ -306,32 +306,38 @@ static int net_level(vcs_t *v, int net) {
     return net >= 0 && v->sim.nets[net].npins ? net_sim_read(&v->sim, v->sim.nets[net].pins[0]) : 0;
 }
 
-/* The fundamental of COL over one subcarrier cycle: what the chroma's tuned circuit passes. */
-static void col_fundamental(const uint8_t *col, float *u, float *w) {
+/* The fundamental of COL over one subcarrier cycle: what the chroma's tuned circuit passes, from
+ * the run on the net (centered on the swing of the pull-up's 5 V). */
+static void col_fundamental(const pin_run_t *r, float *u, float *w) {
     float a = 0, b = 0;
-    for (int k = 0; k < COL_SAMPLES; k++) {
-        float x = col[k] ? 1.0f : -1.0f, ph = (float)(TWO_PI * k / COL_SAMPLES);
+    for (int k = 0; k < r->n; k++) {
+        float x = (r->v[k] - 2.5f) / 2.5f, ph = (float)(TWO_PI * k / r->n);
         a += x * cosf(ph);
         b += x * sinf(ph);
     }
-    *u = a / COL_SAMPLES;
-    *w = b / COL_SAMPLES;
+    *u = a / r->n;
+    *w = b / r->n;
 }
 
 /* The video stage takes the dot the board's nets make this color clock: sync, blank and the
- * luminance bits from the 4050's outputs and BLK, the chroma from what COL did over the cycle,
- * turned so that the burst (hue 1's phase, which the TIA puts out during the burst) lies at 180
- * degrees and scaled so that a full swing of COL is 20 IRE. */
+ * luminance bits from the 4050's outputs and BLK, the chroma from the run on COL (none when
+ * nothing puts one there: no chroma, or COL cut off), turned so that the burst (hue 1's phase,
+ * which the TIA puts out during the burst) lies at 180 degrees and scaled so that a full swing of
+ * COL is 20 IRE; the sound from the run on the audio net, the two channels' currents summed. */
 static void video_stage(vcs_t *v) {
-    uint8_t a0, a1;
-    atari_tia_audio(v->tia, &a0, &a1);
     uint32_t r = 0;
     if (!net_level(v, v->net_sync)) r |= REC_SYNC;
     if (!net_level(v, v->net_blk)) r |= REC_BLANK;
     for (int i = 0; i < 3; i++) if (net_level(v, v->net_lum[i])) r |= 1u << (12 + i);
-    r |= (uint32_t)(a0 + a1) << 16;
-    float a, b;
-    col_fundamental(v->col, &a, &b);
+    pin_run_t sum;
+    const pin_run_t *aud = net_sim_net_run(&v->sim, v->net_aud, &sum);
+    if (aud) {
+        int lv = (int)lrintf(aud->v[0] / ATARI_TIA_AUD_VOLTS_PER_STEP);
+        r |= (uint32_t)(lv < 0 ? 0 : lv > 31 ? 31 : lv) << 16;
+    }
+    const pin_run_t *col = net_sim_net_run(&v->sim, v->net_col, NULL);
+    float a = 0, b = 0;
+    if (col) col_fundamental(col, &a, &b);
     /* turned by the reference, so the burst comes out at 180 degrees, (-20, 0), and each later
      * tap of the delay chain a step further back in phase */
     float n = v->col_ref_u * v->col_ref_u + v->col_ref_v * v->col_ref_v;
@@ -364,20 +370,7 @@ static ps_t vcs_step(block_t *b) {
     v->tia->now = t;
     net_sim_mark_dirty(&v->sim, v->osc_part);
     net_sim_settle(&v->sim);
-    if (v->osc) {
-        /* COL changes between OSC's edges, at the delay chain's taps: the chip is settled again
-         * at fourteen points of the cycle, and the video stage looks at COL at each */
-        ps_t cyc = (ps_t)(1e12 / CC_HZ);
-        v->col[0] = (uint8_t)net_level(v, v->net_col);
-        for (int k = 1; k < COL_SAMPLES; k++) {
-            v->tia->now = t + cyc * (ps_t)k / COL_SAMPLES;
-            net_sim_mark_dirty(&v->sim, v->tia_part);
-            net_sim_settle(&v->sim);
-            v->col[k] = (uint8_t)net_level(v, v->net_col);
-        }
-        v->tia->now = t;
-        video_stage(v);
-    }
+    if (v->osc) video_stage(v);
     return t;
 }
 
@@ -462,6 +455,11 @@ port_t *atari2600_rf_port(block_t *b) { return &self(b)->ports[VCS_PORT_RF]; }
 block_t *atari2600_cpu(block_t *b) { return self(b)->cpu; }
 block_t *atari2600_tia(block_t *b) { return self(b)->tia; }
 block_t *atari2600_riot(block_t *b) { return self(b)->riot; }
+
+int atari2600_sound(const block_t *b) {
+    const vcs_t *v = self(b);
+    return v->wr ? (int)REC_AUD(v->ring[(v->wr - 1) & (RING - 1)]) : 0;
+}
 
 int atari2600_probe(block_t *b, const char *net) {
     vcs_t *v = self(b);
@@ -553,12 +551,11 @@ block_t *atari2600_create(char *msg, size_t msglen) {
     v->net_lum[1] = net_sim_find_net(&v->sim, "VCS$LUM1_BUF");
     v->net_lum[2] = net_sim_find_net(&v->sim, "VCS$LUM2_BUF");
     v->net_col = net_sim_find_net(&v->sim, "VCS$COL");
-    v->tia_part = -1;
-    for (int i = 0; i < v->nchips; i++) if (v->chip[i] == v->tia) v->tia_part = v->part[i];
+    v->net_aud = net_sim_find_net(&v->sim, "VCS$AUDIO");
     /* the reference: COL high for the first half of the cycle, the phase the TIA gives hue 1 */
-    uint8_t ref[COL_SAMPLES];
-    for (int k = 0; k < COL_SAMPLES; k++) ref[k] = k < COL_SAMPLES / 2;
-    col_fundamental(ref, &v->col_ref_u, &v->col_ref_v);
+    pin_run_t ref = { .n = ATARI_TIA_COL_POINTS };
+    for (int k = 0; k < ATARI_TIA_COL_POINTS; k++) ref.v[k] = k < ATARI_TIA_COL_POINTS / 2 ? 5.0f : 0.0f;
+    col_fundamental(&ref, &v->col_ref_u, &v->col_ref_v);
     net_sim_rebuild(&v->sim);
     for (int i = 0; i < v->sim.nparts; i++) net_sim_update_part_power(&v->sim, i);
     for (int i = 0; i < v->sim.nparts; i++)
