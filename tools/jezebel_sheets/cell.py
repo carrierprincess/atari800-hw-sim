@@ -69,7 +69,7 @@ SVC_SIGNALS = [("SVC_SDA", "service I2C bus: INA3221 and TCA9535 of this sheet")
 #   CELL_USB_DP / CELL_USB_DM  the card's USB 2.0 pair; it needs a host port, and the usb sheet's
 #                              four-port hub is full, so a larger or second hub is needed there.
 #   IO_I2C_SDA / IO_I2C_SCL    the io sheet's user I2C bus (already requested from the board FPGA).
-NEEDS = [("CELL_USB_DP", "USB 2.0 host port, D+ (none is free: the usb sheet's hub has four ports, all used)"),
+NEEDS = [("CELL_USB_DP", "USB 2.0 host port, D+ (the usb sheet's root hub, port 2)"),
          ("CELL_USB_DM", "USB 2.0 host port, D-")]
 
 # Estimated amps: the card's supply is sized for 2.5 A peaks at 3.3 V, about 1.9 A from +5V at
@@ -102,8 +102,7 @@ README = [
     "lines as inputs. With the bus idle every line rests released: a powered card runs. |",
     "| Card audio | J10003, 1x6 header | The card's four audio pins (1.8 V) and ground, unbuffered. |",
     "",
-    "- **USB is not joined.** The card's pair is on `CELL_USB_DP` and `CELL_USB_DM`. It needs a USB 2.0 host port, and the "
-    "usb sheet's four-port hub has none free: that sheet needs a larger hub or a second one.",
+    "- **USB.** The card's pair (`CELL_USB_DP`, `CELL_USB_DM`) is on port 2 of the root hub U4060 on the USB sheet.",
     "- **Board-FPGA pins used: 0. Module pins used: 0** (the user I2C bus already exists on the io sheet).",
     "- **With the service controller absent the card stays off.** A radio that transmits should not start by itself.",
     "- **Antennas** plug into the card (u.FL). The layout needs two panel SMA positions near the socket for u.FL-to-SMA "

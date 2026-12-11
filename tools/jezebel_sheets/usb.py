@@ -60,6 +60,7 @@ UNCONFIRMED = {
     "AF 90 WJDG": "footprint not matched to this exact type-A socket",
     "SVC1A151M0505": "ESR not checked against the port switch's needs",
     "R 20mR": "shunt value estimated for 1 A ports and for the radios",
+    "USB2514B unused port": "the root hub's port 4 is disabled by pulling both its lines to 3.3 V (PRT_DIS straps): from memory of the data sheet, not re-read; the hub's supply current is not added to the sheet's +3V3 figure",
     "USB2514B pin 28": "pulled low for NON_REM0 = 0 (all ports removable); how the hub reads the same pin as LOCAL_PWR afterwards in the default configuration is not checked",
     "RP2350B pin functions": "SPI0 on GPIO16-19 and UART0 on GPIO0/1 are from the RP2040's function table, from memory; any pin can be reassigned in firmware",
     "ESP32-WROVER-IE pin names": "pin numbers and nets are the FujiNet board's (FN32ROV 1.7.1, WROVER-E); the GPIO names written on the symbol are from memory of the module's pin table",
@@ -109,7 +110,7 @@ README = [
     "",
     "| Block | Parts | Reaches |",
     "| --- | --- | --- |",
-    "| USB host | U4001 USB3320C transceiver, U4002 USB2514B hub, four type-A ports J4001 to J4004, each with its own AP2171 power switch (1 A), 150 uF and a USBLC6 | the module's processor (USB0, MIO28 to MIO39) |",
+    "| USB host | U4001 USB3320C transceiver, root hub U4060 (USB2514B: port 1 the hub U4002, port 2 the cellular socket, port 3 the radio socket, port 4 not used), U4002 USB2514B hub, four type-A ports J4001 to J4004, each with its own AP2171 power switch (1 A), 150 uF and a USBLC6 | the module's processor (USB0, MIO28 to MIO39) |",
     "| USB-C device port J4010 | U4015 USB3300 transceiver | the board FPGA (ULPI, 13 pins): the core-bus bridge of specification section 3.3, as a device core in the FPGA |",
     "| USB helper | U4020 RP2350B, its flash, one type-A port J4020 | the board FPGA over SPI (5 pins), so a keyboard, mouse or pad works with the module absent |",
     "| FujiNet | U4030 ESP32-WROVER-IE with the FujiNet board's own circuit: two 74LS07 buffers, buffer supply switch, card socket, three buttons, three lights, CP2102N and USB-C J4030 | the SIO jack's nets on the Atari core sheet, through an 8-way bus switch U4033 |",
@@ -151,6 +152,9 @@ README = [
     "the antenna areas; every item in this module's UNCONFIRMED table.",
 ]
 
+
+# The root hub's four downstream ports (D+, D-)
+ROOT_PORTS = [("USB_R1_DP", "USB_R1_DM"), ("CELL_USB_DP", "CELL_USB_DM"), ("CARD_M2E_USB_DP", "CARD_M2E_USB_DM"), ("USB_RH_P4_DP", "USB_RH_P4_DM")]
 
 def build(g):
     part, box = g.part, g.box_symbol
@@ -223,7 +227,7 @@ def build(g):
     # data sheet says for a host that is always attached. RBIAS 12.0k 1 %. 100 nF on CRFILT and PLLFILT.
     hub = {"VDDA33": "+3V3", "VDD33": "+3V3", "VSS": "GND", "TEST": "GND", "CRFILT": "USB_HUB_CRFILT", "PLLFILT": "USB_HUB_PLLFILT",
            "RBIAS": "USB_HUB_RBIAS", "XTALIN/CLKIN": "USB_HUB_XI", "XTALOUT": "USB_HUB_XO", "RESET_N": "USB_HUB_RESET_N",
-           "VBUS_DET": "+3V3", "USBDP_UP": "USB_UP_DP", "USBDM_UP": "USB_UP_DM",
+           "VBUS_DET": "+3V3", "USBDP_UP": "USB_R1_DP", "USBDM_UP": "USB_R1_DM",
            "SDA/SMBDATA/NON_REM1": "USB_HUB_NR1", "SCL/SMBCLK/CFG_SEL0": "USB_HUB_CS0", "HS_IND/CFG_SEL1": "USB_HUB_CS1",
            "SUSP_IND/LOCAL_PWR/NON_REM0": "USB_HUB_NR0"}
     for i in range(1, 5):
@@ -235,6 +239,27 @@ def build(g):
     for net in ("USB_HUB_NR1", "USB_HUB_CS0", "USB_HUB_CS1", "USB_HUB_NR0"): r("100k", net, "GND")
     r("10k", "+3V3", "USB_HUB_RESET_N"); c("100nF", "USB_HUB_RESET_N")
     crystal("Y4002", "24MHz", "USB_HUB_XI", "USB_HUB_XO", "X1E0000210129"); c("18pF", "USB_HUB_XI"); c("18pF", "USB_HUB_XO")
+    # Root hub: a second USB2514B between the transceiver and the hub above, strapped the same way, for the two
+    # card sockets that are USB devices of the module. Port 1 is the hub above (the three rear sockets and, through
+    # its port 4, the front-panel hub), port 2 the cellular socket, port 3 the radio (M.2 key E) socket, port 4 is
+    # not used: both its lines to 3.3 V through 10k, which is how the hub is told a port is absent (PRT_DIS straps,
+    # as remembered from the data sheet, NOT re-read). The sockets' supplies have their own switches on their own
+    # sheets, so the hub's port power outputs are left open and its overcurrent inputs are pulled high.
+    root = {"VDDA33": "+3V3", "VDD33": "+3V3", "VSS": "GND", "TEST": "GND", "CRFILT": "USB_RH_CRFILT", "PLLFILT": "USB_RH_PLLFILT",
+            "RBIAS": "USB_RH_RBIAS", "XTALIN/CLKIN": "USB_RH_XI", "XTALOUT": "USB_RH_XO", "RESET_N": "USB_HUB_RESET_N",
+            "VBUS_DET": "+3V3", "USBDP_UP": "USB_UP_DP", "USBDM_UP": "USB_UP_DM",
+            "SDA/SMBDATA/NON_REM1": "USB_RH_NR1", "SCL/SMBCLK/CFG_SEL0": "USB_RH_CS0", "HS_IND/CFG_SEL1": "USB_RH_CS1",
+            "SUSP_IND/LOCAL_PWR/NON_REM0": "USB_RH_NR0"}
+    for i, (dp, dm) in enumerate(ROOT_PORTS, 1):
+        root["USBDP_DN%d/PRT_DIS_P%d" % (i, i)] = dp; root["USBDM_DN%d/PRT_DIS_M%d" % (i, i)] = dm
+        root["PRTPWR%d/BC_EN%d" % (i, i)] = None; root["OCS_N%d" % i] = "USB_RH_OCS%d" % i
+        r("10k", "+3V3", "USB_RH_OCS%d" % i)
+    part(S, "U4060", "Interface_USB:USB2514B_Bi", "USB2514B", "Package_DFN_QFN:QFN-36-1EP_6x6mm_P0.5mm_EP3.7x3.7mm", root, bom="USB2514B-AEZC-TR")
+    c("100nF", "+3V3", count=6); c("4.7uF", "+3V3"); c("100nF", "USB_RH_CRFILT"); c("100nF", "USB_RH_PLLFILT")
+    r("12k", "USB_RH_RBIAS", "GND")
+    for net in ("USB_RH_NR1", "USB_RH_CS0", "USB_RH_CS1", "USB_RH_NR0"): r("100k", net, "GND")
+    r("10k", "+3V3", "USB_RH_P4_DP"); r("10k", "+3V3", "USB_RH_P4_DM")
+    crystal("Y4060", "24MHz", "USB_RH_XI", "USB_RH_XO", "X1E0000210129"); c("18pF", "USB_RH_XI"); c("18pF", "USB_RH_XO")
     for i in range(1, 5):
         r("20mR", "+5V", "USB_P%d_5V" % i, R1206)
         port("U%d" % (4002 + i), "J%d" % (4000 + i), "U%d" % (4006 + i), "P%d" % i, "USB_P%d_5V" % i,

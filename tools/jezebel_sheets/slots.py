@@ -546,7 +546,7 @@ README = [
     "**FPGAs.** Per slot: four LVDS pairs (the packet link), fourteen direct pairs and the interrupt, 37 pins, and one "
     "transceiver lane; slots 1 to 3 on the first FPGA, 4 to 6 on the third. Reset comes from the slot manager, not the FPGA.",
     "**M.2.** The key M drive socket (one transceiver lane) and the key E radio socket, as drawn before, now fed from the PC supply's "
-    "3.3 V. The key E socket's USB pair is still not joined to anything; the drive's 100 MHz reference comes from the generator on the Cleo sheet.",
+    "3.3 V. The key E socket's USB pair is on port 3 of the root hub on the USB sheet; the drive's 100 MHz reference comes from the generator on the Cleo sheet.",
     "**Not drawn or not checked.** Each slot's REFCLK pair comes from the 100 MHz fan-out on the Cleo sheet, as do REF10 and SYNC. No card JTAG. The bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. "
     "-12 V current is not read per slot. The connector's drawing is not read. The 665 ohm and 1k1 limit resistors are scaled from two "
     "table rows, not read from the table.",

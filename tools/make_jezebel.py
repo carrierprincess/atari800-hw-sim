@@ -2282,10 +2282,7 @@ for _n in (1, 2):
     for _k in range(4):
         for _l in ("CLK", "D0", "D1"):
             for _q in "PN": WAIVED["CM%d_CSI%d_%s_%s" % (_n, _k, _l, _q)] = OPEN + "camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched)"
-    for _q in ("DP", "DM"): WAIVED["CM%d_USB2_%s" % (_n, _q)] = OPEN + "the socket's second USB 2.0 host port has no hub or device yet"
-for _q in ("DP", "DM"):
-    WAIVED["CELL_USB_" + _q] = OPEN + "the cellular socket's USB pair has no hub port yet"
-    WAIVED["CARD_M2E_USB_" + _q] = OPEN + "the radio socket's USB pair has no hub port yet"
+    for _q in ("DP", "DM"): WAIVED["CM%d_USB2_%s" % (_n, _q)] = OPEN + "the socket's second USB 2.0 port is a host port of the compute module: it cannot go on a hub's downstream port, and what it should reach (a socket, a hub of its own, a device) is the owner's choice"
 for _x in ("SDIO_CLK", "SDIO_CMD", "SDIO_D0", "SDIO_D1", "SDIO_D2", "SDIO_D3", "SDIO_RSTn", "UART_TXD", "UART_RXD", "UART_RTS", "UART_CTS"):
     WAIVED["CARD_M2E_" + _x] = OPEN + "the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet"
 CONTROLLERS = ("fpga", "cleo", "f3", "venus", "svc")
@@ -2617,7 +2614,7 @@ BEFORE_LAYOUT = [
     "No placement study: the area figure is a sum of courtyards, and the rear panel list is wider than the window.",
     "No audit of each custom symbol and footprint against its data sheet; 17 parts had no footprint at the last ERC before this pass and FOOTPRINTS.md's corrections are not applied.",
     "Clocks: the 100 MHz lane reference is drawn (one generator, three buffers) but SATA's reference frequency is not settled (a GTP usually wants 150 MHz for it; UG482 not read), the FPGA inputs' 100 nF coupling is from memory, and the tree's jitter is not worked out.",
-    "USB: the cellular socket, the radio socket and each compute socket's second USB port are on no hub port. The host transceiver's reset is now on a module processor pin whose use on the module itself is unchecked.",
+    "USB: each compute socket's second USB 2.0 port (a host port) reaches nothing. The host transceiver's reset is on module processor pin MIO53 (else MIO52), whose use on the module itself is not checked: no ALINX document was found on disk. The root hub's unused-port strap is from memory.",
     "Supplies: the +3V3 converter (2 A) is asked for about 4 A before the three FPGAs; +1V0, +1V8, +1V2 and +2V5 are not re-sized for three FPGAs and no per-FPGA estimate is made; the transceiver supplies are fed through beads from those rails.",
     "Slot power: the switch limits are as before; -12 V is asked for 3.6 A against about 0.3 A and no converter is added; three rail fuses have no supplier number.",
     "The PC card slot's connector drawing, the 75 W figures and the contact table are from memory; its 3.3Vaux is on the switched 3.3 V.",
