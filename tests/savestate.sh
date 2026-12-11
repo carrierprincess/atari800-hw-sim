@@ -54,7 +54,7 @@ FN_SRC="$(sed -n '/^VCS_SRC="/,/"$/p' tests/atari2600.sh | tr -d '"' | sed 's/^V
   src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c src/blocks/rp2350/common/fujibus.c
   src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/kim1card/fw_kim1card.c src/blocks/rp2350/fn5200/fw_fn5200.c
   src/blocks/rp2350/fn5200/a52map.c src/blocks/rp2350/fn5200/a52map_db.c src/blocks/rp2350/fn5200/fuji_load.c
-  src/blocks/rp2350/fn5200/fuji_crc.c src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c
+  src/blocks/rp2350/fn5200/fuji_crc.c src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujimesh.c src/blocks/esp32s3/meshtastic.c
   src/blocks/esp32s3/fw_fujinet_kim1.c src/usb_cdc_link.c src/tnfs.c src/fn_netio.c"
 mkdir -p "$OUT/fn2600_chips" "$OUT/fn2600_sd" "$OUT/fn2600_sd_game"
 if tools/fn2600_firmware_data.sh "$FN_FW" "$OUT/fn2600_chips" > "$OUT/fn2600_chip.log" 2>&1 && cp "$FN_GAME" "$OUT/fn2600_sd_game/"; then

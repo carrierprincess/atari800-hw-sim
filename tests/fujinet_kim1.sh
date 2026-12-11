@@ -28,7 +28,7 @@ SRC="src/blocks/kim1/kim1.c src/blocks/kim1/board_data.c
   src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c src/blocks/ttl7400/ttl7400.c
   src/blocks/ne556/ne556.c src/blocks/lm565/lm565.c src/blocks/lm311/lm311.c src/analog.c src/chips/riot6530.c src/chips/riot6532.c
   src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c src/graph/state.c src/net_sim_state.c
-  src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_kim1.c src/blocks/esp32s3/fw_fujinet_2600.c src/usb_cdc_link.c
+  src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_kim1.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujimesh.c src/blocks/esp32s3/meshtastic.c src/usb_cdc_link.c
   src/blocks/fujinet_kim1/fujinet_kim1.c src/blocks/fujinet_kim1/board_data.c src/tnfs.c src/fn_netio.c
   src/blocks/emmc/emmc.c src/emmc_link.c src/chips/chip_record.c $RP_SRC"
 OWN="tests/blocks/fujinet_kim1_test.c src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_kim1.c

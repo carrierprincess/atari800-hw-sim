@@ -9,6 +9,7 @@
 #include "links/chip_pins.h"
 #include "fw_fujinet_2600.h"
 #include "fw_fujinet_kim1.h"
+#include "fw_fujimesh.h"
 
 enum { P_GND = 1, P_3V3 = 2, P_EN = 3, P_GND2 = 40, P_EPAD = 41 };
 
@@ -25,7 +26,7 @@ const char ESP32S3_PIN_LIST[] =
     "IO46:X IO9:X IO10:X IO11:X IO12:X IO13:X IO14:X IO21:X IO47:X IO48:X IO45:X IO0:X IO35:X IO36:X "
     "IO37:X IO38:X IO39:X IO40:X IO41:X IO42:X RXD0:X TXD0:X IO2:X IO1:X GND:P EPAD:P";
 
-static const esp32s3_fw_t *const firmwares[] = { &FW_FUJINET_KIM1, &FW_FUJINET_2600 };
+static const esp32s3_fw_t *const firmwares[] = { &FW_FUJINET_KIM1, &FW_FUJINET_2600, &FW_FUJIMESH };
 
 typedef struct {
     block_t blk;

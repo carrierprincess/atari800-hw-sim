@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "meshtastic.h"
+#include "graph/state.h"
 
 #define PS_PER_US        1000000ull
 #define PS_PER_MS        (1000 * PS_PER_US)
@@ -887,7 +888,53 @@ const char *fujimesh_log(const void *p, size_t *len) {
 
 const char *fujimesh_status(const void *fw) { return fw_status(fw); }
 
+/* ---- save states ----
+ *
+ * Everything the firmware holds: its settings, the channel worked out from them, the radio's work
+ * queue and the SPI transfer under way, what it has heard and still has to send, the text log
+ * and the GNSS reading. It opens no sockets and no files. The region and preset are pointers into
+ * Meshtastic's constant tables; they are found again by name on load. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(fw_t, rgn), STATE_KEEP(fw_t, pre), STATE_KEEP(fw_t, log), STATE_KEEP(fw_t, nlog), STATE_KEEP(fw_t, clog),
+};
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void fw_save(const void *p, state_out_t *o) {
+    const fw_t *f = p;
+    state_put_struct(o, "FujiMesh ESP32-S3", f, 0, sizeof *f, save_keep, SAVE_NKEEP);
+    state_u8(o, f->rgn != NULL);
+    state_u8(o, f->pre != NULL);
+    state_blob(o, f->log, f->log ? f->nlog : 0);                /* the text, not the spare room */
+}
+
+static bool fw_load(void *p, state_in_t *in) {
+    fw_t *f = p;
+    free(f->log);
+    f->log = NULL;
+    f->nlog = f->clog = 0;
+    if (!state_get_struct(in, "FujiMesh ESP32-S3", f, 0, sizeof *f, save_keep, SAVE_NKEEP)) return false;
+    bool had_rgn = state_get_u8(in), had_pre = state_get_u8(in);
+    size_t n = 0;
+    uint8_t *text = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) { free(text); return false; }
+    if (n) {
+        f->log = malloc(n + 1);
+        if (!f->log) { free(text); return state_fail(in, "out of memory"); }
+        memcpy(f->log, text, n);
+        f->log[n] = 0;
+        f->nlog = n;
+        f->clog = n + 1;
+    }
+    free(text);
+    f->rgn = had_rgn ? mt_region(f->region) : NULL;
+    f->pre = had_pre ? mt_preset(f->preset) : NULL;
+    if ((had_rgn && !f->rgn) || (had_pre && !f->pre))
+        return state_fail(in, "region %s or preset %s is not in this build", f->region, f->preset);
+    return true;
+}
+
 const esp32s3_fw_t FW_FUJIMESH = {
     .name = "fujimesh", .create = fw_create, .destroy = fw_destroy, .boot = fw_boot, .run = fw_run,
     .set = fw_set, .status = fw_status,
+    .state_version = 1, .save = fw_save, .load = fw_load,
 };

@@ -40,7 +40,7 @@ if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/vcs.o" tests/bl
            src/blocks/rp2350/fn2600/fw_fn2600.c src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/chips/chip_record.c \
            src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/kim1card/fw_kim1card.c \
            src/blocks/rp2350/fn5200/fw_fn5200.c src/blocks/rp2350/fn5200/a52map.c src/blocks/rp2350/fn5200/a52map_db.c src/blocks/rp2350/fn5200/fuji_load.c src/blocks/rp2350/fn5200/fuji_crc.c \
-           src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujinet_kim1.c \
+           src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujimesh.c src/blocks/esp32s3/meshtastic.c src/blocks/esp32s3/fw_fujinet_kim1.c \
            src/usb_cdc_link.c src/tnfs.c src/fn_netio.c \
            -lm -lpthread; } > "$OUT/build.log" 2>&1; then
     echo "FAIL  build   (see $OUT/build.log)"; exit 1
@@ -143,7 +143,7 @@ if gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp.o" tests/block
    gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_blk.o" src/blocks/esp32s3/esp32s3.c &&
    gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_fw.o" src/blocks/esp32s3/fw_fujinet_2600.c &&
    gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_kim.o" src/blocks/esp32s3/fw_fujinet_kim1.c &&
-   gcc -std=gnu11 -O1 -w -Isrc -o "$OUT/esp_test" "$OUT/esp.o" "$OUT/esp_blk.o" "$OUT/esp_fw.o" "$OUT/esp_kim.o" src/usb_cdc_link.c src/tnfs.c \
+   gcc -std=gnu11 -O1 -w -Isrc -o "$OUT/esp_test" "$OUT/esp.o" "$OUT/esp_blk.o" "$OUT/esp_fw.o" "$OUT/esp_kim.o" src/blocks/esp32s3/fw_fujimesh.c src/blocks/esp32s3/meshtastic.c src/usb_cdc_link.c src/tnfs.c \
        src/fn_netio.c src/graph/graph.c src/graph/state.c -lm -lpthread &&
    timeout 60 "$OUT/esp_test" > "$OUT/esp.out" 2>&1
 then echo "PASS  esp32s3-fn2600   ($(grep '^ESP32-S3' "$OUT/esp.out"))"

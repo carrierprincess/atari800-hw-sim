@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "graph/block.h"
+#include "graph/state.h"
 #include "links/rf_coax.h"
 #include "links/usb_cdc.h"
 #include "blocks/air/air.h"
@@ -122,6 +123,32 @@ int main(void) {
     CHECK(got);
     printf("  B's log: \"%s\"\n", log_of(&t, 1));
     CHECK(fujimesh_running(t.board[0]) && fujimesh_running(t.board[1]));
+    printf("B's firmware saved and loaded into a fresh one:\n");
+    {
+        const void *fw = esp32s3_firmware(fujimesh_chip(t.board[1], "U1"));
+        state_out_t o = { 0 }, o2 = { 0 };
+        FW_FUJIMESH.save(fw, &o);
+        CHECK(!o.failed);
+        void *copy = FW_FUJIMESH.create();
+        state_in_t in = { .buf = o.buf, .len = o.len };
+        CHECK(FW_FUJIMESH.load(copy, &in));
+        CHECK(state_ok(&in) && in.at == in.len);
+        size_t n1 = 0, n2 = 0;
+        CHECK(!strcmp(fujimesh_log(fw, &n1), fujimesh_log(copy, &n2)) && n1 == n2);
+        CHECK(!strcmp(fujimesh_status(fw), fujimesh_status(copy)));
+        state_out_t o3 = { 0 };                                 /* the status text is kept in both */
+        FW_FUJIMESH.save(copy, &o2);
+        FW_FUJIMESH.save(fw, &o3);
+        CHECK(o2.len == o3.len && !memcmp(o2.buf, o3.buf, o3.len));
+        state_out_free(&o3);
+        state_in_t cut = { .buf = o.buf, .len = o.len - 1 };
+        void *bad = FW_FUJIMESH.create();
+        CHECK(!FW_FUJIMESH.load(bad, &cut));                    /* a short state is refused */
+        FW_FUJIMESH.destroy(bad);
+        FW_FUJIMESH.destroy(copy);
+        state_out_free(&o);
+        state_out_free(&o2);
+    }
     destroy(&t);
 
     printf("B's antenna unplugged:\n");
