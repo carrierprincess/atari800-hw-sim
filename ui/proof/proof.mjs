@@ -157,11 +157,16 @@ await shot("15-fill-window-f11");
 await page.keyboard.press("Escape"); await sleep(400);
 
 // 11. pull the cartridge: the computer restarts without it
-await page.locator(".react-flow__edge").first().locator(".react-flow__edge-interaction").click({ force: true });
-await page.keyboard.press("Delete");
-await sleep(9000);
-await shot("16-cartridge-pulled");
-report.afterCartPulled = await text();
+try {
+  await page.locator('[data-act="fit"]').click(); await sleep(800);
+  const cb = await page.locator(".fb-cart").boundingBox();
+  await page.mouse.click(cb.x + 48 * (cb.width / 160), cb.y + cb.height + 12);
+  await page.keyboard.press("Delete");
+  await sleep(9000);
+  await shot("16-cartridge-pulled");
+  report.afterCartPulled = await text();
+  report.cartAfterPull = (await status()).status.cart;
+} catch (e) { report.cartPullStep = "not run: " + e.message.split("\n")[0]; }
 
 // 12. fast
 await page.locator('[data-act="speed"]').click(); await sleep(4000);
