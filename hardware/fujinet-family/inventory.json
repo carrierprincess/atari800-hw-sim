@@ -2252,6 +2252,133 @@
    "extended_parts": 0
   },
   {
+   "id": "c-xebook-main",
+   "machine": "Atari XL/XE (FN32ROV board for the XEBook)",
+   "repo": "sideburn/fujinet-xebook-kicad",
+   "path": "",
+   "commit": "1098958 2026-10-15",
+   "format": "KiCad + Gerbers + JLCPCB BOM/CPL",
+   "kicad_file_version": "20241229",
+   "boards": [
+    "FN32ROV-XEBook-KiCad.kicad_pcb"
+   ],
+   "rev": "1.2",
+   "status": "prototype (1.0 fabricated; README: not yet tested)",
+   "lcsc": {},
+   "parts_without_lcsc": 60,
+   "bom_source": "schematic LCSC fields",
+   "sourcing_problems": [],
+   "extended_parts": 0
+  },
+  {
+   "id": "c-meatloaf-1.1d",
+   "machine": "Commodore IEC (Meatloaf carrier for an ESP32-S3 devkit)",
+   "repo": "LeshanDaFo/Meatloaf-Hardware-ClausS",
+   "path": "Hardware/PCB-v1.1d/KiCad",
+   "commit": "b9590a7 2026-12-07",
+   "format": "KiCad + Gerbers + BOM/positions",
+   "kicad_file_version": "20260206",
+   "boards": [
+    "Meatloaf.kicad_pcb"
+   ],
+   "rev": "v1.1d",
+   "status": "current (USB-C, W5500 module); not stated as tested",
+   "lcsc": {
+    "C53552927": 1,
+    "C428492": 1,
+    "C309366": 1
+   },
+   "parts_without_lcsc": 26,
+   "bom_source": "schematic LCSC fields",
+   "sourcing_problems": [],
+   "extended_parts": 3
+  },
+  {
+   "id": "c-meatloaf-1.1b",
+   "machine": "Commodore IEC (Meatloaf carrier)",
+   "repo": "LeshanDaFo/Meatloaf-Hardware-ClausS",
+   "path": "Hardware/PCB-v1.1b/KiCad",
+   "commit": "b9590a7 2026-12-07",
+   "format": "KiCad + Gerbers + BOM/positions",
+   "kicad_file_version": "20260206",
+   "boards": [
+    "Meatloaf.kicad_pcb"
+   ],
+   "rev": "v1.1b",
+   "status": "prototype assembled and tested (README)",
+   "lcsc": {
+    "C53552927": 1,
+    "C428492": 1
+   },
+   "parts_without_lcsc": 24,
+   "bom_source": "schematic LCSC fields",
+   "sourcing_problems": [],
+   "extended_parts": 2
+  },
+  {
+   "id": "c-meatloaf-1.1a",
+   "machine": "Commodore IEC (Meatloaf carrier)",
+   "repo": "LeshanDaFo/Meatloaf-Hardware-ClausS",
+   "path": "Hardware/PCB-v1.1a/KiCad",
+   "commit": "b9590a7 2026-12-07",
+   "format": "KiCad + Gerbers + BOM/positions",
+   "kicad_file_version": "20260206",
+   "boards": [
+    "Meatloaf.kicad_pcb"
+   ],
+   "rev": "v1.1a",
+   "status": "superseded",
+   "lcsc": {
+    "C428492": 1
+   },
+   "parts_without_lcsc": 48,
+   "bom_source": "schematic LCSC fields",
+   "sourcing_problems": [],
+   "extended_parts": 1
+  },
+  {
+   "id": "c-meatloaf-1.0",
+   "machine": "Commodore IEC (Meatloaf carrier)",
+   "repo": "LeshanDaFo/Meatloaf-Hardware-ClausS",
+   "path": "Hardware/PCB-v1.0/KiCad",
+   "commit": "b9590a7 2026-12-07",
+   "format": "KiCad + Gerbers + BOM/positions",
+   "kicad_file_version": "20260206",
+   "boards": [
+    "Meatloaf.kicad_pcb"
+   ],
+   "rev": "v1.0",
+   "status": "superseded (untested per README)",
+   "lcsc": {
+    "C8545": 5,
+    "C428492": 1,
+    "C20526": 2
+   },
+   "parts_without_lcsc": 22,
+   "bom_source": "schematic LCSC fields",
+   "sourcing_problems": [],
+   "extended_parts": 1
+  },
+  {
+   "id": "c-mecb",
+   "machine": "MECB bus (6809/68000/Z80/8088 SBCs)",
+   "repo": "epaell/MECB",
+   "path": "MECB_Fujinet",
+   "commit": "65e7dba 2026-10-26",
+   "format": "KiCad + Gerbers + WinCUPL",
+   "kicad_file_version": "20260206",
+   "boards": [
+    "MECB_Fujinet.kicad_pcb"
+   ],
+   "rev": "v1.1",
+   "status": "probably built (drivers and boot images ship)",
+   "lcsc": {},
+   "parts_without_lcsc": 18,
+   "bom_source": "schematic LCSC fields",
+   "sourcing_problems": [],
+   "extended_parts": 0
+  },
+  {
    "id": "c-pirto2",
    "machine": "Intellivision PiRTO II multicart (Minty firmware runs FujiNet on it)",
    "repo": "aotta/PiRTOII",

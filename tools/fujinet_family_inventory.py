@@ -99,6 +99,12 @@ DESIGNS = [
     ("c-nio-a500-r5", "Amiga 500 (FujiNet NIO, integrated)", os.path.join(COM, "fujinet-nio__fujinet-nio-hardware"), "amiga/integrated-a500-r5", "KiCad", "r5", "in review (candidates in repo)"),
     ("c-nio-a500-r4", "Amiga 500 (FujiNet NIO, integrated)", os.path.join(COM, "fujinet-nio__fujinet-nio-hardware"), "amiga/integrated-a500-r4", "KiCad", "r4", "superseded by r5"),
     ("c-nio-zorro", "Amiga Zorro breakout (NIO prototyping)", os.path.join(COM, "fujinet-nio__fujinet-nio-hardware"), "amiga/prototyping-board/kicad", "KiCad", "-", "prototyping aid"),
+    ("c-xebook-main", "Atari XL/XE (FN32ROV board for the XEBook)", os.path.join(COM, "sideburn__fujinet-xebook-kicad"), "", "KiCad + Gerbers + JLCPCB BOM/CPL", "1.2", "prototype (1.0 fabricated; README: not yet tested)"),
+    ("c-meatloaf-1.1d", "Commodore IEC (Meatloaf carrier for an ESP32-S3 devkit)", os.path.join(COM, "LeshanDaFo__Meatloaf-Hardware-ClausS"), "Hardware/PCB-v1.1d/KiCad", "KiCad + Gerbers + BOM/positions", "v1.1d", "current (USB-C, W5500 module); not stated as tested"),
+    ("c-meatloaf-1.1b", "Commodore IEC (Meatloaf carrier)", os.path.join(COM, "LeshanDaFo__Meatloaf-Hardware-ClausS"), "Hardware/PCB-v1.1b/KiCad", "KiCad + Gerbers + BOM/positions", "v1.1b", "prototype assembled and tested (README)"),
+    ("c-meatloaf-1.1a", "Commodore IEC (Meatloaf carrier)", os.path.join(COM, "LeshanDaFo__Meatloaf-Hardware-ClausS"), "Hardware/PCB-v1.1a/KiCad", "KiCad + Gerbers + BOM/positions", "v1.1a", "superseded"),
+    ("c-meatloaf-1.0", "Commodore IEC (Meatloaf carrier)", os.path.join(COM, "LeshanDaFo__Meatloaf-Hardware-ClausS"), "Hardware/PCB-v1.0/KiCad", "KiCad + Gerbers + BOM/positions", "v1.0", "superseded (untested per README)"),
+    ("c-mecb", "MECB bus (6809/68000/Z80/8088 SBCs)", os.path.join(COM, "epaell__MECB"), "MECB_Fujinet", "KiCad + Gerbers + WinCUPL", "v1.1", "probably built (drivers and boot images ship)"),
     ("c-pirto2", "Intellivision PiRTO II multicart (Minty firmware runs FujiNet on it)", os.path.join(COM, "aotta__PiRTOII"), "PCB", "KiCad", "II", "shipping (community)"),
 ]
 

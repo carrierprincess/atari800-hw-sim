@@ -315,6 +315,15 @@
    "price1": 1.0854,
    "stock": 46117
   },
+  "C20526": {
+   "class": "base",
+   "found": true,
+   "model": "MMBT3904(RANGE:100-300)",
+   "package": "SOT-23",
+   "preferred": false,
+   "price1": 0.0103,
+   "stock": 3526073
+  },
   "C20625731": {
    "class": "expand",
    "found": true,
@@ -837,6 +846,15 @@
    "price1": 0.014,
    "stock": 19007
   },
+  "C309366": {
+   "class": "expand",
+   "found": true,
+   "model": "USB-312-B-SU",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.1362,
+   "stock": 146
+  },
   "C309679": {
    "class": "expand",
    "found": true,
@@ -1038,6 +1056,15 @@
    "price1": 0.088,
    "stock": 283
   },
+  "C428492": {
+   "class": "expand",
+   "found": true,
+   "model": "5033981892",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 1.5267,
+   "stock": 4385
+  },
   "C436096": {
    "class": "expand",
    "found": true,
@@ -1199,6 +1226,15 @@
    "preferred": false,
    "price1": 0.0877,
    "stock": 1104
+  },
+  "C53552927": {
+   "class": "expand",
+   "found": true,
+   "model": "74LVC541APW",
+   "package": "TSSOP-20",
+   "preferred": false,
+   "price1": 0.2096,
+   "stock": 1611
   },
   "C547236": {
    "class": "expand",
