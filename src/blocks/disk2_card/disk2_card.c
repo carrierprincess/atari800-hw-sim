@@ -152,29 +152,36 @@ static void latch(d2card_t *c, int reg) {
     }
 }
 
+/* The card puts nothing on the slot but the data bus. */
+static void data_off(port_t *s) { for (int i = 0; i < 8; i++) s->out[a2slot_data_pin(i)] = DRV_Z; }
+
 static void card_settle(block_t *b) {
     d2card_t *c = self(b);
     port_t *s = &c->ports[DISK2_CARD_SLOT];
     bool powered = strong(s->in[A2SLOT_GND], 0) && strong(s->in[A2SLOT_5V], 1);
-    for (int k = 1; k <= 2; k++) supply_header(&c->ports[k], s);
+    if (powered != c->powered || !powered) {
+        /* the drives' supplies come and go with the slot's: the headers carry that at once */
+        for (int k = 1; k <= 2; k++) {
+            supply_header(&c->ports[k], s);
+            if (powered != c->powered) port_exchange(&c->ports[k]);
+        }
+    }
     if (!powered) {
-        /* the drives' supplies went with the slot's: the headers carry that at once */
-        if (c->powered)
-            for (int k = 1; k <= 2; k++) port_exchange(&c->ports[k]);
-        c->powered = false;
-        let_go(s);
+        data_off(s);
         c->phases = 0; c->motor = c->drive2 = c->q6 = c->q7 = false; c->off_in = 0;
         c->q3_was = c->devsel_was = false;
+        c->powered = false;
         return;
     }
     c->powered = true;
     if (!ttl(s, A2SLOT_RES)) {                  /* /RES clears the 259 */
         c->phases = 0; c->motor = c->drive2 = c->q6 = c->q7 = false; c->off_in = 0;
     }
-    int addr = 0;
-    for (int i = 0; i < 8; i++) addr |= ttl(s, a2slot_addr_pin(i)) << i;
     bool read = ttl(s, A2SLOT_RW);
     bool devsel = !ttl(s, A2SLOT_DEVSEL), iosel = !ttl(s, A2SLOT_IOSEL);
+    int addr = 0;
+    if (devsel || iosel)
+        for (int i = 0; i < 8; i++) addr |= ttl(s, a2slot_addr_pin(i)) << i;
     if (devsel) {
         if (!c->devsel_was) latch(c, addr & 15);
         if (!read) {
@@ -191,9 +198,8 @@ static void card_settle(block_t *b) {
     int drive = -1;
     if (read && iosel) drive = c->p5[addr & 0xFF];
     else if (read && devsel && !(addr & 1)) drive = c->reg;
-    let_go(s);
-    if (drive >= 0)
-        for (int i = 0; i < 8; i++) s->out[a2slot_data_pin(i)] = DRV_BIT((drive >> i) & 1);
+    if (drive < 0) data_off(s);
+    else for (int i = 0; i < 8; i++) s->out[a2slot_data_pin(i)] = DRV_BIT((drive >> i) & 1);
 }
 
 static void card_plugged(block_t *b, port_t *p) { (void)p; card_settle(b); }

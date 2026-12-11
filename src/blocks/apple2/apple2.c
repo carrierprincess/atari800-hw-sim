@@ -93,23 +93,25 @@ static uint8_t floating_bus(const apple2_t *a) {
 /* The slots                                                                 */
 /* ------------------------------------------------------------------------ */
 
-static void slot_set(port_t *p, int pin, drive_t v) { p->out[pin] = v; }
+/* The lines that hold for the whole cycle: the address bus, R/W and /RES. */
+static void slot_address(apple2_t *a, port_t *p, uint16_t addr, bool read) {
+    drive_t *o = p->out;
+    for (int i = 0; i < 16; i++) o[a2slot_addr_pin(i)] = DRV_BIT((addr >> i) & 1);
+    o[A2SLOT_RW] = DRV_BIT(read);
+    o[A2SLOT_RES] = DRV_BIT(a->reset_left == 0);
+}
 
-/* What the board puts on a slot's pins for one phase of the cycle. `data` < 0 leaves the data
- * bus to the cards. */
-static void slot_drive(apple2_t *a, port_t *p, uint16_t addr, bool read, bool phi0, bool q3,
-                       bool devsel, bool iosel, bool iostrobe, int data) {
-    for (int i = 0; i < 16; i++) slot_set(p, a2slot_addr_pin(i), DRV_BIT((addr >> i) & 1));
-    slot_set(p, A2SLOT_RW, DRV_BIT(read));
-    slot_set(p, A2SLOT_PHI0, DRV_BIT(phi0));
-    slot_set(p, A2SLOT_PHI1, DRV_BIT(!phi0));
-    slot_set(p, A2SLOT_Q3, DRV_BIT(q3));
-    slot_set(p, A2SLOT_DEVSEL, DRV_BIT(!devsel));
-    slot_set(p, A2SLOT_IOSEL, DRV_BIT(!iosel));
-    slot_set(p, A2SLOT_IOSTROBE, DRV_BIT(!iostrobe));
-    slot_set(p, A2SLOT_RES, DRV_BIT(a->reset_left == 0));
-    for (int i = 0; i < 8; i++)
-        slot_set(p, a2slot_data_pin(i), data >= 0 ? DRV_BIT((data >> i) & 1) : DRV_Z);
+/* The clocks, the selects and the data bus for one phase of the cycle. `data` < 0 leaves the
+ * data bus to the cards. */
+static void slot_phase(port_t *p, bool phi0, bool q3, bool devsel, bool iosel, bool iostrobe, int data) {
+    drive_t *o = p->out;
+    o[A2SLOT_PHI0] = DRV_BIT(phi0);
+    o[A2SLOT_PHI1] = DRV_BIT(!phi0);
+    o[A2SLOT_Q3] = DRV_BIT(q3);
+    o[A2SLOT_DEVSEL] = DRV_BIT(!devsel);
+    o[A2SLOT_IOSEL] = DRV_BIT(!iosel);
+    o[A2SLOT_IOSTROBE] = DRV_BIT(!iostrobe);
+    for (int i = 0; i < 8; i++) o[a2slot_data_pin(i)] = data >= 0 ? DRV_BIT((data >> i) & 1) : DRV_Z;
 }
 
 /* The supplies and the lines the board holds up, on every slot. */
@@ -136,17 +138,19 @@ static uint8_t slots_cycle(apple2_t *a, uint16_t addr, bool read, int wdata, uin
     for (int n = 0; n < 8; n++) {
         port_t *p = &a->ports[APPLE2_PORT_SLOT0 + n];
         if (!p->link) continue;
-        slot_drive(a, p, addr, read, false, true, false, false, false, -1);
+        int w = read ? -1 : wdata;
+        slot_address(a, p, addr, read);
+        slot_phase(p, false, true, false, false, false, -1);
         port_exchange(p);
-        slot_drive(a, p, addr, read, true, false, dev == n, io == n, strobe, read ? -1 : wdata);
+        slot_phase(p, true, false, dev == n, io == n, strobe, w);
         port_exchange(p);
         for (int i = 0; i < 8; i++) {
             drive_t x = p->in[a2slot_data_pin(i)];
             if (DRV_STRENGTH(x) >= S_STRONG) { d |= (uint8_t)(1 << i); if (DRV_LEVEL(x)) v |= (uint8_t)(1 << i); }
         }
-        slot_drive(a, p, addr, read, true, true, dev == n, io == n, strobe, read ? -1 : wdata);
+        slot_phase(p, true, true, dev == n, io == n, strobe, w);
         port_exchange(p);
-        slot_drive(a, p, addr, read, false, false, false, false, false, -1);
+        slot_phase(p, false, false, false, false, false, -1);
         port_exchange(p);
     }
     *driven = d;
