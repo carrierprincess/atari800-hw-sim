@@ -10,7 +10,10 @@
 #include "tv.h"
 
 enum { P_PLUG, P_ANT, P_N };
-#define STEP_PS 1000000000ull           /* the firmware looks at its decoder every millisecond */
+#define STEP_PS 63555556ull             /* the firmware looks at its decoder every NTSC line, so
+                                           its switches change within a line or two of a field's
+                                           end: a game that reads them after its VSYNC sees each
+                                           decision in the very next frame, every time */
 #define LINE_CC 228u                    /* what it takes from the tuner at a time: one line */
 #define MAX_ACTIONS 32
 

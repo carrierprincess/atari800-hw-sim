@@ -101,9 +101,9 @@ class FujiEnv(gym.Env):
         if "noop_max" in self.spec:
             self.noop_max = min(self.noop_max, int(self.spec["noop_max"]))
         self.shaping = self.spec.get("shaping", {}) if shaped else {}
-        # frames before a decision reaches the stick's switches: a player watching the set sees a
-        # frame only after it ends, which on the bench is after the game has read the stick for
-        # the next one (the AI stick: its tuner finds the end of a field 4-9 lines into the next)
+        # frames before a decision reaches the stick's switches. The AI stick changes them within
+        # two lines of a field's end, so a game reading them after VSYNC sees the decision in the
+        # next frame: delay 0. (Until 2026-12-11 it looked once a millisecond, 0-15 lines late.)
         # a number, or (lo, hi) drawn for each decision; -1 means (0, 1). An edge-triggered button
         # read early in the frame can see the stick's change one or two frames late.
         self.delay = (0, 1) if delay == -1 else (tuple(delay) if isinstance(delay, (tuple, list)) else (delay, delay))
