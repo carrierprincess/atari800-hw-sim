@@ -232,6 +232,49 @@ WC_EXPORT int wc_run(int n) {
     return n;
 }
 
+/* Runs the bench for `cycles` cycles of the computer's clock: a part of a video frame, or more
+ * than one. The page runs it once per refresh of its display, for exactly the time that has
+ * passed, so the beam moves on as smoothly as the display refreshes. What wc_run does at the end
+ * of each frame (letting RESET go, the count of frames) happens here when a frame is completed,
+ * wherever in the frame the calls fall. Returns how many frames were completed. */
+static int run_part;    /* cycles wc_run_cycles has run of the computer's current frame */
+WC_EXPORT int wc_run_cycles(int cycles) {
+    if (!board || cycles <= 0) return 0;
+    double t0 = emscripten_get_now();
+    int cyc = atari800_frame_cycles(board);
+    double hz = atari800_cpu_hz(board);
+    int done = 0, left = cycles;
+    while (left > 0) {
+        if (run_part >= cyc) run_part = 0;
+        int n = cyc - run_part;
+        if (board_on && paste_busy(&paste)) {        /* the paste is stepped eight times a frame */
+            int eighth = cyc / 8, to = (run_part / eighth + 1) * eighth;
+            if (to > cyc) to = cyc;
+            n = to - run_part;
+            if (run_part % eighth == 0) paste_step(&paste, board);
+        }
+        if (n > left) n = left;
+        if (board_on) atari800_run(board, n);
+        for (int i = 0; i < WC_MAX_TVS; i++)
+            if (tvs[i] && !atomic_load(&tvt[i].threaded) && !monitor_run(tvs[i], 0, 0))
+                monitor_run_dead(tvs[i], n / hz);
+        run_part += n;
+        left -= n;
+        if (run_part >= cyc) {
+            if (board_on && reset_hold > 0 && --reset_hold == 0) atari800_set_console_switch(board, CON_SW_RESET, false);
+            frames_run++;
+            done++;
+        }
+    }
+    work_ms += emscripten_get_now() - t0;
+    work_emu_s += cycles / hz;
+    return done;
+}
+
+/* The computer's clock in cycles a second, and the cycles in one of its video frames. */
+WC_EXPORT double wc_cpu_hz(void) { return board ? atari800_cpu_hz(board) : 0; }
+WC_EXPORT int wc_frame_cycles(void) { return board ? atari800_frame_cycles(board) : 0; }
+
 /* Seconds of the computer's time in one of its video frames. */
 WC_EXPORT double wc_frame_seconds(void) {
     return board ? (double)atari800_frame_cycles(board) / atari800_cpu_hz(board) : 1.0 / 60.0;
