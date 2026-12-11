@@ -28,6 +28,11 @@ typedef struct {
     uint64_t ahead;             /* a memory read the model starts at its next step: its address and
                                    strobes go out now, a clock early (see z80.h) */
     bool     early;             /* the model's bus cycle in progress went out early */
+    bool     gap;               /* the early cycle's strobes wait for the rising edge: an opcode
+                                   fetch (/M1 falls at T1's rise), or a read that starts where
+                                   another cycle ends */
+    bool     late;              /* the early cycle in progress started at a rising edge */
+    bool     gap_pending;       /* the early cycle that is out started at a rising edge */
     bool     wait_prev;         /* /WAIT was low at the last falling edge */
     bool     clk;
     bool     in_reset;          /* /RESET was low at the last falling edge */
@@ -39,11 +44,14 @@ typedef struct {
 
 static cpu_t *self(const block_t *b) { return b->self; }
 
+#define STROBES (Z80_MREQ | Z80_IORQ | Z80_RD | Z80_WR | Z80_M1 | Z80_RFSH)
+
 static inline drive_t strobe(bool active) { return DRV_BIT(!active); }
 
 static void drive(cpu_t *c) {
     port_t *p = &c->pins;
     uint64_t w = c->ahead ? c->ahead : c->bus;
+    if (c->gap) w &= ~STROBES;
     bool on = c->started && !c->in_reset;
     chip_out_bus(p, addr_pins, 16, Z80_GET_ADDR(w), on);
     p->out[P_MREQ] = on ? strobe(w & Z80_MREQ) : DRV_Z;
@@ -91,12 +99,15 @@ static void cpu_settle(block_t *b) {
         if (clk) {
             /* rising edge: a write's data has been held past /WR's rise; let it go */
             if (c->hold_data && !(c->bus & Z80_WR)) c->hold_data = false;
+            c->gap = false;
         } else if (!chip_in(p, P_RESET)) {
             c->in_reset = true;
             c->bus = z80_reset(&c->cpu);
             c->hold_data = false;
             c->ahead = 0;
             c->early = false;
+            c->gap = c->gap_pending = false;
+            c->late = false;
         } else {
             if (c->in_reset) {
                 /* the first falling edge with /RESET high: the processor leaves reset, and the
@@ -104,6 +115,7 @@ static void cpu_settle(block_t *b) {
                 c->in_reset = false;
                 c->bus = z80_reset(&c->cpu);
                 look_ahead(c);
+                c->gap = c->gap_pending = (c->ahead & Z80_M1) != 0;
                 drive(c);
                 return;
             }
@@ -115,17 +127,35 @@ static void cpu_settle(block_t *b) {
             /* a cycle that went out a clock early is a clock further on than the model's step:
              * the part samples /WAIT in its T2 at the edge before this one */
             bool wait_now = !chip_in(p, P_WAIT);
-            if (c->early ? c->wait_prev : wait_now) w |= Z80_WAIT;
+            if (c->early && !c->late ? c->wait_prev : wait_now) w |= Z80_WAIT;
             c->wait_prev = wait_now;
             uint64_t was_ahead = c->ahead;
+            bool was_gap = c->gap_pending;
+            uint64_t before = (c->ahead ? c->ahead : c->bus) & STROBES;
+            uint64_t prev = c->bus;
+            uint16_t step = c->cpu.step;
             if (!chip_in(p, P_INT)) w |= Z80_INT;
             if (!chip_in(p, P_NMI)) w |= Z80_NMI;
             c->bus = z80_tick(&c->cpu, w);
             c->clocks++;
+            /* a wait state: the model lets its strobes go, the part holds them through it */
+            bool waited = (w & Z80_WAIT) && c->cpu.step == step;
+            if (waited) c->bus = (c->bus & ~STROBES) | (prev & STROBES);
             /* early from the step that makes the read seen coming, through its wait states */
-            if (was_ahead) c->early = (c->bus & (0xFFFFull | Z80_MREQ | Z80_RD | Z80_M1)) == was_ahead;
+            bool same = waited;
+            if (was_ahead) {
+                c->early = (c->bus & (0xFFFFull | Z80_MREQ | Z80_RD | Z80_M1)) == was_ahead;
+                c->late = c->early && was_gap;
+                same = same || c->early;
+            }
             else if ((c->bus & (Z80_MREQ | Z80_RD)) != (Z80_MREQ | Z80_RD)) c->early = false;
             look_ahead(c);
+            /* a cycle ends at this edge and the next one starts at it: the strobes rise here and
+             * fall for the new cycle half a clock later, at the rising edge */
+            uint64_t after = (c->ahead ? c->ahead : c->bus) & STROBES;
+            c->gap = c->ahead && ((c->ahead & Z80_M1) ||
+                     (!same && (before & (Z80_MREQ | Z80_IORQ)) && (after & (Z80_MREQ | Z80_IORQ))));
+            c->gap_pending = c->gap;
             if (c->bus & Z80_WR) {
                 c->hold_data = true;
                 c->wdata = Z80_GET_DATA(c->bus);
