@@ -68,6 +68,27 @@ instrument panel attached to the window.
 - Figures about the program itself (frame rate, percent of real time) are a quiet status line
   along the bottom edge of the desk.
 
+## Signal processing blocks
+
+A library of basic signal blocks, as a flowgraph editor has, for any sampled line on the bench
+(audio, composite video, RF, supply voltage, a probed pin). They have their own color family in the
+palette and cable like any other block.
+
+| Group | Blocks |
+| --- | --- |
+| Sources | Signal generator (sine, square, triangle, saw, pulse), noise (white, pink), constant, file playback |
+| Math | Gain, add, subtract, multiply, invert, offset, absolute value, clip, comparator |
+| Filters | Low-pass, high-pass, band-pass, band-stop, single pole, moving average |
+| Time | Delay, sample and hold, resample |
+| RF | Mixer, oscillator, AM and FM modulator and demodulator, attenuator |
+| Routing | Splitter, selector, switch |
+| Sinks and views | Oscilloscope, spectrum, waterfall, meter, audio out, file record |
+
+- A block's parameters are on its face and can be changed while the bench runs.
+- Uses: listen to POKEY through a filter, look at the composite signal's spectrum, add noise or
+  attenuation between the RF jack and the set, record the SIO line to a file, play a recorded tape
+  signal into the cassette input.
+
 ## Script blocks
 
 People can write their own blocks as scripts, the way a flowgraph editor has a block whose
