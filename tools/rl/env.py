@@ -104,7 +104,9 @@ class FujiEnv(gym.Env):
         # frames before a decision reaches the stick's switches: a player watching the set sees a
         # frame only after it ends, which on the bench is after the game has read the stick for
         # the next one (the AI stick: its tuner finds the end of a field 4-9 lines into the next)
-        self.delay = delay              # -1: 0 or 1 at random for each decision
+        # a number, or (lo, hi) drawn for each decision; -1 means (0, 1). An edge-triggered button
+        # read early in the frame can see the stick's change one or two frames late.
+        self.delay = (0, 1) if delay == -1 else (tuple(delay) if isinstance(delay, (tuple, list)) else (delay, delay))
         # extra single frames after the start, so decisions fall on every phase of the game's own
         # frame cycles: None draws 0-3 each episode (a stick decides whenever its tuner's fields
         # fall); a number fixes it
@@ -183,7 +185,8 @@ class FujiEnv(gym.Env):
     def step(self, action):
         bits = self.actions[int(action)]
         prev = None
-        delay = int(self.rng.integers(0, 2)) if self.delay < 0 else self.delay
+        lo, hi = self.delay
+        delay = int(self.rng.integers(lo, hi + 1)) if hi > lo else lo
         for i in range(self.frameskip):
             if i < delay:
                 held = self.last_bits
