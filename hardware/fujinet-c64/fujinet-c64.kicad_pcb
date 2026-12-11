@@ -17392,4 +17392,15 @@
 			)
 		)
 	)
+	(gr_text "Delilah"
+		(at 174.486 133.459 0)
+		(layer "F.SilkS")
+		(uuid "595e0e35-656b-422c-b739-ab0343af450a")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
 )
