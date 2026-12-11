@@ -116,6 +116,17 @@ static void settle_tight(graph_t *g, block_t *stepped) {
     }
 }
 
+void port_exchange(port_t *p) {
+    link_t *l = p->link;
+    if (!l || p->kind != PORT_WIRES) return;
+    port_t *far = l->a == p ? l->b : l->a;
+    carry_one(l, l->at);
+    if (l->tight && far->owner->cls->settle) {
+        far->owner->cls->settle(far->owner);
+        carry_one(l, l->at);
+    }
+}
+
 void graph_run(graph_t *g, ps_t until) {
     for (;;) {
         block_t *next = NULL;

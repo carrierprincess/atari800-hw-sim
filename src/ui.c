@@ -29,6 +29,7 @@
 #include "png_out.h"
 #include "tnfs.h"
 #include "ui_logic.h"
+#include "bench_cart.h"
 #include "atari800_roms.h"
 #include "pcb_gpu.h"
 #include <ctype.h>
@@ -343,7 +344,7 @@ static bool part_absent(int part) {
     const box_t *b = &U.box[part];
     float cx = (b->x0 + b->x1) * 0.5f, cy = (b->y0 + b->y1) * 0.5f;
     if (hidden_xy(cx, cy)) return true;
-    if (atari800_left_cart_name(U.a) || lcart_zone() < 0) return false;
+    if (lcart_zone() < 0) return false;
     const float *zb = BD()->zones[7].box;
     return cx >= zb[0] && cx <= zb[2] && cy >= zb[1] && cy <= zb[3];
 }
@@ -668,8 +669,8 @@ static void draw_part(struct nk_command_buffer *cv, struct nk_context *ctx,
             }
             break;
         }
-        const char *lcart = (!strcmp(p->ref, "J109")) ? atari800_left_cart_name(U.a)  : NULL;
-        const char *rcart = (!strcmp(p->ref, "J108")) ? atari800_right_cart_name(U.a) : NULL;
+        const char *lcart = (!strcmp(p->ref, "J109")) ? bench_cart_in(U.a)  : NULL;
+        const char *rcart = NULL;
         const char *cart = lcart ? lcart : rcart;
         if (cart) {
             /* Translucent socket housing so incoming motherboard traces visibly connect to every J109/J108 contact. */
@@ -963,7 +964,7 @@ static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
 
     /* Pass 0: normal 2-layer PCB copper traces; Pass 1: highlighted scope / hovered net on top. */
     const bd_zone_t *lcart_zn = lcart_zone() >= 0 ? &BD()->zones[lcart_zone()] : NULL;
-    bool lcart_empty = (atari800_left_cart_name(U.a) == NULL);
+    bool lcart_empty = true;     /* the cartridge is a block of its own, not part of this board */
     int special_idx[512];
     int nspecial = 0;
 
@@ -1562,7 +1563,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         nk_fill_rect(cv, area, 0, COL_BENCH);
 
         /* Draw the Atari 800's boards and the 810's side and rear boards (zones 8 and 9). */
-        const char *lcart_name = atari800_left_cart_name(U.a);
+        const char *lcart_name = NULL;
         for (int z = 0; z < BD()->nzones; z++) {
             const bd_zone_t *zn = &BD()->zones[z];
             if (zone_hidden(z)) continue;
@@ -2444,8 +2445,7 @@ static void legend_swatch(struct nk_context *ctx, struct nk_color c, const char 
 static void boot_fujinet(atari800_t *a) {
     U.autoload[0] = 0;                  /* a setup replaces any program still queued to load */
     if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
-    if (atari800_left_cart_name(a)) atari800_remove_left_cart(a);
-    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
+    if (bench_cart_in(a)) bench_cart_pull(a);
     if (!atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, true);
     fujinet_power_on(&a->fn);           /* the FujiNet's own reset: CONFIG back on D1 */
     atari800_power_on(a);
@@ -2670,8 +2670,7 @@ static void scene_basic(bool for_faults) {
     U.autoload[0] = 0;
     if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
     if (atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, false);
-    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
-    if (!atari800_left_cart_name(a)) atari800_insert_builtin_basic(a);
+    if (!bench_cart_in(a)) bench_cart_push_basic(a);
     atari800_power_on(a);
     select_scope_pin(a->scope_pin);
     if (for_faults)
@@ -2723,8 +2722,7 @@ static void scene_bbs(void) {
     atari800_t *a = U.a;
     U.autoload[0] = 0;
     if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
-    if (atari800_left_cart_name(a)) atari800_remove_left_cart(a);
-    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
+    if (bench_cart_in(a)) bench_cart_pull(a);
     if (!atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, true);
     fujinet_power_on(&a->fn);
     set_hint("BBS: fetching the FujiNet BBS client from tnfs.fujinet.online...");
@@ -2779,8 +2777,7 @@ static void scene_floppy_poll(void) {
     atari800_t *a = U.a;
     U.autoload[0] = 0;
     if (atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, false);
-    if (atari800_left_cart_name(a)) atari800_remove_left_cart(a);
-    if (atari800_right_cart_name(a)) atari800_remove_right_cart(a);
+    if (bench_cart_in(a)) bench_cart_pull(a);
     if (!atari800_drive_attached(a)) atari800_set_drive_attached(a, true);
     if (!load_user_file(path, true)) { set_hint(U.status); return; }
     atari800_power_on(a);
@@ -2887,20 +2884,20 @@ static void toolbar_window(struct nk_context *ctx, float w) {
         if (tb_button(ctx, IC_WIFI, "FujiNet", fn,
                       fn ? "Unplug the FujiNet from the SIO port." : "Plug in a FujiNet without rebooting."))
             atari800_set_fujinet_attached(a, !fn);
-        bool cart = atari800_left_cart_name(a) != NULL;
+        bool cart = bench_cart_in(a) != NULL;
         if (tb_button(ctx, IC_CART, cart ? "Cart out" : "BASIC", cart,
                       cart ? "Pull the cartridge out of the left slot."
                            : "Plug the Atari BASIC cartridge into the left slot.")) {
-            if (cart) atari800_remove_left_cart(a);
-            else atari800_insert_builtin_basic(a);
+            if (cart) bench_cart_pull(a);
+            else bench_cart_push_basic(a);
             select_scope_pin(a->scope_pin);
         }
-        bool fuji = cart && !strncmp(atari800_left_cart_name(a), "Fuji BASIC", 10);
+        bool fuji = cart && !strncmp(bench_cart_in(a), "Fuji BASIC", 10);
         if (tb_button(ctx, IC_CART, "Fuji BASIC", fuji,
                       fuji ? "Fuji BASIC, our own BASIC, is in the left slot. Click to pull it out."
                            : "Plug in the Fuji BASIC cartridge: our own BASIC, an early build.")) {
-            if (fuji) atari800_remove_left_cart(a);
-            else atari800_insert_fuji_basic(a);
+            if (fuji) bench_cart_pull(a);
+            else bench_cart_push_fuji(a);
             select_scope_pin(a->scope_pin);
         }
         char stip[200];
@@ -3255,10 +3252,7 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 if (!p->removed && p->rfault == RF_OK) continue;
                 /* Unpopulated sockets on an 8K or unplugged Left Cartridge are normal, not faults. */
                 if (!strncmp(p->ref, "LC_", 3) || !strcmp(p->ref, "J_LCART")) {
-                    int k = a->left_cart.kind;
-                    bool expected_out = (k == CART_NONE) ||
-                        (k == CART_LEFT_8K && (!strcmp(p->ref, "LC_U3") || !strcmp(p->ref, "LC_U4") || !strcmp(p->ref, "LC_RD4")));
-                    if (p->removed && expected_out && p->rfault == RF_OK) continue;
+                    if (p->removed && p->rfault == RF_OK) continue;
                 }
                 snprintf(line, sizeof(line), "%s %s: %s", p->ref, atari800_part_label(a, i),
                          p->removed ? "pulled out" : p->rfault == RF_OPEN ? "open" : "shorted");
@@ -3379,7 +3373,7 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 nk_layout_row_end(ctx);
             }
 
-            const char *lcart = atari800_left_cart_name(a);
+            const char *lcart = bench_cart_in(a);
             if (lcart) {
                 char line[140];
                 snprintf(line, sizeof(line), "Left Slot (J109): %s", lcart);
@@ -3388,7 +3382,7 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 nk_label_colored(ctx, line, NK_TEXT_LEFT, COL_SOCKET);
                 nk_layout_row_push(ctx, 80);
                 if (nk_button_label(ctx, "unplug")) {
-                    atari800_remove_left_cart(a);
+                    bench_cart_pull(a);
                     select_scope_pin(a->scope_pin);
                 }
                 nk_layout_row_end(ctx);
@@ -3396,13 +3390,13 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 nk_layout_row_dynamic(ctx, 22, 2);
                 nk_label_colored(ctx, "Left Slot (J109): empty (Memo Pad)", NK_TEXT_LEFT, COL_DIMTEXT);
                 if (nk_button_label(ctx, "Insert BASIC")) {
-                    atari800_insert_builtin_basic(a);
+                    bench_cart_push_basic(a);
                     select_scope_pin(a->scope_pin);
                 }
                 nk_layout_row_dynamic(ctx, 22, 2);
                 nk_label_colored(ctx, rom_fuji_basic_version, NK_TEXT_LEFT, COL_DIMTEXT);
                 if (nk_button_label(ctx, "Insert Fuji BASIC")) {
-                    atari800_insert_fuji_basic(a);
+                    bench_cart_push_fuji(a);
                     select_scope_pin(a->scope_pin);
                 }
             }
@@ -3850,6 +3844,7 @@ void ui_switch_machine(void) {
         for (int i = 0; i < 3; i++)
             if (!machine_own[i]) { machine_own[i] = machines[to]; break; }
         machines[to]->pin_stats = false;
+        if (to == 0 && !bench_cart_in(U.a)) bench_cart_push_basic(machines[to]);    /* the 800 has no BASIC of its own */
     }
     /* The devices are not part of either computer: the same 810 and FujiNet go with you. */
     if (!atari800_move_devices(U.a, machines[to])) {
@@ -3858,6 +3853,7 @@ void ui_switch_machine(void) {
         unlock_board();
         return;
     }
+    bench_cart_move(U.a, machines[to]);         /* and so does the cartridge */
     if (la_dock_open()) la_dock_set_open(U.a, false);
     inspector_open(U.a, -1);
     hexedit_close_all();

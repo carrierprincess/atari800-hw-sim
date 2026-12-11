@@ -137,6 +137,10 @@ void     graph_unlink(graph_t *g, port_t *p);
 
 /* Carries every link once: each port's in[] is brought up to date from the other end's out[]. */
 void     graph_carry(graph_t *g);
+/* For a block in the middle of its own step: brings a wire port's in[] up to date with what the
+ * far end drives in answer to out[] as it now stands, with no time passing. Through a tight
+ * link the far block settles first, so a bus read completes within the cycle that asked. */
+void     port_exchange(port_t *p);
 /* Runs the bench until every block has reached `until`. The block furthest behind steps next,
  * and the links carry between steps. */
 void     graph_run(graph_t *g, ps_t until);

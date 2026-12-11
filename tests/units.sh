@@ -12,6 +12,7 @@ run() { # name, sources...
 run pio tests/pio/pio_test.c src/pio.c
 run cart-mapper firmware/cart/mapper_test.c firmware/cart/mapper.c
 run graph tests/core/graph_test.c src/core/graph.c
+run cart tests/core/cart_test.c src/blocks/cart/cart.c src/core/graph.c
 # every board carries the site's name on its front silkscreen (tools/stamp_fujibench.py puts it there)
 for b in hardware/*/*.kicad_pcb; do
     if grep -A2 '(gr_text "fujibench.com"' "$b" | grep -q '(layer "F.SilkS")'

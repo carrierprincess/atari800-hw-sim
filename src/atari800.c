@@ -44,6 +44,7 @@
  *       POKEY steps one PHI2 clock, and 6502 (or ANTIC DMA) samples D0..D7. */
 
 #include "atari800.h"
+#include "bench_cart.h"
 #include "bench.h"
 #include "atari800_roms.h"
 #include "sokol/sokol_app.h"
@@ -73,15 +74,6 @@ static const int pia_data_pins[8]      = { 33, 32, 31, 30, 29, 28, 27, 26 };
 static const int pia_pa_pins[8]        = { 2, 3, 4, 5, 6, 7, 8, 9 };
 static const int pia_pb_pins[8]        = { 10, 11, 12, 13, 14, 15, 16, 17 };
 
-/* Cartridge edge-slot pin indices (within J109 / J108 pad arrays, 1-based pad index?
- * Wait: edge slots have non-numeric pad names "A".."S" and "1".."15", so we look up
- * their pad pin indices directly via atari800_pad_pin().) */
-static const char *const cart_addr_pads[13] = {
-    "5", "4", "3", "2", "C", "D", "E", "F", "H", "J", "P", "N", "K"
-};
-static const char *const cart_data_pads[8] = {
-    "10", "9", "8", "L", "6", "7", "11", "M"
-};
 
 /* ------------------------------------------------------------------------ */
 /* Board Part Definitions & Metadata                                         */
@@ -582,101 +574,117 @@ static const ic_type_t IC_DIODE = { "DIODE", "A:M K:O", diode_eval, 0, 0, 0, TEC
 /* Cartridge Edge-Slot Evaluation (Left J109 & Right J108)                   */
 /* ------------------------------------------------------------------------ */
 
-static void setup_cart_slot_pins(atari800_t *a, int part_idx, bool is_left) {
-    if (part_idx < 0) return;
-    int ci = is_left ? 0 : 1;
-    net_sim_t *s = &a->sim;
-    for (int i = 0; i < 13; i++) {
-        int pi = atari800_pad_pin(a, part_idx, cart_addr_pads[i]);
-        a->cart_pin_addr[ci][i] = pi;
-        if (pi >= 0) s->pins[pi].flags = PIN_IN;
-    }
-    for (int i = 0; i < 8; i++) {
-        int pi = atari800_pad_pin(a, part_idx, cart_data_pads[i]);
-        a->cart_pin_data[ci][i] = pi;
-        if (pi >= 0) s->pins[pi].flags = PIN_OUT;
-    }
-    const char * const ctl_in[] = { "1", "12", "15" };
-    for (int i = 0; i < 3; i++) {
-        int pi = atari800_pad_pin(a, part_idx, ctl_in[i]);
-        if (pi >= 0) s->pins[pi].flags = PIN_SENSE | PIN_IN;
-    }
-    a->cart_pin_s4[ci]  = atari800_pad_pin(a, part_idx, "12");
-    a->cart_pin_s5[ci]  = atari800_pad_pin(a, part_idx, "15");
-    a->cart_pin_rd4[ci] = atari800_pad_pin(a, part_idx, "A");
-    a->cart_pin_rd5[ci] = atari800_pad_pin(a, part_idx, "14");
-    const char * const rd_out[] = { "A", "14" };
-    for (int i = 0; i < 2; i++) {
-        int pi = atari800_pad_pin(a, part_idx, rd_out[i]);
-        if (pi >= 0) s->pins[pi].flags = PIN_OUT;
-    }
-    int pvcc = atari800_pad_pin(a, part_idx, "13");
-    int pgnd = atari800_pad_pin(a, part_idx, "B");
-    if (pvcc >= 0) s->pins[pvcc].flags = PIN_POWER;
-    if (pgnd >= 0) s->pins[pgnd].flags = PIN_POWER;
+/* What the computer puts on one slot pin: everything on that net but the slot's own drive. */
+static drive_t slot_wire(net_sim_t *s, int pin) {
+    const sim_pin_t *p = &s->pins[pin];
+    if (p->root < 0 || p->fault == PF_OPEN) return DRV_Z;
+    const sim_net_t *n = &s->nets[p->root];
+    if (n->rail == RAIL_VCC) return DRIVE(S_SUPPLY, 1);
+    if (n->rail == RAIL_GND) return DRIVE(S_SUPPLY, 0);
+    drive_t d = net_sim_drive_except(s, pin, pin);
+    if (DRV_STRENGTH(d) == S_Z && (p->flags & PIN_POWER) && n->strength >= S_STRONG)
+        d = DRIVE(n->strength, n->level);
+    return d;
 }
 
-static void eval_cart_slot(net_sim_t *s, sim_part_t *p, const atari_cart_t *c,
-                           bool is_left, int32_t *cache) {
+/* The slot connector: each pin's wire goes out of the port, and whatever the far end drives
+ * comes back onto the same pin. The link is tight, so a read completes within the cycle. */
+static void slot_eval(net_sim_t *s, sim_part_t *p) {
     atari800_t *a = p->user;
-    int ci = is_left ? 0 : 1;
-    int pin_rd4 = a->cart_pin_rd4[ci];
-    int pin_rd5 = a->cart_pin_rd5[ci];
-
-    if (c->kind == CART_NONE) {
-        net_sim_drive(s, pin_rd4, DRV_Z);
-        net_sim_drive(s, pin_rd5, DRV_Z);
-        if (*cache != -1) {
-            *cache = -1;
-            for (int i = 0; i < 8; i++)
-                net_sim_drive(s, a->cart_pin_data[ci][i], DRV_Z);
-        }
+    int k = (int)(p - s->parts) == a->slot[0].part ? 0 : 1;
+    struct cart_slot *sl = &a->slot[k];
+    port_t *pt = &a->cart_port[k];
+    if (!pt->link) {
+        if (sl->driving)
+            for (int n = 1; n <= CART_PINS; n++) net_sim_drive(s, sl->pin[n], DRV_Z);
+        sl->driving = false;
         return;
     }
-
-    if (is_left) {
-        net_sim_drive(s, pin_rd5, DRV_HI);
-        net_sim_drive(s, pin_rd4, c->kind == CART_LEFT_16K ? DRV_HI : DRV_Z);
-    } else {
-        net_sim_drive(s, pin_rd4, DRV_HI);
-        net_sim_drive(s, pin_rd5, DRV_HI);
-    }
-
-    int s4 = net_sim_read(s, a->cart_pin_s4[ci]);
-    int s5 = is_left ? net_sim_read(s, a->cart_pin_s5[ci]) : 1;
-
-    bool sel = false;
-    unsigned hi_bit = 0;
-    if (c->kind == CART_LEFT_8K && !s5) {
-        sel = true;
-        hi_bit = 0x2000u;
-    } else if (c->kind == CART_LEFT_16K && (!s4 || !s5)) {
-        sel = true;
-        hi_bit = !s5 ? 0x2000u : 0x0000u;
-    } else if (c->kind == CART_RIGHT_8K && !s4) {
-        sel = true;
-        hi_bit = 0x0000u;
-    }
-
-    unsigned addr = 0;
-    if (sel) {
-        for (int i = 0; i < 13; i++)
-            addr |= (unsigned)net_sim_read(s, a->cart_pin_addr[ci][i]) << i;
-        addr |= hi_bit;
-    }
-    uint8_t val = sel ? c->rom[addr & 0x3FFFu] : 0xFF;
-    int32_t key = sel ? (int32_t)val + 1 : -1;
-    if (*cache != key) {
-        *cache = key;
-        for (int i = 0; i < 8; i++)
-            net_sim_drive(s, a->cart_pin_data[ci][i],
-                          sel ? DRV_BIT((val >> i) & 1) : DRV_Z);
-    }
+    for (int n = 1; n <= CART_PINS; n++) pt->out[n] = sl->pin[n] >= 0 ? slot_wire(s, sl->pin[n]) : DRV_Z;
+    port_exchange(pt);
+    for (int n = 1; n <= CART_PINS; n++)
+        if (sl->pin[n] >= 0 && !(s->pins[sl->pin[n]].flags & PIN_POWER)) net_sim_drive(s, sl->pin[n], pt->in[n]);
+    sl->driving = true;
 }
 
-static void right_cart_eval(net_sim_t *s, sim_part_t *p) {
-    atari800_t *a = p->user;
-    eval_cart_slot(s, p, &a->right_cart, false, &a->cache_rcart_data);
+static const block_class_t ATARI_COMPUTER_BLOCK = { .type = "atari-8bit", .title = "Atari computer" };
+
+/* Makes a board connector a cartridge port. `rewire` lists fingers whose line is on a pad of
+ * another name on this board ("" for a finger the slot leaves unconnected), ending with 0. */
+typedef struct { int finger; const char *pad; } slot_rewire_t;
+static void slot_setup(atari800_t *a, int part, const char *name, const slot_rewire_t *rewire,
+                       int fin_s4, int fin_s5, int fin_rd4, int fin_rd5) {
+    if (part < 0 || a->nslots >= 2) return;
+    net_sim_t *s = &a->sim;
+    int k = a->nslots++;
+    struct cart_slot *sl = &a->slot[k];
+    sl->part = part;
+    sl->fin_s4 = fin_s4; sl->fin_s5 = fin_s5; sl->fin_rd4 = fin_rd4; sl->fin_rd5 = fin_rd5;
+    for (int n = 1; n <= CART_PINS; n++) {
+        const char *pad = cart_finger_name(n);
+        for (const slot_rewire_t *r = rewire; r && r->finger; r++)
+            if (r->finger == n) pad = r->pad;
+        int pi = pad[0] ? atari800_pad_pin(a, part, pad) : -1;
+        sl->pin[n] = pi;
+        if (pi < 0) continue;
+        if (n == CARTP_VCC || n == CARTP_GND) {
+            s->pins[pi].flags = PIN_POWER;
+            s->pin_names[pi] = strdup(n == CARTP_GND ? "GND" : "VCC");
+        } else {
+            s->pins[pi].flags = PIN_SENSE | PIN_IN | PIN_OUT;
+        }
+    }
+    a->blk.cls = &ATARI_COMPUTER_BLOCK;
+    a->blk.self = a;
+    snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
+    port_init_wires(&a->cart_port[k], &a->blk, name, CART_FAMILY, CART_PINS);
+    a->blk.ports = a->cart_port;
+    a->blk.nports = a->nslots;
+    s->parts[part].eval = slot_eval;
+}
+
+port_t *atari800_cart_port(atari800_t *a, int slot) {
+    return slot >= 0 && slot < a->nslots ? &a->cart_port[slot] : NULL;
+}
+
+static bool slot_high(drive_t d) { return DRV_STRENGTH(d) > S_Z && DRV_LEVEL(d); }
+
+/* The fast path's picture of the slots: read through the pins, as the bus would. A slot is
+ * supplied, its straps are read, and each half it claims is read out byte by byte. */
+void atari800_slot_changed(atari800_t *a) {
+    memset(a->f_cart, 0xFF, sizeof a->f_cart);
+    a->f_rd4 = a->f_rd5 = false;
+    for (int k = 0; k < a->nslots; k++) {
+        struct cart_slot *sl = &a->slot[k];
+        port_t *pt = &a->cart_port[k];
+        net_sim_mark_dirty(&a->sim, sl->part);
+        if (!pt->link) continue;
+        for (int n = 1; n <= CART_PINS; n++) pt->out[n] = DRV_Z;
+        pt->out[CARTP_VCC] = DRIVE(S_SUPPLY, 1);
+        pt->out[CARTP_GND] = DRIVE(S_SUPPLY, 0);
+        if (sl->fin_s4) pt->out[sl->fin_s4] = DRV_HI;
+        if (sl->fin_s5) pt->out[sl->fin_s5] = DRV_HI;
+        port_exchange(pt);
+        bool rd[2] = { sl->fin_rd4 && slot_high(pt->in[sl->fin_rd4]), sl->fin_rd5 && slot_high(pt->in[sl->fin_rd5]) };
+        int  sel[2] = { sl->fin_s4, sl->fin_s5 };
+        for (int half = 0; half < 2; half++) {
+            if (!rd[half] || !sel[half]) continue;
+            pt->out[sel[half]] = DRV_LO;
+            for (unsigned ad = 0; ad < 0x2000u; ad++) {
+                for (int i = 0; i < 13; i++) pt->out[cart_addr_fingers[i]] = DRV_BIT((ad >> i) & 1);
+                port_exchange(pt);
+                uint8_t v = 0;
+                for (int i = 0; i < 8; i++) {
+                    drive_t d = pt->in[cart_data_fingers[i]];
+                    if (DRV_STRENGTH(d) == S_Z || DRV_LEVEL(d)) v |= (uint8_t)(1u << i);
+                }
+                a->f_cart[(unsigned)half * 0x2000u + ad] = v;
+            }
+            pt->out[sel[half]] = DRV_HI;
+        }
+        a->f_rd4 |= rd[0];
+        a->f_rd5 |= rd[1];
+    }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1355,9 +1363,7 @@ static inline uint8_t fast_xl_portb(const atari800_t *a) {
 static inline uint8_t fast_xl_sel(const atari800_t *a, uint16_t ad) {
     uint8_t pb = fast_xl_portb(a);
     /* a cartridge in the slot holds RD5 high, and RD4 too when it is a 16K one */
-    int lk = a->left_cart.kind;
-    bool rd5 = lk == CART_LEFT_8K || lk == CART_LEFT_16K, rd4 = lk == CART_LEFT_16K;
-    return xl_mmu_decode(ad, (pb >> 7) & 1, rd4, rd5, pb & 1, true, (pb >> 1) & 1, true);
+    return xl_mmu_decode(ad, (pb >> 7) & 1, a->f_rd4, a->f_rd5, pb & 1, true, (pb >> 1) & 1, true);
 }
 
 /* The RAM byte a CPU or ANTIC access reaches: on the 130XE, $4000-$7FFF may be in the
@@ -1376,17 +1382,12 @@ static inline uint8_t fast_mem(const atari800_t *a, uint16_t ad, bool antic) {
         uint8_t sel = fast_xl_sel(a, ad);
         if (sel & XL_SEL_OS)    return a->xl_os_rom[ad & 0x3FFFu];   /* U5: A0-A13 */
         if (sel & XL_SEL_BASIC) return a->xl_basic_rom[ad & 0x1FFFu];
-        if (sel & (XL_SEL_S4 | XL_SEL_S5)) return a->left_cart.rom[ad & 0x3FFFu];   /* the buffer starts at $8000 */
+        if (sel & (XL_SEL_S4 | XL_SEL_S5)) return a->f_cart[ad & 0x3FFFu];   /* the picture starts at $8000 */
         if (sel & XL_SEL_IO) return 0xFF;
         return *fast_ram(a, ad, antic);
     }
     if (ad < 0xC000u) {
-        int lk = a->left_cart.kind;
-        /* cartridge buffers are laid out from $8000 (an 8K left cart sits in the upper half) */
-        if (lk == CART_LEFT_8K && ad >= 0xA000u)  return a->left_cart.rom[ad - 0x8000u];
-        if (lk == CART_LEFT_16K && ad >= 0x8000u) return a->left_cart.rom[ad - 0x8000u];
-        if (a->right_cart.kind == CART_RIGHT_8K && ad >= 0x8000u && ad < 0xA000u)
-            return a->right_cart.rom[ad - 0x8000u];
+        if (ad >= 0xA000u ? a->f_rd5 : (ad >= 0x8000u && a->f_rd4)) return a->f_cart[ad - 0x8000u];
         return a->fram[ad];
     }
     if (ad >= 0xD800u) return a->os_rom[ad - 0xD800u];
@@ -1540,9 +1541,7 @@ static void run_fast(atari800_t *a, int cycles) {
                 if (a->xl) {
                     if (!(fast_xl_sel(a, addr) & XL_SEL_CI)) *fast_ram(a, addr, false) = d;
                 } else if (addr < 0xC000u) {
-                    bool cart = (a->left_cart.kind == CART_LEFT_8K && addr >= 0xA000u) ||
-                                (a->left_cart.kind == CART_LEFT_16K && addr >= 0x8000u) ||
-                                (a->right_cart.kind == CART_RIGHT_8K && addr >= 0x8000u && addr < 0xA000u);
+                    bool cart = addr >= 0xA000u ? a->f_rd5 : (addr >= 0x8000u && a->f_rd4);
                     if (!cart) a->fram[addr] = d;
                 }
                 break;
@@ -1703,7 +1702,6 @@ static void run_pin(atari800_t *a, int cycles) {
             if (!pin_in(s, &s->parts[rp], 20) || (rst && rst->out_cache != -1))
                 net_sim_mark_dirty(s, rp);
         }
-        if (a->right_cart.kind != CART_NONE) net_sim_mark_dirty(s, a->p_right_cart);
         net_sim_settle(s);
         /* GTIA samples AN0..AN2 from its physical pins 18..20 for color clock 2*cx. */
         uint16_t cols0 = 0;
@@ -1947,43 +1945,15 @@ static const char *const link_parts[] = {
 };
 #define N_LINK_PARTS ((int)(sizeof(link_parts) / sizeof(link_parts[0])))
 
-static void sync_left_cart_pcb(atari800_t *a) {
-    net_sim_t *s = &a->sim;
-    int kind = a->left_cart.kind;
-    bool has_8k  = (kind == CART_LEFT_8K || kind == CART_LEFT_16K);
-    bool has_16k = (kind == CART_LEFT_16K);
-
-    if (a->p_lc_rom[0] >= 0) {
-        ((rom_chip_state_t *)s->parts[a->p_lc_rom[0]].state)->data = has_8k ? (a->left_cart.rom + 0x3000) : NULL;
-        if (!has_8k) s->parts[a->p_lc_rom[0]].removed = true;
-    }
-    if (a->p_lc_rom[1] >= 0) {
-        ((rom_chip_state_t *)s->parts[a->p_lc_rom[1]].state)->data = has_8k ? (a->left_cart.rom + 0x2000) : NULL;
-        if (!has_8k) s->parts[a->p_lc_rom[1]].removed = true;
-    }
-    if (a->p_lc_rom[2] >= 0) {
-        ((rom_chip_state_t *)s->parts[a->p_lc_rom[2]].state)->data = has_16k ? (a->left_cart.rom + 0x1000) : NULL;
-        if (!has_16k) s->parts[a->p_lc_rom[2]].removed = true;
-    }
-    if (a->p_lc_rom[3] >= 0) {
-        ((rom_chip_state_t *)s->parts[a->p_lc_rom[3]].state)->data = has_16k ? (a->left_cart.rom + 0x0000) : NULL;
-        if (!has_16k) s->parts[a->p_lc_rom[3]].removed = true;
-    }
-    if (a->p_lc_edge >= 0)
-        s->parts[a->p_lc_edge].removed = !has_8k;
-}
-
+/* The cartridge is a block of its own now (blocks/cart), plugged into J109 through the slot's
+ * port. The cartridge board that used to be drawn into this one stays out of it. */
 static void reset_left_cart_sockets(atari800_t *a) {
     net_sim_t *s = &a->sim;
-    bool has_8k  = (a->left_cart.kind == CART_LEFT_8K || a->left_cart.kind == CART_LEFT_16K);
-    bool has_16k = (a->left_cart.kind == CART_LEFT_16K);
-    if (a->p_lc_rom[0] >= 0) s->parts[a->p_lc_rom[0]].removed = !has_8k;
-    if (a->p_lc_rom[1] >= 0) s->parts[a->p_lc_rom[1]].removed = !has_8k;
-    if (a->p_lc_rom[2] >= 0) s->parts[a->p_lc_rom[2]].removed = !has_16k;
-    if (a->p_lc_rom[3] >= 0) s->parts[a->p_lc_rom[3]].removed = !has_16k;
-    if (a->p_lc_rd5 >= 0)    s->parts[a->p_lc_rd5].removed    = !has_8k;
-    if (a->p_lc_rd4 >= 0)    s->parts[a->p_lc_rd4].removed    = !has_16k;
-    if (a->p_lc_edge >= 0)   s->parts[a->p_lc_edge].removed   = !has_8k;
+    for (int i = 0; i < 4; i++)
+        if (a->p_lc_rom[i] >= 0) s->parts[a->p_lc_rom[i]].removed = true;
+    if (a->p_lc_rd5 >= 0)  s->parts[a->p_lc_rd5].removed  = true;
+    if (a->p_lc_rd4 >= 0)  s->parts[a->p_lc_rd4].removed  = true;
+    if (a->p_lc_edge >= 0) s->parts[a->p_lc_edge].removed = true;
 }
 
 /* The peripherals' own wiring, the same on either computer's bench: the 810's links and series
@@ -2063,7 +2033,7 @@ void atari800_rebuild(atari800_t *a) {
         xl_rebuild_joins(a);
         goto reset_caches;
     }
-    sync_left_cart_pcb(a);
+    reset_left_cart_sockets(a);
 
     /* 0. Card-edge gold fingers <-> Motherboard edge-connector slots:
      *    Every signal and power rail on a plug-in card (CPU, 10K OS ROM, 3x 16K RAM,
@@ -2191,7 +2161,6 @@ reset_caches:
     a->cache_cpu_addr = a->cache_cpu_data = 0;
     a->cache_antic_addr = a->cache_antic_data = 0;
     a->cache_gtia_data = a->cache_pokey_data = a->cache_pia_data = 0;
-    a->cache_lcart_data = a->cache_rcart_data = 0;
     a->cache_gtia_lum = a->cache_gtia_csync = a->cache_gtia_consol = a->cache_gtia_col = -1;
     a->gtia_trig_pu = false;
 
@@ -2435,17 +2404,13 @@ atari800_t *atari800_create(bool with_basic) {
     sio_disk_init(&a->disk1);
     fujinet_init(&a->fn);
     fujinet_power_on(&a->fn);
-    setup_cart_slot_pins(a, a->p_right_cart, false);
-    if (a->p_right_cart >= 0) {
-        s->parts[a->p_right_cart].eval = right_cart_eval;
-        int pvcc = atari800_pad_pin(a, a->p_right_cart, "13");
-        int pgnd = atari800_pad_pin(a, a->p_right_cart, "B");
-        if (pvcc >= 0) s->pin_names[pvcc] = strdup("VCC");
-        if (pgnd >= 0) s->pin_names[pgnd] = strdup("GND");
-    }
-
-    if (with_basic)
-        atari_cart_load_builtin_basic(&a->left_cart);
+    /* This board has /S5 on pad 15 of the left slot and /S4 on pad 12 as well as pad 1; the
+     * right slot answers $8000 only, with /S4 and RD4 where a left cartridge finds /S5 and RD5. */
+    static const slot_rewire_t left[] = { { CARTP_S5, "15" }, { CARTP_CCTL, "" }, { 0, NULL } };
+    static const slot_rewire_t right[] = { { CARTP_S4, "" }, { CARTP_CCTL, "" }, { CARTP_RD4, "" }, { 0, NULL } };
+    slot_setup(a, a->p_left_cart, "LEFT CARTRIDGE", left, CARTP_S4, CARTP_S5, CARTP_RD4, CARTP_RD5);
+    slot_setup(a, a->p_right_cart, "RIGHT CARTRIDGE", right, CARTP_S5, 0, CARTP_RD5, 0);
+    (void)with_basic;       /* whoever sets up the bench pushes a cartridge in */
     reset_left_cart_sockets(a);
 
     setup_passives(a);
@@ -2512,6 +2477,7 @@ void atari800_destroy(atari800_t *a) {
     logic_free(&a->la);
     sio_disk_free(&a->disk1);
     fujinet_free(&a->fn);
+    for (int k = 0; k < a->nslots; k++) port_free(&a->cart_port[k]);
     net_sim_free(&a->sim);
     bench_free(a->bench_bd);
     free(a->screen);
@@ -2853,12 +2819,7 @@ bool atari800_load_file(atari800_t *a, const char *path, bool run, char *msg, in
     if (!strcmp(kind, "program"))
         return load_xex_into_dram(a, path, run, msg, msglen);
 
-    bool ok = atari_cart_load(&a->left_cart, path, false, msg, msglen);
-    if (ok) {
-        reset_left_cart_sockets(a);
-        atari800_power_on(a);
-    }
-    return ok;
+    return bench_cart_push_file(a, path, msg, msglen);
 }
 
 const char *atari800_disk1_name(const atari800_t *a) {
@@ -2928,37 +2889,6 @@ void atari800_set_drive_code(atari800_t *a, int code) {
     a->disk1.chip->drive_code = (uint8_t)(code & 3);
     atari800_rebuild(a);                 /* S101A/S101B close onto the RIOT's PA2/PA0 */
     sio_disk_drive_power_on(&a->disk1);
-}
-
-const char *atari800_left_cart_name(const atari800_t *a) {
-    return a->left_cart.kind ? a->left_cart.name : NULL;
-}
-
-const char *atari800_right_cart_name(const atari800_t *a) {
-    return a->right_cart.kind ? a->right_cart.name : NULL;
-}
-
-void atari800_remove_left_cart(atari800_t *a) {
-    atari_cart_clear(&a->left_cart);
-    reset_left_cart_sockets(a);
-    atari800_power_on(a);
-}
-
-void atari800_remove_right_cart(atari800_t *a) {
-    atari_cart_clear(&a->right_cart);
-    atari800_power_on(a);
-}
-
-void atari800_insert_builtin_basic(atari800_t *a) {
-    atari_cart_load_builtin_basic(&a->left_cart);
-    reset_left_cart_sockets(a);
-    atari800_power_on(a);
-}
-
-void atari800_insert_fuji_basic(atari800_t *a) {
-    atari_cart_load_fuji_basic(&a->left_cart);
-    reset_left_cart_sockets(a);
-    atari800_power_on(a);
 }
 
 /* ------------------------------------------------------------------------ */

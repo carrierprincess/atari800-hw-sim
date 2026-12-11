@@ -35,6 +35,7 @@
 #include "atari800.h"
 #include "paste.h"
 #include "cartridge.h"
+#include "bench_cart.h"
 #include "png_out.h"
 #include "tv.h"
 #include "vidout.h"
@@ -753,7 +754,8 @@ int main(int argc, char **argv) {
     board = args.xe ? atari800_create_xe(with_basic) :
             args.m800 && !args.xl ? atari800_create(with_basic) : atari800_create_xl(with_basic);
 
-    if (args.fuji_basic) atari800_insert_fuji_basic(board);
+    if (args.fuji_basic) bench_cart_push_fuji(board);
+    else if (with_basic && !board->xl) bench_cart_push_basic(board);  /* the 800 has no BASIC of its own */
     if (args.nets) board->full_net_stats = true;
     if (args.fast >= 0) board->fast_enabled = args.fast;
     {

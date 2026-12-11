@@ -17,12 +17,7 @@ static uint8_t peek(const atari800_t *a, uint16_t ad, bool *ok) {
     *ok = true;
     if (ad >= 0xD800u) return a->os_rom[ad - 0xD800u];
     if (ad >= 0xC000u) { *ok = false; return 0xFF; }
-    if (ad >= 0xA000u && (a->left_cart.kind == CART_LEFT_8K || a->left_cart.kind == CART_LEFT_16K))
-        return a->left_cart.rom[ad - 0x8000u];   /* buffer is laid out from $8000 */
-    if (ad >= 0x8000u && ad < 0xA000u) {
-        if (a->left_cart.kind == CART_LEFT_16K) return a->left_cart.rom[ad - 0x8000u];
-        if (a->right_cart.kind == CART_RIGHT_8K) return a->right_cart.rom[ad - 0x8000u];
-    }
+    if (ad >= 0xA000u ? a->f_rd5 : (ad >= 0x8000u && a->f_rd4)) return a->f_cart[ad - 0x8000u];
     return atari800_dram_peek(a, ad);
 }
 

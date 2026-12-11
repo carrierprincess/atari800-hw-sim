@@ -15,6 +15,8 @@
 #include "pokey.h"
 #include "pia6520.h"
 #include "cartridge.h"
+#include "core/block.h"
+#include "links/atari_cart.h"
 #include "sio_disk.h"
 #include "fujinet.h"
 #include "logic.h"
@@ -242,17 +244,25 @@ typedef struct atari800 {
     int32_t cache_cpu_addr, cache_cpu_data;
     int32_t cache_antic_addr, cache_antic_data;
     int32_t cache_gtia_data, cache_pokey_data, cache_pia_data;
-    int32_t cache_lcart_data, cache_rcart_data;
     int     cache_gtia_lum, cache_gtia_csync, cache_gtia_consol, cache_gtia_col;
 
     /* Oscillator & clock state */
     int osc_level;
 
-    /* Cached cartridge pad pin indices [0=left J109, 1=right J108] */
-    int cart_pin_rd4[2], cart_pin_rd5[2], cart_pin_s4[2], cart_pin_s5[2];
-    int cart_pin_addr[2][13], cart_pin_data[2][8];
-    atari_cart_t left_cart;
-    atari_cart_t right_cart;
+    /* The computer as a block. Its cartridge slots are ports: whatever is pushed into one is
+     * another block, reached only through the slot's pins. */
+    block_t blk;
+    port_t  cart_port[2];
+    struct cart_slot {
+        int  part;                      /* the slot connector on the board */
+        int  pin[CART_PINS + 1];        /* its pin for each finger, or -1 */
+        int  fin_s4, fin_s5, fin_rd4, fin_rd5;  /* the finger each of the computer's lines is on, or 0 */
+        bool driving;
+    } slot[2];
+    int nslots;
+    /* What the fast path knows of the slots, learned by reading them through their pins. */
+    bool    f_rd4, f_rd5;
+    uint8_t f_cart[0x4000];             /* $8000-$BFFF as the slots answer it */
 
     /* Keyboard matrix switches, console switches, joysticks in ports 1-4 */
     bool keys[AKEY_COUNT];
@@ -346,12 +356,10 @@ void atari800_host_char(int ch, int *out_akey, bool *out_shift);
 
 /* Cartridges, Floppy Disks (.atr), & Binary Load (.xex) */
 bool        atari800_load_file(atari800_t *a, const char *path, bool run, char *msg, int msglen);
-const char *atari800_left_cart_name(const atari800_t *a);
-const char *atari800_right_cart_name(const atari800_t *a);
-void        atari800_remove_left_cart(atari800_t *a);
-void        atari800_remove_right_cart(atari800_t *a);
-void        atari800_insert_builtin_basic(atari800_t *a);
-void        atari800_insert_fuji_basic(atari800_t *a);
+/* A cartridge slot (0 is the left one), or NULL. A cartridge block is linked to it. */
+port_t     *atari800_cart_port(atari800_t *a, int slot);
+/* Something was pushed into or pulled out of a slot, or its contents changed. */
+void        atari800_slot_changed(atari800_t *a);
 const char *atari800_disk1_name(const atari800_t *a);
 void        atari800_eject_disk1(atari800_t *a);
 /* The 810 on the SIO cable: plug it in or take it off (the diskette stays in it). */
