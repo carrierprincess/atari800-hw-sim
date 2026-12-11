@@ -165,8 +165,11 @@ bool a2m_block_write(a2m_block_t *m, uint32_t block, const uint8_t in[A2M_BLOCK_
         size_t at = piece_offset(m, block, piece);
         if (at + len > m->file->size) return false;
         memcpy(m->file->data + at, in + piece * A2M_SECTOR_SIZE, len);
+        a2m_file_t *f = m->file;
+        if (!f->dirty || at < f->dirty_lo) f->dirty_lo = at;
+        if (!f->dirty || at + len > f->dirty_hi) f->dirty_hi = at + len;
+        f->dirty = true;
     }
-    m->file->dirty = true;
     return true;
 }
 

@@ -27,7 +27,8 @@ typedef struct {
     size_t   size;
     char     name[256];
     bool     read_only;
-    bool     dirty;                     /* written since it was loaded */
+    bool     dirty;                     /* written since it was last put back */
+    size_t   dirty_lo, dirty_hi;        /* the bytes written since then: [lo, hi) */
 } a2m_file_t;
 
 /* Apple2MG */

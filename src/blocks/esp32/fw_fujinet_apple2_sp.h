@@ -11,8 +11,10 @@
  * DIB) as the firmware does. The disks do all of their commands. NETWORK takes the network
  * unit's commands (OPEN, CLOSE, STATUS 'S', READ, WRITE, SET UNIT) for the TCP protocol, over
  * the bench's host sockets; the protocols it does not have here (HTTP, TNFS, FTP and the rest)
- * fail at OPEN as an unknown scheme does. The other devices' own commands are not in this model
- * yet; until they are, those answer BADCMD, as a device the firmware gives no handler does. */
+ * fail at OPEN as an unknown scheme does. THE_FUJI takes its STATUS and CONTROL commands
+ * (fw_fujinet_apple2_fuji.h). The other devices' own commands (CPM, FN_CLOCK, PRINTER, MODEM)
+ * are not in this model yet; until they are, those answer BADCMD, as a device the firmware gives
+ * no handler does. */
 #ifndef BLOCKS_ESP32_FW_FUJINET_APPLE2_SP_H
 #define BLOCKS_ESP32_FW_FUJINET_APPLE2_SP_H
 
@@ -20,6 +22,7 @@
 #include <stdint.h>
 
 #include "fw_fujinet_apple2_media.h"
+#include "fw_fujinet_apple2_fuji.h"
 
 #define SP_DISKS        8
 #define SP_MAX_REPLY    1024
@@ -53,6 +56,8 @@ typedef struct {
     uint8_t     prevtype;
     char        name[256];              /* what the "disk n" parameter names */
     bool        writable;               /* "disk n mode" w */
+    fa2_src_t   src;                    /* where the mounted image came from */
+    bool        is_config_device;       /* the boot disk THE_FUJI put in */
 } sp_disk_t;
 
 typedef struct {
@@ -88,9 +93,13 @@ typedef struct {
     uint8_t    response[SP_MAX_REPLY];
     uint16_t   response_len;
     char       last[120];               /* the last command, for the status line */
+    fa2_fuji_t fuji;                    /* THE_FUJI */
+    uint8_t    diskii_seen;             /* d2_enable_seen: the Disk II drives seen enabled */
+    bool       restart;                 /* FUJI_RESET asked the ESP32 to restart */
 } sp_bus_t;
 
-void sp_bus_init(sp_bus_t *s, const char *sd);
+/* sd and flash: the SD card's and the flash file system's folders */
+void sp_bus_init(sp_bus_t *s, const char *sd, const char *flash);
 void sp_bus_free(sp_bus_t *s);
 
 /* The disks: "disk 1".."disk 8" name a file in the SD folder; mode "r" or "w". Returns NULL or
@@ -107,6 +116,23 @@ void sp_handle_init(sp_bus_t *s, uint8_t dest, sp_reply_t *r);
  * command_packet bytes from PBEGIN on, at index 5), `data` the data packet after it for the
  * commands that carry one (NULL otherwise). */
 void sp_process(sp_bus_t *s, const uint8_t *cmd, const uint8_t *data, sp_reply_t *r);
+
+/* iwmDisk::mount of an image from wherever it is (name is for the status line); NULL or why not */
+const char *sp_disk_attach(sp_bus_t *s, int n, const fa2_src_t *src, const char *name, bool writable);
+/* iwmDisk::unmount */
+void sp_disk_unmount(sp_bus_t *s, int n);
+/* a reply from a device: the status and the data */
+void sp_reply(sp_reply_t *r, const sp_dev_t *dev, uint8_t err, const void *data, int len);
+/* virtualDevice::iwm_return_badcmd */
+void sp_badcmd(const sp_dev_t *dev, uint8_t command, sp_reply_t *r);
+
+/* THE_FUJI (fw_fujinet_apple2_fuji.c): iwmFuji::setup (hosts from fnconfig.ini, the boot disk),
+ * its STATUS and CONTROL commands, and the slot the "disk n" parameter's image is shown in */
+void sp_fuji_setup(sp_bus_t *s);
+void sp_fuji_free(sp_bus_t *s);
+void sp_fuji_command(sp_bus_t *s, const sp_dev_t *dev, const uint8_t *frame, const uint8_t *data, int ndata,
+                     sp_reply_t *r);
+void sp_fuji_note_mount(sp_bus_t *s, int slot, const char *name, bool writable);
 
 /* iwm_sp_ll::decode_data_packet: the bytes a received packet carries; returns their count */
 int sp_decode_data_packet(const uint8_t *input, uint8_t *out, int max);

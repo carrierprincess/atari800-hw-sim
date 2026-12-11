@@ -17,7 +17,7 @@ fi
 OUT=$(mktemp -d /tmp/fujibench-a2fn.XXXXXX)
 inc="-Isrc -Isrc/chips -Itests/blocks"
 MINE="src/blocks/fujinet_a2/fujiapple.c src/blocks/esp32/esp32.c src/blocks/esp32/fw_fujinet_apple2.c
-  src/blocks/esp32/fw_fujinet_apple2_media.c src/blocks/esp32/fw_fujinet_apple2_sp.c"
+  src/blocks/esp32/fw_fujinet_apple2_media.c src/blocks/esp32/fw_fujinet_apple2_sp.c src/blocks/esp32/fw_fujinet_apple2_fuji.c"
 # every firmware the module can be flashed with (esp32.c lists them all)
 FIRMWARES=$(ls src/blocks/esp32/*.c | grep -v -e '/esp32\.c$' -e 'fw_fujinet_apple2')
 SRC="$FIRMWARES src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/blocks/usb_power/usb_power.c

@@ -47,9 +47,12 @@ static void push_front(sp_bus_t *s, int kind, int index, bool participates) {
     s->nchain++;
 }
 
-void sp_bus_init(sp_bus_t *s, const char *sd) {
+void sp_bus_init(sp_bus_t *s, const char *sd, const char *flash) {
     memset(s, 0, sizeof *s);
     s->sd = sd;
+    s->fuji.sd = sd;
+    s->fuji.flash = flash;
+    s->fuji.open_dir_host = -1;
     for (int i = 0; i < SP_DISKS; i++) { s->disks[i].readonly = true; s->disks[i].prevtype = SP_TYPE_BYTE_HARDDISK; }
     /* main.cpp (BUILD_APPLE): the modem and the printer, then iwmFuji::setup */
     push_front(s, SPD_MODEM, 0, true);
@@ -80,27 +83,31 @@ static void net_close_sockets(sp_net_t *n) {
 
 void sp_bus_free(sp_bus_t *s) {
     for (int i = 0; i < SP_DISKS; i++) disk_unmount(&s->disks[i]);
+    sp_fuji_free(s);
     for (int u = 0; u < SP_NETWORKS; u++) net_close_sockets(&s->net[u]);
 }
 
-const char *sp_disk_mount(sp_bus_t *s, int n, const char *name, bool writable) {
+void sp_disk_unmount(sp_bus_t *s, int n) {
+    disk_unmount(&s->disks[n]);
+    s->disks[n].is_config_device = false;
+}
+
+const char *sp_disk_attach(sp_bus_t *s, int n, const fa2_src_t *src, const char *name, bool writable) {
     sp_disk_t *d = &s->disks[n];
-    disk_unmount(d);
-    snprintf(d->name, sizeof d->name, "%s", name);
-    d->writable = writable;
-    if (!name[0]) return NULL;
-    char path[1024];
-    snprintf(path, sizeof path, "%s/%s", s->sd ? s->sd : "", name);
-    FILE *fp = s->sd && s->sd[0] ? fopen(path, "rb") : NULL;
-    if (!fp) return "cannot open the image";
-    uint8_t *buf = malloc(MAX_FILE);
-    size_t len = buf ? fread(buf, 1, MAX_FILE, fp) : 0;
-    fclose(fp);
-    if (!buf) return "out of memory";
+    sp_disk_unmount(s, n);
+    uint8_t *buf;
+    size_t len;
+    const char *why = fa2_src_load(src, MAX_FILE, &buf, &len);
+    if (why) return why;
     d->file.data = buf;
     d->file.size = len;
     d->file.read_only = !writable;
-    memcpy(d->file.name, d->name, sizeof d->file.name);
+    {                                   /* the name's end, for its extension */
+        size_t l = strlen(name), keep = l < sizeof d->file.name ? l : sizeof d->file.name - 1;
+        memcpy(d->file.name, name + l - keep, keep);
+        d->file.name[keep] = 0;
+    }
+    d->src = *src;
     /* Apple2MG, not BlockMedia, for its high-score blocks */
     if (!a2m_block_attach(&d->media, &d->file)) {
         free(d->file.data);
@@ -115,14 +122,28 @@ const char *sp_disk_mount(sp_bus_t *s, int n, const char *name, bool writable) {
     return NULL;
 }
 
+/* the "disk n" parameter: an image in the SD folder */
+const char *sp_disk_mount(sp_bus_t *s, int n, const char *name, bool writable) {
+    sp_disk_t *d = &s->disks[n];
+    snprintf(d->name, sizeof d->name, "%s", name);
+    d->writable = writable;
+    sp_fuji_note_mount(s, n, name, writable);
+    if (!name[0]) { sp_disk_unmount(s, n); return NULL; }
+    fa2_src_t src;
+    memset(&src, 0, sizeof src);
+    src.kind = FA2_SRC_SD;
+    snprintf(src.root, sizeof src.root, "%s", s->sd ? s->sd : "");
+    snprintf(src.path, sizeof src.path, "%s", name);
+    return sp_disk_attach(s, n, &src, name, writable);
+}
+
+/* the bytes written go back to the file, as fnio's fwrite puts them there */
 static bool disk_write_back(sp_bus_t *s, sp_disk_t *d) {
-    char path[1024];
-    snprintf(path, sizeof path, "%s/%s", s->sd, d->name);
-    FILE *fp = fopen(path, "r+b");
-    if (!fp) return false;
-    bool ok = fwrite(d->file.data, 1, d->file.size, fp) == d->file.size;
-    ok = fclose(fp) == 0 && ok;
-    if (ok) d->file.dirty = false;
+    (void)s;
+    a2m_file_t *f = &d->file;
+    if (!f->dirty) return true;
+    bool ok = fa2_src_write(&d->src, f->data, f->dirty_lo, f->dirty_hi - f->dirty_lo);
+    if (ok) f->dirty = false;
     return ok;
 }
 
@@ -152,7 +173,7 @@ static sp_dev_t *first_with_no_bus_id(sp_bus_t *s) {
 /* Replies                                                                   */
 /* ------------------------------------------------------------------------ */
 
-static void reply(sp_reply_t *r, const sp_dev_t *dev, uint8_t err, const void *data, int len) {
+void sp_reply(sp_reply_t *r, const sp_dev_t *dev, uint8_t err, const void *data, int len) {
     r->send = true;
     r->source = dev->bus_id;
     r->type = PACKET_TYPE_STATUS;
@@ -169,7 +190,7 @@ void sp_handle_init(sp_bus_t *s, uint8_t dest, sp_reply_t *r) {
     if (dev->kind == SPD_DISK) s->disks[dev->index].switched = false;   /* reset switched on init */
     dev->bus_id = dest;
     uint8_t err = first_with_no_bus_id(s) ? SP_ERR_NOERROR : SP_ERR_ENDOFCHAIN;
-    reply(r, dev, err, NULL, 0);
+    sp_reply(r, dev, err, NULL, 0);
 }
 
 /* the status block: code, then the block count, 24 bits little endian */
@@ -247,8 +268,10 @@ int sp_decode_data_packet(const uint8_t *input, uint8_t *out, int max) {
 /* virtualDevice::iwm_return_badcmd */
 static void badcmd(const sp_dev_t *dev, uint8_t command, uint8_t code, sp_reply_t *r) {
     (void)code;
-    reply(r, dev, command == SP_CMD_CONTROL ? SP_ERR_BADCTL : SP_ERR_BADCMD, NULL, 0);
+    sp_reply(r, dev, command == SP_CMD_CONTROL ? SP_ERR_BADCTL : SP_ERR_BADCMD, NULL, 0);
 }
+
+void sp_badcmd(const sp_dev_t *dev, uint8_t command, sp_reply_t *r) { badcmd(dev, command, 0, r); }
 
 static void disk_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const uint8_t *data, int ndata, sp_reply_t *r) {
     sp_disk_t *d = &s->disks[dev->index];
@@ -256,38 +279,42 @@ static void disk_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const
     uint32_t num = (uint32_t)frame[4] | (uint32_t)frame[5] << 8 | (uint32_t)frame[6] << 16;
     switch (command) {
     case SP_CMD_READBLOCK: {
-        if (!d->mounted || !d->device_active) { reply(r, dev, SP_ERR_OFFLINE, NULL, 0); return; }
-        if (d->switched && num > 2) { reply(r, dev, SP_ERR_OFFLINE, NULL, 0); d->switched = false; return; }
+        if (!d->mounted || !d->device_active) { sp_reply(r, dev, SP_ERR_OFFLINE, NULL, 0); return; }
+        if (d->switched && num > 2) { sp_reply(r, dev, SP_ERR_OFFLINE, NULL, 0); d->switched = false; return; }
         d->switched = false;
         uint8_t block[BLOCK_DATA_LEN];
-        if (!a2m_block_read(&d->media, num, block)) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
-        reply(r, dev, SP_ERR_NOERROR, block, BLOCK_DATA_LEN);
+        if (!a2m_block_read(&d->media, num, block)) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        sp_reply(r, dev, SP_ERR_NOERROR, block, BLOCK_DATA_LEN);
         return;
     }
     case SP_CMD_WRITEBLOCK: {
-        if (!d->device_active) { reply(r, dev, SP_ERR_OFFLINE, NULL, 0); return; }
-        if (d->switched && d->readonly) { reply(r, dev, SP_ERR_NOWRITE, NULL, 0); d->switched = false; return; }
-        if (d->switched) { reply(r, dev, SP_ERR_OFFLINE, NULL, 0); d->switched = false; return; }
-        if (d->readonly) { reply(r, dev, SP_ERR_NOWRITE, NULL, 0); return; }
+        if (!d->device_active) { sp_reply(r, dev, SP_ERR_OFFLINE, NULL, 0); return; }
+        if (d->switched && d->readonly) { sp_reply(r, dev, SP_ERR_NOWRITE, NULL, 0); d->switched = false; return; }
+        if (d->switched) { sp_reply(r, dev, SP_ERR_OFFLINE, NULL, 0); d->switched = false; return; }
+        if (d->readonly) { sp_reply(r, dev, SP_ERR_NOWRITE, NULL, 0); return; }
         uint8_t block[BLOCK_DATA_LEN] = { 0 };
-        if (!data) { reply(r, dev, SP_ERR_NOWRITE, NULL, 0); return; }
+        if (!data) { sp_reply(r, dev, SP_ERR_NOWRITE, NULL, 0); return; }
         memcpy(block, data, (size_t)(ndata < BLOCK_DATA_LEN ? ndata : BLOCK_DATA_LEN));
-        if (!a2m_block_write(&d->media, num, block)) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
-        if (!disk_write_back(s, d)) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
-        reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+        if (!a2m_block_write(&d->media, num, block)) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        if (!disk_write_back(s, d)) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        sp_reply(r, dev, SP_ERR_NOERROR, NULL, 0);
         return;
     }
     case SP_CMD_FORMAT:
-        reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+        sp_reply(r, dev, SP_ERR_NOERROR, NULL, 0);
         return;
     case SP_CMD_CONTROL:
         if (frame[4] == SP_CTRL_EJECT) {
-            disk_unmount(d);
+            sp_disk_unmount(s, dev->index);
             d->switched = false;            /* ejected by the host; iwmFuji::handle_ctl_eject sends nothing */
+            fa2_slot_t *sl = &s->fuji.slots[dev->index];      /* and empties the disk's slot */
+            sl->host_slot = FA2_NO_HOST;
+            sl->filename[0] = 0;
+            sl->access_mode = 0x01;
             r->send = false;
             return;
         }
-        reply(r, dev, SP_ERR_BADCTL, NULL, 0);
+        sp_reply(r, dev, SP_ERR_BADCTL, NULL, 0);
         return;
     default:
         badcmd(dev, command, frame[4], r);
@@ -421,7 +448,7 @@ static void net_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const 
     if ((command == SP_CMD_STATUS || command == SP_CMD_CONTROL) && pcount == 4) unit = frame[5];
     if ((command == SP_CMD_READ || command == SP_CMD_WRITE) && pcount == 5) unit = frame[6];   /* char_rw.fuji.network_unit */
     if (!unit) unit = (unsigned)s->default_network_unit;
-    if (unit < 1 || unit > SP_NETWORKS) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+    if (unit < 1 || unit > SP_NETWORKS) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
     sp_net_t *n = &s->net[unit - 1];
     uint16_t length = (uint16_t)(frame[4] | frame[5] << 8);
     switch (command) {
@@ -429,45 +456,45 @@ static void net_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const 
         if (frame[4] == NET_STATUS) {
             uint8_t st[4];
             net_status(n, st);
-            reply(r, dev, SP_ERR_NOERROR, st, 4);
-        } else reply(r, dev, SP_ERR_IOERROR, NULL, 0);     /* not in NDevice's table */
+            sp_reply(r, dev, SP_ERR_NOERROR, st, 4);
+        } else sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0);     /* not in NDevice's table */
         return;
     case SP_CMD_CONTROL:
         switch (frame[4]) {
         case NET_SET_UNIT:
             if (ndata >= 1) s->default_network_unit = data[0];
-            reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+            sp_reply(r, dev, SP_ERR_NOERROR, NULL, 0);
             return;
         case NET_OPEN:
-            if (ndata < 2) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
-            reply(r, dev, net_open(n, data[0], data[1], data + 2, ndata - 2) ? SP_ERR_NOERROR : SP_ERR_IOERROR, NULL, 0);
+            if (ndata < 2) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+            sp_reply(r, dev, net_open(n, data[0], data[1], data + 2, ndata - 2) ? SP_ERR_NOERROR : SP_ERR_IOERROR, NULL, 0);
             return;
         case NET_CLOSE:
             net_close_sockets(n);
             n->open = false;
             n->rx_len = 0;
-            reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+            sp_reply(r, dev, SP_ERR_NOERROR, NULL, 0);
             return;
         default:
-            reply(r, dev, SP_ERR_IOERROR, NULL, 0);
+            sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0);
             return;
         }
     case SP_CMD_READ: {
-        if (!n->open || !length) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        if (!n->open || !length) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
         n->was_write = false;
-        if (!net_protocol_read(n, length)) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        if (!net_protocol_read(n, length)) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
         int take = n->rx_len < length ? n->rx_len : length;
         if (take > SP_MAX_REPLY) take = SP_MAX_REPLY;
-        reply(r, dev, SP_ERR_NOERROR, n->rx, take);
+        sp_reply(r, dev, SP_ERR_NOERROR, n->rx, take);
         memmove(n->rx, n->rx + take, (size_t)(n->rx_len - take));
         n->rx_len -= take;
         return;
     }
     case SP_CMD_WRITE: {
-        if (!length) { reply(r, dev, SP_ERR_NOERROR, NULL, 0); return; }
-        if (!n->open || !data) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        if (!length) { sp_reply(r, dev, SP_ERR_NOERROR, NULL, 0); return; }
+        if (!n->open || !data) { sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
         n->was_write = true;
-        if (!net_connected(n)) { n->error = NDEV_NOT_CONNECTED; reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        if (!net_connected(n)) { n->error = NDEV_NOT_CONNECTED; sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
         static uint8_t tx[SP_MAX_REPLY * 2];
         int len = ndata < SP_MAX_REPLY ? ndata : SP_MAX_REPLY;
         memcpy(tx, data, (size_t)len);
@@ -475,10 +502,10 @@ static void net_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const 
         int sent = netio_send(n->sock, tx, len);
         if (sent != len) {
             n->error = net_connected(n) ? NDEV_SOCKET_TIMEOUT : NDEV_CONNECTION_RESET;
-            reply(r, dev, SP_ERR_IOERROR, NULL, 0);
+            sp_reply(r, dev, SP_ERR_IOERROR, NULL, 0);
             return;
         }
-        reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+        sp_reply(r, dev, SP_ERR_NOERROR, NULL, 0);
         return;
     }
     default:
@@ -504,17 +531,17 @@ void sp_process(sp_bus_t *s, const uint8_t *cmd, const uint8_t *data_packet, sp_
 
     /* a STATUS sends whatever a CONTROL left waiting */
     if (command == SP_CMD_STATUS && s->response_len) {
-        reply(r, dev, SP_ERR_NOERROR, s->response, s->response_len);
+        sp_reply(r, dev, SP_ERR_NOERROR, s->response, s->response_len);
         s->response_len = 0;
         return;
     }
     uint8_t block[64];
     if (command == SP_CMD_STATUS && frame[4] == SP_STAT_DEVICE) {
-        reply(r, dev, SP_ERR_NOERROR, block, status_block(s, dev, block));
+        sp_reply(r, dev, SP_ERR_NOERROR, block, status_block(s, dev, block));
         return;
     }
     if (command == SP_CMD_STATUS && frame[4] == SP_STAT_DIB) {
-        reply(r, dev, SP_ERR_NOERROR, block, dib_block(s, dev, block));
+        sp_reply(r, dev, SP_ERR_NOERROR, block, dib_block(s, dev, block));
         return;
     }
     switch (dev->kind) {
@@ -524,9 +551,12 @@ void sp_process(sp_bus_t *s, const uint8_t *cmd, const uint8_t *data_packet, sp_
     case SPD_NETWORK:
         net_command(s, dev, frame, data_packet ? payload : NULL, npayload, r);
         return;
+    case SPD_FUJI:
+        sp_fuji_command(s, dev, frame, data_packet ? payload : NULL, npayload, r);
+        return;
     default:
-        /* the clock's, network's, Fuji's, CP/M's, printer's and modem's own commands: not in
-         * this model yet (see the header) */
+        /* the clock's, CP/M's, printer's and modem's own commands: not in this model yet (see
+         * the header) */
         badcmd(dev, command, frame[4], r);
         return;
     }

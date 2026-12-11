@@ -64,10 +64,12 @@ typedef struct {
     uint8_t      oldphases;
     char         name[256];             /* what the "disk2 n" parameter names */
     bool         writable;              /* the "disk2 n mode" parameter: "w" mounts read/write */
+    fa2_src_t    src;                   /* where the mounted image came from */
 } disk2_t;
 
 typedef struct {
     char    sd[512];
+    char    flash[512];                 /* the flash file system's folder */
     disk2_t d2[MAX_DISK2];
 
     /* the module */
@@ -234,32 +236,57 @@ static void change_track(fw_t *f, disk2_t *d, int indicator) {
     else ll_copy_track(f, NULL, BLANK_TRACK_LEN, BLANK_TRACK_LEN * 8, period);   /* a fake 51,200 bits */
 }
 
-static void d2_mount(fw_t *f, int n) {
+/* iwmDisk2::mount of an image from wherever it is; NULL or why not */
+static const char *d2_attach(fw_t *f, int n, const fa2_src_t *src, bool writable) {
     disk2_t *d = &f->d2[n];
     d2_unmount(d);
-    if (!d->name[0]) return;
-    char path[1024];
-    snprintf(path, sizeof path, "%s/%s", f->sd, d->name);
-    FILE *fp = f->sd[0] ? fopen(path, "rb") : NULL;
-    if (!fp) { snprintf(f->status, sizeof f->status, "Disk II %d: cannot open %s", n + 1, d->name); return; }
-    uint8_t *buf = malloc(MAX_FILE);
-    size_t len = buf ? fread(buf, 1, MAX_FILE, fp) : 0;
-    fclose(fp);
-    if (!buf) return;
+    uint8_t *buf;
+    size_t len;
+    const char *why = fa2_src_load(src, MAX_FILE, &buf, &len);
+    if (why) return why;
     d->file.data = buf;
     d->file.size = len;
-    d->file.read_only = !d->writable;
-    memcpy(d->file.name, d->name, sizeof d->file.name);
-    if (!flux_open(&d->media, &d->file)) {
-        d2_unmount(d);
-        snprintf(f->status, sizeof f->status, "Disk II %d: unsupported media %s", n + 1, d->name);
-        return;
+    d->file.read_only = !writable;
+    {                                   /* the name's end, for its extension */
+        size_t l = strlen(src->path), keep = l < sizeof d->file.name ? l : sizeof d->file.name - 1;
+        memcpy(d->file.name, src->path + l - keep, keep);
+        d->file.name[keep] = 0;
     }
+    d->src = *src;
+    if (!flux_open(&d->media, &d->file)) { d2_unmount(d); return "unsupported media"; }
     d->device_active = true;
     d->readonly = d->file.read_only;
     change_track(f, d, 0);
+    return NULL;
+}
+
+/* the "disk2 n" parameter: an image in the SD folder */
+static void d2_mount(fw_t *f, int n) {
+    disk2_t *d = &f->d2[n];
+    sp_fuji_note_mount(&f->sp, SP_DISKS + n, d->name, d->writable);
+    d2_unmount(d);
+    if (!d->name[0]) return;
+    fa2_src_t src;
+    memset(&src, 0, sizeof src);
+    src.kind = FA2_SRC_SD;
+    snprintf(src.root, sizeof src.root, "%s", f->sd);
+    snprintf(src.path, sizeof src.path, "%s", d->name);
+    const char *why = d2_attach(f, n, &src, d->writable);
+    if (why) { snprintf(f->status, sizeof f->status, "Disk II %d: %s: %s", n + 1, d->name, why); return; }
     snprintf(f->status, sizeof f->status, "Disk II %d: %s (%s, %s)", n + 1, d->name,
              d->media.is_woz ? "WOZ" : "sector image", d->readonly ? "read only" : "read/write");
+}
+
+/* THE_FUJI's hold on the Disk II drives (fujiDevice's get_disk_dev for slots 9 and 10) */
+static const char *ops_d2_mount(void *ctx, int n, const fa2_src_t *src, bool writable) {
+    return n >= 0 && n < MAX_DISK2 ? d2_attach(ctx, n, src, writable) : "no drive";
+}
+static void ops_d2_unmount(void *ctx, int n) { if (n >= 0 && n < MAX_DISK2) d2_unmount(&((fw_t *)ctx)->d2[n]); }
+static bool ops_d2_mounted(void *ctx, int n) { return n >= 0 && n < MAX_DISK2 && ((fw_t *)ctx)->d2[n].file.data; }
+
+static void bus_init(fw_t *f) {
+    sp_bus_init(&f->sp, f->sd, f->flash);
+    f->sp.fuji.disk2 = (fa2_disk2_ops_t){ f, ops_d2_mount, ops_d2_unmount, ops_d2_mounted };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -330,12 +357,8 @@ static void ll_set_output_to_low(fw_t *f) {
 
 /* the file on the SD card takes what was written, as fnio's fwrite puts it there */
 static bool d2_write_back(fw_t *f, disk2_t *d) {
-    char path[1024];
-    snprintf(path, sizeof path, "%s/%s", f->sd, d->name);
-    FILE *fp = fopen(path, "r+b");
-    if (!fp) return false;
-    bool ok = fwrite(d->file.data, 1, d->file.size, fp) == d->file.size;
-    ok = fclose(fp) == 0 && ok;
+    (void)f;
+    bool ok = fa2_src_write(&d->src, d->file.data, 0, d->file.size);
     if (ok) d->file.dirty = false;
     return ok;
 }
@@ -832,8 +855,10 @@ static void setup(fw_t *f) {
     f->output_enabled = false;
     f->rd_level = false;
     f->bus_led = false;
-    for (int n = 0; n < MAX_DISK2; n++) d2_mount(f, n);
-    for (int n = 0; n < SP_DISKS; n++) sp_mount(f, n);
+    /* iwmFuji::setup: the hosts and the boot disk; then the images the parameters name */
+    sp_fuji_setup(&f->sp);
+    for (int n = 0; n < MAX_DISK2; n++) if (f->d2[n].name[0]) d2_mount(f, n);
+    for (int n = 0; n < SP_DISKS; n++) if (f->sp_disk_name[n][0]) sp_mount(f, n);
     f->phases = (uint8_t)((pin(f, SP_PHI0) ? 1 : 0) | (pin(f, SP_PHI1) ? 2 : 0) | (pin(f, SP_PHI2) ? 4 : 0) |
                           (pin(f, SP_PHI3) ? 8 : 0));
     f->started = true;
@@ -849,7 +874,7 @@ static void *fw_create(void) {
     fw_t *f = calloc(1, sizeof *f);
     if (!f) return NULL;
     for (int n = 0; n < MAX_DISK2; n++) { flux_init(&f->d2[n].media); f->d2[n].readonly = true; }
-    sp_bus_init(&f->sp, f->sd);
+    bus_init(f);
     return f;
 }
 
@@ -891,7 +916,7 @@ static void fw_boot(void *p, ps_t now, usb_cdc_end_t *usb) {
     f->d2w_samples = 0;
     f->writes = f->write_errors = 0;
     sp_bus_free(&f->sp);
-    sp_bus_init(&f->sp, f->sd);
+    bus_init(f);
     f->sp_mode = SP_STANDBY;
     f->isr_state = ISR_NONE;
     f->sv_state = SV_IDLE;
@@ -933,6 +958,11 @@ static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t o
         if (wreq != f->wreq_level) { f->wreq_level = wreq; wreq_isr(f); }
     }
     if (!service_sp(f)) service_disk2(f);
+    if (f->sp.restart) {                /* FUJI_RESET: fnSystem.reboot() */
+        fw_boot(f, now, usb);
+        memcpy(out, f->out, sizeof f->out);
+        return;
+    }
     if (f->rmt_started) play(f);
     put_outputs(f);
     memcpy(out, f->out, sizeof f->out);
@@ -941,6 +971,7 @@ static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t o
 static const char *fw_set(void *p, const char *key, const char *value) {
     fw_t *f = p;
     if (!strcmp(key, "sd")) { snprintf(f->sd, sizeof f->sd, "%s", value); return NULL; }
+    if (!strcmp(key, "flash")) { snprintf(f->flash, sizeof f->flash, "%s", value); return NULL; }
     if (!strcmp(key, "disk2 1 mode") || !strcmp(key, "disk2 2 mode")) {
         int n = key[6] - '1';
         if (strcmp(value, "r") && strcmp(value, "w")) return "mode is r or w";
