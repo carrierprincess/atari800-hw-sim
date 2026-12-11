@@ -14,8 +14,8 @@
  * Bauer's "The MOS 6567/6569 video controller (VIC-II) and its application in the Commodore 64"
  * and the cycle tables VICE x64sc runs.
  *
- * What it puts out: each dot's color (one of 16) and whether the line is in sync or blanking,
- * kept in a ring the composite video stage reads (see mos656x_video). */
+ * What it puts out: the composite signal's two halves on S/LUM and COLOR, as runs of samples
+ * beside the pins' levels (see MOS656X_RUN_SAMPLES). */
 #ifndef BLOCKS_MOS656X_H
 #define BLOCKS_MOS656X_H
 
@@ -32,20 +32,15 @@ int  mos656x_cycles_per_line(const block_t *b);
 int  mos656x_lines(const block_t *b);
 bool mos656x_pal(const block_t *b);
 
-/* One record per dot in the ring: bits 0-3 the color, VIDEO_* flags above. wr counts every
- * record ever written. */
-#define MOS656X_RING (1u << 20)
+/* The dot records the chip works from: bits 0-3 the color, these flags beside. */
 enum { VIDEO_SYNC = 0x10, VIDEO_BLANK = 0x20, VIDEO_BURST = 0x40, VIDEO_LINE_START = 0x80 };
-const uint8_t *mos656x_video(const block_t *b, uint64_t *wr);
 
-/* The S/LUM and COLOR pins' signals, sampled at four times the color subcarrier (the 8701's
- * crystal): luma with sync in IRE, and chroma in IRE, for the dots from *rd on. Writes up to
- * max samples to each and moves the reader past the dots used; returns the samples written. A
- * reader starts zeroed and keeps its place. */
-typedef struct { uint64_t rd, n; bool ready; int line; } mos656x_reader_t;
-size_t mos656x_lum_color(const block_t *b, mos656x_reader_t *r, float *lum, float *color, size_t max);
-/* The sample rate of mos656x_lum_color: four times the color subcarrier. */
-double mos656x_sample_hz(const block_t *b);
+/* S/LUM and COLOR are analog outputs (graph/wire.h pin runs): at the last dot of each cycle
+ * each puts out that cycle's samples, at four times the color subcarrier (the 8701's crystal,
+ * 18 or 14 to a cycle), as voltages on the composite scale of 1 V for 140 IRE: S/LUM the sync
+ * tip at 0 V, blanking at 40 IRE (0.286 V) and the luma above; COLOR the chroma and the burst
+ * around 0 V. */
+#define MOS656X_RUN_SAMPLES 20
 
 /* The last whole frame as color numbers, one byte per dot, lines() rows of cycles*8 dots, the
  * first dot of a row being the first of cycle 1. */

@@ -63,13 +63,18 @@ typedef struct c64 {
     block_t  *cpu, *vic, *clk, *dram[2];
     int       clk_part, clk_chip;
     bool      last_phi2;
-    /* the A/V socket's composite video: the board's video stage sums the VIC-II's S/LUM and
-     * COLOR pins; each set cabled to it reads from its own place */
+    /* the A/V socket's composite video: the board's video stage sums what the VIC-II's S/LUM
+     * and COLOR nets carry into a ring; each set cabled to it reads from its own place */
+    int       net_lum, net_color;
+    const pin_run_t *last_lum;
+    uint32_t  last_seq;
+    float    *av_ring;
+    uint64_t  av_wr;
+    double    av_hz;
     port_t    ports[C64_NPORTS];
     conn_t    conn[NCONN];          /* CN1 the keyboard header, CN4 the serial bus DIN, CN6 the expansion port */
     video_jack_t av;
-    struct { const video_reader_t *who; mos656x_reader_t at; } readers[4];
-    float     lum[2048], col[2048];
+    struct { const video_reader_t *who; uint64_t rd; } readers[4];
     /* the closed box: see "Closed box" below */
     bool      closed;
     struct fnet *fnets;
@@ -78,6 +83,7 @@ typedef struct c64 {
     drive_t   last[MAX_CHIPS][65];      /* what each chip pin last put on its bus net */
     int       phi2_fnet;
     int      *fnet_of_root;             /* solver net root to its carried net, -1 for none */
+    uint32_t  fault_gen;                /* the board's faults as last worked out */
     struct cpin { int16_t k, f; int pin; uint8_t kind; } outs[MAX_CHIPS][64], outer_in[MAX_CHIPS][64];
     int       nouts[MAX_CHIPS], nouter_in[MAX_CHIPS];
     int       por_part;         /* C43, the power-on reset capacitor */
@@ -260,6 +266,9 @@ static bool seat(c64_t *c, const char *ref, block_t *chip, const char *pins) {
     c->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
     ic_bind_type(&c->sim, part, &c->type[i]);
     bridge_init(&c->sim, &c->sim.parts[part], &c->bridge[i], chip);
+    /* the chip's analog outputs: their runs reach the nets through the pads */
+    if (chip->ports[0].run)
+        for (int k = 1; k <= chip->ports[0].npins; k++) net_sim_pin_run(&c->sim, part_pin(&c->sim.parts[part], k), &chip->ports[0].run[k]);
     c->bridge[i].board = c;
     c->sim.parts[part].user = &c->bridge[i];
     return true;
@@ -459,7 +468,7 @@ static void closed_build(c64_t *c) {
     for (int q = 0; q < s->npins; q++) {
         int root = s->pins[q].root, part = s->pins[q].part;
         if (root < 0 || part < 0) continue;
-        if (s->nets[root].rail != RAIL_NONE) { outer[root] = true; continue; }
+        if (s->nets[root].rail != RAIL_NONE || s->pins[q].fault != PF_OK) { outer[root] = true; continue; }
         if (chip_of_part[part] >= 0) continue;
         const sim_part_t *p = &s->parts[part];
         bool pull = p->eval == network_eval || p->kind == PART_RESISTOR;
@@ -583,6 +592,8 @@ bool c64_closed(const block_t *b) { return self(b)->closed; }
 /* Running                                                                   */
 /* ------------------------------------------------------------------------ */
 
+static void video_stage(c64_t *c);
+
 /* One edge of the 8701's clocks, and everything that follows from it. */
 static ps_t c64_step(block_t *b) {
     c64_t *c = self(b);
@@ -592,6 +603,13 @@ static ps_t c64_step(block_t *b) {
         if (c->por_part >= 0) net_sim_mark_dirty(&c->sim, c->por_part);
     }
     conn_check(c);
+    if (c->sim.fault_gen != c->fault_gen) {     /* a fault went on or came off: the nets it is on go to the solver */
+        c->fault_gen = c->sim.fault_gen;
+        bool was_closed = c->closed;
+        if (was_closed) c64_set_closed(b, false);
+        closed_rebuild(c);
+        if (was_closed) c64_set_closed(b, true);
+    }
     if (c->closed) {
         closed_settle(c, c->clk_chip);
         closed_run(c);
@@ -610,6 +628,7 @@ static ps_t c64_step(block_t *b) {
             net_sim_settle(&c->sim);
         }
     }
+    video_stage(c);
     return t;
 }
 
@@ -627,6 +646,26 @@ void c64_run_cycles(block_t *b, uint64_t n) {
     }
 }
 
+#define AV_RING (1u << 20)
+
+/* The video stage: each new run on the S/LUM net, with the run on the COLOR net added (none when
+ * nothing reaches it: no chroma), goes into the ring as composite IRE. Nothing on S/LUM (its pad
+ * open, the chip out or unpowered) is no signal at all. */
+static void video_stage(c64_t *c) {
+    const pin_run_t *lum = net_sim_net_run(&c->sim, c->net_lum, NULL);
+    if (!lum) { c->last_lum = NULL; return; }
+    if (lum == c->last_lum && lum->seq == c->last_seq) return;
+    c->last_lum = lum;
+    c->last_seq = lum->seq;
+    const pin_run_t *col = net_sim_net_run(&c->sim, c->net_color, NULL);
+    if (col && (col->n != lum->n || col->at != lum->at)) col = NULL;
+    c->av_hz = lum->rate;
+    for (int i = 0; i < lum->n; i++) {
+        float ire = lum->v[i] * 140.0f - 40.0f + (col ? col->v[i] * 140.0f : 0.0f);
+        c->av_ring[c->av_wr++ & (AV_RING - 1)] = ire;
+    }
+}
+
 static uint32_t av_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn sink, void *to, uint32_t max_backlog) {
     c64_t *c = j->ctx;
     (void)max_backlog;
@@ -634,14 +673,14 @@ static uint32_t av_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
     for (int i = 0; i < 4; i++) if (c->readers[i].who == rd) k = i;
     if (k < 0) for (int i = 0; i < 4 && k < 0; i++) if (!c->readers[i].who) { k = i; c->readers[i].who = rd; }
     if (k < 0) return 0;
-    mos656x_reader_t *at = &c->readers[k].at;
-    if (!rd->ready) { at->ready = false; rd->ready = true; }
+    uint64_t *at = &c->readers[k].rd;
+    if (!rd->ready || c->av_wr - *at > AV_RING / 2) { *at = c->av_wr; rd->ready = true; }
     size_t total = 0;
-    for (;;) {
-        size_t n = mos656x_lum_color(c->vic, at, c->lum, c->col, 2048);
-        if (!n) break;
-        for (size_t i = 0; i < n; i++) c->lum[i] += c->col[i];
-        sink(to, c->lum, NULL, n, mos656x_sample_hz(c->vic), 0);
+    while (*at < c->av_wr) {
+        uint64_t n = c->av_wr - *at, off = *at & (AV_RING - 1);
+        if (n > AV_RING - off) n = AV_RING - off;
+        sink(to, c->av_ring + off, NULL, (size_t)n, c->av_hz, 0);
+        *at += n;
         total += n;
     }
     return (uint32_t)(total / 4);
@@ -768,6 +807,10 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
         if (c->sim.parts[i].eval) net_sim_mark_dirty(&c->sim, i);
     net_sim_settle(&c->sim);
     closed_build(c);
+    c->net_lum = net_sim_find_net(&c->sim, "C64$Net-(U7-SYNC+LUM)");
+    c->net_color = net_sim_find_net(&c->sim, "C64$Net-(U7-COLOR)");
+    c->av_ring = calloc(AV_RING, sizeof *c->av_ring);
+    if (!c->av_ring) { snprintf(msg, msglen, "out of memory"); return NULL; }
     c->av = (video_jack_t){ .ctx = c, .read = av_read };
     port_init_source(&c->ports[C64_PORT_AV], &c->blk, "A/V", VIDEO_COMPOSITE_FAMILY, &c->av);
     c->blk.ports = c->ports;
@@ -776,10 +819,13 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
     return &c->blk;
 }
 
+static struct net_sim *c64_sim(block_t *b) { return &self(b)->sim; }
+
 static void c64_destroy(block_t *b) {
     c64_t *c = self(b);
     for (int i = 0; i < c->nchips; i++) c->chip[i]->cls->destroy(c->chip[i]);
     closed_free(c);
+    free(c->av_ring);
     net_sim_free(&c->sim);
     port_free(&c->ports[C64_PORT_KEYBOARD]);
     port_free(&c->ports[C64_PORT_SERIAL]);
@@ -789,7 +835,7 @@ static void c64_destroy(block_t *b) {
 
 const block_class_t C64_BLOCK = {
     .type = "c64", .title = "Commodore 64",
-    .destroy = c64_destroy, .step = c64_step, .settle = c64_settle, .plugged = c64_plugged,
+    .destroy = c64_destroy, .step = c64_step, .settle = c64_settle, .plugged = c64_plugged, .sim = c64_sim,
 };
 
 /* For probes: the level on a net by its name on the board ("/A15", "PHI2"); -1 if there is none. */

@@ -75,8 +75,12 @@ typedef struct {
 
     uint8_t *frame, *shown;
     uint32_t frames;
-    uint8_t *ring;
-    uint64_t wr;
+    /* the S/LUM and COLOR pins: the dots drawn so far, the samples of this cycle's dots */
+    uint64_t dots, samples;
+    uint32_t sync_lines;
+    float    run_lum[MOS656X_RUN_SAMPLES], run_col[MOS656X_RUN_SAMPLES];
+    int      run_n;
+    uint64_t run_at;
 } vic_t;
 
 enum { F_IDLE = 0, F_REFRESH, F_G, F_C, F_SPTR, F_SDATA };
@@ -86,7 +90,6 @@ static vic_t *self(const block_t *b) { return b->self; }
 int  mos656x_cycles_per_line(const block_t *b) { return self(b)->ncyc; }
 int  mos656x_lines(const block_t *b) { return self(b)->nlines; }
 bool mos656x_pal(const block_t *b) { return self(b)->pal; }
-const uint8_t *mos656x_video(const block_t *b, uint64_t *wr) { *wr = __atomic_load_n(&self(b)->wr, __ATOMIC_ACQUIRE); return self(b)->ring; }
 const uint8_t *mos656x_frame(const block_t *b, uint32_t *frames) { *frames = self(b)->frames; return self(b)->shown; }
 void mos656x_beam(const block_t *b, int *line, int *cycle) { *line = self(b)->line; *cycle = self(b)->cycle; }
 void mos656x_power_up_beam(block_t *b, int line, int cycle) {
@@ -327,13 +330,14 @@ static uint8_t sync_flags(const vic_t *v, int hpos) {
     return f;
 }
 
+static void analog_dot(vic_t *v, uint8_t rec);
+
 static void put_dot(vic_t *v) {
     int x = x_of(v, v->cycle, v->dot);
     uint8_t c = dot_color(v, x);
     int hpos = (v->cycle - 1) * 8 + v->dot;
     v->frame[v->line * v->ncyc * 8 + hpos] = c;
-    v->ring[v->wr & (MOS656X_RING - 1)] = (uint8_t)(c | sync_flags(v, hpos));
-    __atomic_store_n(&v->wr, v->wr + 1, __ATOMIC_RELEASE);
+    analog_dot(v, (uint8_t)(c | sync_flags(v, hpos)));
 }
 
 static void drive_addr(vic_t *v, uint16_t a, bool column) {
@@ -442,7 +446,14 @@ static void dot_edge(vic_t *v, bool dot, mos656x_bus_t *bus) {
 static void vic_settle(block_t *b) {
     vic_t *v = self(b);
     port_t *p = &v->pins;
-    if (!chip_powered(p, P_VCC, P_GND)) { chip_release(p); v->started = false; return; }
+    if (!chip_powered(p, P_VCC, P_GND)) {
+        chip_release(p);
+        pin_drive_no_samples(p, P_LUM);
+        pin_drive_no_samples(p, P_COLOR);
+        v->started = false;
+        v->run_n = 0;
+        return;
+    }
     bool dot = chip_in(p, P_DOT);
     if (dot == v->dot_clk && v->started) {
         /* nothing but the bus moved: a register read keeps its data on the lines */
@@ -466,14 +477,13 @@ block_t *mos656x_create(int model) {
     v->nlines = v->pal ? 312 : 263;
     v->frame = calloc((size_t)v->ncyc * 8 * v->nlines, 1);
     v->shown = calloc((size_t)v->ncyc * 8 * v->nlines, 1);
-    v->ring = calloc(MOS656X_RING, 1);
     v->blk.cls = &MOS656X_BLOCK;
     v->blk.self = v;
     static const char *const names[] = { "6569", "6567", "8565", "8562" };
     snprintf(v->blk.name, sizeof v->blk.name, "%s", names[model & 3]);
-    if (!v->frame || !v->shown || !v->ring ||
-        !port_init_wires(&v->pins, &v->blk, "PINS", "pins-mos656x", 40)) {
-        free(v->frame); free(v->shown); free(v->ring); free(v);
+    if (!v->frame || !v->shown ||
+        !port_init_wires(&v->pins, &v->blk, "PINS", "pins-mos656x", 40) || !port_init_runs(&v->pins)) {
+        free(v->frame); free(v->shown); free(v);
         return NULL;
     }
     v->blk.ports = &v->pins;
@@ -486,7 +496,7 @@ static block_t *create_default(void) { return mos656x_create(VIC_6569); }
 static void vic_destroy(block_t *b) {
     vic_t *v = self(b);
     port_free(&v->pins);
-    free(v->frame); free(v->shown); free(v->ring);
+    free(v->frame); free(v->shown);
     free(v);
 }
 
@@ -524,51 +534,50 @@ static const int8_t chroma_sector[16] = { -1, -1, 4, 12, 2, 10, 15, 7, 5, 6, 4, 
  * found the original chip sends rather than the standard's 10 (hdl/comp_sync.v). */
 #define BURST_IRE (150.0f / 700.0f * 100.0f)
 
-double mos656x_sample_hz(const block_t *b) { return self(b)->pal ? 17734475.0 : 14318180.0; }
+/* What the pins put out, as voltages on the composite scale (1 V for 140 IRE, the sync tip at
+ * 0 V, blanking at 40 IRE): S/LUM carries the sync and the luma, COLOR the chroma around 0 V
+ * (the board's coupling capacitor takes the pin's own standing level off). */
+#define IRE_V (1.0f / 140.0f)
 
-size_t mos656x_lum_color(const block_t *b, mos656x_reader_t *r, float *lum, float *color, size_t max) {
-    const vic_t *v = self(b);
-    uint64_t wr = __atomic_load_n(&v->wr, __ATOMIC_ACQUIRE);
-    if (!r->ready || wr - r->rd > MOS656X_RING / 2) { r->rd = wr; r->ready = true; }
+/* One dot's samples, at four times the color subcarrier: 2.25 to a dot (PAL) or 1.75 (NTSC). At
+ * the cycle's last dot the cycle's samples go out on the pins. */
+static void analog_dot(vic_t *v, uint8_t rec) {
+    if (rec & VIDEO_LINE_START) v->sync_lines++;
     const float *mv = v->pal ? lum_pal : lum_mv_ntsc;
     const float span = mv[8] - mv[0];
-    /* dots per sample: 4/9 (PAL, 2.25 samples a dot) or 4/7 (NTSC, 1.75) */
     const unsigned num = 4, den = v->pal ? 9 : 7;
     static const float SIN4[4] = { 0, 1, 0, -1 }, COS4[4] = { 1, 0, -1, 0 };
-    size_t out = 0;
-    /* walk the dots in order, putting out each one's samples */
-    while (out < max && r->rd < wr) {
-        uint8_t rec = v->ring[r->rd & (MOS656X_RING - 1)];
-        if (rec & VIDEO_LINE_START) r->line++;
-        /* samples whose position (in dots) lies in this dot */
-        uint64_t dot_index = r->rd;     /* absolute dot number */
-        uint64_t first = (dot_index * den + num - 1) / num, last = ((dot_index + 1) * den + num - 1) / num;
-        if (r->n < first) r->n = first;
-        if (out + (last - r->n) > max) break;
-        int c = rec & 15;
-        float sw = (v->pal && (r->line & 1)) ? -1.0f : 1.0f;
-        for (; r->n < last; r->n++) {
-            int k = (int)(r->n & 3);
-            float y, ch = 0;
-            if (rec & VIDEO_SYNC) y = -40.0f;
-            else if (rec & VIDEO_BLANK) {
-                y = 0;
-                if (rec & VIDEO_BURST) {
-                    if (v->pal) ch = BURST_IRE * 0.70710678f * (-SIN4[k] + sw * COS4[k]);
-                    else ch = -20.0f * SIN4[k];     /* NTSC: SMPTE 170M's 40 IRE peak to peak */
-                }
-            } else {
-                y = (mv[lum_level[c]] - mv[0]) / span * 100.0f;
-                if (chroma_sector[c] >= 0) {
-                    float a = (11.25f + 22.5f * chroma_sector[c]) * 0.017453293f;
-                    ch = SAT_IRE * (cosf(a) * SIN4[k] + sw * sinf(a) * COS4[k]);
-                }
+    uint64_t first = (v->dots * den + num - 1) / num, last = ((v->dots + 1) * den + num - 1) / num;
+    v->dots++;
+    if (v->samples < first) v->samples = first;
+    if (v->run_n == 0) v->run_at = v->samples;
+    int c = rec & 15;
+    float sw = (v->pal && (v->sync_lines & 1)) ? -1.0f : 1.0f;
+    for (; v->samples < last && v->run_n < MOS656X_RUN_SAMPLES; v->samples++) {
+        int k = (int)(v->samples & 3);
+        float y, ch = 0;
+        if (rec & VIDEO_SYNC) y = -40.0f;
+        else if (rec & VIDEO_BLANK) {
+            y = 0;
+            if (rec & VIDEO_BURST) {
+                if (v->pal) ch = BURST_IRE * 0.70710678f * (-SIN4[k] + sw * COS4[k]);
+                else ch = -20.0f * SIN4[k];     /* NTSC: SMPTE 170M's 40 IRE peak to peak */
             }
-            lum[out] = y;
-            color[out] = ch;
-            out++;
+        } else {
+            y = (mv[lum_level[c]] - mv[0]) / span * 100.0f;
+            if (chroma_sector[c] >= 0) {
+                float a = (11.25f + 22.5f * chroma_sector[c]) * 0.017453293f;
+                ch = SAT_IRE * (cosf(a) * SIN4[k] + sw * sinf(a) * COS4[k]);
+            }
         }
-        r->rd++;
+        v->run_lum[v->run_n] = (y + 40.0f) * IRE_V;
+        v->run_col[v->run_n] = ch * IRE_V;
+        v->run_n++;
     }
-    return out;
+    if (v->dot == 7) {
+        double hz = v->pal ? 17734475.0 : 14318180.0;
+        pin_drive_samples(&v->pins, P_LUM, v->run_lum, v->run_n, hz, v->run_at);
+        pin_drive_samples(&v->pins, P_COLOR, v->run_col, v->run_n, hz, v->run_at);
+        v->run_n = 0;
+    }
 }

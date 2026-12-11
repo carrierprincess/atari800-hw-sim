@@ -90,6 +90,24 @@ uint8_t mos251715_pla(unsigned in) {
                      (romh ? 0 : PLA_F_ROMH) | (roml ? 0 : PLA_F_ROML));
 }
 
+uint8_t mos251715_ma(bool aec, bool cas, unsigned addr, uint8_t vic_row, bool va14, bool va15) {
+    if (aec) return (uint8_t)(cas ? (addr & 0xFF) : (addr >> 8));
+    unsigned hi2 = cas ? (unsigned)(vic_row >> 6) : ((unsigned)!va14 | (unsigned)!va15 << 1);
+    return (uint8_t)(hi2 << 6);
+}
+
+unsigned mos251715_io(uint8_t f, unsigned addr, bool aec) {
+    /* the I/O page split, as the 74LS139 did: A11-A10, then A9-A8 within $DC00-$DFFF */
+    bool io = !(f & PLA_F_IO);
+    unsigned q = (addr >> 10) & 3, r = (addr >> 8) & 3, s = 0;
+    if (io && q == 0) s |= PLA_S_VIC;
+    if (io && q == 1) s |= PLA_S_SID;
+    if (io && q == 3) s |= PLA_S_CIA1 << r;
+    /* the color RAM answers the processor in $D800-$DBFF, and the VIC-II on every access of its own */
+    if ((io && q == 2) || !aec) s |= PLA_S_COLOR;
+    return s;
+}
+
 static void pla_settle(block_t *b) {
     pla_t *c = self(b);
     port_t *p = &c->pins;
@@ -117,17 +135,14 @@ static void pla_settle(block_t *b) {
     chip_bit(p, P_ROMH, f & PLA_F_ROMH);
     chip_bit(p, P_ROML, f & PLA_F_ROML);
 
-    /* the I/O page split, as the 74LS139 did: A11-A10, then A9-A8 within $DC00-$DFFF */
-    bool io = !(f & PLA_F_IO);
-    unsigned q = (addr >> 10) & 3, r = (addr >> 8) & 3;
-    chip_bit(p, P_VIC, !(io && q == 0));
-    chip_bit(p, P_SID, !(io && q == 1));
-    chip_bit(p, P_CIA1, !(io && q == 3 && r == 0));
-    chip_bit(p, P_CIA2, !(io && q == 3 && r == 1));
-    chip_bit(p, P_IO1, !(io && q == 3 && r == 2));
-    chip_bit(p, P_IO2, !(io && q == 3 && r == 3));
-    /* the color RAM answers the processor in $D800-$DBFF, and the VIC-II on every access of its own */
-    chip_bit(p, P_COLOR, !((io && q == 2) || !aec));
+    unsigned sel = mos251715_io(f, addr, aec);
+    chip_bit(p, P_VIC, !(sel & PLA_S_VIC));
+    chip_bit(p, P_SID, !(sel & PLA_S_SID));
+    chip_bit(p, P_CIA1, !(sel & PLA_S_CIA1));
+    chip_bit(p, P_CIA2, !(sel & PLA_S_CIA2));
+    chip_bit(p, P_IO1, !(sel & PLA_S_IO1));
+    chip_bit(p, P_IO2, !(sel & PLA_S_IO2));
+    chip_bit(p, P_COLOR, !(sel & PLA_S_COLOR));
     /* RAM R/W, the write strobe of the DRAMs and the color RAM: low while the processor has the
      * bus, writes, and CAS is low, as the 906114's GR/W term (CAS, AEC, R/W) made the color RAM's
      * on the long boards. So a write ends with CAS at the end of PHI2, before the processor's next
@@ -135,15 +150,14 @@ static void pla_settle(block_t *b) {
     chip_bit(p, P_RAMRW, !(aec && !rw && !cas));
 
     /* the DRAM address */
+    uint8_t m = mos251715_ma(aec, cas, addr, c->row, chip_in(p, P_VA14), chip_in(p, P_VA15));
     if (aec) {
-        unsigned m = cas ? (addr & 0xFF) : (addr >> 8);
         chip_out_bus(p, ma_pins, 8, m, true);
         chip_out_bus(p, a_pins, 8, 0, false);
     } else {
         chip_out_bus(p, ma_pins, 6, 0, false);
-        unsigned hi2 = cas ? (c->row >> 6) : ((unsigned)!chip_in(p, P_VA14) | (unsigned)!chip_in(p, P_VA15) << 1);
-        chip_bit(p, ma_pins[6], hi2 & 1);
-        chip_bit(p, ma_pins[7], (hi2 >> 1) & 1);
+        chip_bit(p, ma_pins[6], (m >> 6) & 1);
+        chip_bit(p, ma_pins[7], (m >> 7) & 1);
         chip_out_bus(p, a_pins, 8, c->row, true);
     }
     chip_bit(p, P_NMI, chip_in(p, P_RESTORE));

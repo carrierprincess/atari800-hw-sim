@@ -21,6 +21,7 @@
 #include "blocks/mos6510/mos6510.h"
 #include "blocks/mos656x/mos656x.h"
 #include "blocks/monitor/monitor.h"
+#include "net_sim.h"
 #include "png_out.h"
 
 static int fails;
@@ -49,28 +50,43 @@ static bool read_palette(const char *path) {
 
 /* ---- the colors: a VIC-II alone on a test bench, its border written through its pins ---- */
 
-/* The bench's video stage: S/LUM and COLOR summed into one composite signal. */
-typedef struct { block_t *vic; mos656x_reader_t at; float lum[2048], col[2048]; } stage_t;
+enum { V_CS = 10, V_RW = 11, V_VDD = 13, V_COLOR = 14, V_LUM = 15, V_GND = 20, V_DOT = 22, V_VCC = 40 };
+
+/* The bench's video stage: the runs the chip puts out on S/LUM and COLOR, summed into one
+ * composite signal (1 V for 140 IRE, the sync tip at 0 V). */
+#define STAGE_RING (1u << 20)
+typedef struct { block_t *vic; uint32_t seq; float ring[STAGE_RING]; uint64_t wr, rd; double hz; } stage_t;
+static stage_t *stage_of_dot;
+static void stage_take(stage_t *st) {
+    const port_t *p = &st->vic->ports[0];
+    const pin_run_t *lum = &p->run[V_LUM], *col = &p->run[V_COLOR];
+    if (!lum->n || lum->seq == st->seq) return;
+    st->seq = lum->seq;
+    st->hz = lum->rate;
+    for (int i = 0; i < lum->n; i++) st->ring[st->wr++ & (STAGE_RING - 1)] = (lum->v[i] + col->v[i]) * 140.0f - 40.0f;
+}
 static uint32_t stage_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn sink, void *to, uint32_t max_backlog) {
     stage_t *st = j->ctx;
     (void)max_backlog;
-    if (!rd->ready) { st->at.ready = false; rd->ready = true; }
-    size_t n, total = 0;
-    while ((n = mos656x_lum_color(st->vic, &st->at, st->lum, st->col, 2048))) {
-        for (size_t i = 0; i < n; i++) st->lum[i] += st->col[i];
-        sink(to, st->lum, NULL, n, mos656x_sample_hz(st->vic), 0);
+    if (!rd->ready || st->wr - st->rd > STAGE_RING / 2) { st->rd = st->wr; rd->ready = true; }
+    size_t total = 0;
+    while (st->rd < st->wr) {
+        uint64_t n = st->wr - st->rd, off = st->rd & (STAGE_RING - 1);
+        if (n > STAGE_RING - off) n = STAGE_RING - off;
+        sink(to, st->ring + off, NULL, (size_t)n, st->hz, 0);
+        st->rd += n;
         total += n;
     }
     return (uint32_t)(total / 4);
 }
 
 static const int D_PINS[8] = { 7, 6, 5, 4, 3, 2, 1, 39 }, MA_PINS[6] = { 24, 25, 26, 27, 28, 29 };
-enum { V_CS = 10, V_RW = 11, V_VDD = 13, V_GND = 20, V_DOT = 22, V_VCC = 40 };
 
 /* One dot clock period: both edges. */
 static void dot(block_t *v) {
     port_t *p = &v->ports[0];
     for (int e = 0; e < 2; e++) { p->in[V_DOT] = DRV_BIT(e == 0); v->cls->settle(v); }
+    if (stage_of_dot) stage_take(stage_of_dot);
 }
 
 /* A processor's write to a register: chip select, R/W low, the register on MA0-MA5 and the byte
@@ -122,6 +138,7 @@ static void check_colors(const char *shots) {
     p->in[V_CS] = DRV_HI; p->in[V_RW] = DRV_HI;
     stage_t *st = calloc(1, sizeof *st);
     st->vic = v;
+    stage_of_dot = st;
     video_jack_t jack = { .ctx = st, .read = stage_read };
     static const block_class_t STAGE = { .type = "video-stage", .title = "video stage" };
     static port_t out;
@@ -273,6 +290,30 @@ int main(void) {
         CHECK(bx == 92 && by == 16);
         free(vice);
     }
+    /* the VIC-II's COLOR pad open: nothing reaches the board's video stage from it, so the set
+     * sees no burst and shows the picture in black and white, still locked */
+    struct net_sim *sim = c->cls->sim(c);
+    CHECK(net_sim_apply_fault(sim, "C64_U7.14:open"));
+    for (int f = 0; f < 50; f++) {
+        c64_run_cycles(c, frame);
+        if (!monitor_run(tv, 0, 0)) monitor_run_dead(tv, frame / 985248.0);
+    }
+    printf("COLOR pad open: h %s, v %s, color %s, burst %.1f IRE\n", t->h_locked ? "locked" : "unlocked",
+           t->v_locked ? "locked" : "unlocked", t->color_on ? "on" : "off", t->burst_ire);
+    CHECK(t->h_locked && t->v_locked && !t->color_on);
+    {
+        const uint32_t *im = monitor_image(tv);
+        int rows = monitor_rows(tv), tinted = 0;
+        for (int i = 0; i < TV_W * rows; i++) {
+            int r = (int)(im[i] & 255), g = (int)(im[i] >> 8 & 255), bl = (int)(im[i] >> 16 & 255);
+            if (abs(r - g) > 2 || abs(g - bl) > 2) tinted++;
+        }
+        printf("COLOR pad open: %d tinted pixels\n", tinted);
+        CHECK(tinted == 0);
+    }
+    snprintf(path, sizeof path, "%s/c64_color_open_tv.png", shots);
+    write_srgb(path, monitor_image(tv), TV_W, monitor_rows(tv));
+    CHECK(net_sim_apply_fault(sim, "C64_U7.14:ok"));
     check_colors(shots);
     printf(fails ? "FAIL: %d checks\n" : "PASS: a television locks to the C64 and shows VICE's boot screen\n", fails);
     return fails != 0;
