@@ -235,7 +235,8 @@ function Desk() {
           deleteKeyCode={["Backspace", "Delete"]}
           panActivationKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomActivationKeyCode={null} zoomOnDoubleClick={false}
           disableKeyboardA11y snapToGrid snapGrid={[8, 8]}
-          minZoom={0.25} maxZoom={3} fitView fitViewOptions={{ padding: 0.24 }}
+          minZoom={0.25} maxZoom={3} fitView fitViewOptions={{ padding: 0.24, maxZoom: 0.8 }}
+          onInit={(f) => { setTimeout(() => f.fitView({ padding: 0.24, maxZoom: 0.8 }), 400); }}
           proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Cross} gap={64} size={4} lineWidth={1} color="var(--desk-dot)" bgColor="var(--desk)" />
@@ -268,7 +269,7 @@ function Desk() {
             <Gauge size={16} /><span>{fast ? "Fast" : "Real time"}</span>
           </button>
           <i />
-          <button title="Fit view" data-act="fit" onClick={() => flow.fitView({ padding: 0.24, duration: 300 })}><Maximize size={16} /><span>Fit view</span></button>
+          <button title="Fit view" data-act="fit" onClick={() => flow.fitView({ padding: 0.24, maxZoom: 0.8, duration: 300 })}><Maximize size={16} /><span>Fit view</span></button>
           <button className={help ? "is-on" : ""} title="Help" data-act="help" onClick={() => setHelp(!help)}><CircleHelp size={16} /><span>Help</span></button>
         </div>
 
