@@ -12,7 +12,7 @@
  * both FujiNets the same.
  *
  *   fujinet_referee --block ours|stock --frames N --trace FILE --screen FILE [--shot FILE.png]
- *                   [--sd DIR] [--config FNCONFIG.INI (stock)] [--hsioindex N (ours)] [--plug-at FRAME] [--type-at FRAME --type TEXT]...
+ *                   [--sd DIR] [--config FNCONFIG.INI (stock)] [--hsioindex N (ours)] [--flash DIR (ours)] [--plug-at FRAME] [--type-at FRAME --type TEXT]...
  *                   [--echo-port PORT --echo-log FILE] [--no-basic] [--option-at FRAME]
  *                   [--after-typing N]   (stop N frames after the last typed key was taken)
  *
@@ -222,7 +222,7 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
     const char *which = NULL, *trace = NULL, *screen = NULL, *sd = NULL, *elog = NULL, *shot = NULL, *config = NULL,
-               *hsioindex = NULL;
+               *hsioindex = NULL, *flash = NULL;
     int frames = 0, plug_at = 0, ntype = 0, after = 0, option_at = -1;
     bool basic = true;
     struct { int at; const char *text; } type[16];
@@ -237,6 +237,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--shot") && more) shot = argv[++i];
         else if (!strcmp(a, "--config") && more) config = argv[++i];
         else if (!strcmp(a, "--hsioindex") && more) hsioindex = argv[++i];
+        else if (!strcmp(a, "--flash") && more) flash = argv[++i];
         else if (!strcmp(a, "--plug-at") && more) plug_at = atoi(argv[++i]);
         else if (!strcmp(a, "--type-at") && i + 3 < argc && !strcmp(argv[i + 2], "--type") && ntype < 16) {
             type[ntype].at = atoi(argv[i + 1]);
@@ -273,6 +274,7 @@ int main(int argc, char **argv) {
         if (stock) { const char *why = block_set(fn, "sd", sd); if (why) { fprintf(stderr, "sd: %s\n", why); return 1; } }
         else fujinet_blk_set_sd(fn, sd);
     }
+    if (!stock && flash) { const char *why = block_set(fn, "flash", flash); if (why) { fprintf(stderr, "flash: %s\n", why); return 1; } }
     if (!stock && hsioindex) { const char *why = block_set(fn, "hsioindex", hsioindex); if (why) { fprintf(stderr, "hsioindex: %s\n", why); return 1; } }
     if (stock && config) { const char *why = block_set(fn, "config", config); if (why) { fprintf(stderr, "config: %s\n", why); return 1; } }
     graph_add(&g, &a->blk);

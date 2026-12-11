@@ -305,7 +305,16 @@ static const char *fn_set(block_t *b, const char *key, const char *value) {
         f->fn.apetime = v == 1;
         return NULL;
     }
-    return "no such parameter (hsioindex, apetime)";
+    if (!strcmp(key, "modem")) {                /* modem_enabled: the 850 interface on $50 */
+        if (!value[0] || *end || (v != 0 && v != 1)) return "modem is 0 or 1";
+        f->fn.modem_enabled = v == 1;
+        return NULL;
+    }
+    if (!strcmp(key, "flash")) {                /* the folder that is the module's flash */
+        snprintf(f->fn.flash_dir, sizeof f->fn.flash_dir, "%s", value);
+        return NULL;
+    }
+    return "no such parameter (hsioindex, apetime, modem, flash)";
 }
 
 static const board_data_t *fn_board(block_t *b) { (void)b; return &bd_fujinet; }

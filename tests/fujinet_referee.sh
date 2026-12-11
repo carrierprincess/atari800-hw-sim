@@ -60,7 +60,7 @@ ECHO_PORT=${ECHO_PORT:-46512}
 # program: the hosts SD, tnfs.fujinet.online, apps.irata.online, fujinet.atari8bit.net,
 # fujinet.pl, and no high-speed index), with the [WiFi] section FujiNet-PC ships, as a FujiNet
 # that has been put on a network. FujiNet-PC's own distfiles config (eight hosts, hsioindex=8)
-# is not a device's.
+# is not a device's. Our module's flash (the 850 relocator and handler) is the same data folder.
 FNDIR=$(dirname "$FUJIBENCH_FUJINET_PC")
 CONFIG="$OUT/fnconfig-device.ini"
 cp "$FNDIR/data/fnconfig.ini" "$CONFIG"
@@ -80,7 +80,7 @@ run_pair() { # name, frames, extra args...
     for b in ours stock; do
         echo "== $name: $b"
         "$OUT/fujinet_referee" --block "$b" --frames "$frames" --trace "$OUT/$name.$b.trace" \
-            --screen "$OUT/$name.$b.screen" --shot "$OUT/$name.$b.png" --config "$CONFIG" "$@" | tee "$OUT/$name.$b.out"
+            --screen "$OUT/$name.$b.screen" --shot "$OUT/$name.$b.png" --config "$CONFIG" --flash "$FNDIR/data" "$@" | tee "$OUT/$name.$b.out"
     done
     python3 -I "$ROOT/tests/fujinet_referee_compare.py" "$OUT/$name.ours" "$OUT/$name.stock" | tee "$OUT/$name.compare" || true
 }
@@ -119,7 +119,7 @@ RUN
     for b in ours stock; do
         echo "== netio: $b"
         "$OUT/fujinet_referee" --block "$b" --frames 20000 --trace "$OUT/netio.$b.trace" \
-            --screen "$OUT/netio.$b.screen" --shot "$OUT/netio.$b.png" --config "$CONFIG" --plug-at 300 \
+            --screen "$OUT/netio.$b.screen" --shot "$OUT/netio.$b.png" --config "$CONFIG" --flash "$FNDIR/data" --plug-at 300 \
             --type-at 400 --type "$prog" --after-typing 900 --echo-port "$ECHO_PORT" --echo-log "$OUT/netio.$b.echo" | tee "$OUT/netio.$b.out"
     done
     python3 -I "$ROOT/tests/fujinet_referee_compare.py" "$OUT/netio.ours" "$OUT/netio.stock" | tee "$OUT/netio.compare" || true

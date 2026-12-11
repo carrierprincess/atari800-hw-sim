@@ -23,6 +23,7 @@
 #define SIO_PAL_HZ   1773447 /* sio.h SIO_ATARI_PAL_FREQUENCY, which the HSIO rates come from */
 #define SIO_HISPEED_LOWEST_INDEX 10
 #define T_HSIO_DATA  1790    /* 1000 us: COMPLETE -> data frame at high speed (DELAY_HSIO_DATA) */
+#define T_FW_DELIVERY 8949   /* 5000 us: the modem's DELAY_FIRMWARE_DELIVERY */
 #define T_ACK        1000    /* command frame end -> 'A' (the ESP answers as soon as CMD rises) */
 #define T4           1521    /* 850 us: data frame -> 'A' */
 #define T5           447     /* 250 us: before 'C' / 'E' */
@@ -1954,6 +1955,104 @@ static void clock_data(fujinet_t *f, uint8_t cmd, const uint8_t *d, int n, bool 
 }
 
 /* ------------------------------------------------------------------------ */
+/* The 850 interface, device $50 (lib/device/sio/modem.cpp)                  */
+/* ------------------------------------------------------------------------ */
+
+/* fnSystem.load_firmware: the file's size (data NULL) or its bytes; -1 if the flash lacks it. */
+static long flash_file(const fujinet_t *f, const char *name, uint8_t *data, long max) {
+    if (!f->flash_dir[0]) return -1;
+    char path[640];
+    snprintf(path, sizeof path, "%s/%s", f->flash_dir, name);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    fseek(fp, 0, SEEK_END);
+    long n = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (data) n = (long)fread(data, 1, (size_t)(n < max ? n : max), fp);
+    fclose(fp);
+    return n;
+}
+
+/* 'A' now, then the firmware's wait, then 'C' and the data frame (transaction_send). */
+static void reply_after(fujinet_t *f, int wait, const uint8_t *data, int n) {
+    reply(f, true, data, n);
+    f->tx_pre[1] = (uint16_t)(f->tx_pre[1] + wait);
+}
+
+/* $40 on $4F (the type 3 poll every listener hears) or on $50 itself */
+static void modem_poll3(fujinet_t *f, int dev, uint8_t a1, uint8_t a2) {
+    if (a1 == 0 && a2 == 0) {                        /* the general poll the XL OS makes at boot */
+        if (++f->poll3_count != 26) { f->state = FN_IDLE; return; }
+        /* the 26th is not answered either (that response is commented out) */
+    }
+    if (a1 == 0x4F && a2 == 0x4F) { f->poll3_count = 0; f->firmware_sent = false; f->state = FN_IDLE; return; }
+    if (a1 == 0x4E && a2 == 0x4E) { f->poll3_count = 0; f->state = FN_IDLE; return; }
+    if (!((a1 == 0x52 && a2 == 0x01) || dev == 0x50)) { f->state = FN_IDLE; return; }  /* not for R1: */
+    long size = flash_file(f, "850handler.bin", NULL, 0);
+    if (size < 0) { f->state = FN_IDLE; return; }    /* no handler: no answer */
+    uint8_t r[4] = { (uint8_t)size, (uint8_t)(size >> 8), 0x50, 0 };
+    reply_after(f, T_FW_DELIVERY, r, 4);
+}
+
+static void modem_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
+    f->last_dev = 0x50;
+    f->last_cmd = cmd;
+    uint8_t buf[1400];
+    switch (cmd) {
+    case 0x3F: {                                     /* type 1 poll: AUX1 = 1, or the 16th */
+        if (!(a1 == 1 || ++f->poll1_count == 16)) { f->state = FN_IDLE; return; }
+        f->poll1_count = 0;
+        long size = flash_file(f, "850relocator.bin", NULL, 0);
+        if (size < 0) { f->state = FN_IDLE; return; }
+        /* the DCB to boot from: R1:, '!', read, $0500, 8 vblanks, the relocator's size */
+        uint8_t b[12] = { 0x50, 0x01, 0x21, 0x40, 0x00, 0x05, 0x08, 0x00,
+                          (uint8_t)size, (uint8_t)(size >> 8), 0x00, 0x00 };
+        reply_after(f, 2 * T_FW_DELIVERY, b, 12);
+        return;
+    }
+    case 0x40: modem_poll3(f, 0x50, a1, a2); return;
+    case 0x21: case 0x26: {                          /* relocator / handler download */
+        long n = flash_file(f, cmd == 0x21 ? "850relocator.bin" : "850handler.bin", buf, (long)sizeof buf - 8);
+        if (n < 0) { reply_nak(f); return; }
+        reply_after(f, T_FW_DELIVERY, buf, (int)n);
+        f->dtr = f->xmt = f->rts = false;
+        return;
+    }
+    case 'S': {                                      /* status: error bits, handshake lines */
+        /* no connection is modeled yet: DSR, CTS and CRX low, RCV space */
+        uint8_t st[2] = { 0, 0 };
+        reply(f, true, st, 2);
+        return;
+    }
+    case 'A':                                        /* control: DTR, RTS, XMT */
+        if (a1 & 0x02) f->xmt = a1 & 0x01;
+        if (a1 & 0x20) f->rts = (a1 & 0x10) != 0;
+        if (a1 & 0x80) f->dtr = (a1 & 0x40) != 0;
+        reply(f, true, NULL, 0);
+        return;
+    case 'B': {                                      /* configure: baud rate in AUX1 bits 0-3 */
+        static const unsigned rates[8] = { 300, 600, 1200, 1800, 2400, 4800, 9600, 19200 };
+        reply(f, true, NULL, 0);
+        if (!f->baud_lock) f->modem_baud = (a1 & 0x0F) >= 8 ? rates[(a1 & 0x0F) - 8] : 300;
+        return;
+    }
+    case 'D': reply(f, true, NULL, 0); return;       /* sniffer on/off: no sniffer file kept */
+    case 'N':                                        /* lock the baud rate */
+        f->modem_baud = (unsigned)(a1 | a2 << 8);
+        f->baud_lock = (f->modem_baud & 0xFF) > 0;
+        reply(f, true, NULL, 0);
+        return;
+    case 'O': f->auto_answer = a1 > 0; reply(f, true, NULL, 0); return;
+    default:
+        /* W (to the modem), X (concurrent mode), L/M (listen): the modem's TCP side and AT
+         * command set are not modeled yet */
+        note(f, "R1: command $%02X is not modeled", cmd);
+        reply_nak(f);
+        return;
+    }
+}
+
+/* ------------------------------------------------------------------------ */
 /* Bus                                                                      */
 /* ------------------------------------------------------------------------ */
 
@@ -1963,6 +2062,8 @@ static void command_body(fujinet_t *f) {
     else if (dev == 0x70) fuji_command(f, cmd, a1, a2);
     else if (dev >= 0x71 && dev <= 0x78) net_command(f, dev, cmd, a1, a2);
     else if (dev == 0x45 && f->apetime) clock_command(f, cmd, a1, a2);
+    else if (dev == 0x50 && f->modem_enabled) modem_command(f, cmd, a1, a2);
+    else if (dev == 0x4F && cmd == 0x40 && f->modem_enabled) modem_poll3(f, dev, a1, a2);
     else f->state = FN_IDLE;
 }
 
@@ -2249,6 +2350,7 @@ void fujinet_init(fujinet_t *f) {
     f->proceed_level = 1;
     f->hsio_config = -1;                             /* the flash default: HSIO off */
     f->apetime = true;                               /* enable_apetime defaults on */
+    f->modem_enabled = true;                         /* modem_enabled defaults on */
     uart_baud(f, SIO_STANDARD_BAUD);
     hsio_set_index(f, -1);
     const char *sd = getenv("A800HW_FUJINET_SD");
@@ -2314,6 +2416,10 @@ static void power_on_now(fujinet_t *f) {
     f->bad_frames = 0;
     uart_baud(f, SIO_STANDARD_BAUD);
     f->alt_timezone[0] = 0;
+    f->poll1_count = f->poll3_count = 0;
+    f->firmware_sent = false;
+    f->modem_baud = 300;
+    f->baud_lock = f->auto_answer = f->dtr = f->rts = f->xmt = false;
     snprintf(f->status, sizeof(f->status), "CONFIG on D1");
 }
 

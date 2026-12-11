@@ -224,6 +224,15 @@ int main(void) {
     CHECK(FUJINET_BLOCK.set(fn, "hsioindex", "11") != NULL);
     run(20000);
 
+    /* the 850 interface (R:) needs its relocator and handler in the module's flash; with none
+     * there, a directed type 1 poll goes unanswered, as it does on a FujiNet without them */
+    CHECK(command(0x50, 0x3F, 1, 0) == -1);
+    run(20000);
+    /* its control command needs no files */
+    CHECK(command(0x50, 'A', 0xC0, 0) == 'A');
+    CHECK(recv_byte(400000) == 'C');
+    run(20000);
+
     /* HSIO off (the flash default): $3F answers 40 and the speed stays at 19,200 */
     CHECK(command(0x31, 0x3F, 0, 0) == 'A');
     CHECK(recv_byte(400000) == 'C' && recv_byte(4000) == 40 && recv_byte(4000) == 40);

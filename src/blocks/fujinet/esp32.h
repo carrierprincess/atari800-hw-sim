@@ -91,8 +91,8 @@ typedef struct {
     uint8_t  tx_level;
     int      tx_delay, tx_bits, tx_timer, tx_pos, tx_len;
     uint16_t tx_shift;
-    uint8_t  tx_buf[1200];
-    uint16_t tx_pre[1200];           /* idle cycles before each byte */
+    uint8_t  tx_buf[1400];           /* room for the 850 handler's 1,281 bytes and the framing */
+    uint16_t tx_pre[1400];           /* idle cycles before each byte */
     uint8_t  rx_prev;
     int      rx_bits, rx_timer;
     uint16_t rx_shift;
@@ -137,6 +137,16 @@ typedef struct {
     bool     apetime;        /* the enable_apetime setting: the clock answers as device $45 */
     char     timezone[64];   /* the general timezone setting (POSIX TZ; empty means UTC) */
     char     alt_timezone[64];
+
+    /* The 850 interface, R: (lib/device/sio/modem.cpp): its polls and the R: handler upload.
+     * The relocator and handler are files in the module's flash (850relocator.bin,
+     * 850handler.bin, Altirra's code as FujiNet ships it); flash_dir is that flash. */
+    char     flash_dir[512];
+    bool     modem_enabled;  /* the modem_enabled setting (on by default) */
+    int      poll1_count, poll3_count;
+    bool     firmware_sent;
+    unsigned modem_baud;     /* 300 until the computer configures it */
+    bool     baud_lock, auto_answer, dtr, rts, xmt;
     /* NetStream (sioNetStream): the serial lines piped to a socket while MOTOR is asserted */
     struct {
         bool     active;             /* netstreamActive */
