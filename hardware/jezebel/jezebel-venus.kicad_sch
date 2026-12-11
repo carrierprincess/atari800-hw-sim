@@ -2517,10 +2517,46 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 152.4 162.56) (uuid "f4a33b00-fb15-5130-9b74-d10c35d358bd"))
-  (no_connect (at 152.4 165.1) (uuid "7361f817-b6b8-5fcd-b742-872d7e14d230"))
-  (no_connect (at 152.4 167.64) (uuid "7609ce56-3e34-535f-8188-18b6125f71f4"))
-  (no_connect (at 152.4 170.18) (uuid "237de9bd-52ce-57df-b479-164ec72683a3"))
+  (global_label "USB_HOST_D7"
+    (shape passive)
+    (at 152.4 162.56 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "f4a33b00-fb15-5130-9b74-d10c35d358bd")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 162.56 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_D6"
+    (shape passive)
+    (at 152.4 165.1 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "7361f817-b6b8-5fcd-b742-872d7e14d230")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 165.1 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_D5"
+    (shape passive)
+    (at 152.4 167.64 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "7609ce56-3e34-535f-8188-18b6125f71f4")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 167.64 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_D4"
+    (shape passive)
+    (at 152.4 170.18 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "237de9bd-52ce-57df-b479-164ec72683a3")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 170.18 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "GND"
     (shape passive)
     (at 152.4 172.72 180)
@@ -2531,10 +2567,46 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 152.4 175.26) (uuid "9a1bccef-cfaf-57da-a3b1-07bbc1ddcea8"))
-  (no_connect (at 152.4 177.8) (uuid "2904a024-b481-55dc-8eba-380d5a5b6384"))
-  (no_connect (at 152.4 180.34) (uuid "e931d427-7292-521e-8400-37450a56b66d"))
-  (no_connect (at 152.4 182.88) (uuid "799fd6a4-0308-555c-a4b3-e0248a67cac0"))
+  (global_label "USB_HOST_D3"
+    (shape passive)
+    (at 152.4 175.26 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "9a1bccef-cfaf-57da-a3b1-07bbc1ddcea8")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 175.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_D2"
+    (shape passive)
+    (at 152.4 177.8 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "2904a024-b481-55dc-8eba-380d5a5b6384")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 177.8 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_D1"
+    (shape passive)
+    (at 152.4 180.34 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "e931d427-7292-521e-8400-37450a56b66d")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 180.34 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_D0"
+    (shape passive)
+    (at 152.4 182.88 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "799fd6a4-0308-555c-a4b3-e0248a67cac0")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 182.88 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "GND"
     (shape passive)
     (at 152.4 185.42 180)
@@ -2545,10 +2617,46 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 152.4 187.96) (uuid "3ec42ac2-6609-5bb1-97d2-33be5ece5caa"))
-  (no_connect (at 152.4 190.5) (uuid "b917d950-0671-5af6-88d5-2bc73c5f738f"))
-  (no_connect (at 152.4 193.04) (uuid "e1a4ddc1-7c80-5448-a7d7-c551ee6dc7b9"))
-  (no_connect (at 152.4 195.58) (uuid "a533a3d0-eb34-5711-a3e8-85bfc430c2bb"))
+  (global_label "USB_HOST_NXT"
+    (shape passive)
+    (at 152.4 187.96 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "3ec42ac2-6609-5bb1-97d2-33be5ece5caa")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 187.96 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_CLK"
+    (shape passive)
+    (at 152.4 190.5 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "b917d950-0671-5af6-88d5-2bc73c5f738f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 190.5 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_DIR"
+    (shape passive)
+    (at 152.4 193.04 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "e1a4ddc1-7c80-5448-a7d7-c551ee6dc7b9")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 193.04 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "USB_HOST_STP"
+    (shape passive)
+    (at 152.4 195.58 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "a533a3d0-eb34-5711-a3e8-85bfc430c2bb")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 195.58 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (no_connect (at 152.4 198.12) (uuid "7b8e4f97-f539-55db-abd1-0f4ed8ccc552"))
   (no_connect (at 203.2 48.26) (uuid "6fbd3534-648c-5ee3-87ac-9612429f464b"))
   (no_connect (at 203.2 50.8) (uuid "44cfce8a-d5b3-561f-8cc5-d7d08d3d5a7c"))
@@ -3047,14 +3155,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "9992cccd-e905-57d4-aaba-fb3bc9580aa2")
-    (property "Reference" "#FLG07" (at 337.82 64.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "e62bbd2c-f8be-50c9-aee6-bc1ffc144fe6")
+    (property "Reference" "#FLG11" (at 337.82 64.77 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 337.82 67.31 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 335.28 66.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/17a09b74-85d6-50f1-bd4a-7a7e558d270e"
-          (reference "#FLG07")
+          (reference "#FLG11")
           (unit 1)
         )
       )
@@ -3078,14 +3186,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "d9c91407-6a89-53c7-b6ef-4d77677265f8")
-    (property "Reference" "#FLG08" (at 353.06 64.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "f98a9c0c-2bcf-501f-a9cd-d17efbaaa75b")
+    (property "Reference" "#FLG12" (at 353.06 64.77 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 353.06 67.31 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 350.52 66.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/17a09b74-85d6-50f1-bd4a-7a7e558d270e"
-          (reference "#FLG08")
+          (reference "#FLG12")
           (unit 1)
         )
       )

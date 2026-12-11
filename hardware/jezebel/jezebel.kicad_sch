@@ -71,7 +71,10 @@
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
     (uuid "1ad749be-0168-5444-b95c-5bd040ecdbec")
-    (property "Sheetname" "Power" (at 125 39.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Sheetname" "Power (PC supply)"
+      (at 125 39.3 0)
+      (effects (font (size 1.27 1.27)) (justify left bottom))
+    )
     (property "Sheetfile" "jezebel-power.kicad_sch"
       (at 125 60.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
@@ -99,12 +102,12 @@
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "09d18f31-065f-58bd-bb79-68846af99a79")
-    (property "Sheetname" "Sound sockets and audio"
+    (uuid "1995b523-e09c-5e9e-8cc7-f7f6a53512a4")
+    (property "Sheetname" "Compute module sockets"
       (at 125 99.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-audio.kicad_sch"
+    (property "Sheetfile" "jezebel-compute.kicad_sch"
       (at 125 120.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
@@ -115,12 +118,12 @@
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "9b5bf21b-a0cf-5291-b01a-6d25480d2883")
-    (property "Sheetname" "Card slots and carrier manager"
+    (uuid "d960ccdf-771b-5b1c-bcb2-a7f4cc2244e7")
+    (property "Sheetname" "Case headers and fans"
       (at 125 129.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-cards.kicad_sch"
+    (property "Sheetfile" "jezebel-panel.kicad_sch"
       (at 125 150.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
@@ -131,9 +134,9 @@
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "77805ede-254d-5af5-adef-57b67865a970")
-    (property "Sheetname" "Cellular" (at 210 39.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
-    (property "Sheetfile" "jezebel-cell.kicad_sch"
+    (uuid "7c0a16ae-6d36-5298-bd6b-1a0fabce2e1b")
+    (property "Sheetname" "Card slots" (at 210 39.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Sheetfile" "jezebel-slots.kicad_sch"
       (at 210 60.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
@@ -144,12 +147,9 @@
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "f677063a-4c03-5a58-b6ed-ca558f3ffac7")
-    (property "Sheetname" "Serial, network and level bank"
-      (at 210 69.3 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom))
-    )
-    (property "Sheetfile" "jezebel-comms.kicad_sch"
+    (uuid "45467546-ff12-5e24-a918-af4abc6eea4e")
+    (property "Sheetname" "Storage" (at 210 69.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Sheetfile" "jezebel-store.kicad_sch"
       (at 210 90.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
@@ -160,12 +160,12 @@
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "7029cf0b-2829-5f95-8ccf-1aa276b6170e")
-    (property "Sheetname" "Headers, lights, sensors and receiver"
+    (uuid "88d6d55a-1de0-5e2c-a80f-6d5b65c4af12")
+    (property "Sheetname" "USB and radios"
       (at 210 99.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-io.kicad_sch"
+    (property "Sheetfile" "jezebel-usb.kicad_sch"
       (at 210 120.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
@@ -176,61 +176,16 @@
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "04e1695b-9bd4-58c2-a8df-dc58f44b4805")
-    (property "Sheetname" "Glue and prototype area"
+    (uuid "63f71403-57a8-5513-b4ba-4585f0456444")
+    (property "Sheetname" "Video in and out"
       (at 210 129.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-proto.kicad_sch"
+    (property "Sheetfile" "jezebel-video.kicad_sch"
       (at 210 150.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
     (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "13"))))
-  )
-  (sheet
-    (at 295 40)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "45467546-ff12-5e24-a918-af4abc6eea4e")
-    (property "Sheetname" "Storage" (at 295 39.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
-    (property "Sheetfile" "jezebel-store.kicad_sch"
-      (at 295 60.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "14"))))
-  )
-  (sheet
-    (at 295 70)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "88d6d55a-1de0-5e2c-a80f-6d5b65c4af12")
-    (property "Sheetname" "USB and radios"
-      (at 295 69.3 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom))
-    )
-    (property "Sheetfile" "jezebel-usb.kicad_sch"
-      (at 295 90.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "15"))))
-  )
-  (sheet
-    (at 295 100)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "63f71403-57a8-5513-b4ba-4585f0456444")
-    (property "Sheetname" "Video in and out"
-      (at 295 99.3 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom))
-    )
-    (property "Sheetfile" "jezebel-video.kicad_sch"
-      (at 295 120.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "16"))))
   )
   (sheet_instances (path "/" (page "1")))
 )

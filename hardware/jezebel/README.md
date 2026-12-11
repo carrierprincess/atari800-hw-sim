@@ -6,25 +6,33 @@ and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it
 
 Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.
 
+**This is the ATX main board** (305 x 244 mm, a PC case and a PC power supply): the Atari core, the board
+FPGA, the Zynq module, the service controller, storage, the USB host side with the on-board FujiNet, HDMI
+out, the two compute sockets, seven card slots (`SLOTS.md` defines them) and the headers a PC case plugs
+into. Sound, serial ports, the instrument network, video in, the radios, the cellular socket and the
+prototype area are cards: their sheet modules (audio, cards, cell, comms, io, proto) stay in `tools/jezebel_sheets/` and are not built here.
+`python3 tools/make_jezebel.py sch <file> --all` still builds the earlier everything-on-one-board
+schematic with its own DC inputs, kept so that nothing is deleted. **This board is a PC motherboard: its
+only power input is the PC supply** (the 24-pin connector and the 8-pin 12 V connector).
+
+Sheet modules cut down for the main board (parts left out): store 13, usb 39, video 183. The rules are `MAIN_RULES` in the generator.
+
 ## Sheets
 
 | Sheet | File | Parts | Nets |
 | --- | --- | --- | --- |
-| Atari core | `jezebel-core.kicad_sch` | 306 | 253 |
-| Venus module | `jezebel-venus.kicad_sch` | 8 | 30 |
+| Atari core | `jezebel-core.kicad_sch` | 325 | 271 |
+| Venus module | `jezebel-venus.kicad_sch` | 8 | 42 |
 | Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
-| Board FPGA | `jezebel-fpga.kicad_sch` | 102 | 108 |
-| Power | `jezebel-power.kicad_sch` | 137 | 79 |
-| Service controller | `jezebel-svc.kicad_sch` | 231 | 204 |
-| Sound sockets and audio | `jezebel-audio.kicad_sch` | 343 | 365 |
-| Card slots and carrier manager | `jezebel-cards.kicad_sch` | 434 | 515 |
-| Cellular | `jezebel-cell.kicad_sch` | 57 | 47 |
-| Serial, network and level bank | `jezebel-comms.kicad_sch` | 412 | 413 |
-| Headers, lights, sensors and receiver | `jezebel-io.kicad_sch` | 565 | 434 |
-| Glue and prototype area | `jezebel-proto.kicad_sch` | 160 | 291 |
-| Storage | `jezebel-store.kicad_sch` | 78 | 62 |
-| USB and radios | `jezebel-usb.kicad_sch` | 242 | 234 |
-| Video in and out | `jezebel-video.kicad_sch` | 204 | 232 |
+| Board FPGA | `jezebel-fpga.kicad_sch` | 102 | 348 |
+| Power (PC supply) | `jezebel-power.kicad_sch` | 125 | 70 |
+| Service controller | `jezebel-svc.kicad_sch` | 221 | 202 |
+| Compute module sockets | `jezebel-compute.kicad_sch` | 246 | 307 |
+| Case headers and fans | `jezebel-panel.kicad_sch` | 132 | 102 |
+| Card slots | `jezebel-slots.kicad_sch` | 558 | 641 |
+| Storage | `jezebel-store.kicad_sch` | 66 | 55 |
+| USB and radios | `jezebel-usb.kicad_sch` | 203 | 193 |
+| Video in and out | `jezebel-video.kicad_sch` | 21 | 29 |
 
 ## 130XE parts left out
 
@@ -137,13 +145,13 @@ XC7A100T-2FGG676I, from KiCad's symbol for this device and package: 300 I/O pins
 
 | Bank | Supply | Pins | Used | Free | Use |
 | --- | --- | --- | --- | --- | --- |
-| 13 | +3V3 | 50 | 20 | 30 | bus bridge overflow, service controller (console, heartbeats); the rest free |
-| 14 | +3V3 | 50 | 7 | 43 | configuration flash, 50 MHz clock; the rest free |
-| 15 | +3V3 | 50 | 44 | 6 | bus bridge |
-| 16 | +2V5 | 50 | 16 | 34 | link to the module (LVDS_25); the rest free |
-| 34 | +3V3 | 50 | 0 | 50 | free |
-| 35 | +3V3 | 50 | 0 | 50 | free |
-| all | | 300 | 87 | 213 | |
+| 13 | +3V3 | 50 | 50 | 0 | bus bridge overflow, service controller; then single-ended lines |
+| 14 | +3V3 | 50 | 50 | 0 | configuration flash, 50 MHz clock; then single-ended lines and HDMI out |
+| 15 | +3V3 | 50 | 49 | 1 | bus bridge; then single-ended lines |
+| 16 | +2V5 | 50 | 48 | 2 | link to the module; slot links and direct pairs (2.5 V) |
+| 34 | +2V5 | 50 | 48 | 2 | slot links and direct pairs (2.5 V) |
+| 35 | +2V5 | 50 | 46 | 4 | slot links and direct pairs (2.5 V) |
+| all | | 300 | 291 | 9 | |
 
 The link to the module is eight differential pairs (LVDS_25): a clock and three data pairs each way, the
 clock received on a clock-capable pair at both ends. That is the fewest pairs that give each direction its
@@ -160,8 +168,12 @@ lets it go on its usual timing.
 
 | Rail | Voltage | Source | Limit | Load |
 | --- | --- | --- | --- | --- |
-| `VIN` | 6.4 to 27 V | XT60, the barrel jack or USB-C (15 V requested), through an ideal diode each, then the fuse | 4.5 A limit (R(ILIM) 4.02k, data sheet table) | limit from the data sheet; the load is not added up |
-| `+5V` | 5.0 V | TPS54560, the data sheet's 5 V 5 A example at 400 kHz | 5 A converter rating | values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A |
+| `+12V` | 12 V | the PC supply's 24-pin connector, fuse F51 (15 A), 2 milliohm shunt | 12 A: two contacts at 6 A (assumed) | the two compute sockets' converters, fans |
+| `+12V_SL` | 12 V | the PC supply's 8-pin 12 V connector, fuse F54 (15 A), 2 milliohm shunt | 15 A fuse | the seven slots' +12 V |
+| `+5V` | 5.0 V | the 24-pin connector, fuse F52 (15 A), 2 milliohm shunt | 15 A fuse | the Atari chips, the module, the five low rails, USB, slots |
+| `+3V3_PC` | 3.3 V | the 24-pin connector, fuse F53 (15 A), 2 milliohm shunt | 15 A fuse | slots and the M.2 sockets only |
+| `-12V` | -12 V | the 24-pin connector, 0.5 A resettable fuse, 0.5 ohm sense | about 0.3 A from a PC supply (from memory) | slots |
+| `+3V3_AON` | 3.3 V | LMR38010 from the standby 5 V through a 1.1 A resettable fuse | 1 A converter rating | service controller and everything it watches with |
 | `+1V0` | 1.0 V | SY8089A1 from +5V | 2 A converter rating | FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess |
 | `+1V8` | 1.8 V | SY8089A1 from +5V, after +1V0 | 2 A rating | FPGA auxiliary and XADC; a guess of under 0.3 A |
 | `+3V3` | 3.3 V | SY8089A1 from +5V, after +1V8 | 2 A rating | FPGA banks, flash, oscillators, bus bridge, module bank 34; a guess of under 1 A in this stage |
@@ -176,34 +188,25 @@ Data sheets read on 2026-12-11.
 
 | Part | Values | Source |
 | --- | --- | --- |
-| U70 HUSB238A | 11k on SNK_VSET = 15 V; 21k on SNK_ISET = 3 A; ADDR open = resistor mode; 900k (910k fitted) from DEBUG_N and EN_HVDCP to ground; 1 uF at VDD | Hynetek HUSB238A data sheet rev 1.2, pin table, tables 8 and 9 |
-| U71, U72, U83 LM74700-Q1 | 100 nF charge pump capacitor from VCAP to ANODE; ANODE 65 V and CATHODE to ANODE 75 V absolute | TI LM74700-Q1 data sheet, table 6.1 |
-| Q50, Q51, Q61 AON7264E | 60 V, 9.5 mR at 10 V gate, gate +-20 V; DFN 3x3 pins: source 1-3, gate 4, drain 5-8 and the pad | Alpha and Omega AON7264E data sheet |
-| U81 INA3221 | inputs 26 V absolute, so it no longer measures VIN; an unused channel has IN- tied to a used rail and IN+ open | TI INA3221 data sheet, table 6.1 and section 7.3.2.3 |
-| U73 TPS16630 (HTSSOP-20) | pins: IN 1-3, P_IN 6, UVLO 7, OVP 8, GND 9, dVdT 10, ILIM 11, MODE 12, SHDN 13, IMON 14, FLT 15, PGOOD 16, OUT 18-20; 4.5 to 60 V, 67 V absolute; UVLO and OVP switch at 1.20 V rising (1.176 to 1.224 V), 1.122 V falling: on at 6.36 V, off above 27.1 V (26.5 V at the low end of the threshold), back on under 25.3 V; I(OL) = 18 / R(ILIM) in kilohms: 4.02k = 4.5 A; t(dVdT) = 20.8e3 x VIN x C: 82 nF = 0.59 V/ms; MODE open = latch off, reset by UVLO; PGOOD open drain, 60 V; IMON 27.9 uA/A | TI TPS1663 data sheet SLVSET9G: pin table 5-1, tables 6.1, 6.3 and 6.5, equations 2 and 6, table 8-1, section 8.3.8 |
-| U74 TPS54560B | every value around it | TI TPS54560B data sheet, the 5 V 5 A 400 kHz example (read for stage 2) |
 | U75-U79 SY8089A1 | pins 1 EN, 2 GND, 3 LX, 4 IN, 5 FB; 0.6 V reference; RL 100k and RH from the formula; 1.0 uH; 10 uF in; 2 x 22 uF out; 22 pF feed-forward | Silergy AN_SY8089A1 rev 0.0, pin table, selection table, application section |
 | U80 TPS3839L30 | 2.63 V falling threshold (2.564 to 2.669 V), 26 mV hysteresis, push-pull output | TI TPS3839 data sheet |
-| D51, D53 SMBJ28A, D52 SMBJ20A | 28 V and 20 V stand-off; 45.4 V and 32.4 V clamp at full pulse current | the JLCPCB stock listing, not a data sheet |
+| J50, J53 | the 24-pin and 8-pin pinouts; 6 A a contact | **from memory** of the ATX12V and EPS12V specifications |
+| U84 INA226 | A1 and A0 to SCL: address 0x4F | TI INA226 data sheet, table 6-2, as remembered |
 
-**Input range.** 6.4 to 27 V: on above 6.36 V, off above 27.1 V (26.5 V at the low end of the fuse's
-threshold), back on under 25.3 V. A full six-cell pack (25.2 V) runs, which meets the specification's 26 V.
-The fuse (TPS16630), the ideal diodes and their FETs and the 5 V converter are 60 V parts or better, above the
-battery surge diode's 45.4 V clamp, and so is the always-on converter (LMR38010, 80 V).
+**PC supply.** The board's own +3V3 (FPGA banks and logic) is still made here from +5V, after +1V0 and +1V8, so
+the FPGA's supply order does not depend on the PC supply's; the PC supply's 3.3 V (`+3V3_PC`) feeds only the slots
+and the M.2 sockets. The supply is started by Q50 on PS_ON#, whose gate is pulled up from the standby rail: with no
+service controller the board starts when the supply's own switch is on. `HOLD_VIN` high stops the supply;
+`HOLD_5V` does nothing on this board. PWR_OK is read on U93 (`VIN_PG`). The case's power switch is an input to the
+controller (`BTN_POWER`, U93 P13) and does nothing by itself. Read back: +12 V, +5 V and +3.3 V at the connector
+(U81), +1V0, +1V8 and +3V3 (U82), the 8-pin 12 V (U84), -12 V voltage and current (U112 inputs 5 and 6).
+**Not read: +2V5 and +1V2 currents.** There is no -5 V: a card that needs it makes it.
 
-**Inputs.** J50 (XT60, `VBAT`), J52 (a 5.5 mm barrel jack with a 2.5 mm pin, center positive, PJ-002BH, `VJACK`)
-and J51 (USB-C) each have their own surge diode and ideal diode (LM74700 with an AON7264E) into `VIN_OR`, so
-any of them may be plugged in together: the highest feeds the board and none feeds another. The reference
-supply is a 24 V 5 A brick (Mean Well GST120A24-P1M, 2.5 mm plug). The jack is rated 24 V and 5 A, so inputs
-above 24 V belong on the XT60.
-
-**Input current.** The INA3221's inputs are rated 26 V, under this input's range, so the input shunt is gone
-(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.558 V per amp on
-`VIN_IMON` (27.9 uA per amp into 20k; 2.5 V at the 4.5 A limit), read by the service controller's GPIO28.
-It reads nothing while the fuse is off.
-
-**USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's
-6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.
+**12 V budget.** The 24-pin connector's two +12 V contacts (12 A at the assumed 6 A each) carry the two compute
+sockets (about 7.4 A with both at 40 W) and the four fans (3.2 A at their fuses): 10.6 A. The slots' +12 V is
+the 8-pin connector's, through one 15 A fuse: each slot may take 5 A, so three slots at full load use all of
+it. The limits are ceilings, not expected loads; the service controller must refuse a set of cards whose ID
+records ask for more than the fuse gives. A larger fuse or a second 8-pin connector is an open choice.
 
 Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the 50 V rating written on the input capacitors (chosen for 27 V working, not taken from a part); the two-transistor
 sequencer's resistor values; the decoupling counts at the FPGA.
@@ -217,6 +220,43 @@ D920 and up: one half of a PESD15VS2UT (C3011176; two diodes to ground, 15 V sta
 - J6: pins 1 (`J6_1`), 2 (`J6_2`), 3 (`J6_3`), 4 (`J6_4`), 5 (`J6_5`), 6 (`J6_6`), 9 (`J6_9`)
 - J1: pins 1 (`C301_2`), 2 (`C302_2`), 3 (`C303_2`), 5 (`C304_2`), 7 (`COMMAND`), 8 (`MOTOR_CONTROL`), 9 (`PROCEED`), 13 (`INTERRUPT`)
 - J2: pins 1 (`LUMA`), 4 (`COMPOSITE`), 5 (`CHROMA`)
+**The cartridge port is a cable header, JA4, and it is not a drive port.** The cartridge socket itself is on a
+front drive-bay board (a separate board, not drawn), joined by a standard 80-wire, 40-pin drive cable. The
+pins follow what the cable fixes: 2, 19, 22, 24, 26, 30 and 40 are ground (the ATA pin list, **from memory, not
+re-read**), 20 is the key, 28 and 34 carry nothing because some cables cut or ground them. The lines the main
+board drives have 33 ohm in series at the header; the data lines and the lines the cartridge drives are
+direct, as on the cartridge port before, and want their series resistors on the front board. Nothing detects
+what is plugged in: a disk drive on this cable, or this cable on a PC, is simply wrong and is not protected.
+
+| Pin | Signal | 33 ohm | Pin | Signal | 33 ohm |
+| --- | --- | --- | --- | --- | --- |
+| 1 | +5V |  | 2 | GND |  |
+| 3 | S4 | yes | 4 | A3 | yes |
+| 5 | A2 | yes | 6 | A1 | yes |
+| 7 | A0 | yes | 8 | D4 |  |
+| 9 | D5 |  | 10 | D2 |  |
+| 11 | D1 |  | 12 | RD4 |  |
+| 13 | A4 | yes | 14 | A5 | yes |
+| 15 | A6 | yes | 16 | A7 | yes |
+| 17 | A8 | yes | 18 | A9 | yes |
+| 19 | GND |  | 20 | no pin (key) |  |
+| 21 | A12 | yes | 22 | GND |  |
+| 23 | D3 |  | 24 | GND |  |
+| 25 | D7 |  | 26 | GND |  |
+| 27 | A11 | yes | 28 | not used |  |
+| 29 | A10 | yes | 30 | GND |  |
+| 31 | R//W | yes | 32 | Bphi2 | yes |
+| 33 | D0 |  | 34 | not used |  |
+| 35 | D6 |  | 36 | S5 | yes |
+| 37 | RD5 |  | 38 | /CCTL | yes |
+| 39 | +5V |  | 40 | GND |  |
+
+The cartridge port has 28 signals and the cable leaves 29 pins, so +5 V has the pins left over.
+2 pins carry +5 V. **The front controller header, J12** (2x10), carries both controller ports for the same
+front board, wired straight across the rear plugs: odd pins 1 to 17 are port 1's pins 1 to 9, even pins 2 to
+18 are port 2's, 19 and 20 are ground. Two sticks plugged into the same port front and rear fight each other,
+as they would on any machine wired this way.
+
 
 Why a real peripheral cannot tell: nothing is in series, and nothing clamps to a supply, so the diodes do
 nothing between 0 and 15 V except add 85 pF and their leakage. On the paddle pins (5 and 9 of J5 and J6) 85 pF
@@ -261,12 +301,12 @@ when the fuse or any rail is off, and needs neither FPGA.
 | GPIO21 | `SD_CS` | recovery card select |
 | GPIO22 | `SVC_HB_R` | heartbeat to the board FPGA |
 | GPIO23 | `A7_HB_R` | heartbeat from the board FPGA |
-| GPIO24 | `IO_LED_SVC` | light chain data, when the controller takes the chain over |
-| GPIO25 | `SVC_BEEP` | beeper tone for start-up codes |
+| GPIO24 | `IO_LED_SVC` | light chain data (no chain is drawn on the main board yet) |
+| GPIO25 | `SVC_BEEP` | tone for the case speaker header |
 | GPIO26 | `SENSE_1V2` | +1V2 level (converter input 0) |
 | GPIO27 | `SVC_XINT` | port expander interrupt |
-| GPIO28 | `VIN_IMON` | input current from the fuse, 0.558 V per amp (converter input 2) |
-| GPIO29 | `SENSE_VIN` | input voltage ahead of the fuse, 1/11 (converter input 3) |
+| GPIO28 | `VIN_IMON` | not used on the main board (100k to ground) |
+| GPIO29 | `SENSE_VIN` | standby 5 V from the PC supply, 1/11 (converter input 3) |
 
 All 30 pins are used. The slower lines are on a port expander:
 
@@ -283,7 +323,7 @@ All 30 pins are used. The slower lines are on a port expander:
 | P10 | `VIN_PG` |
 | P11 | `PV_A` |
 | P12 | `PV_B` |
-| P13 | `USBC_FAULT` |
+| P13 | `BTN_POWER` |
 | P14 | `ZQ_DONE` |
 | P15 | `SVC_ALIVE` |
 | P16 | `SVC_SEL0` |
@@ -295,8 +335,9 @@ Service bus (I2C, 3.3 V, always on):
 | --- | --- | --- |
 | 0x20 | U93 TCA9535 | holds, power-good lines, card detect, console select |
 | 0x24-0x27, 0x34-0x37 | U96 TM1650 | start-up code display |
-| 0x40 | U81 INA3221 | +5V, +3V3 |
-| 0x41 | U82 INA3221 | +1V0, +1V8, +2V5 |
+| 0x40 | U81 INA3221 | the PC supply's +12 V, +5 V and +3.3 V |
+| 0x41 | U82 INA3221 | +1V0, +1V8, +3V3 |
+| 0x4F | U84 INA226 | the 8-pin connector's +12 V (the slots) |
 | 0x57 | U94 MB85RC64TA | event log, 64 kbit FRAM (moved from 0x50 so a card's ID chip at 0x50 to 0x56 cannot answer for it) |
 | 0x60 | U111 ATECC608A | secure store (its factory address, as remembered) |
 | 0x68 | U95 DS3231M | clock, coin cell |
@@ -307,20 +348,20 @@ Second expander U99 (PCA9539, 0x74):
 | Pin | Net |
 | --- | --- |
 | IO0_0 | `SB_SNS_EN`: joins socket current converter (ADS7830, 0x48) on this sheet to the bus |
-| IO0_1 | `SB_AUDIO_EN`: joins the Sound sockets and audio sheet to the bus |
-| IO0_2 | `SB_CARDS_EN`: joins the Card slots and carrier manager sheet to the bus |
-| IO0_3 | `SB_CELL_EN`: joins the Cellular sheet to the bus |
-| IO0_4 | `SB_COMMS_EN`: joins the Serial, network and level bank sheet to the bus |
-| IO0_5 | `SB_IO_EN`: joins the Headers, lights, sensors and receiver sheet to the bus |
-| IO0_6 | `SB_PROTO_EN`: joins the Glue and prototype area sheet to the bus |
-| IO0_7 | `SB_STORE_EN`: joins the Storage sheet to the bus |
-| IO1_0 | `SB_USB_EN`: joins the USB and radios sheet to the bus |
-| IO1_1 | `SB_VIDEO_EN`: joins the Video in and out sheet to the bus |
-| IO1_2 | `BTN_RECOVERY` |
-| IO1_3 | `BTN_RESET` |
-| IO1_4 | `SVC_DONE` |
-| IO1_5 | `ETH_INTn` |
-| IO1_6 | `ETH_RSTn` |
+| IO0_1 | `SB_COMPUTE_EN`: joins the Compute module sockets sheet to the bus |
+| IO0_2 | `SB_PANEL_EN`: joins the Case headers and fans sheet to the bus |
+| IO0_3 | `SB_SLOTB_EN`: joins slots 6 and 7 on the Card slots sheet to the bus |
+| IO0_4 | `SB_SLOTS_EN`: joins the Card slots sheet to the bus |
+| IO0_5 | `SB_STORE_EN`: joins the Storage sheet to the bus |
+| IO0_6 | `SB_USB_EN`: joins the USB and radios sheet to the bus |
+| IO0_7 | `SB_VIDEO_EN`: joins the Video in and out sheet to the bus |
+| IO1_0 | `BTN_RECOVERY` |
+| IO1_1 | `BTN_RESET` |
+| IO1_2 | `SVC_DONE` |
+| IO1_3 | `ETH_INTn` |
+| IO1_4 | `ETH_RSTn` |
+| IO1_5 | `CM_FAULT` |
+| IO1_6 | `CM_HDMI_SEL` |
 
 Moved to make room on the RP2040 for the service network select (GPIO16), the unfitted CAN pair (GPIO2, GPIO3),
 the light chain (GPIO24) and the beeper (GPIO25):
@@ -328,9 +369,9 @@ the light chain (GPIO24) and the beeper (GPIO25):
 | Line | Was on | Now on |
 | --- | --- | --- |
 | console select 0 and 1 | GPIO2, GPIO3 | U93 P16, P17 |
-| recovery button | GPIO24 | U99 IO1_2 |
-| reset button | GPIO25 | U99 IO1_3 |
-| board FPGA DONE (read) | GPIO16 | U99 IO1_4 |
+| recovery button | GPIO24 | U99 IO1_0 |
+| reset button | GPIO25 | U99 IO1_1 |
+| board FPGA DONE (read) | GPIO16 | U99 IO1_2 |
 
 The buttons and DONE are now read over the bus, a few milliseconds later than before; the console select
 lines have 100k to ground, so with no controller the console is on the board FPGA.
@@ -401,61 +442,78 @@ the 22 uH is calculated, the table has no 3.3 V row) and the INA3221's open-drai
 
 ## Budgets
 
-### Pins asked of the board FPGA
+### Board FPGA pins, by bank
 
-None of these is assigned: each is a named label on its sheet until the pin plan is decided. The numbers are
-counted from each sheet module's own list; the voltage is the one the module names.
+Every request of a sheet on this board has a ball. The build stops if a bank group runs out.
 
-| Sheet | 2V5 LVDS | 2V5 LVDS_25 | 2V5 or 3V3, open drain | 3V3 | 3V3 TMDS_33 | GTP | transceiver | transceiver clock | All |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Sound sockets and audio | 0 | 0 | 0 | 53 | 0 | 0 | 0 | 0 | 53 |
-| Card slots and carrier manager | 12 | 0 | 0 | 106 | 0 | 0 | 4 | 2 | 124 |
-| Cellular | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Serial, network and level bank | 0 | 0 | 0 | 139 | 0 | 0 | 0 | 0 | 139 |
-| Headers, lights, sensors and receiver | 0 | 0 | 0 | 59 | 0 | 0 | 0 | 0 | 59 |
-| Glue and prototype area | 0 | 0 | 0 | 28 | 0 | 0 | 0 | 0 | 28 |
-| Storage | 0 | 0 | 0 | 17 | 0 | 5 | 0 | 0 | 22 |
-| USB and radios | 0 | 0 | 0 | 18 | 0 | 0 | 0 | 0 | 18 |
-| Video in and out | 0 | 6 | 6 | 61 | 8 | 0 | 0 | 0 | 81 |
-| asked | 12 | 6 | 6 | 481 | 8 | 5 | 4 | 2 | 524 |
+| Bank | Supply | Pins | Used | Free | Use |
+| --- | --- | --- | --- | --- | --- |
+| 13 | +3V3 | 50 | 50 | 0 | bus bridge overflow, service controller; then single-ended lines |
+| 14 | +3V3 | 50 | 50 | 0 | configuration flash, 50 MHz clock; then single-ended lines and HDMI out |
+| 15 | +3V3 | 50 | 49 | 1 | bus bridge; then single-ended lines |
+| 16 | +2V5 | 50 | 48 | 2 | link to the module; slot links and direct pairs (2.5 V) |
+| 34 | +2V5 | 50 | 48 | 2 | slot links and direct pairs (2.5 V) |
+| 35 | +2V5 | 50 | 46 | 4 | slot links and direct pairs (2.5 V) |
+| all | | 300 | 291 | 9 | |
 
-Free on the board FPGA after the bridge, configuration, service and link pins: 179 pins in the 3.3 V banks,
-34 in the 2.5 V bank (bank 16, with the link), and 8 transceiver lanes, none used. Asked for: 513 ordinary pins
-(everything that is not a transceiver pin) against 213 free.
+### Board FPGA pins, by sheet
 
-### Pins asked of the module
-
-| Sheet | 1V8 | 3V3 | bank 501 level | All |
+| Sheet | 2.5 V pairs (pins) | 3.3 V pairs (pins) | 3.3 V single | All |
 | --- | --- | --- | --- | --- |
-| Card slots and carrier manager | 11 | 0 | 0 | 11 |
-| Serial, network and level bank | 0 | 0 | 14 | 14 |
-| Headers, lights, sensors and receiver | 0 | 16 | 0 | 16 |
-| USB and radios | 13 | 9 | 0 | 22 |
-| Video in and out | 0 | 24 | 0 | 24 |
-| asked | 24 | 49 | 14 | 87 |
+| Card slots | 126 | 0 | 9 | 135 |
+| Video in and out | 0 | 8 | 4 | 12 |
+| USB and radios | 0 | 0 | 18 | 18 |
+| Compute module sockets | 0 | 0 | 22 | 22 |
+| Storage | 0 | 0 | 17 | 17 |
+| all sheets | 126 | 8 | 70 | 204 |
 
-The module's connectors carry 120 FPGA pins, of which 18 are used (the link and the console pair), leaving 102,
-and 50 processor (MIO) pins, none used on this board yet. Whether a request is for an FPGA pin or a fixed
-processor pin is in each module's note, not in this count.
+Before these, the bus bridge, configuration, service and module link pins take 87.
+
+### Transceiver lanes
+
+| Quad | Lane | Use |
+| --- | --- | --- |
+| 213 | 0 | M.2 drive |
+| 213 | 1 | SATA |
+| 213 | 2 | compute socket 1 |
+| 213 | 3 | slot 1 |
+| 216 | 0 | compute socket 2 |
+| 216 | 1 | slot 2 |
+| 216 | 2 | slot 3 |
+| 216 | 3 | slot 4 |
+
+Slots 5, 6 and 7 have no lane. Reference clocks: each compute socket's own PCI Express clock goes to input 0 of the
+quad its lane is in; input 1 of both quads is free. No reference clock generator is drawn for the drive, SATA or the slots.
+
+### Module pins
+
+| Sheet | Pins given | Of which processor (MIO) |
+| --- | --- | --- |
+| USB and radios | 12 | 12 |
+
+70 of the module's bank 34 and bank 13 FPGA pins are left free. Bank 13's supply is fixed on the module and is taken
+to be 3.3 V (from memory of the maker's manual, not checked).
+
+Not assigned (a 1.8 V request, or one that needs a fixed processor pin not chosen yet): `CARD_M2E_SDIO_CLK`, `CARD_M2E_SDIO_CMD`, `CARD_M2E_SDIO_D0`, `CARD_M2E_SDIO_D1`, `CARD_M2E_SDIO_D2`, `CARD_M2E_SDIO_D3`, `CARD_M2E_SDIO_RSTn`, `CARD_M2E_UART_TXD`, `CARD_M2E_UART_RXD`, `CARD_M2E_UART_RTS`, `CARD_M2E_UART_CTS`, `USB_HOST_RESET_N`.
 
 ### Amps asked of each rail
 
-Each sheet's own estimate at the limits it sets, not a measurement. The five low rails are made from +5V, so
-their load is on +5V as well and is not added to it here; the base board's own load (the first six sheets) is
-not in the sum either.
+Each sheet's own estimate at the limits it sets, not a measurement, and not the expected load: the slot figures are
+all seven slots at their switch limits at once. The first six sheets' own load is not in the sum.
 
-| Rail | Sound sockets and audio | Card slots and carrier manager | Cellular | Serial, network and level bank | Headers, lights, sensors and receiver | Glue and prototype area | Storage | USB and radios | Video in and out | Asked | Source | Rating | |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VIN |  | 1.30 |  |  |  |  |  |  |  | 1.30 | U73 fuse limit | 4.5 A | within |
-| +5V | 1.20 | 4.60 | 1.90 | 0.85 | 5.00 | 0.50 | 1.30 | 4.60 | 1.15 | 21.10 | U74 TPS54560B | 5.0 A | over |
-| +3V3 | 0.15 | 5.20 | 0.00 | 0.50 | 0.80 | 0.50 | 0.45 | 0.75 | 0.65 | 9.00 | U77 SY8089A1 | 2.0 A | over |
-| +1V8 |  |  |  |  |  |  |  | 0.06 | 0.45 | 0.51 | U76 SY8089A1 | 2.0 A | within |
-| +1V2 |  |  |  |  |  |  |  |  | 0.01 | 0.01 | U79 SY8089A1 | 2.0 A | within |
-| +3V3_AON | 0.00 | 0.05 | 0.00 | 0.01 | 0.20 | 0.00 | 0.00 | 0.01 | 0.01 | 0.28 | U97 LMR38010 | 1.0 A | within |
-| +12V | 0.15 |  |  | 0.45 | 3.50 | 0.50 |  |  |  | 4.60 | TPS54560B on the card sheet, set for 2 A | 2.0 A | over |
-| -12V | 0.08 |  |  |  |  | 0.50 |  |  |  | 0.58 | MC34063 on the card sheet | 0.3 A | over |
-| -5V |  |  |  |  |  | 0.50 |  |  |  | 0.50 | made on the card sheet | not known | not known |
-| +9V | 0.05 |  |  |  |  |  |  |  |  | 0.05 | made on the card sheet | not known | not known |
+| Rail | Compute module sockets | Case headers and fans | Card slots | Storage | USB and radios | Video in and out | Asked | Rating | From | |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| +12V | 7.40 | 3.20 |  |  |  |  | 10.60 | 12.0 A | two 24-pin contacts at 6 A (assumed); fuse F51 is 15 A | within |
+| +12V_SL |  |  | 35.00 |  |  |  | 35.00 | 15.0 A | fuse F54; four 8-pin contacts at 6 A (assumed) | over |
+| +5V | 3.10 | 2.30 | 21.00 |  | 3.60 | 0.10 | 30.10 | 15.0 A | fuse F52; five 24-pin contacts | over |
+| +3V3_PC |  |  | 24.00 |  |  |  | 24.00 | 15.0 A | fuse F53; four 24-pin contacts | over |
+| -12V |  |  | 3.50 |  |  |  | 3.50 | 0.3 A | a PC supply's usual -12 V rating (from memory); fuse F55 is 0.5 A | over |
+| +3V3 | 0.10 | 0.25 | 0.10 | 0.45 | 0.40 | 0.05 | 1.35 | 2.0 A | U77 SY8089A1 from +5V | within |
+| +1V8 | 0.01 |  |  |  | 0.06 |  | 0.07 | 2.0 A | U76 SY8089A1 | within |
+| +2V5 |  |  |  |  |  |  | 0.00 | 2.0 A | U78 SY8089A1 | within |
+| +1V2 |  |  |  |  |  |  | 0.00 | 2.0 A | U79 SY8089A1 | within |
+| +1V0 |  |  |  |  |  |  | 0.00 | 2.0 A | U75 SY8089A1 | within |
+| +3V3_AON | 0.01 | 0.01 | 0.10 | 0.00 | 0.01 | 0.01 | 0.13 | 1.0 A | U97 LMR38010 from the standby 5 V | within |
 
 ### Service bus addresses
 
@@ -465,8 +523,9 @@ On the bus itself, always answering:
 | --- | --- | --- |
 | 0x20 | U93 TCA9535 | holds, power-good lines, card detect, console select |
 | 0x24-0x27, 0x34-0x37 | U96 TM1650 | start-up code display |
-| 0x40 | U81 INA3221 | +5V, +3V3 |
-| 0x41 | U82 INA3221 | +1V0, +1V8, +2V5 |
+| 0x40 | U81 INA3221 | the PC supply's +12 V, +5 V and +3.3 V |
+| 0x41 | U82 INA3221 | +1V0, +1V8, +3V3 |
+| 0x4F | U84 INA226 | the 8-pin connector's +12 V (the slots) |
 | 0x57 | U94 MB85RC64TA | event log, 64 kbit FRAM (moved from 0x50 so a card's ID chip at 0x50 to 0x56 cannot answer for it) |
 | 0x60 | U111 ATECC608A | secure store (its factory address, as remembered) |
 | 0x68 | U95 DS3231M | clock, coin cell |
@@ -479,361 +538,110 @@ so the same address on two stretches never shares a wire.
 | Stretch | U99 pin | Switch | Address | Part | Use |
 | --- | --- | --- | --- | --- | --- |
 | SNS | IO0_0 | U113 | 0x48 | U112 ADS7830 | supply current of the five Atari sockets |
-| AUDIO | IO0_1 | U114 | 0x42 | U3090 INA3221 | audio supplies |
-| AUDIO | IO0_1 | U114 | 0x43 | U3091 INA3221 | audio supplies |
-| CARDS | IO0_2 | U115 | 0x21 | TCA9535 | slot 1 manager |
-| CARDS | IO0_2 | U115 | 0x22 | TCA9535 | slot 2 manager |
-| CARDS | IO0_2 | U115 | 0x23 | TCA9535 | card rails, M.2, and the two switches below |
-| CARDS | IO0_2 | U115 | 0x61 | MCP4725 | programming voltage (moved from 0x60, the secure store's address) |
-| CARDS | IO0_2 | U115 | 0x42, 0x43 | INA3221 | behind the sheet's monitor switch: slot supplies |
-| CARDS | IO0_2 | U115 | 0x44-0x47, 0x4C-0x4E | INA226 | behind the monitor switch: +12V, +9V, VPP, M.2 supplies |
-| CARDS | IO0_2 | U115 | 0x48, 0x49, 0x4B | ADS1115 | behind the monitor switch: negative rails |
-| CARDS | IO0_2 | U115 | 0x50-0x56 | a card's ID chip | behind each slot's ID switch, one slot at a time; 0x57 is the event log's |
-| CELL | IO0_3 | U116 | 0x43 | U10010 INA3221 | cellular card supply |
-| CELL | IO0_3 | U116 | 0x21 | U10011 TCA9535 | supply enable, faults, card configuration lines |
-| COMMS | IO0_4 | U117 | 0x21 | U6090 TCA9535 | port control |
-| COMMS | IO0_4 | U117 | 0x42 | U6091 INA3221 | level bank |
-| COMMS | IO0_4 | U117 | 0x43 | U6092 INA3221 | level bank, plug supply |
-| IO | IO0_5 | U118 | 0x21 | U7000 TCA9535 | branch enables, fan and light control |
-| IO | IO0_5 | U118 | 0x48, 0x49, 0x4A | TMP102 | branch 1 (buffer U7001): board FPGA, module, power section |
-| IO | IO0_5 | U118 | 0x4B | U7013 ADS1115 | branch 1: thermistors |
-| IO | IO0_5 | U118 | 0x38, 0x23, 0x18, 0x33 | AHT20, BH1750, LIS3DH, thermal-array header | branch 2 (buffer U7002) |
-| IO | IO0_5 | U118 | 0x4C, 0x42 | EMC2101, INA3221 | branch 3, one position of the 74HC4052 selector at a time: fans |
-| PROTO | IO0_6 | U119 | 0x43 | INA3221 | prototyping area supplies |
-| STORE | IO0_7 | U120 | 0x43 | U9010 INA3221 | card and SATA supplies |
-| STORE | IO0_7 | U120 | 0x21 | U9011 TCA9535 | holds, faults, card detect (moved from 0x27, the display's) |
-| USB | IO1_0 | U121 | 0x42 | U4050 INA3221 | port supplies |
-| USB | IO1_0 | U121 | 0x43 | U4051 INA3221 | port supplies |
-| USB | IO1_0 | U121 | 0x21 | U4052 TCA9535 | port control |
-| VIDEO | IO1_1 | U122 | 0x42 | INA3221 | video supplies |
-| VIDEO | IO1_1 | U122 | 0x21 | TCA9535 | video port control |
+| COMPUTE | IO0_1 | U114 | 0x44, 0x45 | INA226 | compute socket supplies |
+| COMPUTE | IO0_1 | U114 | 0x21 | TCA9535 | compute socket control |
+| PANEL | IO0_2 | U115 | 0x21 | TCA9535 | fan selector, front audio presence |
+| PANEL | IO0_2 | U115 | 0x42, 0x43 | INA3221 | fan and front USB supplies |
+| PANEL | IO0_2 | U115 | 0x4C | EMC2101 | behind the fan selector, one position at a time: four fan controllers |
+| SLOTB | IO0_3 | U116 | 0x21, 0x22 | TCA9535 | managers of slots 6 and 7 |
+| SLOTB | IO0_3 | U116 | 0x42 | INA3221 | behind each slot's monitor switch |
+| SLOTB | IO0_3 | U116 | 0x50 | a card's ID chip | behind each slot's ID switch |
+| SLOTS | IO0_4 | U117 | 0x21, 0x22, 0x23 | TCA9535 | managers of slots 1, 2 and 3 |
+| SLOTS | IO0_4 | U117 | 0x75, 0x76 | PCA9539 | managers of slots 4 and 5 |
+| SLOTS | IO0_4 | U117 | 0x77 | PCA9539 | M.2 sockets |
+| SLOTS | IO0_4 | U117 | 0x44, 0x45 | INA226 | M.2 supplies |
+| SLOTS | IO0_4 | U117 | 0x42 | INA3221 | behind each slot's monitor switch: that slot's +12 V, +5 V and +3.3 V |
+| SLOTS | IO0_4 | U117 | 0x50 | a card's ID chip | behind each slot's ID switch, with the card's own parts |
+| STORE | IO0_5 | U118 | 0x43 | U9010 INA3221 | card and SATA supplies |
+| STORE | IO0_5 | U118 | 0x21 | U9011 TCA9535 | holds, faults, card detect (moved from 0x27, the display's) |
+| USB | IO0_6 | U119 | 0x42 | U4050 INA3221 | port supplies |
+| USB | IO0_6 | U119 | 0x43 | U4051 INA3221 | port supplies |
+| USB | IO0_6 | U119 | 0x21 | U4052 TCA9535 | port control |
+| VIDEO | IO0_7 | U120 | 0x42 | INA3221 | video supplies |
+| VIDEO | IO0_7 | U120 | 0x21 | TCA9535 | video port control |
 
-## Sheet: Sound sockets and audio
+## Sheet: Compute module sockets
 
-### Sound sockets and audio (`tools/jezebel_sheets/audio.py`)
+### Compute module sockets (sheet `compute`)
 
-- **Sockets, true pinouts:** two SID (U3010, U3011), two POKEY (U3012, U3013), AY-3-8910 or YM2149 (U3014), SN76489 (U3015), YM2151 (U3016) with its YM3012 (U3017). An original chip or an FPGA module fits each.
-- **Sound bus:** 8 data lines through an SN74LVC8T245, 24 driven lines through three 74AHCT245 at 5 V, two lines read back through a 74LVC245. With the FPGA unloaded the driven lines are released: selects are pulled high, the AY's BDIR and BC1 low, and reset low, so the sockets sit quiet in reset.
-- **SID supply:** a three-pin jumper per socket picks +12V (6581) or +9V (8580). 470 pF filter capacitors are always fitted; a jumper per capacitor adds 22 nF in parallel for an 8580. The wrong jumper for the chip gives the wrong supply or filter, as on a real board. EXT IN and the two paddle pins are on a header.
-- **POKEY and AY ports:** the paddle, keyboard and serial pins of each extra POKEY, and the AY's two 8-bit ports, are on headers with nothing attached.
-- **Codecs:** two PCM3168A, chosen over the AK4619VN because the sockets alone need nine inputs and one AK4619 has four. Single-ended input mode (1 Vrms full scale), TDM on one data line each way, I2C control. Inputs: codec A = SID 1, SID 2, POKEY 3, POKEY 4, AY left (A + B/2), AY right (C + B/2); codec B = SN76489, YM2151 left, YM2151 right, line in left, line in right or microphone (jumper J3050), the Atari core's own sound (tapped from MONITOR_AUDIO). Outputs: codec A 1-2 line out, 3-4 headphones, 5 speaker; codec A 6-8 and all of codec B on header J3060 as differential pairs.
-- **S/PDIF:** optical and coaxial out from one FPGA line; optical in and coaxial in on a line each. **MIDI:** in through an H11L1 opto-isolator, out and thru through 74LVC07 open-drain buffers and 220 ohm, 5-pin DIN each.
-- **Supplies and ground:** one ground net. The codecs' data sheet asks for all their ground pins joined under the part on the analog ground, so the audio section is to be laid out as its own area of the plane, joined to the rest under the codecs, with the sockets' digital bus kept out of it. Analog 5 V (AUD_5VA) is +5V through a ferrite and 100 uF; whether that is clean enough is not measured, and a linear regulator from +12V is the fallback. Op-amps run from +12V and -12V through 10 ohm and 10 uF each.
-- **Logic supply:** the level shifters run from +5V directly; the monitored socket supply AUD_5VS feeds the sockets and their pull-ups only.
-- **Monitoring (service bus):** INA3221 U3090 at 0x42: analog 5 V, SID 1 supply, SID 2 supply. INA3221 U3091 at 0x43: socket 5 V, speaker amplifier feed, op-amp +12 V. Not monitored: the op-amp -12 V feed (the monitor cannot read a negative rail) and +3V3 to the codecs' logic. Nothing on this sheet is switched electronically, so there are no fault lines.
-- **Protection:** MIDI out and thru pins have the board's discharge diodes. Audio jacks are left bare, as the monitor jack's audio pin is: a diode to ground would clip a signal that swings below it. MIDI in is isolated.
-- **Not drawn:** a proper headphone driver (the headphone outputs are op-amp stages through 33 ohm, enough for modest level only; MAX97220 shows 209 in stock); a microphone bias switch; muting of the outputs at power-up, which the codec data sheet recommends; balanced outputs; volume controls (all levels are set in the codecs).
-- **Unverified:** every divider and gain value is an estimate; the YM3012 output stage follows Yamaha's basic circuit with NE5532s on +-12 V in place of the NJM4560; the TDM clocking of two codecs from one bit clock; jack, optical module and DIN pin numbers; the SN76489's data pins follow TI's naming, where D0 is the high bit.
+Two identical sockets, J11001 and J11401, for bought computer modules in the Nvidia Jetson SO-DIMM layout: a Jetson Orin Nano or Orin NX, an RK3588 module built to that layout (Turing RK1, Mixtile Core 3588E), or a RISC-V module built to it (Milk-V Jupiter NX with the SpacemiT K1, Milk-V Jupiter2 NX with the SpacemiT K3), in either socket in any mix. They are guest computers: the board does not need them, nothing on the board is powered or clocked by them, and both are off until the service controller turns them on. Both sockets come from one function in the generator, so they cannot differ.
 
-## Sheet: Card slots and carrier manager
+**Sources.** Nvidia's data sheet and design guide need a sign-in and were not fetched. The pin table and the carrier circuits are from Antmicro's open Jetson Orin Baseboard (KiCad files, read on 2026-12-11). No pin table for either RK3588 module or either Milk-V module was found, so where they differ from Nvidia's layout is **not known** and is not drawn for.
 
-## Card slots and carrier manager
-
-Two card slots (J2001, J2002) on DDR4 SO-DIMM sockets, used as a mechanical part: the pinout below is ours and a memory module must never be fitted. Contact numbers are the socket's own, 1 to 260, odd on the front row.
-
-| Contacts | Front (odd) | Back (even) |
-| --- | --- | --- |
-| 1, 2 | PRSNT1 | GND |
-| 3, 4 | ID_VCC | GND |
-| 5, 6 | ID_SDA | ID_SCL |
-| 7, 8 | GND | GND |
-| 9 to 16 | +5V | +5V |
-| 17 to 20 | GND | GND |
-| 21 to 26 | +3V3 | +3V3 |
-| 27 to 30 | GND | GND |
-| 31 to 34 | +12V | +12V |
-| 35, 36 | GND | GND |
-| 37, 38 | -12V | -12V |
-| 39, 40 | -5V | -5V |
-| 41, 42 | GND | GND |
-| 43, 44 | VPP | VPP |
-| 45, 46 | GND | GND |
-| 47, 48 | AOUT_L | AGND |
-| 49, 50 | AOUT_R | AGND |
-| 51, 52 | AIN_L | AGND |
-| 53, 54 | AIN_R | AGND |
-| 55, 56 | VID_A | AGND |
-| 57, 58 | VID_B | AGND |
-| 59, 60 | GND | GND |
-| 61, 62 | LNK_CK_P | GND |
-| 63, 64 | LNK_CK_N | GND |
-| 65, 66 | GND | LNK_TX_P |
-| 67, 68 | GND | LNK_TX_N |
-| 69, 70 | LNK_RX_P | GND |
-| 71, 72 | LNK_RX_N | GND |
-| 73, 74 | GND | GND |
-| 75, 76 | A0 | D0 |
-| 77, 78 | A1 | D1 |
-| 79, 80 | GND | GND |
-| 81, 82 | A2 | D2 |
-| 83, 84 | A3 | D3 |
-| 85, 86 | GND | GND |
-| 87, 88 | A4 | D4 |
-| 89, 90 | A5 | D5 |
-| 91, 92 | GND | GND |
-| 93, 94 | A6 | D6 |
-| 95, 96 | A7 | D7 |
-| 97, 98 | GND | GND |
-| 99, 100 | A8 | D8 |
-| 101, 102 | A9 | D9 |
-| 103, 104 | GND | GND |
-| 105, 106 | A10 | D10 |
-| 107, 108 | A11 | D11 |
-| 109, 110 | GND | GND |
-| 111, 112 | A12 | D12 |
-| 113, 114 | A13 | D13 |
-| 115, 116 | GND | GND |
-| 117, 118 | A14 | D14 |
-| 119, 120 | A15 | D15 |
-| 121, 122 | GND | GND |
-| 123, 124 | A16 | IRQ0 |
-| 125, 126 | A17 | IRQ1 |
-| 127, 128 | GND | GND |
-| 129, 130 | A18 | IRQ2 |
-| 131, 132 | A19 | IRQ3 |
-| 133, 134 | GND | GND |
-| 135, 136 | A20 | IRQ4 |
-| 137, 138 | A21 | IRQ5 |
-| 139, 140 | GND | GND |
-| 141, 142 | A22 | IRQ6 |
-| 143, 144 | A23 | IRQ7 |
-| 145, 146 | GND | GND |
-| 147, 148 | STB0 | DRQ0 |
-| 149, 150 | STB1 | DRQ1 |
-| 151, 152 | GND | GND |
-| 153, 154 | STB2 | DRQ2 |
-| 155, 156 | STB3 | DRQ3 |
-| 157, 158 | GND | GND |
-| 159, 160 | STB4 | DACK0 |
-| 161, 162 | STB5 | DACK1 |
-| 163, 164 | GND | GND |
-| 165, 166 | STB6 | DACK2 |
-| 167, 168 | STB7 | DACK3 |
-| 169, 170 | GND | GND |
-| 171, 172 | CLK0 | RDY |
-| 173, 174 | CLK1 | AUXIN0 |
-| 175, 176 | GND | GND |
-| 177, 178 | RESET | AUXIN1 |
-| 179, 180 | AUXOUT | AUXIN2 |
-| 181, 182 | GND | GND |
-| 183, 184 | RSV0 | GND |
-| 185, 186 | RSV1 | GND |
-| 187, 188 | RSV2 | GND |
-| 189, 190 | RSV3 | GND |
-| 191, 192 | RSV4 | GND |
-| 193, 194 | RSV5 | GND |
-| 195, 196 | RSV6 | GND |
-| 197, 198 | RSV7 | GND |
-| 199, 200 | RSV8 | GND |
-| 201, 202 | RSV9 | GND |
-| 203, 204 | RSV10 | GND |
-| 205, 206 | RSV11 | GND |
-| 207, 208 | RSV12 | GND |
-| 209, 210 | RSV13 | GND |
-| 211, 212 | RSV14 | GND |
-| 213, 214 | RSV15 | GND |
-| 215, 216 | RSV16 | GND |
-| 217, 218 | RSV17 | GND |
-| 219, 220 | RSV18 | GND |
-| 221, 222 | RSV19 | GND |
-| 223, 224 | RSV20 | GND |
-| 225, 226 | RSV21 | GND |
-| 227, 228 | RSV22 | GND |
-| 229, 230 | RSV23 | GND |
-| 231, 232 | RSV24 | GND |
-| 233, 234 | RSV25 | GND |
-| 235, 236 | RSV26 | GND |
-| 237, 238 | RSV27 | GND |
-| 239, 240 | RSV28 | GND |
-| 241, 242 | RSV29 | GND |
-| 243, 244 | RSV30 | GND |
-| 245, 246 | RSV31 | GND |
-| 247, 248 | RSV32 | GND |
-| 249, 250 | RSV33 | GND |
-| 251, 252 | RSV34 | GND |
-| 253, 254 | RSV35 | GND |
-| 255, 256 | RSV36 | GND |
-| 257, 258 | GND | GND |
-| 259, 260 | PRSNT2 | GND |
-
-- Bus lines (A0-A23, D0-D15, STB0-STB7, IRQ0-7, DRQ0-3, DACK0-3, CLK0-1, RESET, RDY, AUXIN, AUXOUT) are 5 V logic through SN74LVC8T245 level shifters powered on the card side from that slot's switched +5V. The board FPGA gives each line its meaning for the riser fitted. Address, data and strobes are one shared 3.3 V bus for both slots, each slot with its own direction lines, so a processor card in one slot can drive cards in the other; the interrupt, request, grant, clock and reset lines are separate for each slot.
-- Supply contacts: 8 for +5V, 6 for +3V3, 4 for +12V, 2 each for -12V, -5V and VPP, at an assumed 0.5 A a contact (not read from the socket's data sheet). Limits set: +5V 2.0 A, +3V3 1.0 A, +12V 1.0 A, -12V and -5V 0.5 A (resettable fuse).
-- PRSNT1 and PRSNT2 are at the two ends of the socket. The card joins them; the board feeds PRSNT2 and reads PRSNT1, so a card counts as present only when both ends are seated.
-- ID_VCC, ID_SDA, ID_SCL: the card's ID chip, powered from a manager pin and reached through a switch, so it is read before any supply is on and a dead card cannot hold the service bus.
-- AOUT, AIN, VID: analog lines to and from the card (a chip carrier's sound and video). They are named CARD_S<n>_AOUT_L and so on and are not yet joined to the sound and video sheets.
-- LNK pairs: the packet link for cards with their own FPGA, three pairs a slot, to 2.5 V LVDS pins.
-- RSV contacts are not connected.
-
-### Manager
-
-The service controller runs the slots over its I2C bus through one TCA9535 a slot. With no controller the expander pins are inputs, every enable is pulled low, and both slots stay off and disconnected.
-
-- Each supply to a slot has its own switch: TPS259474L (current limit, slow turn-on, power-good line) for +5V, +3V3 and +12V; an AO3400A with a resettable fuse for -12V and -5V; an AO3401A for VPP.
-- Every enable passes an AND gate with the slot's presence line, and the bus enable also needs the board FPGA's consent. Pulling a card opens the level shifters and cuts the supplies without waiting for firmware.
-- The level shifters open when their enable goes high and again when the slot's +5V is gone.
-- Fault lines: the three power-good lines of each slot, and of each M.2 slot, are read by the expanders. The negative rails and VPP have no fault line: a fault shows in their voltage and current readings.
-
-### Auxiliary rails
-
-| Rail | From | Part | Notes |
+| Module | Pin table | Differences from Nvidia's layout | What the sheet does |
 | --- | --- | --- | --- |
-| +12V | VIN | TPS54560B, 2 A | A step-down converter: it runs only when VIN is above 14 V (off again below 13 V). On a 12 V supply or a three- or four-cell pack there is no +12V, and so no -12V, -5V or +9V. A converter that also steps up (TPS552882 class) would remove that limit; not drawn. |
-| -12V | +12V | MC34063, 0.3 A | Inverting converter. |
-| -5V | -12V | LM337 | Linear. |
-| +9V | +12V | LM317 | Linear. |
-| VPP | +5V | TPS61040 with MCP4725 | 11.7 to 25.3 V set by the DAC (25.3 V at code 0, 11.7 V at full scale): Vout = 20.23 V + (1.233 V - Vdac) x 4.115. Sits near 4.6 V when off. The DAC's stored power-on code must be set to full scale before first use. |
+| Jetson Orin Nano, Orin NX | Antmicro's open baseboard symbol (Nvidia's own not fetched) | the reference | drawn for it |
+| Turing RK1, Mixtile Core 3588E (RK3588) | not found | not known | nothing changed; kept at 5 V by the controller |
+| Milk-V Jupiter NX (SpacemiT K1) | not found; maker says it fits Jetson Nano and Xavier NX carriers | not known. A Nano-class module is 5 V only | nothing changed; kept at 5 V by the controller |
+| Milk-V Jupiter2 NX (SpacemiT K3) | not found; maker says it fits Jetson Orin carriers and states 18 to 35 W | not known, including whether it accepts more than 5 V | nothing changed; at 5 V the socket gives 25 W, under its stated 35 W |
 
-CARD_HOLD_12V high stops +12V and the three rails made from it; low or released, it runs. The raised chip supply (6 or 6.25 V) that EPROM programming needs is not on this sheet: it belongs on the carrier card.
+Before any module other than an Orin is fitted, check its maker's pin table against the table in this sheet's generator for at least: the supply pins and voltage, pin 217, POWER_EN (237), reset (239), recovery (214), the fan pins (230, 208), the debug UART (236, 238) and the DP1/HDMI pins. Carriers are reported to differ in small ways for these modules; none of those reports was verified here.
 
-### Voltage and current readback
+| Part of each socket | What is drawn |
+| --- | --- |
+| Socket | TE 2309413-1 (C2766246), 260 contacts, 9.2 mm high: the part Antmicro's Jetson Orin board uses. It is not the card slots' part, but it takes the same card edge |
+| Supply | Its own TPS54560B from VIN, the data sheet's 5 V 5 A example. Off unless the controller drives the enable; a 100k holds it off when the controller is unpowered or absent. A second setting raises it to 9.0 V |
+| Readback | INA226 on +3V3_AON across a 5 mR shunt: voltage at the module and current. Its alert joins CM_FAULT |
+| Sequencing | POWER_EN (pin 237), reset (pin 239, open drain, with a button), force recovery (pin 214, with a button), all from the expander; the reset line and the shutdown request (pin 233) are read back, inverted, through transistors |
+| Network | Gigabit jack with magnetics (HR911130A), the module's own link and activity lights |
+| Video | DP1 pins as HDMI, 100 nF in each line, to the shared selector |
+| USB | USB0 to a USB-C device socket (flashing and recovery); USB1 and the first SuperSpeed port to a USB 3 type-A socket with a 1.2 A switch; USB2 left as named nets |
+| Debug UART | UART2, shifted to 3.3 V, to the header and through 100R to a console selector channel (socket 1 channel 2, socket 2 channel 3) |
+| Header (2 x 8) | debug UART, UART1, SPI0 (all shifted to 3.3 V), I2C1, three GPIO at the module's 1.8 V through 330R |
+| Sound and signals | I2S0 and I2S1 shifted to 3.3 V as CM<n>_AUD_* and CM<n>_IQ_* for the board FPGA |
+| PCI Express | lane 0 of the module's first port, reference clock and the three side-band lines as CM<n>_PCIE_*, with 220 nF in both directions. Connected to nothing else |
+| Fan | 4-pin header, 5 V, PWM and tach shifted between 1.8 V and 5 V |
 
-Every rail made here and every switched supply reads back to the service controller, from parts on +3V3_AON, so they read with the main rails off. They sit on a segment of the service bus (CARD_MON_SDA, CARD_MON_SCL) behind a 74LVC2G66 that expander 0x23 closes, because the INA and ADS address ranges are nearly full on the main bus. The board would be better served by one real I2C multiplexer; none was found in stock.
+**Shared parts.** U11801 TCA9535 (service bus 0x21) carries both sockets' control lines. U11802 TS3DV642 selects which socket's HDMI reaches the one connector J11801 through a TPD12S521 (CM_HDMI_SEL: low socket 1, high socket 2). To show a module on the board's own HDMI input, fit a short cable from J11801 to the video sheet's J5002. CEC is not connected to the modules.
 
-- Positive supplies: INA3221 and INA226, voltage and current.
-- Negative supplies: voltage through a divider to +3V3_AON into an ADS1115 (0.62 V means -12 V, 2.72 V means 0 V; 0.71 V means -5 V, 2.27 V means 0 V); current through a 0.5 ohm resistor and an LM358 difference amplifier (5 V per amp, full scale about 0.36 A). Calculated, not simulated; a few percent at best.
+**Power.** Each supply gives 5 A: 25 W at 5 V, which is the Orin NX's standard maximum (from memory), and every module's safe voltage. The Orin NX's higher mode (about 40 W) needs 8 V or more, so the controller can set a socket to 9.0 V (45 W) when VIN is above about 10.5 V. A module that ties pin 217 (MODULE_ID) low is held at 5 V whatever the controller asks. **9 V into a 5 V-only module will destroy it; what the RK3588 and Milk-V modules do with pin 217 is not known, so the controller must never select 9 V for them.** Combined worst case, both sockets at 40 W: about 89 W from VIN (7.4 A at 12 V, 3.3 A at 27 V); both at 25 W: 56 W (4.6 A at 12 V, 8.7 A at 6.4 V). The board's input fuse is set to 4.5 A, so two modules at full power need a supply of 20 V or more or a higher limit: that is a decision for the power sheet. None of these figures is measured.
 
-| Address | Part | Where |
+**FPGA pins.** The sockets need none to run. The signal paths cost, for each socket: 8 pins for the two I2S ports, 3 for the PCI Express side-band lines, one transceiver lane and one transceiver reference clock input. Both sockets: 22 pins, 2 lanes, 2 reference clocks. Sound is bridged by the FPGA from the codec's TDM bus, and the receiver's I/Q the same way. Live full-rate data (oscilloscope, RF, SDR) goes over PCI Express with the FPGA as an endpoint; captures and anything that need not be live go over the gigabit network; the I2S nets are for sound-rate streams (the shifters pass 24 Mbit/s at most).
+
+**Network.** Each socket has its own jack. The five-port switch chip that would join both modules, one jack and two instrument ports (RTL8367S-CG, stocked) is not drawn because its data sheet could not be fetched.
+
+**Not drawn or not verified:** the network switch chip; the modules' cameras, CAN, the other PCI Express lanes and ports, SuperSpeed ports 1 and 2, DP0, I2C0, I2C2, the remaining GPIO, the clock battery pin; the footprints of the TE socket and the USB 3 socket; the Ethernet jack's pin numbers (placeholders); every level and sequence that Nvidia's guide defines (see the unconfirmed list); the module standoff height. The pull-ups on the hot-plug pin go to +1V8 and the link lights to +3V3, so an unpowered module sees up to 0.2 mA and one light's current on those pins.
+
+#### Hazard: these sockets take the same card edge as the card slots
+
+A module (Jetson, RK3588 or Milk-V: all use this card edge) fits a card slot and a card fits a module socket. Key or mark them at layout (different height and position, a printed outline, and standoffs that only a module reaches). What happens otherwise:
+
+| Card slot contacts | Slot supplies | A Jetson-layout module has there (the RK3588 and Milk-V modules' own tables were not found; ground pins are expected to match) |
 | --- | --- | --- |
-| 0x21 | TCA9535, slot 1 manager | service bus |
-| 0x22 | TCA9535, slot 2 manager | service bus |
-| 0x23 | TCA9535, rails, M.2 and the segment switch | service bus |
-| 0x61 | MCP4725, programming voltage (A0 high) | service bus |
-| 0x42 | INA3221, slot 1 +5V, +3V3, +12V | monitor segment |
-| 0x43 | INA3221, slot 2 +5V, +3V3, +12V | monitor segment |
-| 0x44 | INA226, +12V rail | monitor segment |
-| 0x45 | INA226, +9V rail | monitor segment |
-| 0x46 | INA226, programming supply | monitor segment |
-| 0x47 | INA226, slot 1 VPP | monitor segment |
-| 0x4C | INA226, slot 2 VPP | monitor segment |
-| 0x4D | INA226, M.2 key M 3.3 V | monitor segment |
-| 0x4E | INA226, M.2 key E 3.3 V | monitor segment |
-| 0x48 | ADS1115, negative rail voltages (-12V, -5V, slot 1 -12 V, slot 1 -5 V) | monitor segment |
-| 0x49 | ADS1115, slot 2 -12 V and -5 V voltages; -12V and -5V rail currents | monitor segment |
-| 0x4B | ADS1115, slot 1 and slot 2 -12 V and -5 V currents | monitor segment |
-| 0x50-0x57 | the fitted card's ID chip, one slot at a time | slot ID segment |
+| 9-12 | +5V | CSI0/CSI1 clock pairs |
+| 13, 14 | +5V | GND: the +5V rail is shorted |
+| 15, 16 | +5V | CSI1_D1_N, CSI0_D1_N |
+| 21-24 | +3V3 | CSI3_D0, CSI2_D0 pairs (1.2 V camera inputs) |
+| 25, 26 | +3V3 | GND: the +3V3 rail is shorted |
+| 31, 32 | +12V | GND: the +12V rail is shorted |
+| 33, 34 | +12V | CSI3_D1_N, CSI2_D1_N: 12 V on camera inputs |
+| 37, 38 | -12V | GND: the -12V rail is shorted |
+| 39, 40 | -5V | USBSS1_RX_N, PCIE2_RX0_N: -5 V on receiver inputs |
+| 43, 44 | VPP (11.7 to 25.3 V) | GND: VPP is shorted |
+| 3 | ID_VCC | CSI1_D0_N |
 
-### M.2 slots
+A module in a card slot is destroyed if the slot is powered: 12 V and -5 V reach signal pins, and four supplies are shorted to ground through the module. The module's own supply pins (251 to 260) meet reserved pins, grounds and PRSNT2 in a slot, so it would not even be powered.
 
-- J2003, key M (socket C41430851): a drive on one board-FPGA transceiver lane, 3.3 V through its own switch (2.0 A). Needs a 100 MHz reference clock and a host core; neither exists yet.
-- J2004, key E (socket C41430841): a radio card on USB (CARD_M2E_USB_DP, CARD_M2E_USB_DM, to be joined on the USB sheet), SDIO and a UART, 3.3 V through its own switch (1.0 A). The M.2 standard puts SDIO and the UART at 1.8 V, so they need a 1.8 V bank or level shifters; not drawn.
+A card in a module socket: the socket puts its 5 V (or 9 V) on contacts 251 to 260, where a card has grounds on 252, 254, 256, 257, 258 and 260, so the supply is shorted through the card until the converter limits at 5 A, and PRSNT2 (259) and RSV34 to RSV36 (251, 253, 255) see 5 or 9 V. The card's own supply contacts (9 to 44) meet module signal pins and grounds, so the card is not powered. The socket is off until the controller enables it, and the controller should read the INA226 for a short before leaving it on.
 
-### Open points on this sheet
 
-- The +3V3 this sheet can draw (about 5 A at the limits set) is more than the board's 2 A +3V3 converter gives.
-- 118 board-FPGA pins are asked for (106 at 3.3 V, 12 LVDS), plus one transceiver lane with its reference clock.
-- No pull resistors on the card side of the bus; a riser sets its own idle levels.
-- Nothing here was simulated or built.
+## Sheet: Case headers and fans
 
-## Sheet: Cellular
+**Front panel header** (2x5, pin 10 absent). The case's power switch goes to the service controller (`BTN_POWER`, an input of U93); the supply starts by itself when no controller holds it off, so a board with blank firmware still powers up. The reset switch is in parallel with SW93. The power light is fed from +5V; the drive light from the storage sheet's activity line.
+**Speaker header** (1x4). The service controller's beeper line switches pin 4 to ground through a 2N7002; pin 1 is +5V through 33 ohm.
+**Front USB.** Two 2x5 headers (pin 9 absent), four ports, behind a second USB2514B on the first hub's port 4 (the USB sheet's fourth type-A socket is not fitted on the main board). Each port has its own AP2171 switch and USBLC6; each header's 5 V has a 20 milliohm shunt read by an INA3221.
+**Front audio** (2x5, pin 8 absent, HD Audio order). Headphone left and right and microphone left and right are wired to analog pairs AN2 and AN3 of all seven slots, for the sound card. **Nothing drives or reads them on the main board today**, and the sense lines (`AUD_FP_SENSE1`, `AUD_FP_SENSE2`, `AUD_FP_SENSE_SEND`) go nowhere yet. The presence line is read by this sheet's expander.
+**Fans.** Four 4-pin headers on +12V (CPU fan with a 1.1 A fuse, three case fans with 0.5 A), each with its own EMC2101, shunt and resettable fuse; the io sheet's circuit. The 5 V two-pin fan is not carried over.
+**USB 3 front header: not drawn.** The compute sockets each bring out one USB 3 port to their own type-A socket; a 19-pin front header would need a switch or a USB 3 hub, and no stocked 19-pin header was found.
+**Every pinout here is from memory**, not from the Intel guide or the fan specification; see the unconfirmed list.
 
-### Cellular (sheet `cell`)
+## Sheet: Card slots
 
-A socket for a bought 4G LTE card, its SIM holder and its supply. The card is the radio and carries its own approvals; the owner fits the card that suits their country and carrier.
-
-| Block | Parts | Notes |
-| --- | --- | --- |
-| Card socket | J10001, M.2 key B (C590859) | USB 2.0, SIM lines, power-off, reset, radio disable, status light, CONFIG pins. The PCI Express, USB 3 and SATA pairs are not connected. |
-| SIM | J10002 SMN-303 nano-SIM holder (C266888), U10003 SRV05-4 | 22R in series, 33 pF and 100 nF, discharge array on the holder side; the holder's detect switch goes to the card's SIM-detect pin. |
-| Supply | U10001 AP62300 (C1880390), L10001 3.3 uH, 2 x 220 uF polymer at the socket | 3.3 V for 2.5 A peaks from +5V. Off until the service controller turns it on (enable pulled low). |
-| Service side, on +3V3_AON | U10010 INA3221 at 0x43, U10011 TCA9535 at 0x21 | Reads +5V in (current and voltage), the card's 3.3 V (current and voltage) and the SIM supply's voltage. The monitor's CRITICAL and power-valid outputs are the fault lines. CONFIG_0 to CONFIG_3 are read here, so the controller can tell which kind of card is fitted before powering it. |
-| Working side, on +3V3 | U10012 TCA9535 at 0x20 on the io sheet's user bus (IO_I2C_SDA, IO_I2C_SCL) | Card power-off, reset, radio disable 1 and 2 (each through a 2N7002, so the card pins are only ever pulled low), and the status-light and wake lines as inputs. With the bus idle every line rests released: a powered card runs. |
-| Card audio | J10003, 1x6 header | The card's four audio pins (1.8 V) and ground, unbuffered. |
-
-- **USB is not joined.** The card's pair is on `CELL_USB_DP` and `CELL_USB_DM`. It needs a USB 2.0 host port, and the usb sheet's four-port hub has none free: that sheet needs a larger hub or a second one.
-- **Board-FPGA pins used: 0. Module pins used: 0** (the user I2C bus already exists on the io sheet).
-- **With the service controller absent the card stays off.** A radio that transmits should not start by itself.
-- **Antennas** plug into the card (u.FL). The layout needs two panel SMA positions near the socket for u.FL-to-SMA pigtails (main and diversity; a third if the card's GNSS is used), and room for a 30 x 42 or 30 x 52 mm card with its standoff. Nothing for them is on the schematic.
-- **Not drawn:** a USB host port for the card; a level shifter to read SIM-detect or the card's 1.8 V audio pins; the card's USB 3 or PCI Express lanes; a second SIM.
-- **Not verified:** see this sheet's entries in the unconfirmed list (card logic levels, SIM passives, detect polarity, the supply at 5 V in).
-
-## Sheet: Serial, network and level bank
-
-### Serial, network and level bank (`tools/jezebel_sheets/comms.py`)
-
-| Block | Parts | Source |
-| --- | --- | --- |
-| RS-232, two ports | MAX3243 each; DE-9 male wired as a PC port (1 DCD, 2 RXD, 3 TXD, 4 DTR, 5 GND, 6 DSR, 7 RTS, 8 CTS, 9 RI) | TI SLLS350Q table 4-1; 100 nF pump capacitors |
-| RS-422/485 | two THVD1400 (3 to 5.5 V, 500 kbit/s, open/short/idle failsafe), one per pair; G6K-2F relay switches 120 ohm onto both pairs | TI SLLSF78B table 4-1 |
-| Current loop | PC817 + MMBT5551 send switch, PC817 receive detector, isolated 12 V converter, LM317L 20 mA sources (62 ohm), six jumpers | calculated |
-| Instrument Ethernet, three | DP83640 on MII, 25 MHz oscillator through a CDCLVC1104 buffer, HR911105A jacks | TI SNOSAY8F sections 3.2, 3.10, 6.2.1.1; CDCLVC1104 pin table |
-| Level bank | 32 x SN74LVC1T45, 4 x TCA6408A, 4 x LM317L, 2 x INA3221, TCA9535, 50-pin header | TI data sheets for the 1T45 (DIR high drives B), TCA6408A and INA3221 (address table); the rest calculated |
-
-**Service bus addresses used on this sheet:** 0x21 U6090 TCA9535 (level select, bank feed, loop supply, fault and presence lines); 0x42 U6091 INA3221 (bank feed, group 0 rail, group 1 rail); 0x43 U6092 INA3221 (group 2 rail, group 3 rail, port-plug 5 V).
-The sheet's own expander buses from the board FPGA: bus 0 has TCA6408A 0x20 (group 0), 0x21 (group 1) and TCA9535 0x22 (slow serial lines); bus 1 has TCA6408A 0x20 (group 2) and 0x21 (group 3). The port plug's ID chip has a bus of its own.
-
-**Monitoring.** The service controller reads, with the rest of the board off: the bank feed's voltage and current, each group rail's voltage and current, the port plug's 5 V current and voltage (INA3221s, 1 ohm shunts, 0.1 ohm on the plug's 5 V); and as lines on U6090: either monitor's alert, plug 5 V present after its fuse, plug 3.3 V present after its fuse, the isolated loop supply present, and the plug-fitted line. A 1 ohm shunt in a group rail drops 50 mV at 50 mA.
-
-**Level bank, how it works.** Group level: both select lines high (the state with the expander unprogrammed) gives 1.8 V; A low and B high gives 3.3 V; both low gives 5.0 V. Each line: DIR low reads the line, DIR high drives it; open-drain is made by holding data low and switching DIR, which is why every line has its own DIR pin on the FPGA. The 4k7 on each line goes to an expander pin powered from the group rail: high is a pull-up, low a pull-down, input is nothing.
-
-**What the level bank cannot do.**
-- Sink a line that is pulled up harder than about 1 k: the 100 ohm in series leaves 2 V on a 150 ohm terminator at 5 V. Shugart drives with 150 ohm terminators, IEEE-488 (48 mA) and SCSI need their own drivers on the port plug.
-- Survive more than 5.5 V on a line, or a short to anything above the group rail for long: the series resistor and the diode take a discharge, not a steady 12 V.
-- Give two levels inside one group, or a level other than 1.8, 3.3 or 5.0 V.
-- Supply more than about 100 mA per group rail (the LM317L's limit; a short folds it back and heats it).
-- Be fast at 5 V open-drain: the rise is the pull-up into the cable's capacitance.
-- Run without +12V: the group rails are made from it (shared rail from the cards sheet).
-
-**Current loop limits.** The board's source has 12 V behind it, enough for optocoupler and electronic interfaces and short runs, not for bare selector magnets wanting 60 V or more. In passive mode the far end's open-circuit voltage must stay under 30 V (the optocoupler's limit). Jumpers: JP6021/6022/6023 for send and JP6024/6025/6026 for receive; 1-2 on the first two and the third open is passive, 2-3 on the first two and the third fitted is active.
-
-**Ethernet notes.** PHY addresses 1, 2 and 3 by 2k2 straps. GPIO1 is strapped high so CLK_OUT runs from power-up; GPIO3 (event in) and GPIO4 (trigger out) go to the FPGA. COL and CRS are not taken to the FPGA: full duplex only. The FPGA must not drive RXD, RX_DV, RX_ER or the GPIO lines while the reset line is low, because they are read as straps.
-
-**Board FPGA pins asked for: 139** (level bank 70, Ethernet 55, RS-232 8, RS-422/485 4, current loop 2). If that is too many: RMII in place of MII saves 21 (the data sheet's precision-time figures are for MII and were not compared); one DIR per group in place of one per line saves 28 and loses per-line open-drain.
-
-**Not drawn on this sheet.**
-- The gigabit port. The module's connectors carry no network pairs (checked in the pin table), so the board needs its own PHY on the processor's MIO16-27 and MIO52-53. The RTL8211F data sheet could not be fetched and KiCad's symbol is the 64-pin RTL8211E, so the PHY, its jack (HR911130A) and its straps are left for a later pass rather than drawn from memory. The module's bank 501 level (1.8 V on ALINX's schematic, as remembered) decides the PHY's I/O supply.
-- The Mini-DIN-8's handshake pins (1 HSKo, 2 HSKi, 7 GPi): not connected.
-- No extra discharge parts on RS-232 and RS-485 pins: the transceivers' own ratings are relied on (a diode to ground would clip signals that swing below it).
-- Isolation distances for the current loop, and all footprints.
-
-## Sheet: Headers, lights, sensors and receiver
-
-## Headers, lights, sensors and receiver (sheet `io`, `tools/jezebel_sheets/io.py`)
-
-Everything the service controller reads on this sheet is a reading only: nothing here holds a rail or a reset.
-
-**Service side (+3V3_AON).** U7000, a second TCA9535 on the service bus at 0x21, gives the lines this sheet needs (the RP2040 has no free pin). The service bus goes on through three PCA9517A buffers, each with an enable on that expander and a pull-up so a branch is on when the expander is idle; a part that holds its branch low is cut off by dropping the enable. I2C addresses:
-
-- Service bus itself: 0x21 U7000 TCA9535 (this sheet's expander). Already there: 0x20, 0x24-0x27, 0x34-0x37, 0x40, 0x41, 0x50, 0x68.
-- Branch 1 (buffer U7001, enable IO_SB1_EN): 0x48 U7010 TMP102 at the board FPGA, 0x49 U7011 TMP102 at the module, 0x4A U7012 TMP102 at the power section, 0x4B U7013 ADS1115 (thermistors, always-on rail).
-- Branch 2 (buffer U7002, enable IO_SB2_EN): 0x38 AHT20, 0x23 BH1750, 0x18 LIS3DH, 0x33 the thermal-array header (MLX90640, not fitted).
-- Fan and monitor branch (buffer U7003, enable IO_FB_EN, then selector U7004): each of the four selector positions holds one EMC2101 at 0x4C; positions 0, 1 and 2 also hold an INA3221 at 0x42. Position 0: fan 1, and the monitor of the three 12 V fan feeds. Position 1: fan 2, and the monitor of the light chain 5 V, HAT 5 V and HAT 3.3 V. Position 2: fan 3, and the monitor of the PMOD 3.3 V, switched-output 12 V and servo 5 V. Position 3: fan 4 (5 V, two pins).
-- User bus from the board FPGA (IO_I2C_SDA, IO_I2C_SCL, on +3V3, not the service bus): 0x40 PCA9685 (0x70 all-call), 0x48 ADS1115 (analog inputs), 0x60 Si5351A, 0x6A LSM6DS3TR-C, 0x30 MMC5603NJ, 0x46 BMP581, and the two Qwiic sockets.
-
-Expander U7000: P00 IO_FAN_SEL0 (fan branch selector, bit 0); P01 IO_FAN_SEL1 (fan branch selector, bit 1); P02 IO_SB1_EN (enable: branch 1 (temperature sensors, thermistor converter)); P03 IO_SB2_EN (enable: branch 2 (humidity, light, shock, thermal-array header)); P04 IO_FB_EN (enable: fan and monitor branch); P05 IO_NTC_A (thermistor selector, bit 0); P06 IO_NTC_B (bit 1); P07 IO_NTC_C (bit 2); P10 IO_CASE_OPEN (in: case-open switch); P11 IO_FP_PWR (in: front-panel power button); P12 IO_TMP_ALERT (in: the three temperature sensors' alert lines); P13 IO_ACC_INT (in: shock sensor interrupt); P14 IO_NTC_RDY (in: thermistor converter ready); P15 IO_CAN_RS (CAN transceiver standby); P16 IO_LED_TAKE (light chain source: low the board FPGA, high the service controller); P17 free (free).
-
-**Thermistors.** Sixteen 10k NTC spots (TH7001 to TH7016), each with its own 10k resistor from +3V3_AON, through two 74HC4051 selectors (U7014 spots 1 to 8, U7015 spots 9 to 16) into ADS1115 U7013 (AIN0, AIN1). AIN2 reads +3V3_AON through a divider by two. A shorted or open thermistor changes its own reading only. Where each goes, for the layout stage: TH7001 board FPGA (Artix-7); TH7002 Venus module; TH7003 CPU, ANTIC, GTIA sockets; TH7004 POKEY and PIA sockets; TH7005 sound sockets (SID, YM, AY); TH7006 5 V converter; TH7007 low-rail converters; TH7008 always-on converter; TH7009 card slot 1; TH7010 card slot 2; TH7011 input fuse; TH7012 light row, front edge; TH7013 corner, front left; TH7014 corner, front right; TH7015 corner, rear left; TH7016 corner, rear right.
-
-**Fans.** J7020 to J7022 are 4-pin PC fan headers on +12V, each with its own EMC2101 (speed control and tach, plus the chip's own temperature and a remote transistor sensor), its own shunt and its own 0.5 A fuse. J7023 is a two-pin 5 V fan switched by a fourth EMC2101 through a transistor. The four controllers share one fixed address, so they sit behind selector U7004. An empty header changes nothing. With the strap fitted (5.6k) a controller waits for the host and starts its fan at full speed.
-
-**Supply readback.** INA3221 monitors behind the same selector read the voltage and current of: each 12 V fan feed; the light chain's 5 V (with the strip header); the HAT header's 5 V and 3.3 V; the four PMODs' 3.3 V together; the switched outputs' 12 V; the servo 5 V. Each feed also has a resettable fuse. Not read: the 5 V fan, the keyboard cable's 5 V, and the -12 V, -5 V and +9 V rails (they belong to the cards sheet).
-
-**Lights.** 64 WS2812B in one chain (D7001 is index 0), data from the board FPGA (IO_LED_FPGA) or the service controller (IO_LED_SVC) through switch U7030, raised to 5 V by U7031. The chain's last output goes on to strip header J7030, which has its own 2 A fuse. The chain runs from +5V, so the service controller can light it only while +5V is up. Index list: 0 front 1; 1 front 2; 2 front 3; 3 front 4; 4 front 5; 5 front 6; 6 front 7; 7 front 8; 8 front 9; 9 front 10; 10 front 11; 11 front 12; 12 front 13; 13 front 14; 14 front 15; 15 front 16; 16 CPU socket; 17 ANTIC socket; 18 GTIA socket; 19 POKEY 1 socket; 20 POKEY 2 socket; 21 PIA socket; 22 SID 1 socket; 23 SID 2 socket; 24 YM2151 socket; 25 AY/YM2149 socket; 26 card slot 1; 27 card slot 2; 28 M.2 slot A; 29 M.2 slot B; 30 cartridge slot; 31 ECI; 32 controller port 1; 33 controller port 2; 34 SIO; 35 keyboard; 36 USB host 1; 37 USB host 2; 38 USB host 3; 39 USB host 4; 40 USB-C to a PC; 41 HDMI out; 42 HDMI in; 43 composite and S-video in; 44 monitor jack; 45 RGB out; 46 RS-232 A; 47 RS-232 B; 48 RS-422/485; 49 MIDI; 50 instrument Ethernet 1; 51 instrument Ethernet 2; 52 instrument Ethernet 3; 53 network Ethernet; 54 Raspberry Pi header; 55 level-bank port; 56 PMOD A; 57 PMOD B; 58 PMOD C; 59 PMOD D; 60 Venus module; 61 FujiNet; 62 Zigbee/Thread radio; 63 receiver.
-
-**Headers.** J7040 Raspberry Pi compatible 40-pin header, 28 lines to the board FPGA through 33 ohm, 5 V and 3.3 V pins fused and measured. J7041 to J7044 PMOD A to D (A and B on the board FPGA, C and D on the module), 200 ohm in each line, a 0.5 A fuse each. J7050 and J7051 Qwiic. J7052 four analog inputs (ADS1115 U7050, 0 to 3.3 V, clamped). J7060 to J7063 servos and J7064 to J7067 switched open-drain outputs with flyback diodes, all from PCA9685 U7051 on the user bus (outputs 0 to 3 servos, 4 to 7 switched outputs, 8 the receiver band line, 9 to 15 on header J7068). Infrared receiver U7052 and LED D7100. J7070 keyboard cable (the 24 lines of the keyboard connector J8, in the same order, on a 26-pin ribbon header with a discharge diode on each signal). J7071 front panel: reset, recovery and power buttons, the Atari RESET, START, SELECT and OPTION keys, power, activity and controller lights. J7072 case-open switch. J7073 thermal-array header. J7074 service CAN (SN65HVD230 U7016, not fitted; 120 ohm termination by jumper JP7000). BZ7000 beeper for start-up codes, from the service controller (SVC_BEEP).
-
-**Sensors for programs (working side, +3V3, on the user bus).** LSM6DS3TR-C motion sensor U7090, MMC5603NJ compass U7091, BMP581 pressure sensor U7092. GNSS receiver U7093 (L76KB-A58) wired as on FujiMesh, with its own switched regulator U7094 (off until the FPGA turns it on), a u.FL antenna connector J7082, and serial data and the pulse-per-second line to the board FPGA. X7001 is a 10 MHz temperature-compensated reference to a clock-capable FPGA pin. It does not feed the Si5351A: the data sheet gives that part a 25 or 27 MHz crystal input only, so the receiver keeps its own 25 MHz oscillator X7000.
-
-**Receiver.** HF: BNC J7080, a clamp, a 30 MHz low-pass, then a switching mixer (SN74CBTLV3253 U7081) clocked in quadrature by Si5351A U7080 from a 25 MHz TCXO; four 10 nF sampling capacitors; two OPA1678 stages (gain about 47); PCM1808 U7084 at 96 kHz, master, clocked at 24.576 MHz by the Si5351A's third output; I on the left channel, Q on the right. VHF: SMA J7081 through a 40 MHz high-pass into the mixer's second half, chosen by PCA9685 output 8 (low is HF). The VHF path has no preamplifier and no band filters and is untested. Not drawn: the AT86RF215 for 389-510 and 779-1020 MHz, and the Si4732 broadcast receiver.
-
-**Open on this sheet.** No free RP2040 pin for SVC_CAN_TX, SVC_CAN_RX, IO_LED_SVC and SVC_BEEP. No protection part on the CAN lines. Fan PWM frequency and the start-up level of the 5 V fan's switch are unchecked. Parts marked unconfirmed in the module carry pins or values from memory.
-
-## Sheet: Glue and prototype area
-
-### Glue and prototype area
-
-A place to add 1980s glue chips and other old parts that have no modern equivalent, or to let the board FPGA stand in for one. Nothing here is connected to the machine until a jumper wire is fitted.
-
-- **Six uncommitted DIP positions** (U8001 to U8006): two 16-pin (a 14-pin chip sits at the pin 1 end), two 20-pin, one 28-pin with holes for both narrow and wide bodies (a 24-pin chip sits at the pin 1 end), one 40-pin. Every pin goes to its own pin of a header beside that row and to nothing else. The second header of each position is numbered down from the highest pin, so each header pin faces its socket pin.
-- **Supply is not pre-wired.** A three-pin jumper on each usual supply pin ties it to the area's +5 V, to ground, or (as built) to neither: pins 16, 8 and 7 on the 16-pin positions, 20 and 10 on the 20-pin, 28, 14 and 12 on the 28-pin, 40 and 20 on the 40-pin. Chips with supplies elsewhere (a 6502 has +5 V on pin 8) take jumper wires from the power header. One 100 nF sits on the area's +5 V at each position; it is rail decoupling beside the socket, not a capacitor across the socket's pins, so it never loads a pin used as a signal.
-- **Atari bus tap** (2x25 header): A0-A15, D0-D7, PHI2, R/W, HALT, /REF, /RST, /IRQ, /NMI, RDY, the GTIA, POKEY and PIA selects, /CCTL, D1xx, S4, S5, /MPD and /EXTSEL, each through 100 ohm, the last nine pins ground. It is a direct tap with no drivers. With nothing plugged in it adds a short stub, the resistor and a header pin to each line (a few picofarads; not measured). Whatever is wired to it loads the bus directly behind 100 ohm, and a wiring mistake shows on the machine as it would on a real one.
-- **Sixteen patch lines** (2x16 header, signal on odd pins, ground on even): one SN74LVC1T45 per line between the board FPGA at 3.3 V and the header at 5 V, so the FPGA can act as a PAL or a custom gate array wired by jumpers into a position or the bus. Each line is either driven by the FPGA or read by it; the part has no off state of its own, so a line whose DIR is low is an input and its 5 V side is not driven. DIR is pulled low. Lines 0 to 7 have DIR straight from the FPGA and can turn round every cycle; lines 8 to 15 take DIR from a 74HC595, which is slow to change, so they suit fixed inputs and outputs. The 5 V side has no series resistor and no clamp beyond the part's own.
-- **Power header** (2x06): +5 V, +3.3 V, +12 V, -12 V and -5 V, each through a 0.5 A resettable fuse, with ground on every even pin. Ground is not fused. The fuses are the only protection.
-- **Current readback**: the three positive rails each pass a 100 milliohm shunt after the fuse into an INA3221 (U8130) on the service I2C bus at address 0x43, powered from +3V3_AON, so the service controller reads the voltage and current the area takes on +5 V, +3.3 V and +12 V. The positions' +5 V jumpers are fed from the measured side. **-12 V and -5 V are fused but not read**: the INA3221 cannot measure a rail below ground, and no negative-rail monitor is drawn.
-- **Prototype grid** (layout stage, not schematic parts): a plain 0.1 inch grid of plated holes, about 20 by 30 holes (51 by 76 mm) beside the positions, each hole isolated, with a +5 V strip along one long edge, a +3.3 V strip along the other and a ground strip at each end, the strips fed from this sheet's fused rails. Size is a proposal until the board outline exists.
-
-Board FPGA signals: 28 (16 patch lines, 8 direction lines, 4 for the direction shift register). Service bus address used: 0x43.
-
-Open: the dual-width 28-pin footprint (`jezebel:DIP-28_W7.62mm_W15.24mm_Socket`) is still to be drawn; supplier numbers for the 16, 20 and 28-pin sockets were not looked up; the 100 ohm, the shunt value and the fuse figures are not from data sheets; the SN74LVC1T45's DIR sense was not re-read.
+**Card slots.** Seven upright 164-contact card-edge slots of one type, defined in `SLOTS.md` beside this file. Each slot has its own manager (a 16-bit port expander), a presence line that every enable is ANDed with, switches with limits on +12 V (5 A), +5 V and +3.3 V (3 A each), a 20 milliohm shunt and an INA3221 on each, a switched and fused -12 V, the card's ID chip on its own switched piece of the service bus, a reset line and a light. Everything is off until the service controller turns it on.
+**Service bus.** Two stretches. SLOTS: managers at 0x21, 0x22, 0x23 (slots 1 to 3, TCA9535), 0x75, 0x76 (slots 4 and 5, PCA9539), the M.2 expander at 0x77 and the M.2 monitors (INA226) at 0x44 and 0x45. SLOTB: managers at 0x21 and 0x22 (slots 6 and 7). Each slot's INA3221 answers at 0x42 behind that slot's monitor switch, and each card's own bus sits behind that slot's ID switch; the firmware closes one such switch at a time.
+**Board FPGA.** Per slot: four LVDS pairs (the packet link), five direct pairs and the interrupt, 19 pins; slots 1 to 4 also have one transceiver lane. Reset comes from the slot manager, not the FPGA.
+**M.2.** The key M drive socket (one transceiver lane) and the key E radio socket, as drawn before, now fed from the PC supply's 3.3 V. The key E socket's USB pair and the drive's reference clock are still not joined to anything.
+**Not drawn or not checked.** No reference clock generator or fan-out, no 10 MHz reference, no sync pulse driver: each slot's REFCLK, REF10 and SYNC pairs are labels. No card JTAG. The neighbour pairs and the bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. -12 V current is not read per slot. The connector's drawing is not read. The 665 ohm and 1k1 limit resistors are scaled from two table rows, not read from the table.
 
 ## Sheet: Storage
 
@@ -924,14 +732,8 @@ Open points:
 
 - PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).
 - GTIA luminance pins: the generator and the netlist have L0 on pin 31 and L1-L3 on pins 22-24. The bench's own table (IC_GTIA in src/blocks/atari800/atari800.c) names pins 22, 23, 24, 31 LUM0-LUM3. No data sheet is on disk to settle which numbering is Atari's.
-- USB-C: when the source has no offer at or under 15 V with 3 A, the HUSB238A either tries the next lower voltage or asks for 5 V at once, by a factory option (RDO_VOLTAGE_SELECT) the data sheet does not state for the BB001 order code. A 9 V or 12 V result runs the board with less power in hand; a 5 V result leaves it off.
-- The controller-alive light is now on the port expander (P15), so it needs the service bus working as well as the controller; its pin went to the input-current reading. The 100 nF on `VIN_IMON` and the 20k are chosen, not from a data sheet example; the fuse's IMON pin is rated 4 V.
-- The barrel jack's terminal numbers (1 center, 2 sleeve, 3 switched contact) are read off the data sheet's small schematic and should be checked against the part; its footprint is still to be drawn. A 2.1 mm plug in the 2.5 mm jack makes loose contact.
 - The always-on converter's inductor (22 uH, SWPA5040S220MT, 1.5 A) is rated under the LMR38010's 1.6 A typical switch limit; the controller's load is far below 1 A, but the load is not added up.
-- Surge diode figures (28 V stand-off, 45.4 V clamp; 20 V, 32.4 V) are from the stock listing, not a data sheet.
-- A source between 5 V and 6.4 V, a 5 V USB source included, still does not start the board.
-- The USB-C receptacle's supplier number is a generic 16-pin part (C2765186); the footprint named is still the HRO TYPE-C-31-M-12's and has to be matched to the part bought.
-- Not found in JLCPCB's list: a male XT60, the two oscillators, a 7.2 uH 5 V inductor of the example's size.
+- Not found in JLCPCB's list: the two oscillators, a 7.2 uH 5 V inductor of the example's size.
 - No oscillator for PAL (14.187576 MHz and 4.433619 MHz).
 - The module's pins are unused except its 5 V, the two bank supplies and the eight link pairs.
 - The transceivers are powered but not wired; MGTAVTT comes from a switching converter through a bead, which is a draft, not what AMD recommends for a transceiver supply.
@@ -948,7 +750,6 @@ Open points:
 - Service bus: the controller must join one stretch at a time; nothing in hardware stops firmware joining two. A card's ID chip must not use 0x57 (the event log). The sheets' own notes below still describe their addresses as they asked for them; the table under Budgets is the one that holds. The io sheet's note that no RP2040 pin is free is out of date.
 - Service network: line terminations and center taps as remembered, not checked against WIZnet's reference schematic. The ATECC608A address is from memory. The 25 MHz crystal, 12.4k and 49.9 ohm resistors, the 50 milliohm shunts and the bead have no supplier number looked up.
 - Socket current sensing: values calculated, not simulated; the 7.5 mV drop at 150 mA is the only intended effect on a socket.
-- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, barrel jack) are still to be drawn.
 - Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to the remaining chips one by one.
 
 ## Supplier numbers
@@ -963,13 +764,18 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | 1N4148WS | C2128 | 4910075 |
 | 1N5819WS | C191023 | 4776807 |
 | 2199230-3 | C590859 | 6509 |
+| 2309413-1 | C2766246 | 5094 |
+| 2510-4A | C2847671 | 88883 |
 | 2N7002 | C8545 | 5125658 |
+| 3113-113T | C404104 | 584 |
 | 321050RG0ABK00A04 | C601962 | 239 |
+| 39281243 | C114088 | 1265 |
 | 470531000 | C240840 | 43660 |
 | 74HC4052PW,118 | C5646 | 7777 |
 | 74HC595PW | C52140499 | not recorded |
 | 74LVC2G66DP,125 | C282354 | 7885 |
 | 8122H-Y10.000NK33DT | C51822847 | 2572 |
+| A2541WV-2x5P | C225520 | 7452 |
 | ADS1115IDGSR | C37593 | 63519 |
 | ADS7830IPWR | C161747 | 3581 |
 | ADV7125KSTZ140 | C9668 | 232 |
@@ -981,7 +787,7 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | AO3400A | C20917 | 876487 |
 | AO3401A | C347476 | 1252634 |
 | AON7264E | C431191 | 19051 |
-| AP2171WG-7 | C110466 | not recorded |
+| AP2171WG-7 | C110466 | 91882 |
 | AP62300WU-7 | C1880390 | 1573 |
 | ASAA821-H4SB5-7H | C2759888 | 4965 |
 | ATECC608A-SSHDA-T | C616024 | 4847 |
@@ -993,10 +799,12 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | BLM18PG121SN1D | C14709 | 1314760 |
 | BMP581 | C5362283 | 0 |
 | BWSMA-KE-Z001 | C496549 | 133323 |
+| C 22uF 25V 1210 | C2918511 | 119933 |
 | CD4050BDR | C352821 | 4203 |
 | CD4051BM96 | C21379 | 98622 |
 | CD74HC4051M96 | C132065 | 0 |
 | CDCLVC1104PWR | C485518 | 14548 |
+| CP 220uF 25V | C2918361 | 608362 |
 | CP2102N-A02-GQFN24R | C969151 | not recorded |
 | CYH125-33UH | C2879698 | 6617 |
 | DE-9 male | C75750 | 0 |
@@ -1014,9 +822,11 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | FXL0630-3R3-M | C167219 | 79006 |
 | G6K-2F-Y-TR DC5 | C47190 | 70107 |
 | H11L1M | C16587 | not recorded |
+| HC-USB3.0-L168-WP | C7501850 | 19296 |
 | HDMI 19PIN 043 | C2858275 | 68032 |
 | HLM337IMP/NOPB | C22449577 | 152 |
 | HR911105A | C12074 | 114001 |
+| HR911130A | C54408 | 26064 |
 | HUSB238A-BB001-QN16R | C24833806 | 6125 |
 | HYC06-HDR15B-060 | C711364 | 1338 |
 | HYCW21E-05NGFF-320B | C41430841 | 1025 |
@@ -1025,6 +835,7 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | INA226AIDGSR | C49851 | 33589 |
 | INA3221AIRGVR | C181255 | 4031 |
 | IR333/H0-A | C264292 | 19332 |
+| JFC2410-2150TS | C136393 | 56379 |
 | KF128-2.54-4P | C474922 | 7991 |
 | KF301-5.0-2P | C474881 | 155851 |
 | KH-BNC50-3511 | C2837587 | 11362 |
@@ -1068,14 +879,19 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | PIM201610-3R3MTS00 | C5137211 | not recorded |
 | PJ-002BH | C22359705 | 651 |
 | PJ-320A-4P DIP | C18185602 | not recorded |
+| R 2mR | C2994640 | 161886 |
+| R 5mR 2512 | C2903482 | 137466 |
 | RClamp0524P.TCT-MS | C3008054 | 89201 |
 | RP2040 | C2040 | 71446 |
 | RP2350B | C42415655 | not recorded |
+| SATA-004-M07S1BY-B | C49568033 | 6191 |
 | SI5351A-B-GTR | C504891 | 9867 |
 | SM04B-SRSS-TB(LF)(SN) | C160404 | 33357 |
 | SMBJ20A | C364296 | 152279 |
 | SMBJ28A | C383705 | 6157 |
 | SMD1206P050TF/24 | C492011 | not recorded |
+| SMD1812P050TF/30 | C12559 | 191656 |
+| SMD1812P110TF/33 | C21000 | 32778 |
 | SMN-303 | C266888 | 72033 |
 | SN65HVD230DR | C12084 | 0 |
 | SN74AHCT1G125DBVR | C7484 | 21616 |
@@ -1110,19 +926,21 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | TPD12S521DBTR | C126920 | 627 |
 | TPS16630PWPR | C1849461 | 2087 |
 | TPS2051BDBVR | C24593 | 30878 |
-| TPS2553DBVR | C55266 | not recorded |
+| TPS2553DBVR | C55266 | 19344 |
 | TPS259474LRPWR | C2864845 | 8691 |
 | TPS3839L30DBZR | C702205 | 408 |
 | TPS54560BDDAR | C1850354 | 20675 |
 | TPS61040QDBVRQ1 | C2653403 | 230 |
 | TPS61169DCKR | C71045 | 10238 |
 | TS-1187A-B-A-B | C318884 | 393235 |
+| TS3DV642A0RUAR | C157482 | 19034 |
 | TSOP38238 | C141632 | 70135 |
 | TVP5150AM1PBSR | C10013 | 1155 |
+| TXS0104EPWR | C44955 | 32670 |
 | TYPE-C 16PIN 2MD(073) | C2765186 | 1066783 |
 | U.FL-R-SMT-1(80) | C88374 | 365076 |
 | UMH3N | C62892 | not recorded |
-| USB2514B-AEZC-TR | C16251 | not recorded |
+| USB2514B-AEZC-TR | C16251 | 12232 |
 | USB3300-EZK-TR | C108383 | not recorded |
 | USBLC6-2SC6-ES | C5180249 | 97917 |
 | W25Q128JVSIQ | C97521 | 69118 |
@@ -1136,87 +954,76 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | XUTS-2218-0127 | C19193804 | not recorded |
 | Y322525MNCCZ | C49207939 | 6664 |
 | header 1x3 | C49257 | 364274 |
+| header 1x4 | C124378 | 71550 |
 | header 2x13 shrouded | C48687629 | 2416 |
 | header 2x20 shrouded | C9138 | 20622 |
 | pin header 1x40 2.54 | C429959 | not recorded |
-| 2199230-3 footprint | unconfirmed | jezebel:M2_B_2199230-3 is still to be drawn; card length (3042 or 3052) and the standoff are layout choices |
+| 2309413-1 footprint | unconfirmed | no footprint is drawn for the TE socket; its 9.2 mm height is from the name of Antmicro's symbol; the module standoff height was not found in any source read |
+| 39281083 | unconfirmed | the 8-pin 12 V header (Molex Mini-Fit Jr 2x4): a search for 39281083 found nothing; pinout from memory of the EPS12V specification |
 | 40-pin panel pinout | unconfirmed | the common 40-pin 0.5 mm RGB panel pinout, from memory; check against the panel bought |
 | 74HCT08 | unconfirmed | no 74HCT08 found in the search; any SOIC-14 74HCT08 fits |
+| 9 V setting | unconfirmed | the TPS54560B parts are the data sheet's 5 V example; at 9 V out the same inductor gives about 2 A of ripple and the compensation was not recalculated |
 | AOTA-B201610S3R3-101-T | unconfirmed | Raspberry Pi's required inductor for the RP2350 core regulator is not at JLCPCB; PIM201610-3R3MTS00 is the same value and size but has no polarity mark and is not validated by Raspberry Pi |
-| AP62300 at 5 V in | unconfirmed | Table 1's 3.3 V values are for 12 V in; duty cycle at 5 V in is about 68 %, inside the part's range as far as its data sheet states, not bench-checked. C6 220 nF is inside Table 1's range |
-| B0512S-1WR3 | unconfirmed | isolated 5 V to 12 V, 1 W converter: none found in the search (B0512S, B0505S-1W, F0512S); hand-fitted; pin order from memory (1 -Vin, 2 +Vin, 3 -Vout, 4 +Vout) |
-| C 100uF 25V | unconfirmed | electrolytic, not looked up |
+| ATX connectors | unconfirmed | the 24-pin and 8-pin pinouts are from memory of the ATX12V and EPS12V specifications, not re-read; 6 A per contact is assumed |
 | C 10nF (SATA) | unconfirmed | the standard's coupling value (12 nF maximum) from memory; 0402 parts are intended |
-| C 470uF 25V | unconfirmed | electrolytic, not looked up |
-| C 47uF 25V | unconfirmed | not looked up; the 5 V converter uses 47 uF at a lower voltage |
 | C values | unconfirmed | decoupling counts at the RP2350B, the hub and the transceivers are typical, not counted from reference designs |
-| DAC output stage | unconfirmed | the data sheet's figure 62 values could not be read from the PDF text; 4k7/4k7 with 1 nF is an estimate |
-| DIN-5 jack 180deg | unconfirmed | searches for DIN 5 and DS-5 found nothing; hand-fitted, part not chosen |
-| DIP sockets 16/20/28 | unconfirmed | no supplier number looked up; only the 40-pin socket was searched |
-| DIP-16 socket | unconfirmed | not looked up; hand-fitted |
-| DIP-24 socket 600mil | unconfirmed | not looked up; hand-fitted |
-| DIP-28 socket | unconfirmed | not looked up; hand-fitted machined-pin socket |
+| DE-9 plug | unconfirmed | the two rear controller plugs stay single right-angle DE-9 parts side by side: searches for a stacked dual DE-9 found nothing. Two fit the ATX rear window by width (about 31 mm each, from memory) |
 | DSI network | unconfirmed | unproven: 330R in each high-speed line and 49R9 in each low-power line, as remembered from FPGA vendor notes; the low-power lines need 1.2 V levels, which no bank of the board FPGA has, so each has a place for a 1k pull-up to +1V2 for open-drain drive |
 | ESP32-WROVER-IE pin names | unconfirmed | pin numbers and nets are the FujiNet board's (FN32ROV 1.7.1, WROVER-E); the GPIO names written on the symbol are from memory of the module's pin table |
-| FCPO divider | unconfirmed | 8k2 over 10k from the card supply gives 1.81 V unloaded; the card's own pull-down on this pin (value differs by card) lowers it; calculated, not measured |
-| INA3221 address | unconfirmed | 0x43 with A0 tied to SCL: from memory of the data sheet's address table |
-| INA3221 alerts | unconfirmed | CRITICAL and PV are open drain with their limits set by firmware; until it sets them the fault line means nothing |
-| L 100nH | unconfirmed | not looked up; the VHF input filter is calculated, not simulated, and the mixer above 30 MHz is untested |
+| Ethernet center taps | unconfirmed | 100 nF from each center tap to ground and nothing else, as Antmicro wires its jack to the module |
+| HDMI pull-downs | unconfirmed | 499R from each TMDS line to ground after the 100 nF, switched by a transistor, as Antmicro draws it; Nvidia's values were not read |
+| HR911130A pins | unconfirmed | the jack's data sheet could not be fetched: the pin numbers on its symbol are placeholders in a plausible order and MUST be replaced from the data sheet before layout |
+| Jetson pin table | unconfirmed | taken from Antmicro's open baseboard symbol, not from Nvidia's data sheet or design guide (not fetchable without a sign-in) |
 | L 10uH | unconfirmed | the backlight inductor value is a guess inside the range remembered for the TPS61169; no part chosen |
-| L 150uH 1.5A | unconfirmed | no 150 uH inductor rated for the 1.3 A peak was looked up |
 | L 7.2uH | unconfirmed | searches for 7.2uH and 'SRP1038' found nothing; 6.8 uH parts found are too small (MS1350-6R8M C380073 is 10 A, 333 in stock, a different footprint) |
-| LM317 TO-252 | unconfirmed | no supplier number looked up for a TO-252 LM317 (the search showed LM317LZ and LM317T only) |
-| M.2 key B pin use | unconfirmed | pin numbers are the specification's (through KiCad's symbol); which card pins carry W_DISABLE2# (26), WoWWAN# (23), DPR (25) and audio (20, 22, 24, 28) is from memory of the specification and of Quectel's card manuals, and varies by card |
-| Mini-DIN-8 | unconfirmed | none found in the search; hand-fitted. Apple serial pin order from memory |
-| PMOD header | unconfirmed | Digilent 2x6 pin order and the 200 ohm series resistors from memory of the PMOD specification |
+| MODULE_ID pin 217 | unconfirmed | Antmicro pulls it up and reads low as a 5 V-only module; here a low holds the supply at 5 V. Whether Orin modules leave it open and what the RK3588 modules do with it was not read |
+| Milk-V module pins | unconfirmed | no pinout was found for the Jupiter NX (K1) or Jupiter2 NX (K3); their makers claim Jetson Nano / Xavier NX and Jetson Orin carrier compatibility. Which pins differ, whether they accept more than 5 V, and what they do with pins 217, 237, 239 and 214 are NOT known. The Jupiter2 NX's stated 35 W is above this socket's 25 W at 5 V |
+| Orin NX power | unconfirmed | 25 W (5 V x 5 A) is the Orin NX's maximum in its standard modes, from memory; the higher mode is about 40 W and needs 8 V or more on VDD_IN (Antmicro's board notes). Nvidia's figures were not read |
+| PCI Express contact names | unconfirmed | the contact table is from memory of the Card Electromechanical specification, not re-read |
+| PCI Express coupling | unconfirmed | 220 nF on the module's transmit pairs as Antmicro fits on the carrier, and 220 nF on the FPGA's transmit pairs as the standard asks of every transmitter; which side Nvidia's guide puts them was not read |
+| PCI Express side-band levels | unconfirmed | PERST#, CLKREQ# and WAKE# (pins 181, 180, 179) taken as 3.3 V open-drain with the pull-ups on the module; not read |
+| POWER_EN level | unconfirmed | driven to 3.3 V through 1k; the allowed level on pin 237 was not read (Antmicro drives it from a 74LVC1G175 on a standby 3.3 V rail) |
 | Pi DSI 22-pin pinout | unconfirmed | from memory |
-| R 0R24 | unconfirmed | not looked up |
-| R 0R5 1W | unconfirmed | 0.5 ohm sense resistor, not looked up |
-| R 100R (bus tap) | unconfirmed | series value is our choice, not from a reference design |
-| R 100mR (shunt) | unconfirmed | chosen for 50 mV at 0.5 A against the INA3221's 163.8 mV range (from memory of the data sheet) |
-| R 10mR (shunt) | unconfirmed | chosen for 25 mV at 2.5 A against the INA3221's 163.8 mV range (range from memory) |
-| R 1R | unconfirmed | not looked up |
+| R 0R5 | unconfirmed | 0.5 ohm sense resistor in the -12 V line, not looked up |
+| R 100mR (shunt) | unconfirmed | our choice: 20 mV at 0.2 A against the INA3221's 163.8 mV range |
 | R 20mR | unconfirmed | shunt value estimated for 1 A ports and for the radios |
 | R 20mR (shunt) | unconfirmed | our choice: 26 mV at 1.3 A |
 | R 33R (SD series) | unconfirmed | our choice |
 | R 37R4 | unconfirmed | two in series make the 75 ohm termination and halve the input for the TVP5150's 0.75 V range (data sheet: an attenuator may be needed) |
 | R 47k (SD pull-up) | unconfirmed | inside the SD standard's 10k to 100k as remembered |
-| R 49R9 | unconfirmed | DP83640 line network from the data sheet's figure 6-3; the jack's own centre-tap parts were not checked against it |
 | R 5R1 | unconfirmed | sets the backlight to 0.204 V / 5.1 = 40 mA; panels differ, change to suit |
-| R divider | unconfirmed | every level divider ahead of a converter input is an estimate of the chip's output level, not a measurement |
-| RCA jack | unconfirmed | a search for RCA found only resistors; hand-fitted, part not chosen |
+| RK3588 module pins | unconfirmed | no pin table for the Turing RK1 or Mixtile Core 3588E was found; which pins differ from Nvidia's is NOT known. Expected from memory only: no CAN, different camera and PCI Express lane counts, HDMI on the DP1 pins, 5 V only on VDD_IN |
 | RP2350B pin functions | unconfirmed | SPI0 on GPIO16-19 and UART0 on GPIO0/1 are from the RP2040's function table, from memory; any pin can be reassigned in firmware |
-| Raspberry Pi header | unconfirmed | pinout from memory of the published 40-pin header; 1.8k pull-ups on GPIO2 and GPIO3 as a Raspberry Pi has; no pull-ups on the ID pins, which the HAT carries |
 | SATA P1-P3 | unconfirmed | left open: 3.3 V is unused by current drives and P3 is the power-disable input on newer ones (from memory) |
 | SATA P11 | unconfirmed | device activity, open collector, low when busy; also the staggered spin-up input: from memory |
 | SATA pair direction | unconfirmed | host transmit on S2/S3 (A+/A-) and host receive on S6/S5 (B+/B-): from memory of the standard |
 | SATA reference clock | unconfirmed | 150 MHz for the 7-series GTP at 1.5, 3 and 6 Gbit/s is from memory of Xilinx's material, not checked |
-| SID filter capacitors | unconfirmed | 470 pF (6581) and 22 nF (8580) are the values Commodore's boards used, from memory |
-| SIM detect polarity | unconfirmed | SMN-303's switch shorts CD to ground with no card and opens when one is in (its drawing); the line relies on the card's own pull-up and most cards take high as present, but the polarity is a card setting |
-| SIM passives | unconfirmed | 22R in series, 33 pF on reset, clock and data, 100 nF on the SIM supply, 15k data pull-up: as remembered from modem makers' reference designs, not read today |
-| SMN-303 VPP (C6) | unconfirmed | left unconnected |
-| TRST pull-down | unconfirmed | the DP83640 data sheet gives TRST# an internal pull-up; the 2k2 to ground on it is from memory of TI's guidance |
+| TPS2553 ILIM | unconfirmed | 20k for 1.2 to 1.375 A as the store sheet read from the data sheet |
+| USB0 VBUS detect | unconfirmed | the recovery port's VBUS is not connected to the module; Nvidia's guide was not read for a required VBUS-detect pin (Antmicro uses pin 87 for a port ID instead) |
 | USB2514B pin 28 | unconfirmed | pulled low for NON_REM0 = 0 (all ports removable); how the hub reads the same pin as LOCAL_PWR afterwards in the default configuration is not checked |
+| USB3 socket footprint | unconfirmed | HC-USB3.0-L168-WP: no footprint drawn, pin order taken as the standard type-A order of KiCad's USB3_A symbol |
 | USB3320 RVBUS | unconfirmed | 1k as table 5-7 gives for an OTG-capable port; the host-only row was not read |
 | USB3320C-EZK-TR | unconfirmed | not at JLCPCB (searches for USB3320, USB3320C and six other 1.8 V ULPI transceivers found nothing): bought elsewhere and supplied or hand-fitted |
+| VDD_IN range | unconfirmed | 5 V for every module; up to 20 V allowed on Orin modules (Antmicro feeds 9 to 20 V). The 9 V setting here relies on that |
 | XT60PW-M | unconfirmed | searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801) |
-| bulk capacitance | unconfirmed | 2 x 220 uF plus small ceramics at the socket: modem makers ask for a few hundred uF; the figure for any one card was not read |
-| card logic levels | unconfirmed | RESET# and FULL_CARD_POWER_OFF# taken as 1.8 V inputs and W_DISABLE# as 3.3 V tolerant, from memory of the M.2 specification; no card's manual was read |
+| box header 2x10 | unconfirmed | 2.54 mm shrouded 2x10 header for the front controller cable: RA-H201TD-1190 C160781 shows 161 in stock, drawing not read |
+| box header 2x20 | unconfirmed | 2.54 mm shrouded 2x20 header for the cartridge cable: DS1013-40SSiB1-B-0 C7430317 shows 9 in stock; a stocked part is still to be found. The cable's ground pins are from memory of the ATA pin list |
 | crystal 14.31818MHz | unconfirmed | no 14.31818 MHz crystal found in the search; load capacitors are a guess |
 | crystal 28.63636MHz | unconfirmed | no 28.63636 MHz crystal found in the search; load capacitors are a guess |
-| fan header | unconfirmed | 4-pin PC fan order (1 ground, 2 +12 V, 3 tach, 4 PWM) from memory |
-| header | unconfirmed | pin headers are not looked up |
+| fan header | unconfirmed | pin order GND, supply, tach, PWM as a 4-pin PC fan; a 5 V fan is assumed (Jetson coolers); Antmicro's board uses a 1.25 mm Molex PicoBlade, this one is 2.54 mm |
+| front USB header | unconfirmed | 2x5, pin 9 absent: 1 and 2 +5 V, 3 and 4 D-, 5 and 6 D+, 7 and 8 ground, 10 not connected. From memory of Intel's front panel guide; pin 9 is pulled before fitting |
+| front audio header | unconfirmed | 2x5, pin 8 absent, the HD Audio order: 1 microphone left, 2 analog ground, 3 microphone right, 4 presence (low when an HD Audio front panel is plugged in), 5 headphone right, 6 microphone jack sense return, 7 sense send, 9 headphone left, 10 headphone jack sense return. From memory; pin 8 is pulled before fitting |
+| front panel header | unconfirmed | 2x5, pin 10 absent: 1 drive light +, 3 drive light -, 5 reset ground, 7 reset, 9 +5 V, 2 power light +, 4 power light -, 6 power switch, 8 power switch ground. From memory of Intel's front panel guide. The stocked header (A2541WV-2x5P) has all ten pins: pin 10 is pulled before fitting |
+| header | unconfirmed | plain pin headers, not looked up |
 | mini-DIN-4 | unconfirmed | no 4-pin mini-DIN socket found in the search; hand-fitted; pin order from memory (1, 2 grounds, 3 luma, 4 chroma) |
-| negative rail monitor | unconfirmed | the level shift (resistors to +3V3_AON) and the LM358 difference amplifiers are calculated, not simulated; they need 0.1 % resistors to hold a few percent |
+| module 1.8 V logic | unconfirmed | UART, SPI, I2S, fan and GPIO pins taken as 1.8 V (Antmicro shifts UART and fan pins from +1V8); I2C1 and the DP1 DDC pins taken as open-drain, 3.3 V tolerant, as Antmicro wires them |
 | negative rail switch | unconfirmed | the AO3400A gate drive (a PNP fed from the enable line) is calculated, not simulated |
-| optical receiver PLR135 | unconfirmed | PLR135, DLR1111 not found in stock; hand-fitted. Pin order (1 OUT, 2 GND, 3 VCC) is from memory |
-| optical transmitter PLT133 | unconfirmed | PLT133, DLT1111 not found in stock; hand-fitted. Pin order (1 IN, 2 VCC, 3 GND) is from memory |
 | oscillator 14.31818MHz | unconfirmed | searches for 14.31818MHz and 14.318 found nothing |
 | oscillator 50MHz | unconfirmed | searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found |
-| service addresses | unconfirmed | 0x43 (INA3221) and 0x21 (TCA9535) are already claimed by other sheets; the integrator re-addresses or puts this sheet behind a segment switch |
-| shunt 100mR | unconfirmed | not looked up; values are estimates for about 0.5 A full scale |
-| shunt values | unconfirmed | chosen for an assumed full load on each feed; none of the loads is measured |
-| user-bus address | unconfirmed | 0x20 for the working-side TCA9535 assumes nothing else on IO_I2C uses it (the io sheet's map shows it free) |
+| output capacitors | unconfirmed | 3 x 22 uF 25 V and 220 uF 25 V replace the example's 3 x 47 uF so the rail can sit at 9 V; loop stability not recalculated |
+| slot reference clock | unconfirmed | no clock generator or fan-out is drawn: each slot's REFCLK pair and the M.2 drive's are labels only |
+| speaker header | unconfirmed | 1x4: 1 +5 V, 4 speaker (switched to ground), 2 and 3 unused. From memory |
+| time base | unconfirmed | no 10 MHz reference oscillator, fan-out or sync driver is drawn: each slot's REF10 and SYNC pairs are labels only |
 
 Two supplier numbers were given for the same part name; the first is the one used:
 
