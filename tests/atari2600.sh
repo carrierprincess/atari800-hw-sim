@@ -144,7 +144,7 @@ if gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp.o" tests/block
    gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_fw.o" src/blocks/esp32s3/fw_fujinet_2600.c &&
    gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_kim.o" src/blocks/esp32s3/fw_fujinet_kim1.c &&
    gcc -std=gnu11 -O1 -w -Isrc -o "$OUT/esp_test" "$OUT/esp.o" "$OUT/esp_blk.o" "$OUT/esp_fw.o" "$OUT/esp_kim.o" src/usb_cdc_link.c src/tnfs.c \
-       src/fn_netio.c src/graph/graph.c -lm -lpthread &&
+       src/fn_netio.c src/graph/graph.c src/graph/state.c -lm -lpthread &&
    timeout 60 "$OUT/esp_test" > "$OUT/esp.out" 2>&1
 then echo "PASS  esp32s3-fn2600   ($(grep '^ESP32-S3' "$OUT/esp.out"))"
 else echo "FAIL  esp32s3-fn2600   (see $OUT/esp.out)"; fail=$((fail + 1)); fi

@@ -127,7 +127,7 @@ else echo "FAIL  card-loader   (see $OUT/loader.out)"; fail=$((fail + 1)); fi
 
 # The card's RP2354B and its eMMC on their own: decode enable, the map, the mailbox, banks
 if gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Isrc -o "$OUT/kim1card_test" tests/blocks/kim1card_test.c $RP_SRC \
-       src/blocks/emmc/emmc.c src/emmc_link.c src/graph/graph.c src/chips/chip_record.c -lm > "$OUT/kim1card.log" 2>&1 &&
+       src/blocks/emmc/emmc.c src/emmc_link.c src/graph/graph.c src/graph/state.c src/chips/chip_record.c -lm > "$OUT/kim1card.log" 2>&1 &&
    KIM1CARD_FLASH="$OUT/card-flash.bin" timeout 120 "$OUT/kim1card_test" >> "$OUT/kim1card.log" 2>&1
 then echo "PASS  card-chip   ($(tail -1 "$OUT/kim1card.log"))"
 else echo "FAIL  card-chip   (see $OUT/kim1card.log)"; fail=$((fail + 1)); fi

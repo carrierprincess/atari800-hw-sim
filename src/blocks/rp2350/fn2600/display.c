@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "fuji_mailbox.h"
+#include "graph/state.h"
 #include "vcs_render.h"
 
 /* vcs_render.c's font: the FN12 of the chip being run (vcs_font.h), set before each call */
@@ -294,4 +295,31 @@ int fn_display_path_op(fn_display_t *d, uint8_t op, uint8_t *tx, int room) {
         break;
     }
     return 0;
+}
+
+/* ---- save states ---- */
+
+static const state_keep_t display_keep[] = {
+    STATE_KEEP(fn_display_t, k36_base), STATE_KEEP(fn_display_t, pos), STATE_KEEP(fn_display_t, pix),
+    STATE_KEEP(fn_display_t, color), STATE_KEEP(fn_display_t, k36_code),
+};
+#define DISPLAY_NKEEP ((int)(sizeof display_keep / sizeof display_keep[0]))
+
+void fn_display_save(const fn_display_t *d, state_out_t *o) {
+    state_put_struct(o, "FujiNet 2600 display", d, 0, sizeof *d, display_keep, DISPLAY_NKEEP);
+    state_blob(o, d->k36_code, d->k36_code ? FND_K36_BANKS * BANK_SIZE : 0);
+}
+
+bool fn_display_restore(fn_display_t *d, state_in_t *in) {
+    if (!state_get_struct(in, "FujiNet 2600 display", d, 0, sizeof *d, display_keep, DISPLAY_NKEEP)) return false;
+    size_t n;
+    uint8_t *code = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return false;
+    if (n != (d->k36_code ? FND_K36_BANKS * BANK_SIZE : 0)) {
+        free(code);
+        return state_fail(in, "its kernel is %zu bytes in the file", n);
+    }
+    if (n) memcpy(d->k36_code, code, n);
+    free(code);
+    return true;
 }

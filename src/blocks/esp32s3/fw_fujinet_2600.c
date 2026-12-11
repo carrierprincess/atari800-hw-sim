@@ -10,6 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "graph/state.h"
 #include "links/usb_cdc.h"
 #include "fn_netio.h"
 #include "tnfs.h"
@@ -900,7 +901,99 @@ static void *fw_create(void) {
     return s;
 }
 
+/* ---- save states ----
+ *
+ * Everything the firmware holds, for both platforms it serves: its settings, hosts, slots, the
+ * directory listed, the packet in and the answer out, the MOUNT_IMAGE push under way, the network
+ * units' received bytes, the appkey. The host's sockets are not state: a TNFS session or a TCP
+ * connection open at the save is, on load, one the far end has dropped (a TNFS host is no longer
+ * mounted, a TCP unit's connection is gone and it reports the end of its stream once its bytes are
+ * read), and nothing is reopened. The appkey and the mounted image are kept by path and in full,
+ * as the firmware itself keeps them, with no file left open. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(s3_t, end), STATE_KEEP(s3_t, tnfs), STATE_KEEP(s3_t, dir), STATE_KEEP(s3_t, push.img),
+    STATE_KEEP(s3_t, push.cfg), STATE_KEEP(s3_t, net[0].rx), STATE_KEEP(s3_t, net[1].rx),
+    STATE_KEEP(s3_t, net[2].rx), STATE_KEEP(s3_t, net[3].rx), STATE_KEEP(s3_t, net[4].rx),
+    STATE_KEEP(s3_t, net[5].rx), STATE_KEEP(s3_t, net[6].rx), STATE_KEEP(s3_t, net[7].rx),
+};
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void fw_save(const void *fw, state_out_t *o) {
+    const s3_t *s = fw;
+    state_put_struct(o, "FujiNet ESP32-S3", s, 0, sizeof *s, save_keep, SAVE_NKEEP);
+    uint32_t sessions = 0;
+    for (int i = 0; i < HOSTS; i++) if (s->tnfs[i]) sessions |= 1u << i;
+    state_u32(o, sessions);
+    state_blob(o, s->dir, s->dir ? (size_t)s->dir_count * sizeof *s->dir : 0);
+    state_u8(o, s->push.img != NULL);
+    state_blob(o, s->push.img, s->push.img ? s->push.img_len : 0);
+    state_u8(o, s->push.cfg != NULL);
+    state_blob(o, s->push.cfg, s->push.cfg ? s->push.cfg_len : 0);
+    for (int i = 0; i < 8; i++) {
+        state_u8(o, s->net[i].rx != NULL);
+        state_blob(o, s->net[i].rx, s->net[i].rx ? (size_t)s->net[i].rx_len : 0);
+    }
+}
+
+/* A blob into a new buffer of at least `cap` bytes (the blob's own length when cap is 0), or
+ * NULL when the file had none. */
+static uint8_t *load_buf(state_in_t *in, bool had, size_t cap, size_t *n) {
+    uint8_t *b = state_get_blob_alloc(in, n);
+    if (!state_ok(in) || !had) { free(b); return NULL; }
+    if (*n > cap && cap) { free(b); state_fail(in, "a buffer of %zu bytes holds more than its %zu", *n, cap); return NULL; }
+    size_t want = cap ? cap : *n ? *n : 1;
+    uint8_t *out = malloc(want);
+    if (!out) { free(b); state_fail(in, "out of memory"); return NULL; }
+    if (*n) memcpy(out, b, *n);
+    free(b);
+    return out;
+}
+
+static bool fw_load(void *fw, state_in_t *in) {
+    s3_t *s = fw;
+    /* this run's own sockets and buffers go first */
+    for (int i = 0; i < HOSTS; i++) if (s->tnfs[i]) tnfs_umount(s->tnfs[i]);
+    for (int i = 0; i < 8; i++) net_close(&s->net[i]);
+    free(s->dir);
+    free(s->push.img);
+    free(s->push.cfg);
+    memset(s->tnfs, 0, sizeof s->tnfs);
+    s->dir = NULL;
+    s->push.img = s->push.cfg = NULL;
+    if (!state_get_struct(in, "FujiNet ESP32-S3", s, 0, sizeof *s, save_keep, SAVE_NKEEP)) return false;
+    uint32_t sessions = state_get_u32(in);
+    size_t n;
+    uint8_t *d = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return false;
+    if (n != (size_t)s->dir_count * sizeof *s->dir && !(n == 0 && !s->dir_count)) {
+        free(d);
+        return state_fail(in, "its directory listing is %zu bytes for %d entries", n, s->dir_count);
+    }
+    s->dir = (dirent_t *)d;
+    bool had = state_get_u8(in);
+    s->push.img = load_buf(in, had, 0, &n);
+    if (had && state_ok(in) && n != s->push.img_len) return state_fail(in, "its pushed image is %zu bytes, not %zu", n, s->push.img_len);
+    had = state_get_u8(in);
+    s->push.cfg = load_buf(in, had, 0, &n);
+    if (had && state_ok(in) && n != s->push.cfg_len) return state_fail(in, "its pushed .cfg is %zu bytes, not %zu", n, s->push.cfg_len);
+    for (int i = 0; i < 8; i++) {
+        unit_t *u = &s->net[i];
+        had = state_get_u8(in);
+        u->rx = load_buf(in, had, NET_RX_MAX, &n);
+        if (had && state_ok(in) && n != (size_t)u->rx_len) return state_fail(in, "network unit %d holds %zu bytes, not %d", i + 1, n, u->rx_len);
+        if (!had) u->rx_len = 0;
+        /* the far end has dropped what was open: the unit has no connection, and its stream
+         * ends once what it received is read */
+        if (u->proto == NP_TCP && u->sock >= 0) u->eof = true;
+        u->sock = -1;
+    }
+    for (int h = 0; h < HOSTS; h++)
+        if (sessions >> h & 1) s->mounted[h] = false;         /* its TNFS session is gone */
+    return state_ok(in);
+}
+
 const esp32s3_fw_t FW_FUJINET_2600 = {
     .name = "fujinet-2600", .step_ps = STEP_PS, .usb = true,
     .create = fw_create, .destroy = fw_destroy, .boot = fw_boot, .run = fw_run, .set = fw_set, .status = fw_status,
+    .state_version = 1, .save = fw_save, .load = fw_load,
 };

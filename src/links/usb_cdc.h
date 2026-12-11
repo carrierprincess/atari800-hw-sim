@@ -44,5 +44,11 @@ static inline void usb_cdc_flush(usb_cdc_end_t *e) { e->tx_rd = e->tx_wr; e->rx_
 
 /* Gives a link between two usb-cdc ports its model; false when out of memory. */
 bool usb_cdc_link_attach(link_t *l);
+/* Save states (graph/state.h): the model of a link usb_cdc_link_attach gave one (its pace and how
+ * long the channel has been up). The bytes queued are each end's own (usb_cdc_end_t). */
+struct state_out;
+struct state_in;
+void usb_cdc_link_save(const link_t *l, struct state_out *o);
+bool usb_cdc_link_load(link_t *l, struct state_in *in);
 
 #endif

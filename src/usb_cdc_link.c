@@ -3,6 +3,8 @@
 
 #include <stdlib.h>
 
+#include "graph/state.h"
+
 typedef struct {
     double credit;                      /* bytes each way the elapsed time allows */
     ps_t   up_for;                      /* how long VBUS and both ends have been there */
@@ -49,4 +51,17 @@ bool usb_cdc_link_attach(link_t *l) {
     l->model = m;
     l->transfer = usb_transfer;
     return true;
+}
+
+void usb_cdc_link_save(const link_t *l, state_out_t *o) {
+    const usb_model_t *m = l->model;
+    state_f64(o, m->credit);
+    state_u64(o, m->up_for);
+}
+
+bool usb_cdc_link_load(link_t *l, state_in_t *in) {
+    usb_model_t *m = l->model;
+    m->credit = state_get_f64(in);
+    m->up_for = state_get_u64(in);
+    return state_ok(in);
 }

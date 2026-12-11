@@ -1,6 +1,8 @@
 /* joystick.c - an Atari joystick as a block: see joystick.h. */
 #include "joystick.h"
 
+#include "graph/state.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -51,8 +53,17 @@ static void joystick_destroy(block_t *b) {
     free(j);
 }
 
+/* Save states: the switches held. */
+static void joystick_save(block_t *b, state_out_t *o) { state_u8(o, self(b)->held); }
+
+static const char *joystick_load(block_t *b, state_in_t *in) {
+    self(b)->held = state_get_u8(in);
+    return NULL;
+}
+
 const block_class_t JOYSTICK_BLOCK = {
     .type = "joystick", .title = "Joystick",
     .create = joystick_create, .destroy = joystick_destroy,
     .settle = joystick_settle, .plugged = joystick_plugged,
+    .state_version = 1, .save = joystick_save, .load = joystick_load,
 };

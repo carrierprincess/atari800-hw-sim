@@ -8,6 +8,7 @@
 #include "blocks/esp32s3/esp32s3.h"
 #include "blocks/rp2350/rp2350.h"
 #include "blocks/rp2350/fn2600/fw_fn2600.h"
+#include "graph/state.h"
 #include "links/usb_cdc.h"
 
 #define STEP_PS 10000000ull             /* the board's chips run in turns of 10 us */
@@ -109,8 +110,37 @@ block_t *fujinet2600_create(void) {
     return &f->blk;
 }
 
+/* ---- save states ----
+ *
+ * The two chips are saved by the graph as blocks of their own (U1, and the module by its name);
+ * the board's record is its supply, its small bench's clock, and the USB wiring between the chips
+ * (when it last carried, and its model). */
+static block_t *fn_child(block_t *b, int i, const char **where) {
+    fn_t *f = self(b);
+    if (where) *where = i == 0 ? "U1" : NULL;
+    return i == 0 ? f->rp : i == 1 ? f->esp : NULL;
+}
+
+static void fn_save(block_t *b, state_out_t *o) {
+    const fn_t *f = self(b);
+    state_u8(o, f->supplied);
+    state_u64(o, f->board.now);
+    state_u64(o, f->board.links[0].at);
+    usb_cdc_link_save(&f->board.links[0], o);
+}
+
+static const char *fn_load(block_t *b, state_in_t *in) {
+    fn_t *f = self(b);
+    f->supplied = state_get_u8(in);
+    f->board.now = state_get_u64(in);
+    f->board.links[0].at = state_get_u64(in);
+    if (!state_ok(in) || !usb_cdc_link_load(&f->board.links[0], in)) return NULL;
+    return NULL;
+}
+
 const block_class_t FUJINET2600_BLOCK = {
     .type = "fujinet2600", .title = "FujiNet 2600",
     .create = fujinet2600_create, .destroy = fn_destroy, .settle = fn_settle, .step = fn_step,
     .set = fn_set, .plugged = fn_plugged,
+    .state_version = 1, .save = fn_save, .load = fn_load, .child = fn_child,
 };

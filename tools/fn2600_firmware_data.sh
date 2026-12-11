@@ -63,7 +63,7 @@ gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I"$ROOT/src" -o "$WORK/fn2600_chip" "$
     "$ROOT/src/blocks/rp2350/rp2350.c" "$ROOT/src/blocks/rp2350/fn2600/fw_fn2600.c" "$ROOT/src/blocks/rp2350/fn2600/display.c" "$ROOT/src/blocks/rp2350/fn2600/vcs_render.c" \
     "$ROOT/src/blocks/rp2350/coleco/fw_fujicoleco.c" "$ROOT/src/blocks/rp2350/coleco/colmap.c" "$ROOT/src/blocks/rp2350/common/fujibus.c" "$ROOT/src/blocks/rp2350/common/fuji_cfg.c" "$ROOT/src/blocks/rp2350/kim1card/fw_kim1card.c" \
     "$ROOT/src/blocks/rp2350/fn5200/fw_fn5200.c" "$ROOT/src/blocks/rp2350/fn5200/a52map.c" "$ROOT/src/blocks/rp2350/fn5200/a52map_db.c" "$ROOT/src/blocks/rp2350/fn5200/fuji_load.c" "$ROOT/src/blocks/rp2350/fn5200/fuji_crc.c" \
-    "$ROOT/src/chips/chip_record.c" "$ROOT/src/graph/graph.c" -lm
+    "$ROOT/src/chips/chip_record.c" "$ROOT/src/graph/graph.c" "$ROOT/src/graph/state.c" -lm
 COMMIT=$(git -C "$FW" rev-parse --short HEAD 2>/dev/null || echo unknown)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 "$WORK/fn2600_chip" "$WORK/flash.bin" "$CHIPS" "FujiNet 2600 RP2354A (fujinet-firmware $COMMIT)" \

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-fujimesh.XXXXXX")
 fail=0
 inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
-BASE="src/graph/graph.c src/rf_link.c src/usb_cdc_link.c"
+BASE="src/graph/graph.c src/graph/state.c src/rf_link.c src/usb_cdc_link.c"
 CHIPS="src/blocks/e22_900m22s/e22_900m22s.c src/blocks/l76k/l76k.c src/blocks/ldo_sot23/ldo_sot23.c
   src/blocks/mcp73831/mcp73831.c src/blocks/m24c02/m24c02.c"
 OWN="src/blocks/fujimesh/fujimesh.c src/blocks/air/air.c src/blocks/antenna/antenna.c src/blocks/usb_power/usb_power.c

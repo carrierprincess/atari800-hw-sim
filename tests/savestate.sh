@@ -43,5 +43,24 @@ run atari5200 tests/blocks/savestate_5200_test.c "src/blocks/atari5200/atari5200
   src/blocks/monitor/monitor.c src/tv.c $STATE"
 KIM_SRC=$(sed -n '/^SRC="/,/"$/p' tests/kim1.sh | tr -d '"' | sed 's/^SRC=//')
 run kim1 tests/blocks/savestate_kim1_test.c "$KIM_SRC"
+# The 2600 with the FujiNet 2600 cartridge: its RP2354A is programmed from the FujiNet firmware
+# checkout (FN2600_FW, as tests/atari2600.sh has it) into a chip record in the test's own folder;
+# the game case boots kibalchish (VCS_ROMS, as tests/atari2600.sh has it) from the SD folder.
+FN_FW=${FN2600_FW:-/home/user/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware}
+FN_GAME=${VCS_ROMS:-/home/user/dev/research/references/atari2600/roms}/kibalchish/kibalchish_NTSC.bin
+FN_SRC="$(sed -n '/^VCS_SRC="/,/"$/p' tests/atari2600.sh | tr -d '"' | sed 's/^VCS_SRC=//')
+  src/blocks/fujinet2600/fujinet2600.c src/blocks/rp2350/rp2350.c src/blocks/rp2350/fn2600/fw_fn2600.c
+  src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/chips/chip_record.c
+  src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c src/blocks/rp2350/common/fujibus.c
+  src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/kim1card/fw_kim1card.c src/blocks/rp2350/fn5200/fw_fn5200.c
+  src/blocks/rp2350/fn5200/a52map.c src/blocks/rp2350/fn5200/a52map_db.c src/blocks/rp2350/fn5200/fuji_load.c
+  src/blocks/rp2350/fn5200/fuji_crc.c src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c
+  src/blocks/esp32s3/fw_fujinet_kim1.c src/usb_cdc_link.c src/tnfs.c src/fn_netio.c"
+mkdir -p "$OUT/fn2600_chips" "$OUT/fn2600_sd" "$OUT/fn2600_sd_game"
+if tools/fn2600_firmware_data.sh "$FN_FW" "$OUT/fn2600_chips" > "$OUT/fn2600_chip.log" 2>&1 && cp "$FN_GAME" "$OUT/fn2600_sd_game/"; then
+    export FN2600_U1=$(ls "$OUT"/fn2600_chips/rp2354a-*.chip)
+    FN2600_SD="$OUT/fn2600_sd" FN2600_PROOF=config run fujinet2600-config tests/blocks/savestate_fn2600_test.c "$FN_SRC"
+    FN2600_SD="$OUT/fn2600_sd_game" FN2600_PROOF=game run fujinet2600-game tests/blocks/savestate_fn2600_test.c "$FN_SRC"
+else echo "FAIL  fujinet2600   (no chip record or game: see $OUT/fn2600_chip.log; FN2600_FW $FN_FW, game $FN_GAME)"; fail=$((fail + 1)); fi
 [ $fail = 0 ] && rm -rf "$OUT"
 exit $((fail > 0))

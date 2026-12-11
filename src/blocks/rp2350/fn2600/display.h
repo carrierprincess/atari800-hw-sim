@@ -57,6 +57,13 @@ const char *fn_display_load(fn_display_t *d, const uint8_t *banks, size_t banks_
                             size_t font36_len, const char *slots, size_t slots_len, const uint8_t *font12,
                             size_t font12_len);
 void fn_display_free(fn_display_t *d);
+/* Save states (graph/state.h): what changes as the display runs (the planes, the row and the
+ * blit port, the path buffers, the kernel and its text); load reads it back over a display
+ * loaded from the same flash, keeping its tables. */
+struct state_out;
+struct state_in;
+void fn_display_save(const fn_display_t *d, struct state_out *o);
+bool fn_display_restore(fn_display_t *d, struct state_in *in);
 /* Power-on: planes from the image's fixed half (its bytes at $1800), path buffers empty, the
  * kernel off. */
 void fn_display_power_on(fn_display_t *d, const uint8_t *fixed_half);

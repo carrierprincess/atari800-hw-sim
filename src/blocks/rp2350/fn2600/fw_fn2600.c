@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "graph/state.h"
 #include "links/chip_pins.h"
 #include "links/usb_cdc.h"
 #include "display.h"
@@ -738,8 +739,94 @@ static void fn2600_destroy(void *fw) {
     free(r);
 }
 
+/* ---- save states ----
+ *
+ * Everything the firmware holds: the bus side, the mailbox, the transaction out, the image staged
+ * and the game served, the display. What boot and start gave it stays: the flash, the client and
+ * BIOS in it, the USB end. The board a game runs on (vcsmap_t) holds pointers into the firmware's
+ * own memory (the game's bytes, its RAM, its layouts), into the flash, and to the open-bus block;
+ * each is written as which of those it points into and where, and a pointer to anywhere else
+ * refuses the save. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(rp_t, usb), STATE_KEEP(rp_t, flash), STATE_KEEP(rp_t, image), STATE_KEEP(rp_t, client),
+    STATE_KEEP(rp_t, arbios), STATE_KEEP(rp_t, disp), STATE_KEEP(rp_t, map),
+};
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+/* The places the board's pointers may point into: 1 the firmware's own memory, 2 the flash, 3
+ * the open-bus block. A pointer is written as its place times 2^28 plus its offset (each place is
+ * smaller than 2^28 bytes, and the number fits a pointer on every build). */
+typedef struct { uintptr_t base[3]; size_t len[3]; bool to_file; bool bad; } where_t;
+
+static void map_ptr(where_t *w, void *slot) {
+    uintptr_t v;
+    memcpy(&v, slot, sizeof v);
+    if (!v) return;
+    uintptr_t out = 0;
+    if (w->to_file) {
+        for (int i = 0; i < 3 && !out; i++)
+            if (v >= w->base[i] && v - w->base[i] < w->len[i]) out = (uintptr_t)(i + 1) << 28 | (v - w->base[i]);
+    } else {
+        unsigned i = (unsigned)(v >> 28);
+        uintptr_t off = v & (((uintptr_t)1 << 28) - 1);
+        if (i >= 1 && i <= 3 && off < w->len[i - 1]) out = w->base[i - 1] + off;
+    }
+    if (!out) w->bad = true;
+    memcpy(slot, &out, sizeof out);
+}
+
+/* Every pointer the board holds, mapped one way or the other. */
+static void map_ptrs(vcsmap_t *m, where_t *w) {
+    map_ptr(w, &m->rom);
+    map_ptr(w, &m->live);
+    map_ptr(w, &m->dpc.display);
+    map_ptr(w, &m->supercharger.image);
+    for (unsigned i = 0; i < VCSMAP_LAYOUTS; i++)
+        for (int j = 0; j < 32; j++) map_ptr(w, &m->layout[i].read[j]);
+    for (int i = 0; i < 8; i++)
+        for (int j = 0; j < 2; j++) map_ptr(w, &m->supercharger.layout[i][j]);
+    for (int j = 0; j < 2; j++) map_ptr(w, &m->supercharger.slot[j]);
+}
+
+static where_t places(const rp_t *r, bool to_file) {
+    return (where_t){ .base = { (uintptr_t)r, (uintptr_t)r->flash, (uintptr_t)vcsmap_open_bus },
+                      .len = { sizeof *r, RP2350_FLASH_SIZE, sizeof vcsmap_open_bus }, .to_file = to_file };
+}
+
+static void fn2600_save(const void *fw, state_out_t *o) {
+    const rp_t *r = fw;
+    state_put_struct(o, "FujiNet 2600 RP", r, 0, sizeof *r, save_keep, SAVE_NKEEP);
+    state_u8(o, r->image == r->live ? 1 : r->image == r->client ? 0 : 2);
+    fn_display_save(&r->disp, o);
+    vcsmap_t *m = malloc(sizeof *m);
+    if (!m) { state_out_fail(o, "out of memory"); return; }
+    *m = r->map;
+    where_t w = places(r, true);
+    map_ptrs(m, &w);
+    if (w.bad) state_out_fail(o, "the game's board points outside the firmware and its flash");
+    else state_blob(o, m, sizeof *m);
+    free(m);
+}
+
+static bool fn2600_load(void *fw, state_in_t *in) {
+    rp_t *r = fw;
+    if (!state_get_struct(in, "FujiNet 2600 RP", r, 0, sizeof *r, save_keep, SAVE_NKEEP)) return false;
+    uint8_t which = state_get_u8(in);
+    if (!state_ok(in)) return false;
+    if (which > 2) return state_fail(in, "the image served is not one the firmware has");
+    r->image = which == 1 ? r->live : which == 0 ? r->client : NULL;
+    if (!fn_display_restore(&r->disp, in)) return false;
+    if (!state_get_blob(in, &r->map, sizeof r->map)) return false;
+    where_t w = places(r, false);
+    map_ptrs(&r->map, &w);
+    if (w.bad) return state_fail(in, "the game's board points outside the firmware and its flash");
+    fn2600_arbios = r->arbios;
+    return true;
+}
+
 const rp2350_fw_t FW_FN2600 = {
     .name = "fujinet-2600", .magic = FN2600_FLASH_MAGIC, .step_ps = STEP_PS,
     .create = fn2600_create, .destroy = fn2600_destroy, .boot = fn2600_boot, .start = fn2600_start,
     .pins = fn2600_pins, .run = fn2600_run,
+    .state_version = 1, .save = fn2600_save, .load = fn2600_load,
 };

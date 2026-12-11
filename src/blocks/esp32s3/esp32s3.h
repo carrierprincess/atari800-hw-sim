@@ -57,6 +57,17 @@ typedef struct esp32s3_fw {
                        usb_cdc_end_t *usb);
     const char *(*set)(void *fw, const char *key, const char *value);
     const char *(*status)(const void *fw);
+    /* Optional: save states (graph/state.h). A module whose firmware has no save refuses to be
+     * saved, naming it. state_version is bumped whenever what save writes changes; a state saved
+     * by another version is refused. save writes everything the firmware holds; load reads it
+     * back over a firmware of the same name, made with create (its parameters set or not), and
+     * returns false (in->why says why) when the state is not this firmware's. The host's sockets
+     * and files are not state: a firmware treats a network connection open at the save as
+     * dropped by the far end on load, and reopens a file by its path. The USB end is the one
+     * the next run() is given. */
+    uint32_t    state_version;
+    void        (*save)(const void *fw, struct state_out *o);
+    bool        (*load)(void *fw, struct state_in *in);
 } esp32s3_fw_t;
 
 block_t *esp32s3_create(void);

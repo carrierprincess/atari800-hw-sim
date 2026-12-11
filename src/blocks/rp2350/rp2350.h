@@ -87,6 +87,16 @@ typedef struct rp2350_fw {
     bool        (*run)(void *fw, ps_t now, usb_cdc_end_t *usb);
     /* Optional: the PIO eMMC host's end (QFN-80 parts; NULL on the others), given before start. */
     void        (*emmc)(void *fw, emmc_end_t *emmc);
+    /* Optional: save states (graph/state.h). A chip whose running firmware has no save refuses
+     * to be saved, naming it. state_version is bumped whenever what save writes changes; a
+     * state saved by another version is refused. save writes everything the running firmware
+     * holds; load is called on a firmware just made, booted from the same flash (and given its
+     * eMMC end) and started, and reads back over it what save wrote, keeping what boot and start
+     * gave it (pointers into the flash, the USB end). load returns false (in->why says why) when
+     * the state is not this firmware's. */
+    uint32_t    state_version;
+    void        (*save)(const void *fw, struct state_out *o);
+    bool        (*load)(void *fw, struct state_in *in);
 } rp2350_fw_t;
 
 block_t *rp2350_create(void);                   /* an RP2350A */

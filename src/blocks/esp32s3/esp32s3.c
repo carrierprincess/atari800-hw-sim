@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "graph/state.h"
 #include "links/chip_pins.h"
 #include "fw_fujinet_2600.h"
 #include "fw_fujinet_kim1.h"
@@ -132,7 +133,56 @@ static void mod_destroy(block_t *b) {
     free(m);
 }
 
+/* ---- save states ----
+ *
+ * The module's own record: its USB end, whether its firmware runs, its GPIOs as the firmware last
+ * had them, then the firmware's name ("" for none), its state version and its own state. */
+static const state_keep_t save_keep[] = { STATE_KEEP(mod_t, fw), STATE_KEEP(mod_t, fw_state) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void mod_save(block_t *b, state_out_t *o) {
+    const mod_t *m = self(b);
+    state_put_struct(o, "ESP32-S3", m, offsetof(mod_t, usb), sizeof *m, save_keep, SAVE_NKEEP);
+    state_str(o, m->fw ? m->fw->name : "");
+    if (!m->fw) return;
+    if (!m->fw->save) { state_out_fail(o, "the module's firmware %s cannot be saved", m->fw->name); return; }
+    state_u32(o, m->fw->state_version);
+    m->fw->save(m->fw_state, o);
+}
+
+static const char *mod_load(block_t *b, state_in_t *in) {
+    mod_t *m = self(b);
+    if (!state_get_struct(in, "ESP32-S3", m, offsetof(mod_t, usb), sizeof *m, save_keep, SAVE_NKEEP)) return NULL;
+    char name[32];
+    if (!state_get_str(in, name, sizeof name)) return NULL;
+    const esp32s3_fw_t *fw = NULL;
+    for (size_t i = 0; i < sizeof firmwares / sizeof firmwares[0]; i++)
+        if (!strcmp(name, firmwares[i]->name)) fw = firmwares[i];
+    if (name[0] && !fw) {
+        snprintf(in->why, sizeof in->why, "the module ran firmware %s, which this build does not have", name);
+        return in->why;
+    }
+    if (fw != m->fw) {
+        if (m->fw) m->fw->destroy(m->fw_state);
+        m->fw = fw;
+        m->fw_state = fw ? fw->create() : NULL;
+        if (fw && !m->fw_state) return "out of memory";
+    }
+    if (!fw) { m->running = false; return NULL; }
+    uint32_t ver = state_get_u32(in);
+    if (!state_ok(in)) return NULL;
+    if (!fw->load) { snprintf(in->why, sizeof in->why, "its firmware %s cannot be loaded", name); return in->why; }
+    if (ver != fw->state_version) {
+        snprintf(in->why, sizeof in->why, "its firmware %s's state is version %u in the file and version %u in this build",
+                 name, ver, fw->state_version);
+        return in->why;
+    }
+    if (!fw->load(m->fw_state, in)) return state_ok(in) ? "its firmware's state cannot be loaded" : NULL;
+    return NULL;
+}
+
 const block_class_t ESP32S3_BLOCK = {
     .type = "esp32s3-wroom1", .title = "ESP32-S3-WROOM-1 module",
     .create = create_default, .destroy = mod_destroy, .step = mod_step, .settle = mod_settle, .set = mod_set,
+    .state_version = 1, .save = mod_save, .load = mod_load,
 };

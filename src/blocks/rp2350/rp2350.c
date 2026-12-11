@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "chips/chip_record.h"
+#include "graph/state.h"
 #include "links/chip_pins.h"
 #include "links/qspi.h"
 #include "fn2600/fw_fn2600.h"
@@ -361,7 +362,109 @@ block_t *rp2354b_create(void) {
     return b;
 }
 
+/* ---- save states ----
+ *
+ * The chip's own record: its part, where it is in starting (off, reading its flash, running, or
+ * stopped on a flash it cannot run), its USB, QSPI and eMMC ends, the stacked flash up to its last
+ * written byte (the rest is erased), what an RP2350A read at boot, then, while a firmware runs,
+ * that firmware's name, its state version and its own state. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(rp_t, flash), STATE_KEEP(rp_t, image), STATE_KEEP(rp_t, fw), STATE_KEEP(rp_t, fw_state),
+};
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void rp_save(block_t *b, state_out_t *o) {
+    const rp_t *r = self(b);
+    state_u8(o, r->stacked);
+    state_u8(o, r->qfn80);
+    state_put_struct(o, "RP2350", r, offsetof(rp_t, usb), sizeof *r, save_keep, SAVE_NKEEP);
+    size_t used = 0;
+    if (r->stacked) {
+        used = RP2350_FLASH_SIZE;
+        while (used && r->flash[used - 1] == 0xFF) used--;
+    }
+    state_blob(o, r->flash, used);
+    state_blob(o, r->image, r->stacked ? 0 : r->image_len > r->rd_at ? r->image_len : r->rd_at);
+    bool fw = r->state == ST_RUN && r->fw && r->fw_state;
+    state_str(o, fw ? r->fw->name : "");
+    if (!fw) return;
+    if (!r->fw->save) { state_out_fail(o, "the %s's firmware %s cannot be saved", r->blk.name, r->fw->name); return; }
+    state_u32(o, r->fw->state_version);
+    r->fw->save(r->fw_state, o);
+}
+
+static const char *rp_load(block_t *b, state_in_t *in) {
+    rp_t *r = self(b);
+    bool stacked = state_get_u8(in), qfn80 = state_get_u8(in);
+    if (!state_ok(in)) return NULL;
+    if (stacked != r->stacked || qfn80 != r->qfn80) {
+        snprintf(in->why, sizeof in->why, "the state is of an %s and this chip is an %s",
+                 qfn80 ? (stacked ? "RP2354B" : "RP2350B") : (stacked ? "RP2354A" : "RP2350A"), r->blk.name);
+        return in->why;
+    }
+    if (!state_get_struct(in, "RP2350", r, offsetof(rp_t, usb), sizeof *r, save_keep, SAVE_NKEEP)) return NULL;
+    size_t n = 0;
+    uint8_t *f = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return NULL;
+    if (n > (r->stacked ? RP2350_FLASH_SIZE : 0)) { free(f); return "its flash is larger than the chip's"; }
+    if (r->stacked) {
+        memset(r->flash, 0xFF, RP2350_FLASH_SIZE);
+        if (n) memcpy(r->flash, f, n);
+    }
+    free(f);
+    f = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return NULL;
+    if (n > RP2350_FLASH_SIZE) { free(f); return "what it read at boot is larger than a flash"; }
+    if (n) memcpy(r->image, f, n);
+    free(f);
+    char name[32];
+    if (!state_get_str(in, name, sizeof name)) return NULL;
+    if (r->fw && r->fw_state) r->fw->destroy(r->fw_state);
+    r->fw = NULL;
+    r->fw_state = NULL;
+    if (!name[0]) {
+        if (r->state == ST_RUN) r->state = ST_OFF;         /* not saved running: it starts again */
+        return NULL;
+    }
+    const rp2350_fw_t *fw = NULL;
+    for (size_t i = 0; i < sizeof firmwares / sizeof *firmwares; i++)
+        if (!strcmp(firmwares[i]->name, name)) fw = firmwares[i];
+    if (!fw) { snprintf(in->why, sizeof in->why, "the chip ran firmware %s, which this build does not have", name); return in->why; }
+    uint32_t ver = state_get_u32(in);
+    if (!state_ok(in)) return NULL;
+    if (!fw->load) { snprintf(in->why, sizeof in->why, "its firmware %s cannot be loaded", name); return in->why; }
+    if (ver != fw->state_version) {
+        snprintf(in->why, sizeof in->why, "its firmware %s's state is version %u in the file and version %u in this build",
+                 name, ver, fw->state_version);
+        return in->why;
+    }
+    /* the firmware as power-on leaves it, then its state over that; making and starting it
+     * leaves the chip's ends as the file has them */
+    r->fw = fw;
+    r->fw_state = fw->create();
+    if (!r->fw_state) return "out of memory";
+    if (!fw->boot(r->fw_state, r->stacked ? r->flash : r->image, r->stacked ? RP2350_FLASH_SIZE : r->image_len)) {
+        snprintf(in->why, sizeof in->why, "its firmware %s does not boot from the saved flash", name);
+        return in->why;
+    }
+    usb_cdc_end_t *usb = malloc(sizeof *usb);
+    emmc_end_t *emmc = malloc(sizeof *emmc);
+    if (!usb || !emmc) { free(usb); free(emmc); return "out of memory"; }
+    *usb = r->usb;
+    *emmc = r->emmc;
+    if (fw->emmc) fw->emmc(r->fw_state, r->qfn80 ? &r->emmc : NULL);
+    fw->start(r->fw_state, r->blk.now, &r->usb);
+    r->usb = *usb;
+    r->emmc = *emmc;
+    free(usb);
+    free(emmc);
+    if (!fw->load(r->fw_state, in)) return state_ok(in) ? "its firmware's state cannot be loaded" : NULL;
+    r->state = ST_RUN;
+    return NULL;
+}
+
 const block_class_t RP2350_BLOCK = {
     .type = "rp2350", .title = "RP2350A / RP2354A / RP2350B / RP2354B",
     .create = rp2350_create, .destroy = rp_destroy, .settle = rp_settle, .step = rp_step, .set = rp_set,
+    .state_version = 1, .save = rp_save, .load = rp_load,
 };
