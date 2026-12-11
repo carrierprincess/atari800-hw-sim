@@ -337,6 +337,27 @@ static int run_headless(void) {
         }
     }
     if (args.text) atari800_print_text(board);
+    /* A800HW_DUMP="0080:12,0700:40": RAM as hex, one line per range. An address in brackets is
+     * followed as a pointer ("[0088]-[008C]" dumps from where $88/$89 point to where $8C/$8D point). */
+    if (getenv("A800HW_DUMP")) {
+        for (const char *q = getenv("A800HW_DUMP"); *q; ) {
+            unsigned v[2] = { 0, 0 };
+            bool ind[2] = { false, false }, len = false;
+            for (int k = 0; k < 2; k++) {
+                if (*q == '[') { ind[k] = true; q++; }
+                v[k] = (unsigned)strtoul(q, (char **)&q, 16);
+                if (*q == ']') q++;
+                if (ind[k]) v[k] = atari800_dram_peek(board, (uint16_t)v[k]) | (unsigned)atari800_dram_peek(board, (uint16_t)(v[k] + 1)) << 8;
+                if (k == 0) { if (*q == ':') len = true; else if (*q != '-') break; q++; }
+            }
+            unsigned end = len ? v[0] + v[1] : v[1];
+            printf("dump %04X:", v[0]);
+            for (unsigned ad = v[0]; ad < end && ad < 0x10000 && ad < v[0] + 4096; ad++) printf(" %02X", atari800_dram_peek(board, (uint16_t)ad));
+            printf("\n");
+            while (*q && *q != ',') q++;
+            if (*q == ',') q++;
+        }
+    }
     if (args.save_disk) {
         bool ok = sio_disk_save_atr(&board->disk1, args.save_disk, msg, sizeof(msg));
         fprintf(ok ? stdout : stderr, "%s\n", msg);
