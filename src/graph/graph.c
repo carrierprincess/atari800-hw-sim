@@ -59,6 +59,13 @@ static void port_let_go(port_t *p) {
     if (p->owner && p->owner->cls->plugged) p->owner->cls->plugged(p->owner, p);
 }
 
+/* Whether any of a block's ports holds a link. */
+static bool linked(const block_t *b) {
+    for (int i = 0; i < b->nports; i++)
+        if (b->ports[i].link) return true;
+    return false;
+}
+
 int dip_pins(const char *family) {
     if (!family || strncmp(family, "dip-", 4)) return 0;
     int n = atoi(family + 4);
@@ -95,6 +102,11 @@ link_t *graph_link_seated(graph_t *g, port_t *a, port_t *b, int rows, bool rever
             }
         } else plug = NULL;
     }
+    /* A block with no step of its own (a chip) keeps no clock of its own, and is unpowered while
+     * nothing holds it: plugged in with no other link, it comes in on the time of what it is
+     * plugged into. Within a link, time is only ever raised (port_exchange). */
+    if (!a->owner->cls->step && !linked(a->owner)) a->owner->now = b->owner->now;
+    else if (!b->owner->cls->step && !linked(b->owner)) b->owner->now = a->owner->now;
     link_t *l = &g->links[g->nlinks++];
     memset(l, 0, sizeof *l);
     l->a = a; l->b = b; l->at = g->now;
