@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "fujinet-kim1")(type "KiCad")(uri "${KIPRJMOD}/fujinet-kim1.pretty")(options "")(descr "KIM-1 edge slot, drawn from the maker's drawing"))
+)
