@@ -8,7 +8,7 @@
 #include "graph/state.h"
 
 
-#define MOTOR_HOLD 2040000u             /* sequencer clocks the 556 holds the motor after "off" */
+#define MOTOR_HOLD 2040000u             /* Q3 cycles the 556 holds the motor after "off" */
 
 typedef struct {
     block_t  blk;
@@ -24,8 +24,9 @@ typedef struct {
     uint8_t  state;                     /* 74LS174 */
     uint8_t  reg;                       /* 74LS323 */
     uint8_t  bus;                       /* the data bus as the 323 sees it */
-    uint32_t off_in;                    /* the 556: clocks until it lets go */
-    bool     rd_was;                    /* RD DATA at the last clock (74LS174 Q3): the card acts on its falling edge */
+    uint32_t off_in;                    /* the 556: Q3 cycles until it lets go */
+    bool     rd_was;                    /* RD DATA at the last clock (74LS174 Q4) */
+    bool     rd_q3;                     /* RD DATA at the clock before (74LS174 Q3) */
     /* what the slot's lines were at the last settle */
     bool     q3_was, devsel_was;
     bool     powered;                   /* the slot's +5 V reached the card at the last settle */
@@ -105,7 +106,49 @@ static void supply_header(port_t *h, const port_t *slot) {
     h->out[A2DISK_M12V] = slot->in[A2SLOT_M12V];
 }
 
-/* One falling edge of Q3: the 556 counts, each drive header carries this clock's lines and its
+/* The sequencer's clock edge: the P6's outputs, from the 74LS174 as it stands, are clocked into
+ * the 74LS174's state bits and act on the 74LS323. The 74LS132 gate takes the synchronizer's Q3
+ * and, through a 74LS05 inverter, its Q4 (RD DATA into D4, Q4 into D3): the P6's /pulse input
+ * is low after a sample high and then a sample low, so the card acts on RD DATA's falling edge.
+ * With clear set the 556's output has just fallen: the edge reaches the 74LS323, while /MR
+ * holds the 74LS174 clear. */
+static void seq_edge(d2card_t *c, bool rd, bool wr_prot, bool clear) {
+    bool pulse = c->rd_q3 && !c->rd_was;
+    uint8_t b = c->lss[c->state << 4 | (c->q7 ? 8 : 0) | (c->q6 ? 4 : 0) | (c->reg >> 7) << 1 | (pulse ? 0 : 1)];
+    if (!(b & 8)) c->reg = 0;                                            /* clear */
+    else switch (b & 3) {
+    case 1: c->reg = (uint8_t)(c->reg << 1 | ((b >> 2) & 1)); break;     /* shift left, a 0 or a 1 in */
+    case 2: c->reg = (uint8_t)(c->reg >> 1 | (wr_prot ? 0x80 : 0)); break;
+    case 3: c->reg = c->bus; break;                                      /* load from the data bus */
+    default: break;
+    }
+    if (clear) { c->state = 0; c->rd_q3 = c->rd_was = false; return; }
+    c->state = b >> 4;
+    c->rd_q3 = c->rd_was;
+    c->rd_was = rd;
+}
+
+/* WR PROT as the card sees it now: low at either header is low, an open line reads high */
+static bool wr_prot_now(d2card_t *c) {
+    bool wp = true;
+    for (int k = 0; k < 2; k++) {
+        port_t *h = &c->ports[DISK2_CARD_DRIVE1 + k];
+        if (h->link) wp = wp && ttl(h, A2DISK_WR_PROT);
+    }
+    return wp;
+}
+
+/* The 556's output falls (it timed out, or /RES reset it). The clock gate's output is the NAND
+ * of Q3 and that output: with Q3 high it rises now, one more edge for the sequencer. */
+static void motor_drop(d2card_t *c, bool q3_high) {
+    if (!c->motor) return;
+    c->motor = false;
+    c->off_in = 0;
+    if (q3_high) seq_edge(c, false, wr_prot_now(c), true);
+    else { c->state = 0; c->rd_q3 = c->rd_was = false; }
+}
+
+/* One falling edge of Q3: each drive header carries this clock's lines and its
  * drive takes a step, and the sequencer moves on what came back. The sequencer's clock (the
  * 74LS174 and the 74LS323's Cp) is a 74LS132 gate's NAND of Q3 and the 556's motor output
  * (050-0005-01), so it rises as Q3 falls, and only while the motor is on; with the motor off
@@ -116,7 +159,6 @@ static void supply_header(port_t *h, const port_t *slot) {
  * pulse and write protect inputs to the controller"). A line low at either header is low; an
  * open line reads high. */
 static void lss_clock(d2card_t *c) {
-    if (c->off_in && !--c->off_in) c->motor = false;
     bool writing = c->q7 && c->motor;
     bool rd = true, wr_prot = true;     /* open inputs read high */
     for (int k = 0; k < 2; k++) {
@@ -134,22 +176,7 @@ static void lss_clock(d2card_t *c) {
         rd = rd && ttl(h, A2DISK_RD_DATA);
         wr_prot = wr_prot && ttl(h, A2DISK_WR_PROT);
     }
-    /* The read pulse synchronizer (050-0005-01): RD DATA into 74LS174 D4, Q4 into D3, so Q4 is
-     * this clock's sample and Q3 the one before; the 74LS132 gate takes Q3 and Q4 through a
-     * 74LS05 inverter, and its output is the P6's /pulse input. A pulse is a high that went
-     * low: the card acts on RD DATA's falling edge. */
-    if (!c->motor) { c->state = 0; c->rd_was = false; return; }
-    bool pulse = !rd && c->rd_was;
-    c->rd_was = rd;
-    uint8_t b = c->lss[c->state << 4 | (c->q7 ? 8 : 0) | (c->q6 ? 4 : 0) | (c->reg >> 7) << 1 | (pulse ? 0 : 1)];
-    c->state = b >> 4;
-    if (!(b & 8)) c->reg = 0;                                            /* clear */
-    else switch (b & 3) {
-    case 1: c->reg = (uint8_t)(c->reg << 1 | ((b >> 2) & 1)); break;     /* shift left, a 0 or a 1 in */
-    case 2: c->reg = (uint8_t)(c->reg >> 1 | (wr_prot ? 0x80 : 0)); break;
-    case 3: c->reg = c->bus; break;                                      /* load from the data bus */
-    default: break;
-    }
+    if (c->motor) seq_edge(c, rd, wr_prot, false);
 }
 
 /* The 74LS259: the device select address's low bit is the switch's new state. */
@@ -191,8 +218,9 @@ static void card_settle(block_t *b) {
         return;
     }
     c->powered = true;
-    if (!ttl(s, A2SLOT_RES)) {                  /* /RES clears the 259 */
-        c->phases = 0; c->motor = c->drive2 = c->q6 = c->q7 = false; c->off_in = 0;
+    if (!ttl(s, A2SLOT_RES)) {                  /* /RES clears the 259 and resets the 556 */
+        motor_drop(c, ttl(s, A2SLOT_Q3));
+        c->phases = 0; c->drive2 = c->q6 = c->q7 = false;
     }
     bool read = ttl(s, A2SLOT_RW);
     bool devsel = !ttl(s, A2SLOT_DEVSEL), iosel = !ttl(s, A2SLOT_IOSEL);
@@ -209,6 +237,7 @@ static void card_settle(block_t *b) {
     }
     c->devsel_was = devsel;
     bool q3 = ttl(s, A2SLOT_Q3);
+    if (q3 && !c->q3_was && c->off_in && !--c->off_in) motor_drop(c, true);   /* the 556 times out */
     if (!q3 && c->q3_was) lss_clock(c);
     c->q3_was = q3;
     /* the data bus: the boot PROM on I/O select, the data register on an even device select read */
@@ -263,5 +292,5 @@ const block_class_t DISK2_CARD_BLOCK = {
     .type = "disk2-card", .title = "Disk II interface card",
     .create = card_create, .destroy = card_destroy,
     .settle = card_settle, .plugged = card_plugged,
-    .state_version = 1, .save = card_save, .load = card_load,
+    .state_version = 2, .save = card_save, .load = card_load,
 };
