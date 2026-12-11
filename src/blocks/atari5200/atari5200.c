@@ -36,7 +36,6 @@ enum { REC_SYNC = 1u << 16, REC_BURST = 1u << 17 };
 typedef struct {
     const video_reader_t *who;
     uint64_t rd;
-    double   snd_phase;
 } rf_reader_t;
 
 typedef struct {
@@ -57,7 +56,10 @@ typedef struct {
     /* the video stage and the RF modulator */
     double   carrier_hz;
     uint32_t *ring;
+    uint32_t *ring_phase;               /* the sound carrier's phase at each record's first sample */
     uint64_t wr;
+    uint32_t snd_phase;                 /* the modulator's sound carrier, in 2^-32 of a cycle */
+    uint32_t snd_step[64];              /* its phase step a sample, at each audio level */
     video_jack_t rf;
     rf_reader_t readers[4];
     rf_iq_t *iq;                        /* 4 x 2048 samples: a reader's run */
@@ -158,7 +160,9 @@ static void video_levels(void) {
     done = true;
 }
 
-/* The color clock GTIA has just put out, with POKEY's level, into the video stage. */
+/* The color clock GTIA has just put out, with POKEY's level, into the video stage. The
+ * modulator's sound carrier runs on as the records are written, so its phase belongs to the
+ * stream: every set on the lead hears the same carrier at the same record, whenever it joined. */
 static void video_stage(a52_t *a) {
     bool sync, burst;
     uint32_t r = gtia_video(a->gtia, &sync, &burst);
@@ -166,6 +170,8 @@ static void video_stage(a52_t *a) {
     else if (burst) r |= REC_BURST;
     r |= (uint32_t)pokey_level(a->pokey) << 24;
     a->ring[a->wr & (RING - 1)] = r;
+    a->ring_phase[a->wr & (RING - 1)] = a->snd_phase;
+    a->snd_phase += 4 * a->snd_step[REC_AUD(r)];
     __atomic_store_n(&a->wr, a->wr + 1, __ATOMIC_RELEASE);
 }
 
@@ -189,7 +195,7 @@ static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
         while (r->rd < wr && n < 2048) {
             uint32_t rec = a->ring[r->rd & (RING - 1)];
             /* the sound carrier, 4.5 MHz above the picture, swung +-25 kHz by the audio */
-            double dev = ((double)REC_AUD(rec) / 60.0 - 0.5) * 2.0 * 25e3;
+            uint32_t ph = a->ring_phase[r->rd & (RING - 1)], step = a->snd_step[REC_AUD(rec)];
             for (int k = 0; k < 4; k++) {
                 int ci = k < 2 ? (int)(rec & 0xFF) : (int)(rec >> 8 & 0xFF);
                 float s = rec & REC_SYNC ? -40.0f
@@ -197,10 +203,10 @@ static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
                         : pal_y[ci] + pal_u[ci] * SIN4[k] + pal_v[ci] * COS4[k];
                 float env = 1.0f - 0.875f * (s + 40.0f) / 140.0f;
                 if (env < 0.0f) env = 0.0f;
-                r->snd_phase += (4.5e6 + dev) / fs;
-                r->snd_phase -= floor(r->snd_phase);
-                a->iq[4 * n + (size_t)k].i = env + 0.22f * (float)cos(TWO_PI * r->snd_phase);
-                a->iq[4 * n + (size_t)k].q = 0.22f * (float)sin(TWO_PI * r->snd_phase);
+                ph += step;
+                double ang = TWO_PI / 4294967296.0 * ph;
+                a->iq[4 * n + (size_t)k].i = env + 0.22f * (float)cos(ang);
+                a->iq[4 * n + (size_t)k].q = 0.22f * (float)sin(ang);
             }
             n++;
             r->rd++;
@@ -383,6 +389,7 @@ static void a52_destroy(block_t *b) {
     for (int i = 0; i < 5; i++) if (chips[i]) chips[i]->cls->destroy(chips[i]);
     for (int i = 0; i < NPORTS; i++) port_free(&a->ports[i]);
     free(a->ring);
+    free(a->ring_phase);
     free(a->iq);
     free(a);
 }
@@ -400,12 +407,15 @@ block_t *atari5200_create(void) {
     ok = ok && port_init_source(&a->ports[PORT_RF], &a->blk, "RF", VIDEO_RF_FAMILY, &a->rf);
     a->carrier_hz = 61.25e6;
     a->ring = calloc(RING, sizeof *a->ring);
+    a->ring_phase = calloc(RING, sizeof *a->ring_phase);
+    for (int l = 0; l < 64; l++)        /* 4.5 MHz, swung +-25 kHz across the audio's range */
+        a->snd_step[l] = (uint32_t)llround((4.5e6 + ((double)l / 60.0 - 0.5) * 2.0 * 25e3) / (4.0 * CC_HZ) * 4294967296.0);
     a->iq = calloc(4 * 2048, sizeof *a->iq);
     a->cpu = sally_create();
     a->antic = antic_chip_create();
     a->gtia = gtia_chip_create();
     a->pokey = pokey_chip_create();
-    if (!ok || !a->ring || !a->iq || !a->cpu || !a->antic || !a->gtia || !a->pokey) { a52_destroy(&a->blk); return NULL; }
+    if (!ok || !a->ring || !a->ring_phase || !a->iq || !a->cpu || !a->antic || !a->gtia || !a->pokey) { a52_destroy(&a->blk); return NULL; }
     video_levels();                     /* GTIA's palette is made with the chip */
     for (int i = PORT_CART; i <= PORT_C2; i++) a->ports[i].tight = true;
     for (int j = 0; j < 2; j++) {
@@ -430,7 +440,7 @@ block_t *atari5200_create(void) {
  * BIOS mask ROM) are blocks seated on it, saved by the graph in their own records; a bus probe
  * stays this run's. A set reading the RF lead takes up its place again at its first read. */
 static const state_keep_t save_keep[] = {
-    STATE_KEEP(a52_t, probe), STATE_KEEP(a52_t, probe_ctx), STATE_KEEP(a52_t, ring), STATE_KEEP(a52_t, rf),
+    STATE_KEEP(a52_t, probe), STATE_KEEP(a52_t, probe_ctx), STATE_KEEP(a52_t, ring), STATE_KEEP(a52_t, ring_phase), STATE_KEEP(a52_t, rf),
     STATE_KEEP(a52_t, readers[0].who), STATE_KEEP(a52_t, readers[1].who), STATE_KEEP(a52_t, readers[2].who),
     STATE_KEEP(a52_t, readers[3].who), STATE_KEEP(a52_t, iq) };
 #define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
@@ -439,6 +449,7 @@ static void a52_save(block_t *b, state_out_t *o) {
     a52_t *a = self(b);
     state_put_struct(o, "Atari 5200 board", a, offsetof(a52_t, ram), sizeof *a, save_keep, SAVE_NKEEP);
     state_blob(o, a->ring, (size_t)RING * sizeof *a->ring);
+    state_blob(o, a->ring_phase, (size_t)RING * sizeof *a->ring_phase);
 }
 
 static const char *a52_load(block_t *b, state_in_t *in) {
@@ -446,6 +457,7 @@ static const char *a52_load(block_t *b, state_in_t *in) {
     state_get_struct(in, "Atari 5200 board", a, offsetof(a52_t, ram), sizeof *a, save_keep, SAVE_NKEEP);
     for (int i = 0; i < 4; i++) a->readers[i].who = NULL;
     state_get_blob(in, a->ring, (size_t)RING * sizeof *a->ring);
+    state_get_blob(in, a->ring_phase, (size_t)RING * sizeof *a->ring_phase);
     return NULL;
 }
 
@@ -469,5 +481,5 @@ const block_class_t ATARI5200_BLOCK = {
     .type = "atari5200", .title = "Atari 5200",
     .create = atari5200_create, .destroy = a52_destroy, .power = a52_power, .settle = a52_settle,
     .step = a52_step, .set = a52_set, .plugged = a52_plugged,
-    .state_version = 1, .save = a52_save, .load = a52_load, .child = a52_child, .params = a52_params,
+    .state_version = 2, .save = a52_save, .load = a52_load, .child = a52_child, .params = a52_params,
 };
