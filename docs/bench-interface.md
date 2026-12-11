@@ -89,6 +89,12 @@ saved benches; anything built from one can be changed and saved as a new one.
   - Bench with instruments: 800XL, TV, oscilloscope, chip inspector and bench power supply
   - Broken machine: an 800XL with a fault to find, for learning the opened box
 - People can save their own benches as recipes and share them as a file or a link.
+- The recipe list is a filterable table, not a fixed grid of cards: filter by maker, machine,
+  video standard (NTSC, PAL, and later SECAM), devices on the bench (drive, FujiNet, instruments)
+  and purpose (play, program, learn, repair), with a search box. Each row shows its picture.
+- Every machine recipe exists in each video standard the real machine was sold in, as its own
+  entry: an NTSC 800XL with an NTSC set and a PAL 800XL with a PAL set are different recipes,
+  since the machines differ inside (chips, clock) as well as in the picture.
 
 ## Look
 
