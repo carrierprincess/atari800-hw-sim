@@ -1,0 +1,14 @@
+#!/bin/bash
+# Small self-contained tests of pieces that do not need a whole machine.
+cd "$(dirname "$0")/.."
+OUT=$(mktemp -d /tmp/fujibench-units.XXXXXX)
+fail=0
+run() { # name, sources...
+    local name=$1; shift
+    if gcc -std=c11 -Wall -Wextra -Werror -Isrc -Ifirmware/cart -o "$OUT/$name" "$@" 2> "$OUT/$name.log" && "$OUT/$name" > "$OUT/$name.out" 2>&1
+    then echo "PASS  $name   ($(tail -1 "$OUT/$name.out"))"
+    else echo "FAIL  $name   (see $OUT/$name.log and $OUT/$name.out)"; fail=$((fail + 1)); fi
+}
+run pio tests/pio/pio_test.c src/pio.c
+run cart-mapper firmware/cart/mapper_test.c firmware/cart/mapper.c
+exit $fail

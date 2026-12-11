@@ -1,0 +1,11 @@
+.program sample
+.side_set 1 opt
+; wait for a clock edge on GPIO 5, sample 8 pins, push them; then echo a byte from the TX FIFO to 8 output pins
+.wrap_target
+    wait 0 gpio 5
+    wait 1 gpio 5
+    in pins, 8          side 1
+    push noblock
+    pull noblock        side 0
+    out pins, 8
+.wrap
