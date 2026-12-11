@@ -9,6 +9,9 @@
 #               power-on state (default /home/user/dev/temp/fuji-2600/stella_ref/stella_ref)
 #   STELLA_SRC  Stella's source, for its NTSC palette (default /home/user/dev/vendor/stella)
 #   VCS_SHOTS   where the side-by-side pictures go (default /home/user/dev/temp/fuji-2600)
+#   FN2600_FW   the FujiNet 2600 cartridge's firmware source, for the CONFIG image baked into it
+#               (default /home/user/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware);
+#               the image is taken out of baked/fujiconfigrom.h into the test's own folder
 # Without the referee the comparison cannot run, and that is reported as a failure.
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-2600.XXXXXX")
@@ -24,8 +27,12 @@ VCS_SRC="src/blocks/atari2600/atari2600.c src/blocks/atari2600/board_data.c src/
   src/blocks/joystick/joystick.c src/blocks/monitor/monitor.c src/tv.c src/png_out.c
   src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c"
 inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
+FN_FW=${FN2600_FW:-/home/user/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware}
 if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/vcs.o" tests/blocks/atari2600_test.c &&
-       gcc -std=gnu11 -O2 -w $inc -o "$OUT/vcs_test" "$OUT/vcs.o" $VCS_SRC -lm -lpthread; } > "$OUT/build.log" 2>&1; then
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/vcs_test" "$OUT/vcs.o" $VCS_SRC -lm -lpthread &&
+       gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/fn.o" tests/blocks/fujinet2600_test.c &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/fn_test" "$OUT/fn.o" $VCS_SRC src/blocks/fujinet2600/fujinet2600.c \
+           -lm -lpthread; } > "$OUT/build.log" 2>&1; then
     echo "FAIL  build   (see $OUT/build.log)"; exit 1
 fi
 
@@ -60,4 +67,14 @@ else
     then echo "PASS  $name-power   ($(grep '^switched off' "$OUT/power.out"); $(grep '^switched on' "$OUT/power.out" | cut -d';' -f1))"
     else echo "FAIL  $name-power   (see $OUT/power.out)"; fail=$((fail + 1)); fi
 fi
+
+# The FujiNet 2600 cartridge running CONFIG: the gate opened and requests answered with the link down
+if python3 -I -c '
+import re, sys
+t = open(sys.argv[1]).read()
+b = bytes(int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]{2})", t[t.index("{") + 1:t.index("};")]))
+open(sys.argv[2], "wb").write(b)' "$FN_FW/baked/fujiconfigrom.h" "$OUT/config.bin" 2> "$OUT/fn.out" &&
+   FN2600_IMAGE="$OUT/config.bin" FN2600_OUT="$OUT/fn" "$OUT/fn_test" >> "$OUT/fn.out" 2>&1
+then echo "PASS  fujinet2600-config   ($(grep '^cartridge' "$OUT/fn.out"))"
+else echo "FAIL  fujinet2600-config   (see $OUT/fn.out)"; fail=$((fail + 1)); fi
 exit $fail
