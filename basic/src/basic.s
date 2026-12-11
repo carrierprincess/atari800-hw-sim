@@ -40,7 +40,10 @@ next_line
         jsr read_line
         bcs ready               ;BREAK or an error on the editor: start over
         jsr enter_line
-        jmp next_line
+        bcs next_line           ;nothing was stored
+        lda linenum+1
+        bpl next_line           ;a program line: wait for the next one
+        jmp exec_line           ;a direct line runs at once
 
 msg_ready
         dta $9B,c'READY',$9B,0
@@ -50,6 +53,8 @@ msg_ready
         icl 'editor.s'
         icl 'tokenize.s'
         icl 'syntax.s'
+        icl 'exec.s'
+        icl 'list.s'
         icl 'names.s'
 
 ;---------------------------------------------------------------------------------------------

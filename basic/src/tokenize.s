@@ -8,9 +8,9 @@
 ; Returns carry clear with the line in the buffer and its length in cox (zero means "delete
 ; this line number"), or carry set if there is nothing to store.
 ;
-; A statement's syntax routine is called with the stack pointer saved in spsave. A routine
-; that finds the text does not fit jumps to syn_fail from any depth; the next statement name
-; is then tried against the same text, and after the last one, an assignment without LET.
+; The first statement name that the text starts with is the statement; text that starts with
+; none of them is an assignment without LET. A statement's syntax routine is called with the
+; stack pointer saved in spsave, and jumps to syn_fail from any depth when the text does not fit.
 ;---------------------------------------------------------------------------------------------
 tokenize
         lda #<lbuff
@@ -107,12 +107,12 @@ tk_named
         jmp stmt_end
 tk_call jmp (ptr1)
 
-; the text does not fit the statement that was being tried
+; The text does not fit the statement whose name it starts with: the line is an error. (A
+; statement name is only ever tried once: POINTS=3 is POINT with bad operands, not an assignment.)
 syn_fail
         lda cix
-        cmp errpos
-        bcc tk_nextname
         sta errpos
+        jmp syntax_error
 tk_nextname
         ldx spsave
         txs
@@ -132,9 +132,8 @@ tk_skip lda (nameptr),y
 tk_inc  inc sidx
         lda sidx
         cmp #NUM_STATEMENTS
-        bcc tk_try
-        beq tk_ilet
-        jmp syntax_error
+        bcs tk_ilet
+        jmp tk_try
 tk_ilet lda cixsave             ;no statement name: an assignment without LET
         sta cix
         lda coxsave

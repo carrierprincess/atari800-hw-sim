@@ -199,6 +199,163 @@ function_names
         dta c'STRI',$C7
         dta 0
 
+exec_lo
+        dta <x_skip
+        dta <x_skip
+        dta <x_todo
+        dta <x_todo
+        dta <x_list
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_new
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+        dta <x_todo
+
+exec_hi
+        dta >x_skip
+        dta >x_skip
+        dta >x_todo
+        dta >x_todo
+        dta >x_list
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_new
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+        dta >x_todo
+
+operator_names
+        dta $AC
+        dta $A4
+        dta $BA
+        dta $BB
+        dta $80
+        dta c' GOTO',$A0
+        dta c' GOSUB',$A0
+        dta c' TO',$A0
+        dta c' STEP',$A0
+        dta c' THEN',$A0
+        dta $A3
+        dta c'<',$BD
+        dta c'<',$BE
+        dta c'>',$BD
+        dta $BC
+        dta $BE
+        dta $BD
+        dta $DE
+        dta $AA
+        dta $AB
+        dta $AD
+        dta $AF
+        dta c' NOT',$A0
+        dta c' OR',$A0
+        dta c' AND',$A0
+        dta $A8
+        dta $A9
+        dta $BD
+        dta $BD
+        dta c'<',$BD
+        dta c'<',$BE
+        dta c'>',$BD
+        dta $BC
+        dta $BE
+        dta $BD
+        dta $AB
+        dta $AD
+        dta $A8
+        dta $80
+        dta $80
+        dta $A8
+        dta $A8
+        dta $AC
+
 function_arg
         dta 0
         dta 0

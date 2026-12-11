@@ -6,7 +6,8 @@
 s_none  rts
 
 ; REM and DATA keep the rest of the line as it was typed, ending with the EOL character.
-s_rem   ldx cix
+s_rem   jsr skipsp              ;blanks before the text are not kept
+        ldx cix
 sr_copy lda lbuff,x
         jsr emit
         inx
@@ -551,7 +552,9 @@ of_list jsr numexpr             ;USR(address, argument, ...)
         jsr skipsp
         cmp #','
         bne of_close
-        jsr comma
+        inc cix
+        lda #TOK_SUBCOMMA       ;the commas between arguments use the subscript comma
+        jsr emit
         jmp of_list
 of_strarg
         jsr strexpr

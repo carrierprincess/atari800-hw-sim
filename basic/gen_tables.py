@@ -37,6 +37,17 @@ out += [name(n) for n, _ in STATEMENTS]
 out += ["", "syntax_lo"] + ["        dta <%s" % r for _, r in STATEMENTS]
 out += ["", "syntax_hi"] + ["        dta >%s" % r for _, r in STATEMENTS]
 out += ["", "function_names"] + [name(n) for n, _, _ in FUNCTIONS] + ["        dta 0"]
+EXEC = {"LIST": "x_list", "NEW": "x_new", "REM": "x_skip", "DATA": "x_skip"}
+out += ["", "exec_lo"] + ["        dta <%s" % EXEC.get(n, "x_todo") for n, _ in STATEMENTS]
+out += ["", "exec_hi"] + ["        dta >%s" % EXEC.get(n, "x_todo") for n, _ in STATEMENTS]
+# what LIST prints for tokens $12..$3C; the keywords carry their own spaces
+OPERATORS = [",", "$", ":", ";", "", " GOTO ", " GOSUB ", " TO ", " STEP ", " THEN ", "#", "<=", "<>", ">=", "<", ">", "=",
+             "^", "*", "+", "-", "/", " NOT ", " OR ", " AND ", "(", ")", "=", "=", "<=", "<>", ">=", "<", ">", "=",
+             "+", "-", "(", "", "", "(", "(", ","]
+assert len(OPERATORS) == 0x3D - 0x12
+out += ["", "operator_names"]
+for o in OPERATORS:
+    out.append("        dta $80" if not o else name(o))
 out += ["", "function_arg"] + ["        dta %d" % k for _, k, _ in FUNCTIONS]
 out += ["", "function_type"] + ["        dta $%02X" % t for _, _, t in FUNCTIONS]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "names.s")

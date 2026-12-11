@@ -36,6 +36,12 @@ count   = $AC
 cixline = $AD           ;tokenizer: input position of the first statement
 mustnum = $AE           ;tokenizer: the expression being parsed has to be a number
 
+exidx   = $AF           ;executor: position in the current line
+nxtstmt = $B0           ;executor: position of the next statement in the line
+linelen = $B1           ;executor: length of the current line
+lptr    = $B2           ;LIST: the line being listed (2 bytes)
+lend    = $B4           ;LIST: where the statement being listed ends
+
 ; locations Atari BASIC programs PEEK and POKE; reserved for the same uses
 stopln  = $BA           ;line where STOP, BREAK or an error happened
 trapln  = $BC           ;TRAP line

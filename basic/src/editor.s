@@ -54,12 +54,14 @@ el_less eor #$FF
         adc #1
         jsr contract
 el_copy ldy cox
-        beq el_done
+        beq el_stored
 el_byte dey
         lda (lomem),y
         sta (stmcur),y
         cpy #0
         bne el_byte
+el_stored
+        clc
 el_done rts
 
 ;---------------------------------------------------------------------------------------------
@@ -73,16 +75,35 @@ error_too_many_vars
         dta $2C
 error_line_too_long
         lda #14
-        sta errsav
+; A run-time error, number in A: say where, and go back to direct mode.
+error   sta errsav
+        lda #EOL
+        jsr put_char
         lda #<msg_error
         ldy #>msg_error
         jsr print_msg
         lda #0
         ldx errsav
         jsr print_u16
-        lda #EOL
+        ldy #1
+        lda (stmcur),y
+        bmi er_done             ;a direct line has no line number to report
+        sta stopln+1
+        dey
+        lda (stmcur),y
+        sta stopln
+        lda #<msg_at_line
+        ldy #>msg_at_line
+        jsr print_msg
+        lda stopln+1
+        ldx stopln
+        jsr print_u16
+er_done lda #EOL
         jsr put_char
         jmp ready
+
+msg_at_line
+        dta c' AT LINE ',0
 
 msg_error
         dta c'ERROR-  ',0
