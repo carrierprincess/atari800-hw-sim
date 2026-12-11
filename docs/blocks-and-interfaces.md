@@ -90,6 +90,58 @@ probes it. An instrument's probe is a link from the instrument's port to that (b
 probing is an ordinary link too. The page reads all of this through the web API: the list of a
 block's children, their places and the nets' states.
 
+### Closed box and open box: the Commodore 64
+
+The owner's rule (`bench-interface.md`, 2026-12-10): a closed box runs in emulation, at full
+speed; an opened box runs at pin level and can be probed. The C64 is the first board built
+chip by chip from its board file (250469), so it is where the two modes are designed first.
+Both modes run the same chip blocks with the same state; only the way the board carries
+signals between them differs.
+
+**Open box (pin level).** As now: `net_sim` over the board table, each chip block bound to its
+part through its `PINS` port, the 8701 toggling the dot and color clocks, every net resolved
+from the drives on it. Probes, faults, a lifted pin and a pulled chip all work here.
+
+**Closed box (cycle level).** The board steps one processor cycle (one PHI2 period) at a time
+and calls each chip block's cycle entry with values, not pins:
+
+- Each chip block that sits on the C64's buses gets a cycle entry beside its pin-level
+  `settle`, working on the same state: the 6510 a tick that takes the cycle's read data and
+  gives the next address, R/W and data (what it does on PHI0's fall now); the VIC-II one cycle
+  of eight dots (its PHI1 and PHI2 accesses, BA and AEC, register reads and writes, the dots it
+  puts out); the 6526 a register access and a PHI2 tick; the 4164s, the 2114, the 2332 and the
+  27128 a read or write of the cell their address pins would select. The pin-level `settle`
+  of each block calls the same internal functions, so there is one model per chip.
+- The board does the bus between them from the board table, not from a hand-written memory
+  map: when it is built it traces, for each processor and VIC-II address bit, the net to the
+  pins it reaches (the 251715's multiplexers to the 4164s' row and column pins, the 2332's and
+  27128's address pins, the 2114's), and the 251715 block's own logic function decides the
+  selects each cycle from AEC, BA, R/W, the port lines, /GAME, /EXROM and the address. A cut
+  trace or a pulled chip is not a closed-box state: a faulted board runs open.
+- Nets that are not part of the per-cycle bus (the CIA ports, /IRQ, /NMI, the keyboard rows and
+  columns, the serial bus, RESTORE, the cartridge lines) stay with `net_sim`, solved only when a
+  drive on them changes, so the connectors stay real ports in both modes: the keyboard block
+  and a serial device see pins either way.
+- Time moves by one cycle's length in picoseconds as the 8701 divides the crystal (eight dot
+  periods), and the power-on reset capacitor charges on that time as it does now.
+
+**Switching.** Only at a cycle boundary, the moment after PHI0 falls and the 6510 has ticked:
+
+- Open to closed: nothing is copied. Every chip's state is already in its block (the 6510's
+  bus word and RDY latch, the VIC-II's counters, its planned accesses and its pixel pipeline,
+  the 4164s' cells and latches, the 6526s' registers and timers, the 251715's latched row).
+  The board stops resolving the bus nets and starts calling the cycle entries.
+- Closed to open: the 8701 is set to the phase of that boundary (dot clock just risen into
+  dot 0), each chip block drives its pins from its state (a `drive from state` call that sets
+  `out[]` without stepping), and `net_sim` resolves every net once. From then on the pins run
+  as before.
+- A probe, a fault or opening the box asks for the switch; it happens at the next boundary.
+
+**Proof.** A test runs the same power-on, KERNAL boot and a typed `PRINT 6*7` three ways: open
+all the way, closed all the way, and switching every few thousand cycles; it compares the
+program counter, the cycle count and the screen bytes at the same fixed points ($FD50, $FF5E,
+$E5CD, and after the result is printed) across the three, and against VICE.
+
 ## Links join one interface only
 
 A cable joins two ports of the same interface (family), as now: `link_refusal` refuses a plug
@@ -167,6 +219,14 @@ Apple II:
 | `apple-power` | 6 | the power supply's plug to the main board |
 | `composite-video` | 2 | the RCA video out |
 | `cassette-audio` | 2 | cassette in and out |
+
+Commodore 64:
+
+| Family | Pins | Where |
+| --- | --- | --- |
+| `c64-keyboard` | 20 | CN1, the keyboard header: the matrix rows and columns, RESTORE, +5 V, ground |
+| `iec` | 6 | the serial bus DIN: SRQ, ground, ATN, CLK, DATA, RESET; 1541, C64 FujiNet |
+| `composite-video` | 2 | the A/V socket's composite video |
 
 Shared: `dip-N` and other packages for chips; `probe` (1 pin and ground) for instruments;
 `audio-line` (2) for audio; `rs232-db9` and `rs232-db25` for serial adapters; `usb-power` (2)
