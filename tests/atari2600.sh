@@ -1,0 +1,58 @@
+#!/bin/bash
+# The Atari 2600's tests: its board of chip blocks with a cartridge, a joystick and a television,
+# checked dot for dot against Stella.
+#
+# Needs, outside the repository (nothing here ships a game or Stella's code):
+#   VCS_ROMS    folder of cartridge images (default /home/user/dev/research/references/atari2600/roms);
+#               the test uses kibalchish/kibalchish_NTSC.bin (MIT, Ivan Vorontsov)
+#   STELLA_REF  the headless Stella referee, a libretro frontend over Stella's own core with a fixed
+#               power-on state (default /home/user/dev/temp/fuji-2600/stella_ref/stella_ref)
+#   STELLA_SRC  Stella's source, for its NTSC palette (default /home/user/dev/vendor/stella)
+#   VCS_SHOTS   where the side-by-side pictures go (default /home/user/dev/temp/fuji-2600)
+# Without the referee the comparison cannot run, and that is reported as a failure.
+cd "$(dirname "$0")/.."
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-2600.XXXXXX")
+ROMS=${VCS_ROMS:-/home/user/dev/research/references/atari2600/roms}
+REF=${STELLA_REF:-/home/user/dev/temp/fuji-2600/stella_ref/stella_ref}
+SRC_STELLA=${STELLA_SRC:-/home/user/dev/vendor/stella}
+SHOTS=${VCS_SHOTS:-/home/user/dev/temp/fuji-2600}
+mkdir -p "$SHOTS"
+fail=0
+VCS_SRC="src/blocks/atari2600/atari2600.c src/blocks/atari2600/board_data.c src/blocks/mos6507/mos6507.c
+  src/blocks/mos6532/mos6532.c src/blocks/atari_tia/atari_tia.c src/blocks/cd4050/cd4050.c
+  src/blocks/atari2600_cart/atari2600_cart.c src/chips/tia.c src/chips/riot6532.c
+  src/blocks/joystick/joystick.c src/blocks/monitor/monitor.c src/tv.c src/png_out.c
+  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c"
+inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
+if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/vcs.o" tests/blocks/atari2600_test.c &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/vcs_test" "$OUT/vcs.o" $VCS_SRC -lm -lpthread; } > "$OUT/build.log" 2>&1; then
+    echo "FAIL  build   (see $OUT/build.log)"; exit 1
+fi
+
+# kibalchish: the fire button starts the game at frames 60-64, the stick is held right for frames
+# 150-209. Our frames count from the first VSYNC, Stella's from its first partial frame, so ours
+# are one less for the same moment; the holds are given in each one's own count.
+ROM=$ROMS/kibalchish/kibalchish_NTSC.bin
+name=kibalchish
+if [ ! -f "$ROM" ]; then
+    echo "FAIL  $name   (no image at $ROM)"; fail=$((fail + 1))
+else
+    if VCS_ROM="$ROM" VCS_FRAMES=216 VCS_HOLD="fire:59-63,right:149-208" VCS_DUMP="$(seq -s, 130 214)" \
+       VCS_OUT="$OUT/ours" "$OUT/vcs_test" > "$OUT/$name.out" 2>&1
+    then echo "PASS  $name-tv   ($(grep 'real time' "$OUT/$name.out"); $(grep '^set:' "$OUT/$name.out"))"
+    else echo "FAIL  $name-tv   (see $OUT/$name.out)"; fail=$((fail + 1)); fi
+    if [ -x "$REF" ] &&
+       "$REF" --frames 216 --hold fire:60-64 --hold right:150-209 --dump "$(seq -s, 140 215)" \
+              --out "$OUT/stella" "$ROM" > "$OUT/stella.log" 2>&1 &&
+       python3 -I tests/atari2600_compare.py "$OUT/ours" "$OUT/stella" 140 215 -1 \
+              "$SRC_STELLA/src/common/PaletteHandler.cxx" "$SHOTS" "$name" 148 208 > "$OUT/$name.cmp" 2>&1
+    then echo "PASS  $name-stella   ($(grep 'frames compared' "$OUT/$name.cmp"); $(grep 'joystick' "$OUT/$name.cmp"))"
+    else echo "FAIL  $name-stella   (see $OUT/$name.cmp and $OUT/stella.log)"; fail=$((fail + 1)); fi
+    # COL's pad lifted off the board: the set gets no burst and no chroma, so it shows the picture
+    # in black and white, as a real console with that fault does
+    if VCS_ROM="$ROM" VCS_FRAMES=40 VCS_FAULT=VCS_A201.9:open VCS_COLOR=off VCS_DUMP=39 VCS_OUT="$OUT/col_open" \
+       "$OUT/vcs_test" > "$OUT/col_open.out" 2>&1
+    then echo "PASS  $name-col-open   ($(grep '^set:' "$OUT/col_open.out"))"
+    else echo "FAIL  $name-col-open   (see $OUT/col_open.out)"; fail=$((fail + 1)); fi
+fi
+exit $fail

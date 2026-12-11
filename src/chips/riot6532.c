@@ -8,20 +8,23 @@ void riot6532_reset(riot6532_t *r) {
     memset(r, 0, sizeof(*r));
     memcpy(r->ram, ram, sizeof(ram));
     r->prescale = 1024;
-    r->prescale_cnt = 1024;
+    r->prescale_cnt = 0;
     r->timer = 0xFF;
     r->pa7_prev = 1;
 }
 
 void riot6532_tick(riot6532_t *r, uint8_t pa_in) {
-    if (r->timer_expired) {
+    bool count = ++r->prescale_cnt >= r->prescale;
+    if (count) r->prescale_cnt = 0;
+    r->wrapped = false;
+    if (r->timer_flag) {
         r->timer--;
-    } else if (--r->prescale_cnt == 0) {
-        r->prescale_cnt = r->prescale;
+        r->wrapped = r->timer == 0xFF;
+    } else if (count) {
         if (r->timer == 0) {
             r->timer = 0xFF;
-            r->timer_expired = true;
             r->timer_flag = true;
+            r->wrapped = true;
         } else {
             r->timer--;
         }
@@ -32,7 +35,7 @@ void riot6532_tick(riot6532_t *r, uint8_t pa_in) {
     r->pa7_prev = pa7;
 }
 
-uint8_t riot6532_read(riot6532_t *r, bool rs, uint8_t addr, uint8_t pa_in, uint8_t pb_in) {
+uint8_t riot6532_peek(const riot6532_t *r, bool rs, uint8_t addr, uint8_t pa_in, uint8_t pb_in) {
     if (!rs) return r->ram[addr & 0x7F];
     if (!(addr & 0x04)) {
         switch (addr & 3) {
@@ -42,16 +45,21 @@ uint8_t riot6532_read(riot6532_t *r, bool rs, uint8_t addr, uint8_t pa_in, uint8
         default: return r->ddrb;
         }
     }
+    if (!(addr & 0x01)) return r->timer;
+    return (uint8_t)((r->timer_flag ? 0x80 : 0) | (r->pa7_flag ? 0x40 : 0));
+}
+
+uint8_t riot6532_read(riot6532_t *r, bool rs, uint8_t addr, uint8_t pa_in, uint8_t pb_in) {
+    uint8_t v = riot6532_peek(r, rs, addr, pa_in, pb_in);
+    if (!rs || !(addr & 0x04)) return v;
     if (!(addr & 0x01)) {
         r->timer_irq_en = (addr & 0x08) != 0;
-        /* Reading the timer clears its flag; once past zero it keeps counting at the
-         * single-clock rate until it is written again. */
-        r->timer_flag = false;
-        return r->timer;
+        /* reading the timer clears its flag, and the prescaler counts it again */
+        if (!r->wrapped) r->timer_flag = false;
+    } else {
+        r->pa7_flag = false;
     }
-    uint8_t flags = (uint8_t)((r->timer_flag ? 0x80 : 0) | (r->pa7_flag ? 0x40 : 0));
-    r->pa7_flag = false;
-    return flags;
+    return v;
 }
 
 void riot6532_write(riot6532_t *r, bool rs, uint8_t addr, uint8_t val) {
@@ -68,10 +76,9 @@ void riot6532_write(riot6532_t *r, bool rs, uint8_t addr, uint8_t val) {
     if (addr & 0x10) {
         static const uint16_t div[4] = { 1, 8, 64, 1024 };
         r->prescale = div[addr & 3];
-        r->prescale_cnt = 1;           /* first decrement on the next cycle: flag after N*P+1 */
+        r->prescale_cnt = (uint16_t)(r->prescale - 1);  /* first count on the next clock */
         r->timer = val;
-        r->timer_expired = false;
-        r->timer_flag = false;
+        if (!r->wrapped) r->timer_flag = false;
         r->timer_irq_en = (addr & 0x08) != 0;
     } else {
         r->pa7_pos_edge = (addr & 0x01) != 0;

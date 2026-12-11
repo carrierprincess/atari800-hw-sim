@@ -8,7 +8,14 @@
  *   /RS high, A2 = 1   write, A4 = 1: timer load (A1 A0 prescaler, A3 timer IRQ enable)
  *                      write, A4 = 0: PA7 edge control (A0 positive edge, A1 IRQ enable)
  *                      read,  A0 = 0: timer (A3 timer IRQ enable), clears the timer flag
- *                      read,  A0 = 1: interrupt flags (bit 7 timer, bit 6 PA7), clears PA7 */
+ *                      read,  A0 = 1: interrupt flags (bit 7 timer, bit 6 PA7), clears PA7
+ *
+ * The timer: writing it loads the count and the prescaler; it counts down once on the next
+ * clock and then once every prescale clocks. Counting past zero sets the timer flag, and while
+ * the flag is set the timer counts down on every clock. Reading the timer (or writing it)
+ * clears the flag, unless the flag was set by this same clock, and the prescaler, which kept
+ * its own count all along, takes over again. (As measured on real 6532s; Stella's M6532 does
+ * the same.) */
 #ifndef RIOT6532_H
 #define RIOT6532_H
 
@@ -20,8 +27,8 @@ typedef struct {
     uint8_t  ora, ddra, orb, ddrb;
     uint8_t  timer;          /* current count */
     uint16_t prescale;       /* 1, 8, 64 or 1024 */
-    uint16_t prescale_cnt;   /* clocks left until the next decrement */
-    bool     timer_expired;  /* past zero: counts every clock */
+    uint16_t prescale_cnt;   /* the prescaler's count, 0 to prescale - 1; the timer counts as it wraps */
+    bool     wrapped;        /* the timer passed zero (again) on the last clock */
     bool     timer_flag;
     bool     timer_irq_en;
     bool     pa7_flag;
@@ -34,6 +41,8 @@ void    riot6532_reset(riot6532_t *r);
 /* One phase-2 clock. `pa_in` is the level on the PA pins (for the PA7 edge detector). */
 void    riot6532_tick(riot6532_t *r, uint8_t pa_in);
 uint8_t riot6532_read(riot6532_t *r, bool rs, uint8_t addr, uint8_t pa_in, uint8_t pb_in);
+/* What a read returns, without what reading does to the flags. */
+uint8_t riot6532_peek(const riot6532_t *r, bool rs, uint8_t addr, uint8_t pa_in, uint8_t pb_in);
 void    riot6532_write(riot6532_t *r, bool rs, uint8_t addr, uint8_t val);
 bool    riot6532_irq(const riot6532_t *r);   /* true = /IRQ pulled low */
 
