@@ -43,4 +43,7 @@ typedef struct {
 
 extern const machine_ops_t MACHINE_APPLE2PLUS;
 
+/* Fits a Disk II interface card in slot 6 if none is there, and returns it. */
+disk2_t *apple2_fit_disk2(apple2_t *a);
+
 #endif

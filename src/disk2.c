@@ -240,8 +240,17 @@ static void lss_clock(disk2_t *d) {
     flux_track_t *t = d->media_in && d->tmap[q] >= 0 ? &d->tracks[d->tmap[q]] : NULL;
     double samples = d->speed * STEP_US / FLUX_SAMPLE_US;
     bool writing = d->q7 && d->motor && !d->drive2;
-    bool pulse = false;
-    if (writing) {
+    bool pulse = false, wr_prot = d->write_protect;
+    if (d->conn) {
+        /* Something else is on the DRIVE 1 connector: the lines go out, and a read pulse is a
+         * rising edge on RD DATA. Open inputs read high, as TTL inputs do. */
+        disk2_conn_out_t out = { d->phases, !(d->motor && !d->drive2), !writing, (d->state >> 3) & 1 };
+        disk2_conn_in_t in = { true, true };
+        d->conn(d->conn_ctx, &out, &in);
+        pulse = in.rd_data && !d->rd_was;
+        d->rd_was = in.rd_data;
+        wr_prot = in.wr_prot;
+    } else if (writing) {
         if (t && !d->write_protect) { flux_head_write(&d->head, t, STEP_US, samples, (d->state >> 3) & 1); d->dirty = true; }
         else flux_head_write(&d->head, NULL, STEP_US, samples, 0);
         d->was_writing = true;
@@ -256,7 +265,7 @@ static void lss_clock(disk2_t *d) {
     if (!(b & 8)) d->reg = 0;                                            /* clear */
     else switch (b & 3) {
     case 1: d->reg = (uint8_t)(d->reg << 1 | ((b >> 2) & 1)); break;     /* shift left, a 0 or a 1 in */
-    case 2: d->reg = (uint8_t)(d->reg >> 1 | (d->write_protect ? 0x80 : 0)); break;
+    case 2: d->reg = (uint8_t)(d->reg >> 1 | (wr_prot ? 0x80 : 0)); break;
     case 3: d->reg = d->bus; break;                                      /* load from the data bus */
     default: break;
     }

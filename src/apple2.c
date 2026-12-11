@@ -217,6 +217,14 @@ static bool a2_type_char(machine_t *m, int ch) {
 
 static bool a2_keys_idle(const machine_t *m) { return !(((const apple2_t *)m)->key_latch & 0x80); }
 
+disk2_t *apple2_fit_disk2(apple2_t *a) {
+    if (!a->disk2 && (a->disk2 = disk2_create()) != NULL) {
+        memcpy(a->slot_rom[6], rom_disk2_boot, 0x100);
+        a->slot_used[6] = true;
+    }
+    return a->disk2;
+}
+
 /* A disk image goes into a Disk II on a card in slot 6; the card is fitted if it is not there. */
 static bool a2_load_file(machine_t *m, const char *path, char *msg, int msglen) {
     apple2_t *a = (apple2_t *)m;

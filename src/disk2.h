@@ -7,6 +7,18 @@
 #define DISK2_REV_SAMPLES   800000      /* 200 ms a revolution (300 RPM) in 250 ns samples */
 #define DISK2_QTRACKS       160         /* head positions, in quarter tracks */
 
+/* The card's DRIVE 1 connector, for a drive plugged into it in place of the drive modeled here.
+ * Each sequencer clock the card says what it puts on the connector's lines and is told what
+ * comes back on the two lines it listens to. */
+typedef struct {
+    uint8_t phases;             /* PH0-PH3, bit n high = phase n on */
+    bool    enable_n;           /* /ENABLE: low while the motor timer holds and drive 1 is chosen */
+    bool    wr_req_n;           /* /WR REQUEST: low while the card writes */
+    bool    wr_data;
+} disk2_conn_out_t;
+typedef struct { bool rd_data, wr_prot; } disk2_conn_in_t;
+typedef void (*disk2_conn_fn)(void *ctx, const disk2_conn_out_t *out, disk2_conn_in_t *in);
+
 typedef struct {
     /* interface card */
     uint8_t  state;             /* 74LS174: the sequencer's four state bits */
@@ -27,6 +39,12 @@ typedef struct {
     bool     media_in, write_protect, dirty, was_writing;
     uint64_t clocks;
     char     name[128];
+
+    /* DRIVE 1 connector in use: the drive above is not there, and RD DATA and WR PROT are
+     * whatever the connector's pins carry (see disk2_conn_fn) */
+    disk2_conn_fn conn;
+    void    *conn_ctx;
+    bool     rd_was;            /* RD DATA at the last clock: the card acts on its rising edge */
 } disk2_t;
 
 disk2_t *disk2_create(void);
