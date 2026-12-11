@@ -13,6 +13,26 @@ run pio tests/pio/pio_test.c src/pio.c
 run cart-mapper firmware/cart/mapper_test.c firmware/cart/mapper.c
 run graph tests/core/graph_test.c src/core/graph.c
 run cart tests/core/cart_test.c src/blocks/cart/cart.c src/core/graph.c firmware/cart/mapper.c
+# A test that needs a whole computer. The test itself is held to -Werror like the others; the
+# simulator's sources (SIM_SRC in CMakeLists.txt, plus the cartridge block the computers use)
+# are compiled with warnings off, since they are not written to -Werror.
+MACHINE_SRC="src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/machine.c src/apple2.c
+  src/flux.c src/disk2.c src/paste.c src/analog.c src/atari800.c src/atari800_board_data.c
+  src/atari800xl_board_data.c src/atari130xe_board_data.c src/d810_board_data.c src/fujinet_board_data.c
+  src/bench.c src/sio_cable.c src/antic.c src/gtia.c src/pokey.c src/pia6520.c src/cartridge.c src/sio_disk.c
+  src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c src/png_out.c src/chips_impl.c src/fujinet.c
+  src/tnfs.c src/fn_netio.c src/logic.c roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c
+  roms/fuji_basic.c roms/drive810_fw.c roms/fujinet_autorun.c roms/apple2_roms.c src/core/graph.c
+  src/bench_cart.c src/blocks/cart/cart.c firmware/cart/mapper.c"
+run_machine() { # name, test source
+    local name=$1 inc="-Isrc -Ichips -Iroms -Ithird_party -Ifirmware/cart"
+    if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/$name.o" "$2" 2> "$OUT/$name.log" &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/$name" "$OUT/$name.o" $MACHINE_SRC -lm -lpthread 2>> "$OUT/$name.log" &&
+       "$OUT/$name" > "$OUT/$name.out" 2>&1
+    then echo "PASS  $name   ($(tail -1 "$OUT/$name.out"))"
+    else echo "FAIL  $name   (see $OUT/$name.log and $OUT/$name.out)"; fail=$((fail + 1)); fi
+}
+run_machine sio-port tests/core/sio_port_test.c
 # every board carries the site's name on its front silkscreen (tools/stamp_fujibench.py puts it there)
 for b in hardware/*/*.kicad_pcb; do
     if grep -A2 '(gr_text "fujibench.com"' "$b" | grep -q '(layer "F.SilkS")'

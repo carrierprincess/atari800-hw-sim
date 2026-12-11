@@ -882,6 +882,7 @@ static atari800_t *xl_create_board(bool with_basic, bool xe) {
     }
 
     periph_bind(a, "J1");
+    sio_port_setup(a, a->p_jack[0]);
 #ifdef HAVE_VBXE
     if (xe) vbxe_board_bind(a);
 #endif

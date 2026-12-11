@@ -15,13 +15,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define SIO_PINS 13
-
-enum {
-    SIO_CLOCK_IN = 1, SIO_CLOCK_OUT = 2, SIO_DATA_IN = 3, SIO_GND_A = 4, SIO_DATA_OUT = 5,
-    SIO_GND_B = 6, SIO_COMMAND = 7, SIO_MOTOR = 8, SIO_PROCEED = 9, SIO_READY = 10,
-    SIO_AUDIO_IN = 11, SIO_12V = 12, SIO_INTERRUPT = 13,
-};
+#include "links/atari_sio.h"     /* the 13 pins by position: SIO_PINS, SIO_CLOCK_IN ... */
 
 typedef struct {
     float length_m;         /* 0 = plugged straight into the jack */

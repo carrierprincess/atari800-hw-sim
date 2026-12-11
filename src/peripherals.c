@@ -156,6 +156,18 @@ static void sio_jack_eval(net_sim_t *s, sim_part_t *p) {
     atari800_t *a = p->user;
     int k = jack_slot(a, (int)(p - s->parts));
     if (k < 0) return;
+    if (k == JACK_HOST && a->sio_port && a->sio_port->link) {
+        /* The computer's jack is its SIO port: the block linked there is on these pins, beside
+         * whatever an SIO cable of the bench still brings to them. */
+        int map[SIO_PINS + 1];
+        uint32_t conductors = 0;
+        for (int pin = 1; pin <= SIO_PINS; pin++) {
+            map[pin] = part_pin(p, pin);
+            if (sio_pin_conductor(pin)) conductors |= 1u << pin;
+        }
+        conn_exchange(s, a->sio_port, map, conductors, a->jack_drv[k]);
+        return;
+    }
     for (int pin = 1; pin <= SIO_PINS; pin++) {
         if (sio_cable_conductor(pin)) continue;
         pin_out(s, p, pin, a->jack_drv[k][pin]);
@@ -363,6 +375,27 @@ static void sio_cables_pin_step(atari800_t *a) {
         if (ch & 1) net_sim_mark_dirty(s, a->p_jack[ka]);
         if (ch & 2) net_sim_mark_dirty(s, a->p_jack[kb]);
     }
+    /* The SIO port: the jack looks again every cycle while a block is linked to it, and once
+     * more after it is pulled out, to let go of what that block drove. */
+    bool linked = a->sio_port && a->sio_port->link;
+    if ((linked || a->sio_port_live) && a->p_jack[JACK_HOST] >= 0) net_sim_mark_dirty(s, a->p_jack[JACK_HOST]);
+    a->sio_port_live = linked;
+}
+
+/* Fast path: the SIO port on the levels the chips exchange. The port's pins carry what the
+ * board would put on them (the supplies, the computer's four outputs, its pull-ups on the lines
+ * the devices drive); a line a linked block pulls low reads low in host[]. */
+static void sio_port_fast(atari800_t *a, uint8_t host[SIO_PINS + 1]) {
+    port_t *pt = a->sio_port;
+    for (int pin = 1; pin <= SIO_PINS; pin++)
+        pt->out[pin] = sio_pin_from_computer(pin) ? DRV_BIT(host[pin]) :
+                       sio_pin_from_device(pin) ? (host[pin] ? DRV_PULLUP : DRV_LO) : DRV_Z;
+    pt->out[SIO_GND_A] = pt->out[SIO_GND_B] = DRIVE(S_SUPPLY, 0);
+    pt->out[SIO_READY] = DRIVE(S_SUPPLY, 1);
+    if (!a->xl) pt->out[SIO_12V] = DRIVE(S_SUPPLY, 1);      /* only the 800 brings +12 V out */
+    port_exchange(pt);
+    for (int pin = 1; pin <= SIO_PINS; pin++)
+        if (sio_pin_from_device(pin) && DRV_STRENGTH(pt->in[pin]) > S_PULL && !DRV_LEVEL(pt->in[pin])) host[pin] = 0;
 }
 
 /* Fast path: the same cables on the levels the chips exchange. host[] holds the computer's

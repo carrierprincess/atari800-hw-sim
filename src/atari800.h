@@ -17,6 +17,7 @@
 #include "cartridge.h"
 #include "core/block.h"
 #include "links/atari_cart.h"
+#include "links/atari_sio.h"
 #include "sio_disk.h"
 #include "fujinet.h"
 #include "logic.h"
@@ -250,9 +251,12 @@ typedef struct atari800 {
     int osc_level;
 
     /* The computer as a block. Its cartridge slots are ports: whatever is pushed into one is
-     * another block, reached only through the slot's pins. */
+     * another block, reached only through the slot's pins. Its SIO jack is a port too, after
+     * the slots in ports[]. */
     block_t blk;
-    port_t  cart_port[2];
+    port_t  ports[3];
+    port_t *sio_port;                   /* the SIO jack, or NULL on a board without one */
+    bool    sio_port_live;              /* the jack's pins carry what the port brought */
     struct cart_slot {
         int  part;                      /* the slot connector on the board */
         int  pin[CART_PINS + 1];        /* its pin for each finger, or -1 */
@@ -360,6 +364,10 @@ void atari800_host_char(int ch, int *out_akey, bool *out_shift);
 bool        atari800_load_file(atari800_t *a, const char *path, bool run, char *msg, int msglen);
 /* A cartridge slot (0 is the left one), or NULL. A cartridge block is linked to it. */
 port_t     *atari800_cart_port(atari800_t *a, int slot);
+/* The computer's SIO jack as a port of family "atari-sio", or NULL. A block linked to it is on
+ * the jack's 13 pins: it sees what the computer's board puts on each and what it drives comes
+ * back onto them, at pin level and on the fast path alike. */
+port_t     *atari800_sio_port(atari800_t *a);
 /* Something was pushed into or pulled out of a slot, or its contents changed. */
 void        atari800_slot_changed(atari800_t *a);
 /* The byte a cartridge slot answers at $8000-$BFFF, if one holds that window. */

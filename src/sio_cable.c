@@ -10,25 +10,10 @@
 #define V_THRESHOLD   1.4f      /* TTL switching point */
 #define R_DRIVER      50.0f     /* output resistance of a driver pulling low or high */
 
-bool sio_cable_downstream(int pin) {
-    return pin == SIO_CLOCK_OUT || pin == SIO_DATA_OUT || pin == SIO_COMMAND || pin == SIO_MOTOR;
-}
-
-bool sio_cable_upstream(int pin) {
-    return pin == SIO_CLOCK_IN || pin == SIO_DATA_IN || pin == SIO_PROCEED || pin == SIO_INTERRUPT;
-}
-
-bool sio_cable_conductor(int pin) {
-    return pin >= 1 && pin <= SIO_PINS && !sio_cable_downstream(pin) && !sio_cable_upstream(pin);
-}
-
-const char *sio_cable_pin_name(int pin) {
-    static const char *const names[SIO_PINS + 1] = {
-        "", "CLOCK IN", "CLOCK OUT", "DATA IN", "GND", "DATA OUT", "GND", "COMMAND", "MOTOR",
-        "PROCEED", "+5V/READY", "AUDIO IN", "+12V", "INTERRUPT",
-    };
-    return (pin >= 1 && pin <= SIO_PINS) ? names[pin] : "";
-}
+bool sio_cable_downstream(int pin) { return sio_pin_from_computer(pin); }
+bool sio_cable_upstream(int pin) { return sio_pin_from_device(pin); }
+bool sio_cable_conductor(int pin) { return sio_pin_conductor(pin); }
+const char *sio_cable_pin_name(int pin) { return sio_pin_name(pin); }
 
 void sio_cable_defaults(sio_cable_cfg_t *cfg, float length_m) {
     memset(cfg, 0, sizeof(*cfg));

@@ -193,6 +193,7 @@ static void periph_bind(atari800_t *a, const char *host_jack);
 static void sio_cable_joins(atari800_t *a);
 static void sio_cable_read_ends(atari800_t *a);
 static void sio_cables_pin_step(atari800_t *a);
+static void sio_port_fast(atari800_t *a, uint8_t host[SIO_PINS + 1]);
 static void sio_cables_fast(atari800_t *a, uint8_t host[SIO_PINS + 1], uint8_t d1[SIO_PINS + 1],
                             uint8_t fn[SIO_PINS + 1]);
 static void xl_run_pin(atari800_t *a, int cycles);
@@ -589,23 +590,35 @@ static drive_t slot_wire(net_sim_t *s, int pin) {
 
 static bool slot_high(drive_t d) { return DRV_STRENGTH(d) > S_Z && DRV_LEVEL(d); }
 
-/* The slot connector: each pin's wire goes out of the port, and whatever the far end drives
- * comes back onto the same pin. The link is tight, so a read completes within the cycle. */
+/* A board connector that is a port: each pin's wire goes out of the port, and whatever the far
+ * end drives comes back onto the same pin. pin[n] is the board pin for the port's pin n, or -1.
+ * Supply pins, and those whose bit is set in `wires_only`, only go out: the far end takes them
+ * as it finds them and cannot move them. `also`, when given, is what something else plugged onto
+ * the same pins drives on each. */
+static void conn_exchange(net_sim_t *s, port_t *pt, const int *pin, uint32_t wires_only, const drive_t *also) {
+    for (int n = 1; n <= pt->npins; n++) {
+        pt->out[n] = pin[n] >= 0 ? slot_wire(s, pin[n]) : DRV_Z;
+        if (also) pt->out[n] = drive_join(pt->out[n], also[n]);
+    }
+    port_exchange(pt);
+    for (int n = 1; n <= pt->npins; n++)
+        if (pin[n] >= 0 && !(s->pins[pin[n]].flags & PIN_POWER) && !((wires_only >> n) & 1))
+            net_sim_drive(s, pin[n], also ? drive_join(pt->in[n], also[n]) : pt->in[n]);
+}
+
+/* The slot connector is such a port. The link is tight, so a read completes within the cycle. */
 static void slot_eval(net_sim_t *s, sim_part_t *p) {
     atari800_t *a = p->user;
     int k = (int)(p - s->parts) == a->slot[0].part ? 0 : 1;
     struct cart_slot *sl = &a->slot[k];
-    port_t *pt = &a->cart_port[k];
+    port_t *pt = &a->ports[k];
     if (!pt->link) {
         if (sl->driving)
             for (int n = 1; n <= CART_PINS; n++) net_sim_drive(s, sl->pin[n], DRV_Z);
         sl->driving = false;
         return;
     }
-    for (int n = 1; n <= CART_PINS; n++) pt->out[n] = sl->pin[n] >= 0 ? slot_wire(s, sl->pin[n]) : DRV_Z;
-    port_exchange(pt);
-    for (int n = 1; n <= CART_PINS; n++)
-        if (sl->pin[n] >= 0 && !(s->pins[sl->pin[n]].flags & PIN_POWER)) net_sim_drive(s, sl->pin[n], pt->in[n]);
+    conn_exchange(s, pt, sl->pin, 0, NULL);
     sl->driving = true;
     /* what the fast path will need to know when it takes over */
     sl->rd[0] = sl->fin_rd4 && slot_high(pt->in[sl->fin_rd4]);
@@ -656,21 +669,36 @@ static void slot_setup(atari800_t *a, int part, const char *name, const slot_rew
     a->blk.cls = &ATARI_COMPUTER_BLOCK;
     a->blk.self = a;
     snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
-    port_init_wires(&a->cart_port[k], &a->blk, name, CART_FAMILY, CART_PINS);
-    a->blk.ports = a->cart_port;
+    port_init_wires(&a->ports[k], &a->blk, name, CART_FAMILY, CART_PINS);
+    a->blk.ports = a->ports;
     a->blk.nports = a->nslots;
     s->parts[part].eval = slot_eval;
 }
 
+/* Makes the computer's SIO jack a port. Called once the slots are set up: it follows them. */
+static void sio_port_setup(atari800_t *a, int jack_part) {
+    if (jack_part < 0 || a->sio_port) return;
+    a->blk.cls = &ATARI_COMPUTER_BLOCK;
+    a->blk.self = a;
+    snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
+    port_t *pt = &a->ports[a->nslots];
+    if (!port_init_wires(pt, &a->blk, "SIO", SIO_FAMILY, SIO_PINS)) return;
+    a->sio_port = pt;
+    a->blk.ports = a->ports;
+    a->blk.nports = a->nslots + 1;
+}
+
+port_t *atari800_sio_port(atari800_t *a) { return a->sio_port; }
+
 port_t *atari800_cart_port(atari800_t *a, int slot) {
-    return slot >= 0 && slot < a->nslots ? &a->cart_port[slot] : NULL;
+    return slot >= 0 && slot < a->nslots ? &a->ports[slot] : NULL;
 }
 
 /* The fast path's picture of the slots is read through the pins, as the bus would read them.
  * A slot at rest: supplied, nothing selected, the clock low. */
 static void slot_idle(atari800_t *a, int k) {
     const struct cart_slot *sl = &a->slot[k];
-    port_t *pt = &a->cart_port[k];
+    port_t *pt = &a->ports[k];
     for (int n = 1; n <= CART_PINS; n++) pt->out[n] = DRV_Z;
     pt->out[CARTP_VCC] = DRIVE(S_SUPPLY, 1);
     pt->out[CARTP_GND] = DRIVE(S_SUPPLY, 0);
@@ -687,7 +715,7 @@ static void slot_straps(atari800_t *a) {
     a->f_valid = 0;
     for (int k = 0; k < a->nslots; k++) {
         struct cart_slot *sl = &a->slot[k];
-        port_t *pt = &a->cart_port[k];
+        port_t *pt = &a->ports[k];
         sl->rd[0] = sl->rd[1] = false;
         if (!pt->link) continue;
         port_exchange(pt);
@@ -701,7 +729,7 @@ static void slot_straps(atari800_t *a) {
 void atari800_slot_changed(atari800_t *a) {
     for (int k = 0; k < a->nslots; k++) {
         net_sim_mark_dirty(&a->sim, a->slot[k].part);
-        if (a->cart_port[k].link) slot_idle(a, k);
+        if (a->ports[k].link) slot_idle(a, k);
     }
     slot_straps(a);
 }
@@ -713,7 +741,7 @@ static void slot_learn_page(atari800_t *a, unsigned page) {
     memset(dst, 0xFF, 256);
     for (int k = 0; k < a->nslots; k++) {
         const struct cart_slot *sl = &a->slot[k];
-        port_t *pt = &a->cart_port[k];
+        port_t *pt = &a->ports[k];
         int sel = half ? sl->fin_s5 : sl->fin_s4;
         if (!pt->link || !sl->rd[half] || !sel) continue;
         pt->out[sel] = DRV_LO;
@@ -754,7 +782,7 @@ static int slot_cctl(atari800_t *a, uint16_t addr, int wdata) {
     bool any = false;
     for (int k = 0; k < a->nslots; k++) {
         const struct cart_slot *sl = &a->slot[k];
-        port_t *pt = &a->cart_port[k];
+        port_t *pt = &a->ports[k];
         if (!pt->link || sl->pin[CARTP_CCTL] < 0) continue;
         any = true;
         for (int b = 0; b < 13; b++) pt->out[cart_addr_fingers[b]] = DRV_BIT((addr >> b) & 1);
@@ -1417,7 +1445,7 @@ static void fast_scan_keys(atari800_t *a) {
 
 static void fast_enter(atari800_t *a) {
     for (int k = 0; k < a->nslots; k++)
-        if (a->cart_port[k].link) slot_idle(a, k);
+        if (a->ports[k].link) slot_idle(a, k);
     slot_straps(a);
     if (!a->fram) a->fram = calloc(0x10000, 1);     /* 48K on the 800, 64K on the XL */
     if (a->xl)
@@ -1660,6 +1688,7 @@ static void run_fast(atari800_t *a, int cycles) {
         host[SIO_DATA_OUT] = a->pokey.sod_level;
         host[SIO_MOTOR] = (uint8_t)(ca2 < 0 ? 1 : ca2);
         sio_cables_fast(a, host, d1, fnl);
+        if (a->sio_port && a->sio_port->link) sio_port_fast(a, host);
         int sid = host[SIO_DATA_IN];
         pokey_phi2_tick(&a->pokey, kr1, kr2, sid);
 
@@ -2511,6 +2540,7 @@ atari800_t *atari800_create(bool with_basic) {
     static const slot_rewire_t right[] = { { CARTP_S4, "" }, { CARTP_CCTL, "" }, { CARTP_RD4, "" }, { 0, NULL } };
     slot_setup(a, a->p_left_cart, "LEFT CARTRIDGE", left, CARTP_S4, CARTP_S5, CARTP_RD4, CARTP_RD5);
     slot_setup(a, a->p_right_cart, "RIGHT CARTRIDGE", right, CARTP_S5, 0, CARTP_RD5, 0);
+    sio_port_setup(a, a->p_jack[0]);
     (void)with_basic;       /* whoever sets up the bench pushes a cartridge in */
     reset_left_cart_sockets(a);
 
@@ -2578,7 +2608,7 @@ void atari800_destroy(atari800_t *a) {
     logic_free(&a->la);
     sio_disk_free(&a->disk1);
     fujinet_free(&a->fn);
-    for (int k = 0; k < a->nslots; k++) port_free(&a->cart_port[k]);
+    for (int k = 0; k < a->blk.nports; k++) port_free(&a->ports[k]);
     net_sim_free(&a->sim);
     bench_free(a->bench_bd);
     free(a->screen);
