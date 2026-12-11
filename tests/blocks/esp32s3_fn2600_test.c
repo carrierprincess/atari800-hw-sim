@@ -132,7 +132,7 @@ int main(void) {
     CHECK(n == 6 + 9 && !memcmp(a + 6, "HI\nTHERE\n", 9));
     send_packet(0x71, 'C', NULL, 0, 0, NULL, 0);
     n = answer(a);
-    CHECK(n == 6 && a[1] == 0x15);                          /* the first close of a session */
+    CHECK(n == 6 && a[1] == 0x06);                          /* NDevice::fujidev_close(): a success */
 
     fn2600_state_t st;
     fn2600_state(esp, &st);

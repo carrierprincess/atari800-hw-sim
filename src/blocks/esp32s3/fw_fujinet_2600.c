@@ -717,10 +717,11 @@ static void network(s3_t *s, uint8_t dev, uint8_t cmd, const uint32_t *f, int nf
         return;
     }
     case 'C': {
-        bool first = !u->closed_once;
+        /* NDevice::fujidev_close() (fujinet-firmware a1e3812, every fujiversal platform): a
+         * success, with or without a channel open; the TCP close does not fail */
         u->closed_once = true;
         net_close(u);
-        answer(s, !first, NULL, 0);     /* the first close of a session earns a harmless NAK */
+        answer(s, true, NULL, 0);
         return;
     }
     default:
