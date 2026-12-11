@@ -8,16 +8,17 @@
  * From the service manual (MT-9, "Specifications"): horizontal frequency 35.7 kHz with a 6.3 us
  * retrace, vertical frequency 71.2 Hz with a 420 us retrace, negative sync drive, positive
  * video of 1 V peak to peak, paper white phosphor. The deflection is a free-running oscillator at
- * those frequencies that a falling sync edge pulls in when it comes within the hold range; a
- * retrace starts at the edge (or when the oscillator runs out) and the beam traces the rest of
- * the period. With no signal the oscillators run free and the screen shows a blank raster.
+ * those frequencies; a falling sync edge that comes within the hold range before the end of the
+ * period starts the retrace early, so a signal a little faster than the set locks it. A retrace
+ * starts at the edge (or when the oscillator runs out) and the beam traces the rest of the
+ * period. With no signal the oscillators run free and the screen shows a blank raster.
  *
  * The picture is the beam's trace: one row per line traced, one column per sample of the jack
  * (32 MHz from an ST), with the brightness of the MONOCHROME voltage (0 V black, 1 V full
  * white; the brightness and contrast knobs at their middle). Its gray levels are the phosphor's
- * light, not a color: the screen is paper white. The H-HOLD and V-HOLD ranges (how far from the
- * free-running period a sync edge still pulls the oscillator in) are the set's knobs, at +-10 %
- * by default.
+ * light, not a color: the screen is paper white. The H-HOLD and V-HOLD ranges (how early in the
+ * free-running period a sync edge still starts the retrace) are the set's knobs, at 10 % of
+ * the period by default.
  *
  * The set is run by whoever owns it calling sm124_run, from one thread at a time. */
 #ifndef BLOCKS_SM124_H
