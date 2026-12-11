@@ -1,0 +1,1556 @@
+{
+ "parts": {
+  "C10429": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC2G17DBVR",
+   "package": "SOT-23-6",
+   "preferred": false,
+   "price1": 0.1796,
+   "stock": 86295
+  },
+  "C110499": {
+   "class": "expand",
+   "found": true,
+   "model": "DMP2035U-7",
+   "package": "SOT-23",
+   "preferred": false,
+   "price1": 0.1311,
+   "stock": 193098
+  },
+  "C112307": {
+   "class": "expand",
+   "found": true,
+   "model": "RC0603FR-072R2L",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0072,
+   "stock": 510486
+  },
+  "C113206": {
+   "class": "expand",
+   "found": true,
+   "model": "TF-015",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.128,
+   "stock": 18249
+  },
+  "C115351": {
+   "class": "expand",
+   "found": true,
+   "model": "SKQGABE010",
+   "package": "SMD-4P,5.2x5.2mm",
+   "preferred": false,
+   "price1": 0.1262,
+   "stock": 32958
+  },
+  "C11702": {
+   "class": "base",
+   "found": true,
+   "model": "0402WGF1001TCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.001,
+   "stock": 24032052
+  },
+  "C12018": {
+   "class": "expand",
+   "found": true,
+   "model": "4D03WGJ0331T5E",
+   "package": "0603x4",
+   "preferred": false,
+   "price1": 0.0213,
+   "stock": 29424
+  },
+  "C123008": {
+   "class": "expand",
+   "found": true,
+   "model": "UMH3NTN",
+   "package": "SOT-363",
+   "preferred": false,
+   "price1": 0.0756,
+   "stock": 3873
+  },
+  "C125034": {
+   "class": "expand",
+   "found": true,
+   "model": "SKHHLQA010",
+   "package": "\u5f2f\u63d2-4P,6x6mm",
+   "preferred": false,
+   "price1": 0.1501,
+   "stock": 968
+  },
+  "C12504": {
+   "class": "expand",
+   "found": true,
+   "model": "74HCT1G02GV,125",
+   "package": "TSOP-5",
+   "preferred": false,
+   "price1": 0.1101,
+   "stock": 2912
+  },
+  "C12624": {
+   "class": "expand",
+   "found": true,
+   "model": "KT-0603G",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0119,
+   "stock": 451949
+  },
+  "C131914": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC3G07DCTR",
+   "package": "MSOP-8-2.8mm",
+   "preferred": false,
+   "price1": 0.6898,
+   "stock": 17790
+  },
+  "C134722": {
+   "class": "expand",
+   "found": true,
+   "model": "VE-101M1ATR-0505",
+   "package": "SMD,D5xL5.3mm",
+   "preferred": false,
+   "price1": 0.0537,
+   "stock": 0
+  },
+  "C137974": {
+   "class": "expand",
+   "found": true,
+   "model": "RC0402FR-0747K5L",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0012,
+   "stock": 43106
+  },
+  "C140297": {
+   "class": "expand",
+   "found": true,
+   "model": "LSF0204RGYR",
+   "package": "VQFN-14-EP(3.5x3.5)",
+   "preferred": false,
+   "price1": 0.9791,
+   "stock": 2272
+  },
+  "C141836": {
+   "class": "expand",
+   "found": true,
+   "model": "TLV62569DBVR",
+   "package": "SOT-23-5",
+   "preferred": false,
+   "price1": 0.09,
+   "stock": 282442
+  },
+  "C14663": {
+   "class": "base",
+   "found": true,
+   "model": "CC0603KRX7R9BB104",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0051,
+   "stock": 36317926
+  },
+  "C15127": {
+   "class": "base",
+   "found": true,
+   "model": "AO3401A",
+   "package": "SOT-23",
+   "preferred": false,
+   "price1": 0.0792,
+   "stock": 805368
+  },
+  "C1525": {
+   "class": "base",
+   "found": true,
+   "model": "CL05B104KO5NNNC",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0021,
+   "stock": 36284455
+  },
+  "C15298": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74CB3T3245PWR",
+   "package": "TSSOP-20",
+   "preferred": false,
+   "price1": 2.3489,
+   "stock": 3121
+  },
+  "C1548": {
+   "class": "base",
+   "found": true,
+   "model": "0402CG150J500NT",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0018,
+   "stock": 1148369
+  },
+  "C15525": {
+   "class": "base",
+   "found": true,
+   "model": "CL05A106MQ5NUNC",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.019,
+   "stock": 7359648
+  },
+  "C157742": {
+   "class": "expand",
+   "found": true,
+   "model": "LTW-C281DS5",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0422,
+   "stock": 31525
+  },
+  "C157917": {
+   "class": "expand",
+   "found": true,
+   "model": "S7B-PH-K-S(LF)(SN)",
+   "package": "Push-Pull,P=2mm",
+   "preferred": false,
+   "price1": 0.1534,
+   "stock": 6740
+  },
+  "C15849": {
+   "class": "base",
+   "found": true,
+   "model": "CL10A105KB8NNNC",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0087,
+   "stock": 15173198
+  },
+  "C163478": {
+   "class": "expand",
+   "found": true,
+   "model": "RC0402FR-0722K1L",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.001,
+   "stock": 949947
+  },
+  "C1644": {
+   "class": "base",
+   "found": true,
+   "model": "CL10C150JB8NNNC",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0111,
+   "stock": 867105
+  },
+  "C165948": {
+   "class": "expand",
+   "found": true,
+   "model": "TYPE-C-31-M-12",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.1867,
+   "stock": 199314
+  },
+  "C18213": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC3G17DCTR",
+   "package": "MSOP-8-2.8mm",
+   "preferred": false,
+   "price1": 0.8647,
+   "stock": 29
+  },
+  "C1954708": {
+   "class": "expand",
+   "found": true,
+   "model": "T494D476M025AT",
+   "package": "CASE-D-7343-31(mm)",
+   "preferred": false,
+   "price1": 5.399,
+   "stock": 181
+  },
+  "C19666": {
+   "class": "base",
+   "found": true,
+   "model": "CL10A475KO8NNNC",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0135,
+   "stock": 3826607
+  },
+  "C1968403": {
+   "class": "expand",
+   "found": true,
+   "model": "593D476X9016D2TE3",
+   "package": "CASE-D-7343-31(mm)",
+   "preferred": false,
+   "price1": 1.1246,
+   "stock": 913
+  },
+  "C19702": {
+   "class": "base",
+   "found": true,
+   "model": "CL10A106KP8NNNC",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0102,
+   "stock": 11612186
+  },
+  "C1996": {
+   "class": "expand",
+   "found": true,
+   "model": "4D03WGJ0104T5E",
+   "package": "0603x4",
+   "preferred": false,
+   "price1": 0.0089,
+   "stock": 78952
+  },
+  "C2040": {
+   "class": "expand",
+   "found": true,
+   "model": "RP2040",
+   "package": "LQFN-56(7x7)",
+   "preferred": false,
+   "price1": 1.0854,
+   "stock": 46117
+  },
+  "C20625731": {
+   "class": "expand",
+   "found": true,
+   "model": "ABM8-272-T3",
+   "package": "SMD3225-4P",
+   "preferred": false,
+   "price1": 0.3958,
+   "stock": 12046
+  },
+  "C2071056": {
+   "class": "expand",
+   "found": true,
+   "model": "AP63205WU-7",
+   "package": "TSOT-23-6",
+   "preferred": false,
+   "price1": 0.4626,
+   "stock": 37308
+  },
+  "C21190": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF1001T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0015,
+   "stock": 35629561
+  },
+  "C2153989": {
+   "class": "expand",
+   "found": true,
+   "model": "1206L035/30WR",
+   "package": "1206",
+   "preferred": false,
+   "price1": 0.3222,
+   "stock": 6056
+  },
+  "C22046": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC1G11DBVR",
+   "package": "SOT-23-6",
+   "preferred": false,
+   "price1": 0.1367,
+   "stock": 26608
+  },
+  "C226356": {
+   "class": "expand",
+   "found": true,
+   "model": "AC0402FR-0722K1L",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0046,
+   "stock": 35412
+  },
+  "C22807": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF1503T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0016,
+   "stock": 844095
+  },
+  "C22809": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF1502T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0029,
+   "stock": 2725033
+  },
+  "C22843": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF1501T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0016,
+   "stock": 2328679
+  },
+  "C2286": {
+   "class": "base",
+   "found": true,
+   "model": "KT-0603R",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0077,
+   "stock": 9716320
+  },
+  "C23138": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF3300T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0014,
+   "stock": 2211208
+  },
+  "C23140": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF330JT5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0018,
+   "stock": 3904833
+  },
+  "C23162": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF4701T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0016,
+   "stock": 18879056
+  },
+  "C23186": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF5101T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0015,
+   "stock": 14182607
+  },
+  "C23228": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF6800T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.002,
+   "stock": 1239542
+  },
+  "C2332": {
+   "class": "expand",
+   "found": true,
+   "model": "ICSockets-40P",
+   "package": "DIP-40",
+   "preferred": false,
+   "price1": 0.1408,
+   "stock": 8757
+  },
+  "C23733": {
+   "class": "base",
+   "found": true,
+   "model": "CL05A475MP5NRNC",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0063,
+   "stock": 3640602
+  },
+  "C25099": {
+   "class": "expand",
+   "found": true,
+   "model": "0402WGF2700TCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0011,
+   "stock": 637165
+  },
+  "C25100": {
+   "class": "expand",
+   "found": true,
+   "model": "0402WGF270JTCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0012,
+   "stock": 371340
+  },
+  "C25104": {
+   "class": "base",
+   "found": true,
+   "model": "0402WGF3300TCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.001,
+   "stock": 2435002
+  },
+  "C25105": {
+   "class": "base",
+   "found": true,
+   "model": "0402WGF330JTCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0009,
+   "stock": 4977729
+  },
+  "C25190": {
+   "class": "expand",
+   "found": true,
+   "model": "0603WAF270JT5E",
+   "package": "0603",
+   "preferred": true,
+   "price1": 0.0017,
+   "stock": 623859
+  },
+  "C25506": {
+   "class": "expand",
+   "found": true,
+   "model": "4D03WGJ0101T5E",
+   "package": "0603x4",
+   "preferred": false,
+   "price1": 0.0085,
+   "stock": 214165
+  },
+  "C25514": {
+   "class": "expand",
+   "found": true,
+   "model": "4D03WGJ0750T5E",
+   "package": "0603x4",
+   "preferred": false,
+   "price1": 0.0103,
+   "stock": 9915
+  },
+  "C25744": {
+   "class": "base",
+   "found": true,
+   "model": "0402WGF1002TCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0009,
+   "stock": 31806674
+  },
+  "C25803": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF1003T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.002,
+   "stock": 18405376
+  },
+  "C25804": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF1002T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0017,
+   "stock": 46164399
+  },
+  "C25819": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF4702T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0033,
+   "stock": 3917406
+  },
+  "C25862": {
+   "class": "expand",
+   "found": true,
+   "model": "0402WGF1201TCE",
+   "package": "0402",
+   "preferred": true,
+   "price1": 0.0012,
+   "stock": 593122
+  },
+  "C25896": {
+   "class": "expand",
+   "found": true,
+   "model": "0402WGF4752TCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0011,
+   "stock": 13782
+  },
+  "C25905": {
+   "class": "base",
+   "found": true,
+   "model": "0402WGF5101TCE",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0008,
+   "stock": 10123911
+  },
+  "C265289": {
+   "class": "expand",
+   "found": true,
+   "model": "B4B-PH-K(LF)(SN)",
+   "package": "Plugin,P=2mm",
+   "preferred": false,
+   "price1": 0.081,
+   "stock": 31008
+  },
+  "C266619": {
+   "class": "expand",
+   "found": true,
+   "model": "TF-114",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.9366,
+   "stock": 97
+  },
+  "C2671296": {
+   "class": "expand",
+   "found": true,
+   "model": "TRS3238ECPWR",
+   "package": "TSSOP-28",
+   "preferred": false,
+   "price1": 1.731,
+   "stock": 0
+  },
+  "C269115": {
+   "class": "expand",
+   "found": true,
+   "model": "SMD1206B050TF",
+   "package": "1206",
+   "preferred": false,
+   "price1": 0.0265,
+   "stock": 6357
+  },
+  "C269119": {
+   "class": "expand",
+   "found": true,
+   "model": "SMD1206B110TFT",
+   "package": "1206",
+   "preferred": false,
+   "price1": 0.044,
+   "stock": 97026
+  },
+  "C273393": {
+   "class": "expand",
+   "found": true,
+   "model": "EG1213",
+   "package": "Plugin",
+   "preferred": false,
+   "price1": 1.0037,
+   "stock": 2447
+  },
+  "C2765186": {
+   "class": "expand",
+   "found": true,
+   "model": "TYPE-C 16PIN 2MD(073)",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.0751,
+   "stock": 1045836
+  },
+  "C2766154": {
+   "class": "expand",
+   "found": true,
+   "model": "EMX2T2R",
+   "package": "SOT-563",
+   "preferred": false,
+   "price1": 0.0641,
+   "stock": 3327
+  },
+  "C282339": {
+   "class": "expand",
+   "found": true,
+   "model": "74HCT595D,118",
+   "package": "SO-16",
+   "preferred": false,
+   "price1": 0.2091,
+   "stock": 5158
+  },
+  "C28310436": {
+   "class": "expand",
+   "found": true,
+   "model": "YLED0402O",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.016,
+   "stock": 7579
+  },
+  "C2843335": {
+   "class": "expand",
+   "found": true,
+   "model": "W25Q16JVUXIQ",
+   "package": "USON-8-EP(2x3)",
+   "preferred": false,
+   "price1": 1.4728,
+   "stock": 5363
+  },
+  "C2874825": {
+   "class": "expand",
+   "found": true,
+   "model": "HJ-SMA858",
+   "package": "Plugin",
+   "preferred": false,
+   "price1": 1.1916,
+   "stock": 72
+  },
+  "C2878717": {
+   "class": "expand",
+   "found": true,
+   "model": "CD74HCT20M96",
+   "package": "SOIC-14",
+   "preferred": false,
+   "price1": 0.2652,
+   "stock": 1000
+  },
+  "C2879719": {
+   "class": "expand",
+   "found": true,
+   "model": "DESD5Z5.0",
+   "package": "SOD-523",
+   "preferred": false,
+   "price1": 0.0159,
+   "stock": 6130
+  },
+  "C2886898": {
+   "class": "expand",
+   "found": true,
+   "model": "TL3342F160QG",
+   "package": "SMD-4P,5.2x5.2mm",
+   "preferred": false,
+   "price1": 0.577,
+   "stock": 0
+  },
+  "C2890036": {
+   "class": "expand",
+   "found": true,
+   "model": "SK6805-EC20",
+   "package": "SMD,2x2mm",
+   "preferred": false,
+   "price1": 0.1099,
+   "stock": 825
+  },
+  "C2890037": {
+   "class": "expand",
+   "found": true,
+   "model": "SK6812SIDE-A-RVS",
+   "package": "SMD-4P,4x2mm",
+   "preferred": false,
+   "price1": 0.1083,
+   "stock": 45200
+  },
+  "C2910650": {
+   "class": "expand",
+   "found": true,
+   "model": "YTS-A002-1",
+   "package": "SMD,4.8x2mm",
+   "preferred": false,
+   "price1": 0.0372,
+   "stock": 1290
+  },
+  "C2913202": {
+   "class": "expand",
+   "found": true,
+   "model": "ESP32-S3-WROOM-1-N16R8",
+   "package": "SMD,25.5x18mm",
+   "preferred": false,
+   "price1": 5.4415,
+   "stock": 33403
+  },
+  "C2947424": {
+   "class": "expand",
+   "found": true,
+   "model": "CY62148ELL-45ZSXI",
+   "package": "TSOPII-32",
+   "preferred": false,
+   "price1": 6.8635,
+   "stock": 15
+  },
+  "C29718": {
+   "class": "base",
+   "found": true,
+   "model": "4D03WGJ0103T5E",
+   "package": "0603x4",
+   "preferred": false,
+   "price1": 0.0066,
+   "stock": 1532465
+  },
+  "C2976072": {
+   "class": "expand",
+   "found": true,
+   "model": "WS2812C-2020-V1",
+   "package": "SMD,2x2mm",
+   "preferred": false,
+   "price1": 0.1133,
+   "stock": 0
+  },
+  "C2982547": {
+   "class": "expand",
+   "found": true,
+   "model": "TF-123-ARP9H15",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.1289,
+   "stock": 1485
+  },
+  "C3008847": {
+   "class": "expand",
+   "found": true,
+   "model": "SFH690AT",
+   "package": "SOP-4-2.54mm",
+   "preferred": false,
+   "price1": 1.1083,
+   "stock": 469
+  },
+  "C3013946": {
+   "class": "expand",
+   "found": true,
+   "model": "ESP32-S3-WROOM-1U-N16R8",
+   "package": "SMD,19.2x18mm",
+   "preferred": false,
+   "price1": 5.3074,
+   "stock": 9726
+  },
+  "C3040644": {
+   "class": "expand",
+   "found": true,
+   "model": "XC6220B331MR",
+   "package": "SOT-23-5",
+   "preferred": false,
+   "price1": 0.2014,
+   "stock": 20555
+  },
+  "C30584803": {
+   "class": "expand",
+   "found": true,
+   "model": "YLED0402B",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.014,
+   "stock": 19007
+  },
+  "C309679": {
+   "class": "expand",
+   "found": true,
+   "model": "YC158TJR-0710KL",
+   "package": "SMD-10P,3.2x1.6mm",
+   "preferred": false,
+   "price1": 0.177,
+   "stock": 1
+  },
+  "C315248": {
+   "class": "expand",
+   "found": true,
+   "model": "CL05A106MP5NUNC",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0197,
+   "stock": 1442634
+  },
+  "C316061": {
+   "found": false
+  },
+  "C31850": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF2202T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0027,
+   "stock": 1602946
+  },
+  "C318884": {
+   "class": "base",
+   "found": true,
+   "model": "TS-1187A-B-A-B",
+   "package": "SMD-4P,5.1x5.1mm",
+   "preferred": false,
+   "price1": 0.0197,
+   "stock": 383947
+  },
+  "C3235557": {
+   "class": "expand",
+   "found": true,
+   "model": "TPS2116DRLR",
+   "package": "SOT-583",
+   "preferred": false,
+   "price1": 0.376,
+   "stock": 39241
+  },
+  "C326649": {
+   "class": "expand",
+   "found": true,
+   "model": "YC248-JR-0710KL",
+   "package": "0402x8",
+   "preferred": false,
+   "price1": 0.0344,
+   "stock": 14653
+  },
+  "C340361": {
+   "class": "expand",
+   "found": true,
+   "model": "YNR3015-4R7M",
+   "package": "SMD,3x3mm",
+   "preferred": false,
+   "price1": 0.0591,
+   "stock": 26601
+  },
+  "C343989": {
+   "class": "expand",
+   "found": true,
+   "model": "ESD5Z5.0T1G",
+   "package": "SOD-523",
+   "preferred": false,
+   "price1": 0.0239,
+   "stock": 24996
+  },
+  "C36409": {
+   "class": "expand",
+   "found": true,
+   "model": "SWPA4030S2R2MT",
+   "package": "SMD,4x4mm",
+   "preferred": false,
+   "price1": 0.0582,
+   "stock": 13224
+  },
+  "C364550": {
+   "class": "expand",
+   "found": true,
+   "model": "LTST-C281TBKT-5A",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0461,
+   "stock": 15476
+  },
+  "C364554": {
+   "class": "expand",
+   "found": true,
+   "model": "LTST-C281KFKT-5A",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0439,
+   "stock": 18300
+  },
+  "C371970": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LS07DR",
+   "package": "SOIC-14",
+   "preferred": false,
+   "price1": 0.3843,
+   "stock": 4777
+  },
+  "C37704": {
+   "class": "expand",
+   "found": true,
+   "model": "BAT54C,215",
+   "package": "SOT-23",
+   "preferred": true,
+   "price1": 0.0141,
+   "stock": 390958
+  },
+  "C39843328": {
+   "class": "expand",
+   "found": true,
+   "model": "RP2354B",
+   "package": "QFN-80-EP(10x10)",
+   "preferred": false,
+   "price1": 1.5136,
+   "stock": 7505
+  },
+  "C403721": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC1G10DBVR",
+   "package": "SOT-23-6",
+   "preferred": false,
+   "price1": 0.1887,
+   "stock": 6770
+  },
+  "C413001": {
+   "class": "expand",
+   "found": true,
+   "model": "ERJ2GEJ472X",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0046,
+   "stock": 55904
+  },
+  "C413086": {
+   "class": "expand",
+   "found": true,
+   "model": "ERJ2RKF2001X",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0088,
+   "stock": 8930
+  },
+  "C41378174": {
+   "class": "expand",
+   "found": true,
+   "model": "RP2354A",
+   "package": "QFN-60(7x7)",
+   "preferred": false,
+   "price1": 1.2488,
+   "stock": 896
+  },
+  "C4216": {
+   "class": "base",
+   "found": true,
+   "model": "0603WAF3302T5E",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0018,
+   "stock": 2204859
+  },
+  "C42411118": {
+   "class": "expand",
+   "found": true,
+   "model": "RP2350A",
+   "package": "QFN-60-EP(7x7)",
+   "preferred": false,
+   "price1": 1.3142,
+   "stock": 7580
+  },
+  "C42411119": {
+   "class": "expand",
+   "found": true,
+   "model": "AOTA-B201610S3R3-101-T",
+   "package": "0806",
+   "preferred": false,
+   "price1": 0.2959,
+   "stock": 137
+  },
+  "C426705": {
+   "class": "expand",
+   "found": true,
+   "model": "74LVC1G17GW,125",
+   "package": "TSSOP-5",
+   "preferred": false,
+   "price1": 0.088,
+   "stock": 283
+  },
+  "C436096": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74HCT541PWR",
+   "package": "TSSOP-20",
+   "preferred": false,
+   "price1": 0.3286,
+   "stock": 23126
+  },
+  "C455103": {
+   "class": "expand",
+   "found": true,
+   "model": "TS-1002-11026",
+   "package": "Plugin-4P,6x6mm",
+   "preferred": false,
+   "price1": 0.078,
+   "stock": 902
+  },
+  "C45783": {
+   "class": "base",
+   "found": true,
+   "model": "CL21A226MAQNNNE",
+   "package": "0805",
+   "preferred": false,
+   "price1": 0.0728,
+   "stock": 4271492
+  },
+  "C471422": {
+   "class": "expand",
+   "found": true,
+   "model": "16-213/G6C-AK2L2VY/3T",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0509,
+   "stock": 3479
+  },
+  "C4749199": {
+   "class": "expand",
+   "found": true,
+   "model": "DS254P-2X10-L0",
+   "package": "Plugin,P=2.54mm",
+   "preferred": false,
+   "price1": 0.2009,
+   "stock": 148
+  },
+  "C48603651": {
+   "class": "expand",
+   "found": true,
+   "model": "BH254R-40P",
+   "package": "Push-Pull,P=2.54mm",
+   "preferred": false,
+   "price1": 0.2926,
+   "stock": 561
+  },
+  "C49669": {
+   "class": "expand",
+   "found": true,
+   "model": "SP3238EEA-L/TR",
+   "package": "SSOP-28-208mil",
+   "preferred": false,
+   "price1": 1.1099,
+   "stock": 2568
+  },
+  "C503930": {
+   "class": "expand",
+   "found": true,
+   "model": "CA45-D-16V-47uF-K",
+   "package": "CASE-D-7343-28(mm)",
+   "preferred": false,
+   "price1": 0.9595,
+   "stock": 903
+  },
+  "C506790": {
+   "class": "expand",
+   "found": true,
+   "model": "DM1AA-SF-PEJ(82)",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 3.6337,
+   "stock": 3
+  },
+  "C51118": {
+   "class": "expand",
+   "found": true,
+   "model": "AP2112K-3.3TRG1",
+   "package": "SOT-25-5",
+   "preferred": false,
+   "price1": 0.1665,
+   "stock": 12307
+  },
+  "C5149201": {
+   "class": "expand",
+   "found": true,
+   "model": "SK6812MINI-E",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.0805,
+   "stock": 263082
+  },
+  "C5178539": {
+   "class": "expand",
+   "found": true,
+   "model": "HX TYPE-C 16PIN",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.0751,
+   "stock": 62251
+  },
+  "C5186022": {
+   "class": "expand",
+   "found": true,
+   "model": "BC847BT",
+   "package": "SOT-523",
+   "preferred": false,
+   "price1": 0.014,
+   "stock": 1987
+  },
+  "C52917434": {
+   "class": "expand",
+   "found": true,
+   "model": "WS2812B-2020-V6",
+   "package": "SMD2020-4P",
+   "preferred": false,
+   "price1": 0.0914,
+   "stock": 1093426
+  },
+  "C52923": {
+   "class": "base",
+   "found": true,
+   "model": "CL05A105KA5NQNC",
+   "package": "0402",
+   "preferred": false,
+   "price1": 0.0047,
+   "stock": 12535762
+  },
+  "C529589": {
+   "class": "expand",
+   "found": true,
+   "model": "ESP32-WROVER-E-N16R8",
+   "package": "SMD,31.4x18mm",
+   "preferred": false,
+   "price1": 5.7406,
+   "stock": 4867
+  },
+  "C53144700": {
+   "class": "expand",
+   "found": true,
+   "model": "TF-CARD-9P",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.0457,
+   "stock": 4478
+  },
+  "C5333937": {
+   "class": "expand",
+   "found": true,
+   "model": "TF-012-P9",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.0877,
+   "stock": 1104
+  },
+  "C547236": {
+   "class": "expand",
+   "found": true,
+   "model": "74HCT10D,653",
+   "package": "SO-14",
+   "preferred": false,
+   "price1": 0.2719,
+   "stock": 0
+  },
+  "C547364": {
+   "class": "expand",
+   "found": true,
+   "model": "74HCT151D,653",
+   "package": "SO-16",
+   "preferred": false,
+   "price1": 0.2758,
+   "stock": 1682
+  },
+  "C547509": {
+   "class": "expand",
+   "found": true,
+   "model": "74HCT253D,653",
+   "package": "SO-16",
+   "preferred": false,
+   "price1": 0.1217,
+   "stock": 0
+  },
+  "C5569980": {
+   "class": "expand",
+   "found": true,
+   "model": "AS6C4008-55TIN",
+   "package": "TSOPI-32",
+   "preferred": false,
+   "price1": 6.5971,
+   "stock": 0
+  },
+  "C57112": {
+   "class": "base",
+   "found": true,
+   "model": "0603B103K500NT",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.0043,
+   "stock": 4040327
+  },
+  "C57269": {
+   "class": "expand",
+   "found": true,
+   "model": "SWPA4030S4R7MT",
+   "package": "SMD,4x4mm",
+   "preferred": false,
+   "price1": 0.053,
+   "stock": 21913
+  },
+  "C59461": {
+   "class": "base",
+   "found": true,
+   "model": "CL10A226MQ8NRNC",
+   "package": "0603",
+   "preferred": false,
+   "price1": 0.022,
+   "stock": 4014764
+  },
+  "C5984": {
+   "class": "expand",
+   "found": true,
+   "model": "74HCT27D",
+   "package": "SO-14",
+   "preferred": false,
+   "price1": 0.7519,
+   "stock": 0
+  },
+  "C5985": {
+   "class": "expand",
+   "found": true,
+   "model": "74HCT32D,653",
+   "package": "SO-14",
+   "preferred": false,
+   "price1": 0.2237,
+   "stock": 2669
+  },
+  "C62684": {
+   "class": "expand",
+   "found": true,
+   "model": "SWPA4030S6R8MT",
+   "package": "SMD,4x4mm",
+   "preferred": false,
+   "price1": 0.0504,
+   "stock": 14409
+  },
+  "C62892": {
+   "class": "expand",
+   "found": true,
+   "model": "UMH3N",
+   "package": "SOT-363",
+   "preferred": false,
+   "price1": 0.0486,
+   "stock": 30394
+  },
+  "C6331172": {
+   "class": "expand",
+   "found": true,
+   "model": "2.54-6P TPGT",
+   "package": "SMD,P=2.54mm",
+   "preferred": false,
+   "price1": 0.6359,
+   "stock": 11816
+  },
+  "C6331175": {
+   "class": "expand",
+   "found": true,
+   "model": "2.54-5P TPGT",
+   "package": "SMD,P=2.54mm",
+   "preferred": false,
+   "price1": 0.5869,
+   "stock": 14662
+  },
+  "C6331180": {
+   "class": "expand",
+   "found": true,
+   "model": "2.54-2P TPGT",
+   "package": "SMD,P=2.54mm",
+   "preferred": false,
+   "price1": 0.4332,
+   "stock": 35132
+  },
+  "C6764": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74HCT00DR",
+   "package": "SOIC-14",
+   "preferred": false,
+   "price1": 0.4675,
+   "stock": 743
+  },
+  "C6767": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74HCT08DR",
+   "package": "SOIC-14",
+   "preferred": false,
+   "price1": 0.5182,
+   "stock": 4493
+  },
+  "C6769": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74HCT14DR",
+   "package": "SOIC-14",
+   "preferred": false,
+   "price1": 0.9677,
+   "stock": 1353
+  },
+  "C6781": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74HCT32DR",
+   "package": "SOIC-14",
+   "preferred": false,
+   "price1": 0.4262,
+   "stock": 2613
+  },
+  "C719027": {
+   "class": "expand",
+   "found": true,
+   "model": "DM3D-SF",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 1.1557,
+   "stock": 6904
+  },
+  "C720477": {
+   "class": "base",
+   "found": true,
+   "model": "TS-1088-AR02016",
+   "package": "SMD,4x3mm",
+   "preferred": false,
+   "price1": 0.0504,
+   "stock": 1175277
+  },
+  "C7421520": {
+   "class": "expand",
+   "found": true,
+   "model": "2.54-3P TPGT",
+   "package": "SMD,P=2.54mm",
+   "preferred": false,
+   "price1": 0.5264,
+   "stock": 19068
+  },
+  "C7484": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74AHCT1G125DBVR",
+   "package": "SOT-23-5",
+   "preferred": false,
+   "price1": 0.1262,
+   "stock": 21857
+  },
+  "C7519": {
+   "class": "expand",
+   "found": true,
+   "model": "USBLC6-2SC6",
+   "package": "SOT-23-6L",
+   "preferred": false,
+   "price1": 0.173,
+   "stock": 109
+  },
+  "C7666": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC1G08DBVR",
+   "package": "SOT-23-5",
+   "preferred": false,
+   "price1": 0.047,
+   "stock": 205963
+  },
+  "C780769": {
+   "class": "expand",
+   "found": true,
+   "model": "AP63203WU-7",
+   "package": "TSOT-23-6",
+   "preferred": false,
+   "price1": 1.3437,
+   "stock": 0
+  },
+  "C7848": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC245APWR",
+   "package": "TSSOP-20",
+   "preferred": false,
+   "price1": 0.2833,
+   "stock": 46129
+  },
+  "C7849": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC2G07DCKR",
+   "package": "SC-70-6",
+   "preferred": false,
+   "price1": 0.1001,
+   "stock": 32995
+  },
+  "C7859": {
+   "class": "expand",
+   "found": true,
+   "model": "SN74LVC4245APWR",
+   "package": "TSSOP-24",
+   "preferred": true,
+   "price1": 0.5542,
+   "stock": 11828
+  },
+  "C82044": {
+   "class": "expand",
+   "found": true,
+   "model": "ESD5Z5.0T1G",
+   "package": "SOD-523",
+   "preferred": false,
+   "price1": 0.0332,
+   "stock": 160149
+  },
+  "C82288": {
+   "class": "expand",
+   "found": true,
+   "model": "PMEG2010ER,115",
+   "package": "SOD-123W",
+   "preferred": false,
+   "price1": 0.1534,
+   "stock": 10824
+  },
+  "C82317": {
+   "class": "expand",
+   "found": true,
+   "model": "W25Q16JVSSIQ",
+   "package": "SOIC-8-208mil",
+   "preferred": false,
+   "price1": 1.2276,
+   "stock": 0
+  },
+  "C8545": {
+   "class": "base",
+   "found": true,
+   "model": "2N7002",
+   "package": "SOT-23",
+   "preferred": false,
+   "price1": 0.0151,
+   "stock": 4991725
+  },
+  "C8598": {
+   "class": "base",
+   "found": true,
+   "model": "B5819W SL",
+   "package": "SOD-123",
+   "preferred": false,
+   "price1": 0.0236,
+   "stock": 1715576
+  },
+  "C8678": {
+   "class": "base",
+   "found": true,
+   "model": "SS34",
+   "package": "SMA(DO-214AC)",
+   "preferred": false,
+   "price1": 0.0344,
+   "stock": 1540722
+  },
+  "C88374": {
+   "class": "expand",
+   "found": true,
+   "model": "U.FL-R-SMT-1(80)",
+   "package": "SMD",
+   "preferred": false,
+   "price1": 0.1004,
+   "stock": 365008
+  },
+  "C964632": {
+   "class": "expand",
+   "found": true,
+   "model": "CP2102N-A02-GQFN28R",
+   "package": "QFN-28-EP(5x5)",
+   "preferred": false,
+   "price1": 1.7948,
+   "stock": 79590
+  },
+  "C965680": {
+   "class": "expand",
+   "found": true,
+   "model": "ERJD2CFR200V",
+   "package": "0612",
+   "preferred": false,
+   "price1": 0.0398,
+   "stock": 0
+  },
+  "C96613": {
+   "class": "expand",
+   "found": true,
+   "model": "DMG2302U-7",
+   "package": "SOT-23",
+   "preferred": false,
+   "price1": 0.3441,
+   "stock": 3932
+  },
+  "C969151": {
+   "class": "expand",
+   "found": true,
+   "model": "CP2102N-A02-GQFN24R",
+   "package": "QFN-24-EP(4x4)",
+   "preferred": false,
+   "price1": 1.9648,
+   "stock": 10968
+  }
+ },
+ "read": "2026-12-11"
+}
