@@ -255,6 +255,11 @@ static void channel_ops(fw_t *f) {
     uint64_t sym_us = ((uint64_t)1 << p->sf) * 1000000u / p->bw_hz;
     CMD(f, T_NONE, OPC_MOD_PARAMS, p->sf, bw, (uint8_t)(p->cr - 4), sym_us >= 16000 ? 1 : 0);
     packet_params(f, 0xFF);
+    /* Rx boosted gain [ds 9.6, table 9-3]: register 0x08AC to 0x96, and 0x029F-0x02A1 set to
+     * 0x01 0x08 0xAC so a warm start keeps it. Meshtastic turns it on by default
+     * (sx126x_rx_boosted_gain) and sets it again after each image calibration. */
+    CMD(f, T_NONE, OPC_WRITE_REG, 0x08, 0xAC, 0x96);
+    CMD(f, T_NONE, OPC_WRITE_REG, 0x02, 0x9F, 0x01, 0x08, 0xAC);
 }
 
 static void rx_ops(fw_t *f) {
@@ -288,6 +293,9 @@ static void init_ops(fw_t *f) {
     /* SetPaConfig [ds 13.1.14, table 13-21]: +22 dBm on the SX1262 is paDutyCycle 0x04, hpMax
      * 0x07, deviceSel 0 (SX1262), paLut 1 */
     CMD(f, T_NONE, OPC_PA_CONFIG, 0x04, 0x07, 0x00, 0x01);
+    /* OCP [ds 12, table 12-1, register 0x08E7, 2.5 mA steps]: 140 mA is 0x38, as Meshtastic
+     * sets (currentLimit 140) after SetPaConfig has already reset it to that value */
+    CMD(f, T_NONE, OPC_WRITE_REG, 0x08, 0xE7, 0x38);
     int dbm = f->rgn->power_limit_dbm < 22 ? f->rgn->power_limit_dbm : 22;
     CMD(f, T_NONE, OPC_TX_PARAMS, (uint8_t)dbm, 0x04);      /* ramp 0x04 = 200 us [ds 13.4.4] */
     /* SetDioIrqParams [ds 13.3.1]: IRQ mask, DIO1, DIO2, DIO3 masks */

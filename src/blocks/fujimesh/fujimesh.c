@@ -27,6 +27,7 @@ typedef struct {
     block_t  *chip;
     int       part;
     ic_type_t type;
+    const ps_t *clock;                  /* for a chip with no step of its own: the module's time */
     int       n;
     struct { uint8_t k, kind; int pin; } pins[64];
 } seat_t;
@@ -115,6 +116,7 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
     seat_t *st = p->user;
     block_t *b = st->chip;
     port_t *pt = &b->ports[0];
+    if (st->clock && *st->clock > b->now) b->now = *st->clock;
     for (int i = 0; i < st->n; i++)
         if (st->pins[i].kind == BP_IN || st->pins[i].kind == BP_BOTH) pt->in[st->pins[i].k] = net_rest(s, st->pins[i].pin);
     b->cls->settle(b);
@@ -441,6 +443,7 @@ block_t *fujimesh_create(void) {
     seat(v, CH_U5, ldo, LDO_SOT23_PIN_LIST);
     seat(v, CH_U6, gldo, LDO_SOT23_PIN_LIST);
     seat(v, CH_U7, ee, M24C02_PIN_LIST);
+    for (int c = CH_U4; c <= CH_U7; c++) v->seat[c].clock = &mcu->now;
 
     for (int i = 0; i < NOWN; i++) own_part(v, i);
     pulls(v);

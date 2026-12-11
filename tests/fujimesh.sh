@@ -29,12 +29,13 @@ if python3 -I tools/gen_board_from_kicad.py hardware/fujimesh/fujimesh.kicad_pcb
 then echo "PASS  board-table   (src/blocks/fujimesh/board_data.c is the generator's output)"
 else echo "FAIL  board-table   (src/blocks/fujimesh/board_data.c differs from the generator's output)"; fail=$((fail + 1)); fi
 
-for t in e22_900m22s gnss meshtastic; do
+for t in e22_900m22s gnss meshtastic m24c02; do
     srcs="tests/blocks/${t}_test.c $BASE"
     case $t in
         e22_900m22s) srcs="$srcs src/blocks/e22_900m22s/e22_900m22s.c" ;;
         gnss) srcs="$srcs src/blocks/l76k/l76k.c src/blocks/gnss_antenna/gnss_antenna.c src/blocks/sky/sky.c" ;;
         meshtastic) srcs="tests/blocks/meshtastic_test.c src/blocks/esp32s3/meshtastic.c" ;;
+        m24c02) srcs="$srcs src/blocks/m24c02/m24c02.c" ;;
     esac
     if gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc -o "$OUT/$t" $srcs -lm > "$OUT/$t.build" 2>&1 && timeout 600 "$OUT/$t" > "$OUT/$t.out" 2>&1
     then echo "PASS  $t   ($(tail -1 "$OUT/$t.out"))"

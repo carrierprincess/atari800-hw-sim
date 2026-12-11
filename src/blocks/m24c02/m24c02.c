@@ -13,34 +13,51 @@ const char M24C02_PIN_LIST[] = "E0:M E1:M E2:M VSS:P SDA:X SCL:M WC:M VCC:P";
 
 enum { ST_IDLE, ST_ADDR, ST_WORD, ST_WRITE, ST_READ };
 
+#define TW_PS 5000000000ull                     /* write time tW, DS9398 Section 8: 5 ms (max) */
+
 typedef struct {
     block_t blk;
     port_t  pins;
-    uint8_t mem[256], page[16];
-    int     state, bits, npage;
-    uint8_t shift, addr, page_base;
-    bool    scl, sda, ack, out_bit, reading_ack;
+    uint8_t mem[256], latch[16];
+    uint16_t latched;                           /* which page latches hold a byte */
+    int     state, bits;
+    uint8_t shift, addr, last;
+    bool    scl, sda, ack, reading_ack;
     bool    powered;
+    ps_t    tw_until;                           /* the internal write cycle runs until then */
 } ee_t;
 
 static bool level(const port_t *p, int pin) { return DRV_STRENGTH(p->in[pin]) > S_Z && DRV_LEVEL(p->in[pin]); }
 
-static void commit(ee_t *e) {
-    for (int i = 0; i < e->npage; i++) e->mem[(e->page_base & 0xF0) | ((e->page_base + i) & 0x0F)] = e->page[i];
-    e->npage = 0;
+/* The stop after a data byte's acknowledge: the page latches go into the array during tW. */
+static void start_write(ee_t *e) {
+    for (int i = 0; i < 16; i++)
+        if (e->latched & (1u << i)) e->mem[(e->addr & 0xF0) | i] = e->latch[i];
+    e->addr = (uint8_t)(e->last + 1);           /* the byte after the last one modified */
+    e->latched = 0;
+    e->tw_until = e->blk.now + TW_PS;
 }
 
 static void ee_settle(block_t *b) {
     ee_t *e = b->self;
     port_t *p = &e->pins;
     bool on = DRV_STRENGTH(p->in[P_VCC]) >= S_STRONG && DRV_LEVEL(p->in[P_VCC]) && !DRV_LEVEL(p->in[P_VSS]);
-    if (!on) { e->powered = false; e->state = ST_IDLE; e->npage = 0; chip_release(p); return; }
+    if (!on) { e->powered = false; e->state = ST_IDLE; e->latched = 0; chip_release(p); return; }
     e->powered = true;
     bool scl = level(p, P_SCL), sda = level(p, P_SDA);
+    if (e->blk.now < e->tw_until) {                     /* writing: SDA is disabled, no answer */
+        e->state = ST_IDLE; e->ack = false;
+        e->scl = scl; e->sda = sda;
+        chip_release(p);
+        return;
+    }
     if (scl && e->scl && sda != e->sda) {               /* start or stop */
-        if (e->state == ST_WRITE) commit(e);
+        bool write = sda && e->state == ST_WRITE && e->bits == 0 && e->latched;
+        if (write) start_write(e);                  /* only a stop in the 10th bit slot writes */
+        else e->latched = 0;
         e->state = sda ? ST_IDLE : ST_ADDR;
-        e->bits = 0; e->shift = 0; e->ack = false;
+        e->bits = -1;                       /* SCL falls once to end the start before bit 1 */
+        e->shift = 0; e->ack = false;
     } else if (scl && !e->scl && e->state != ST_IDLE) { /* a rising clock */
         if (e->bits < 8 && e->state != ST_READ) e->shift = (uint8_t)(e->shift << 1 | sda);
         else if (e->bits == 8 && e->state == ST_READ && !e->ack && sda) e->state = ST_IDLE;   /* no acknowledge: done */
@@ -56,14 +73,15 @@ static void ee_settle(block_t *b) {
                 else e->state = ST_WORD;
                 break;
             case ST_WORD:
-                e->addr = e->shift; e->page_base = e->shift; e->npage = 0;
+                e->addr = e->shift; e->latched = 0;
                 e->ack = true; e->state = ST_WRITE;
                 break;
-            case ST_WRITE:
+            case ST_WRITE:                              /* into the page latch; the page counter rolls over */
                 if (level(p, P_WC)) break;              /* write control: no acknowledge */
-                if (e->npage < 16) e->page[e->npage++] = e->shift;
-                else { memmove(e->page, e->page + 1, 15); e->page[15] = e->shift; e->page_base++; }
-                e->addr++;
+                e->latch[e->addr & 0x0F] = e->shift;
+                e->latched |= (uint16_t)(1u << (e->addr & 0x0F));
+                e->last = e->addr;
+                e->addr = (uint8_t)((e->addr & 0xF0) | ((e->addr + 1) & 0x0F));
                 e->ack = true;
                 break;
             case ST_READ:                               /* our byte is out: the master acknowledges */
