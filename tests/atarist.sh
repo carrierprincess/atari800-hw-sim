@@ -63,5 +63,8 @@ chiptest() {
 chiptest dram41256 tests/blocks/dram41256_test.c src/blocks/dram41256/dram41256.c
 chiptest st-ttl tests/blocks/st_ttl_test.c src/blocks/sn74373/sn74373.c src/blocks/sn74244/sn74244.c src/blocks/sn7402/sn7402.c
 chiptest sm124 tests/blocks/sm124_test.c src/blocks/sm124/sm124.c
+chiptest mc68901 tests/blocks/mc68901_test.c src/blocks/mc68901/mc68901.c
+chiptest mc6850 tests/blocks/mc6850_test.c src/blocks/mc6850/mc6850.c
+chiptest ym2149 tests/blocks/ym2149_test.c src/blocks/ym2149/ym2149.c
 
 exit $fail
