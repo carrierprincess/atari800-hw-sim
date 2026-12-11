@@ -40,6 +40,7 @@ typedef struct {
     bool     phi0;              /* PHI0 as last seen */
     bool     rdy_low;           /* RDY as sampled at the end of this cycle's PHI1 */
     bool     started;
+    bool     in_reset;          /* /RES is low: the processor is held, its sequence not started */
     uint8_t  ddr, data;         /* the port registers */
     uint8_t  bit6, bit7;        /* charge on the unbonded P6, P7 */
     uint64_t fall6, fall7;      /* cycle the charge is gone */
@@ -120,10 +121,20 @@ static void clock_edge(cpu_t *c, bool phi0, int data) {
     if (!chip_in(p, P_IRQ)) in |= M6502_IRQ;
     if (!chip_in(p, P_NMI)) in |= M6502_NMI;
     if (!chip_in(p, P_RES)) {
-        in |= M6502_RES;
+        /* /RES low: the processor stays in reset, reading (R/W high) without moving on, however
+         * long the line is held; the port's direction register is cleared */
+        c->in_reset = true;
         c->ddr = 0;
+        c->bus = (c->bus & ~(M6502_SYNC | M6502_RES)) | M6502_RW;
+    } else if (c->in_reset) {
+        /* /RES has risen: the reset sequence runs once, seven cycles (the step that would fetch an
+         * opcode, the next byte, three stack reads with S counting down, and the vector at
+         * $FFFC-$FFFD) before the first opcode fetch, as on the 6502's data sheet */
+        c->in_reset = false;
+        c->bus = m6502_tick(&c->cpu, in | M6502_SYNC | M6502_RES);
+    } else {
+        c->bus = m6502_tick(&c->cpu, in);
     }
-    c->bus = m6502_tick(&c->cpu, in);
     c->holding = c->started;
     if (!c->holding) c->shown = c->bus;
     c->started = true;
@@ -235,5 +246,5 @@ static const char *chip_load(block_t *b, state_in_t *in) {
 const block_class_t MOS6510_BLOCK = {
     .type = "mos6510", .title = "6510 processor",
     .create = create_default, .destroy = cpu_destroy, .power = cpu_power, .settle = cpu_settle,
-    .state_version = 1, .save = chip_save, .load = chip_load,
+    .state_version = 2, .save = chip_save, .load = chip_load,
 };

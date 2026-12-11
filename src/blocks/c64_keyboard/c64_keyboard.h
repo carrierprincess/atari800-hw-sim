@@ -42,8 +42,8 @@ bool c64_keyboard_held(const block_t *b, int key);
 
 /* Type text: each character is pressed (with SHIFT where its cap needs it) for 50 ms and let
  * go for 50 ms, three of the computer's scans each. Letters in either case are the unshifted
- * key, as on the C64's upper case screen; "\n" or "\r" is RETURN. A character with no key is
- * skipped. Replaces anything still being typed. */
+ * key, as on the C64's upper case screen; "\n" or "\r" is RETURN; another control character
+ * (1-26) is CTRL with its letter ("\x14" is CTRL-T). A character with no key is skipped. Replaces anything still being typed. */
 void   c64_keyboard_type(block_t *b, const char *text);
 void   c64_keyboard_type_cancel(block_t *b);
 size_t c64_keyboard_type_left(const block_t *b);

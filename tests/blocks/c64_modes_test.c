@@ -56,7 +56,7 @@ static void *run(void *arg) {
         if (r->mode == 2 && n % 5000 == 4999) { c64_set_closed(c, !c64_closed(c)); r->switches++; }
         mos6510_regs(c64_cpu(c), &g);
         if (!g.sync) continue;
-        if (next == 0 && g.pc == 0xFCE2) { seen = true; start = g.cycles; }
+        if (!seen && g.pc == 0xFCE2) { seen = true; start = g.cycles; }
         if (seen && g.pc == vice[next].pc) r->at[next++] = (point_t){ g.pc, g.a, g.x, g.y, g.s, g.p, g.cycles - start };
     }
     graph_t gr;

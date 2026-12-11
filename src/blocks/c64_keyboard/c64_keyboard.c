@@ -18,7 +18,7 @@ typedef struct {
     char   *text;
     size_t  len, pos;
     int     key;                            /* key held by the typist, -1 for none */
-    bool    shift;
+    bool    shift, ctrl;
     int     ms;                             /* time left in the current press or gap */
 } kbd_t;
 
@@ -124,8 +124,9 @@ static int key_for(int c, bool *shift) {
 static void type_release(kbd_t *k) {
     if (k->key >= 0) k->held[k->key] = false;
     if (k->shift) k->held[C64KEY_LSHIFT] = false;
+    if (k->ctrl) k->held[C64KEY_CTRL] = false;
     k->key = -1;
-    k->shift = false;
+    k->shift = k->ctrl = false;
 }
 
 void c64_keyboard_type_cancel(block_t *b) {
@@ -162,17 +163,22 @@ static ps_t kbd_step(block_t *b) {
             k->ms = TYPE_GAP_MS;
         } else {
             int key = -1;
-            bool shift = false;
+            bool shift = false, ctrl = false;
             while (k->pos < k->len && key < 0) {
                 int c = (unsigned char)k->text[k->pos++];
                 if (c == '\r' && k->pos < k->len && k->text[k->pos] == '\n') k->pos++;
+                /* a control character (other than RETURN) is CTRL with its letter */
+                ctrl = c >= 1 && c <= 26 && c != '\n' && c != '\r';
+                if (ctrl) c += 'A' - 1;
                 key = key_for(c, &shift);
             }
             if (key >= 0) {
                 k->key = key;
                 k->shift = shift;
+                k->ctrl = ctrl;
                 k->held[key] = true;
                 if (shift) k->held[C64KEY_LSHIFT] = true;
+                if (ctrl) k->held[C64KEY_CTRL] = true;
                 k->ms = TYPE_HOLD_MS;
             } else {
                 free(k->text);

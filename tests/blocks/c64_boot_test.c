@@ -60,7 +60,7 @@ int main(void) {
         c64_run_cycles(c, 1);
         mos6510_regs(cpu, &r);
         if (!r.sync) continue;
-        if (next == 0 && r.pc == 0xFCE2) { seen_reset = true; start = r.cycles; }   /* the last reset before the first point */
+        if (!seen_reset && r.pc == 0xFCE2) { seen_reset = true; start = r.cycles; }   /* the reset routine's first fetch */
         if (!seen_reset) continue;
         if (next < (int)(sizeof vice / sizeof vice[0]) && r.pc == vice[next].pc) {
             const point_t *v = &vice[next];

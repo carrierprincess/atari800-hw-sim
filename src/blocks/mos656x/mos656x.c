@@ -32,6 +32,11 @@ const char MOS656X_PIN_LIST[] =
 /* Everything the VIC-II does happens on an edge of the dot clock, so only DOT wakes it; the bus
  * and select lines are read at the dot they matter. */
 
+/* Dots between choosing what a dot shows and reading the color registers for it: VICE x64sc
+ * shows a mid-line $D020/$D021 write this much earlier on the line than a read at the raster
+ * position would. */
+#define DOT_DELAY 12
+
 typedef struct {
     block_t  blk;
     port_t   pins;
@@ -74,6 +79,17 @@ typedef struct {
     uint8_t  spr_dma, spr_disp, spr_yexp_ff;
     uint8_t  mc[8], mcbase[8], spr_ptr[8];
     uint8_t  spr_data[8][3];
+    /* the sprite sequencers: each one's 24-bit shift register, whether it is shifting out,
+     * the expansion flip-flop (an X-expanded sprite shifts every other dot) and the
+     * dots left to shift out */
+    uint32_t spr_shift[8];
+    uint8_t  spr_on, spr_xexp_ff;
+    uint8_t  spr_left[8];
+    /* the dot pipeline: what each dot shows (a color register, or a color read from memory)
+     * is chosen at its raster position, and the color registers are read DOT_DELAY dots later,
+     * as the dot goes out; a register written mid-line shows from there */
+    struct { uint8_t src; uint8_t odd; uint16_t line, hpos; } pipe[DOT_DELAY];
+    uint8_t  pipe_at, pipe_n;
 
     uint8_t *frame, *shown;
     uint32_t frames;
@@ -86,6 +102,9 @@ typedef struct {
 } vic_t;
 
 enum { F_IDLE = 0, F_REFRESH, F_G, F_C, F_SPTR, F_SDATA };
+
+/* A dot's source: a color register (REG | its number) or a color from memory (0-15). */
+#define REG 0x80
 
 static vic_t *self(const block_t *b) { return b->self; }
 
@@ -272,7 +291,10 @@ static void take_data(vic_t *v, int kind, uint16_t d12) {
     }
 }
 
-/* The color of one dot at raster x on this line. */
+static void graphics_dot(vic_t *v, int x, uint8_t *color, bool *fg);
+static int sprite_dot(vic_t *v, int x, bool fg, uint8_t *color);
+
+/* The source of one dot at raster x on this line. */
 static uint8_t dot_color(vic_t *v, int x) {
     uint8_t d011 = v->reg[0x11], d016 = v->reg[0x16];
     int left = (d016 & 8) ? 0x18 : 0x1F, right = (d016 & 8) ? 0x158 : 0x14F;
@@ -283,16 +305,83 @@ static uint8_t dot_color(vic_t *v, int x) {
         if (v->line == top && (d011 & 0x10)) v->vert_border = false;
         if (!v->vert_border) v->main_border = false;
     }
-    if (v->main_border) return v->reg[0x20] & 15;
+    uint8_t gc = 0;
+    bool fg = false;
+    graphics_dot(v, x, &gc, &fg);
+    uint8_t sc;
+    int s = sprite_dot(v, x, fg, &sc);
+    if (v->main_border) return REG | 0x20;
+    if (s >= 0 && !(fg && (v->reg[0x1B] >> s & 1))) return sc;
+    return gc;
+}
+
+/* The sprites at raster x: each sequencer starts shifting when x reaches its X coordinate on a
+ * line it is displayed, puts out a dot (or a multicolor pair) per dot, twice as wide when
+ * expanded. Returns the sprite in front (the lowest number with a dot here), or -1, and sets
+ * the collision registers, interrupting on the first collision of each kind. */
+static int sprite_dot(vic_t *v, int x, bool fg, uint8_t *color) {
+    int front = -1;
+    uint8_t hit = 0;
+    for (int s = 0; s < 8; s++) {
+        uint8_t bit = (uint8_t)(1 << s);
+        int sx = v->reg[2 * s] | ((v->reg[0x10] >> s & 1) << 8);
+        if (!(v->spr_on & bit) && (v->spr_disp & bit) && x == sx) {
+            v->spr_on |= bit;
+            v->spr_shift[s] = (uint32_t)v->spr_data[s][0] << 16 | (uint32_t)v->spr_data[s][1] << 8
+                            | v->spr_data[s][2];
+            v->spr_xexp_ff &= (uint8_t)~bit;
+            v->spr_left[s] = 24;
+        }
+        if (!(v->spr_on & bit)) continue;
+        bool mcm = v->reg[0x1C] >> s & 1, xexp = v->reg[0x1D] >> s & 1;
+        uint32_t sh = v->spr_shift[s];
+        /* a multicolor sprite shows the pair at the top for two shifts; 01 is $D025, 10 the
+         * sprite's own color, 11 $D026; a single-color sprite shows its own color for a 1 */
+        unsigned code = mcm ? (sh >> 22) & 3 : ((sh >> 23) & 1) << 1;
+        if (code) {
+            hit |= bit;
+            if (front < 0) {
+                front = s;
+                *color = REG | (code == 2 ? 0x27 + s : code == 1 ? 0x25 : 0x26);
+            }
+        }
+        /* an X-expanded sprite shifts every other dot */
+        bool step = true;
+        if (xexp) { v->spr_xexp_ff ^= bit; step = !(v->spr_xexp_ff & bit); }
+        if (step) {
+            --v->spr_left[s];
+            if (!mcm) v->spr_shift[s] = (sh << 1) & 0xFFFFFF;
+            else if (!(v->spr_left[s] & 1)) v->spr_shift[s] = (sh << 2) & 0xFFFFFF;
+            if (v->spr_left[s] == 0) v->spr_on &= (uint8_t)~bit;
+        }
+    }
+    if (v->main_border) return front;
+    if (hit & (hit - 1)) {
+        if (!v->reg[0x1E]) { v->irq_latch |= 4; update_irq(v); }
+        v->reg[0x1E] |= hit;
+    }
+    if (hit && fg) {
+        if (!v->reg[0x1F]) { v->irq_latch |= 2; update_irq(v); }
+        v->reg[0x1F] |= hit;
+    }
+    return front;
+}
+
+/* The text or bitmap dot at raster x: its color and whether it is foreground (which sprites
+ * with priority go behind, and which collides with sprites). */
+static void graphics_dot(vic_t *v, int x, uint8_t *color, bool *fg) {
+    uint8_t d011 = v->reg[0x11], d016 = v->reg[0x16];
     int sx = x - 0x18 - (d016 & 7);
     uint8_t g = 0, cc = 0;
     uint16_t cv = 0;
+    *fg = false;
     if (sx >= 0 && sx < 320) {
         int col = sx >> 3;
         g = v->display ? v->gdata[col] : v->idle_g;
         cv = v->display ? v->vm[col] : 0;
     } else {
-        return v->reg[0x21] & 15;
+        *color = REG | 0x21;
+        return;
     }
     int bit = sx & 7;
     bool ecm = d011 & 0x40, bmm = d011 & 0x20, mcm = d016 & 0x10;
@@ -300,25 +389,28 @@ static uint8_t dot_color(vic_t *v, int x) {
     unsigned mode = (unsigned)ecm << 2 | (unsigned)bmm << 1 | mcm;
     unsigned one = (g >> (7 - bit)) & 1, pair = (g >> (6 - (bit & 6))) & 3;
     switch (mode) {
-    case 0: cc = one ? col : v->reg[0x21]; break;
+    case 0: cc = one ? col : REG | 0x21; break;
     case 1:
-        if (col & 8) cc = pair == 0 ? v->reg[0x21] : pair == 1 ? v->reg[0x22] : pair == 2 ? v->reg[0x23] : (col & 7);
-        else cc = one ? (col & 7) : v->reg[0x21];
+        if (col & 8) cc = pair == 3 ? (col & 7) : REG | (0x21 + pair);
+        else cc = one ? (col & 7) : REG | 0x21;
         break;
     case 2: cc = one ? (ch >> 4) : (ch & 15); break;
-    case 3: cc = pair == 0 ? v->reg[0x21] : pair == 1 ? (ch >> 4) : pair == 2 ? (ch & 15) : col; break;
-    case 4: cc = one ? col : v->reg[0x21 + (ch >> 6)]; break;
+    case 3: cc = pair == 0 ? REG | 0x21 : pair == 1 ? (ch >> 4) : pair == 2 ? (ch & 15) : col; break;
+    case 4: cc = one ? col : REG | (0x21 + (ch >> 6)); break;
     default: cc = 0; break;
     }
-    return cc & 15;
+    /* foreground: a 1 in a single-color dot, 10 or 11 in a multicolor pair */
+    bool multi = (mode & 1) && (bmm || (col & 8));
+    *fg = multi ? pair >= 2 : one;
+    *color = cc;
 }
 
-static uint8_t sync_flags(const vic_t *v, int hpos) {
+static uint8_t sync_flags(const vic_t *v, int line, int hpos) {
     int vis_end = v->pal ? 494 : 510;
     int vb = v->pal ? 301 : 14;
     uint8_t f = 0;
     if (hpos == 0) f |= VIDEO_LINE_START;
-    int l = v->line - vb;
+    int l = line - vb;
     if (l >= 0 && l < 9) {
         /* equalizing and serration pulses: two to the line */
         int half = v->ncyc * 4;
@@ -336,10 +428,22 @@ static void analog_dot(vic_t *v, uint8_t rec);
 
 static void put_dot(vic_t *v) {
     int x = x_of(v, v->cycle, v->dot);
-    uint8_t c = dot_color(v, x);
-    int hpos = (v->cycle - 1) * 8 + v->dot;
-    v->frame[v->line * v->ncyc * 8 + hpos] = c;
-    analog_dot(v, (uint8_t)(c | sync_flags(v, hpos)));
+    int k = v->pipe_at;
+    if (v->pipe_n == DOT_DELAY) {
+        /* the dot chosen DOT_DELAY dots ago goes out, in the color its register holds now */
+        uint8_t src = v->pipe[k].src, c = (src & REG) ? v->reg[src & 0x3F] & 15 : src & 15;
+        int hpos = v->pipe[k].hpos;
+        uint8_t *f = v->pipe[k].odd == (v->frames & 1) ? v->frame : v->shown;
+        f[v->pipe[k].line * v->ncyc * 8 + hpos] = c;
+        analog_dot(v, (uint8_t)(c | sync_flags(v, v->pipe[k].line, hpos)));
+    } else {
+        v->pipe_n++;
+    }
+    v->pipe[k].src = dot_color(v, x);
+    v->pipe[k].odd = v->frames & 1;
+    v->pipe[k].line = (uint16_t)v->line;
+    v->pipe[k].hpos = (uint16_t)((v->cycle - 1) * 8 + v->dot);
+    v->pipe_at = (uint8_t)((k + 1) % DOT_DELAY);
 }
 
 static void drive_addr(vic_t *v, uint16_t a, bool column) {
@@ -417,8 +521,14 @@ static void dot_edge(vic_t *v, bool dot, mos656x_bus_t *bus) {
         chip_bit(p, P_CAS, true);
         chip_bit(p, P_PHI0, true);
         chip_bit(p, P_AEC, !v->own2);
-        /* a c-access reads at VC as it stands after this cycle's g-access has stepped it */
+        /* a c-access reads at VC as it stands after this cycle's g-access has stepped it; a
+         * sprite's s-access in PHI2 uses the pointer and MC as this cycle's PHI1 access left
+         * them (the pointer just fetched, MC stepped by the byte before) */
         if (v->kind2 == F_C) v->addr2 = (uint16_t)(((v->reg[0x18] & 0xF0) << 6) | v->vc);
+        if (v->kind2 >= F_SDATA) {
+            int sn = (v->kind2 - F_SDATA) / 8;
+            v->addr2 = (uint16_t)((v->spr_ptr[sn] << 6) | v->mc[sn]);
+        }
         if (v->own2) drive_addr(v, v->addr2, false);
         else release_addr(v);
     } else if (v->dot == 5) {
@@ -530,7 +640,7 @@ static const char *chip_load(block_t *b, state_in_t *in) {
 const block_class_t MOS656X_BLOCK = {
     .type = "mos656x", .title = "VIC-II",
     .create = create_default, .destroy = vic_destroy, .settle = vic_settle,
-    .state_version = 1, .save = chip_save, .load = chip_load,
+    .state_version = 2, .save = chip_save, .load = chip_load,
 };
 
 /* ------------------------------------------------------------------------ */

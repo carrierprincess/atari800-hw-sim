@@ -64,19 +64,21 @@ int main(void) {
     CHECK(moved == 0 && after.cycles == before.cycles);
 
     CHECK(c->cls->set(c, "power", "on") == NULL);
-    /* the processor model starts the reset sequence over at each fetch while /RESET is low, so
-     * the reset entry that counts is the last one before the boot goes on */
+    /* the processor stays in reset while /RESET is low and runs its reset sequence once: one
+     * fetch at the reset entry, when the capacitor lets go */
     long long reset = -1, again = -1;
+    int entries = 0;
     mos6510_regs_t r;
     for (long long n = 1; n <= 5000000; n++) {
         c64_run_cycles(c, 1);
         mos6510_regs(c64_cpu(c), &r);
         if (!r.sync) continue;
-        if (r.pc == 0xFCE2) reset = n;
+        if (r.pc == 0xFCE2 && !entries++) reset = n;
         if (r.pc == 0xE5CD) { again = n; break; }
     }
-    printf("on: the last reset entry after %lld cycles (%.3f s), $E5CD %lld cycles after that\n", reset,
-           reset / 985248.0, again - reset);
+    printf("on: the reset entry (fetched %d time%s) after %lld cycles (%.3f s), $E5CD %lld cycles after that\n",
+           entries, entries == 1 ? "" : "s", reset, reset / 985248.0, again - reset);
+    CHECK(entries == 1);
     CHECK(reset >= (long long)(0.27 * 985248) && reset < 985248);
     CHECK(again > reset && ready_on_screen(c));
     CHECK(c->cls->set(c, "power", "dim") != NULL);
