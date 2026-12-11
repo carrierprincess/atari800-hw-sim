@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "fujibench")(type "KiCad")(uri "${KIPRJMOD}/fujibench.kicad_sym")(options "")(descr "Atari chips and renumbered parts"))
+)

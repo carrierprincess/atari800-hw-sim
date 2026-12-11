@@ -1,0 +1,13 @@
+{
+  "meta": {
+    "filename": "atari800xl.kicad_pro",
+    "version": 1
+  },
+  "schematic": {
+    "page_layout_descr_file": "fujibench.kicad_wks",
+    "legacy_lib_dir": "",
+    "legacy_lib_list": []
+  },
+  "sheets": [],
+  "text_variables": {}
+}
