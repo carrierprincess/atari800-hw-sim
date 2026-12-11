@@ -39,7 +39,7 @@ NS = uuid.UUID("5e7a1850-0000-4000-8000-6a657a6562ff")
 NAME = "jezebel"
 HW = os.path.join(ROOT, "hardware", NAME)
 DATA = os.path.join(ROOT, "data", "atari130xe_board.json")
-TITLE = "Jezebel: 130XE-compatible main board with chip sockets"
+TITLE = "Jezebel: ATX main board"
 REV = "0.1"
 
 # ------------------------------------------------------------------------------------------
@@ -308,37 +308,57 @@ def resolve(ref, sdef, pins):
 ALL_IN_ONE = "--all" in sys.argv
 if ALL_IN_ONE: sys.argv.remove("--all")
 MAIN = not ALL_IN_ONE
-SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA"),
-          ("power", "Power (PC supply)" if MAIN else "Power"), ("svc", "Service controller")]
+SHEETS = ([("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA")]
+          + ([("cleo", "Second FPGA (Cleo) and reference clock")] if MAIN else [])
+          + [("power", "Power (PC supply)" if MAIN else "Power"), ("svc", "Service controller")])
 # Sheet modules built for the main board, and what each is cut down to there. A rule keeps or drops a part by
 # the nets on its pins: "only" keeps parts with a net starting with one of the prefixes, "drop" drops them;
 # a part on supply nets alone follows the part before it (a chip's decoupling follows the chip). "keep" names
 # parts kept whatever their nets, with replacements for the nets (by prefix, or "pin:NAME" for one pin) that
 # lead to dropped parts. "rename" renames a net. "rails" replaces the module's own load estimate.
-MAIN_MODULES = ("compute", "panel", "slots", "store", "usb", "video")
+# The main board is complete on its own (the owner, 2026-12-11): every standard function is built here. Only the
+# instrument Ethernet ports leave (the network card, Lacey), and the old SO-DIMM card sheet stays out (slots.py replaces it).
+MAIN_MODULES = ("audio", "cell", "comms", "compute", "io", "modem", "panel", "proto", "slots", "store", "usb", "video")
 MAIN_RULES = {
-    # the second radio (ESP32-C6) leaves for the wireless card; hub port 4 feeds the front USB hub instead of a socket
-    "usb": {"drop": ("RAD_C6_", "USB_P4_VBUS"),
-            "keep": {"U4020": {"RAD_C6_": None}, "U4051": {"pin:IN+3": None, "pin:IN-3": "USB_P4_5V"}, "U4052": {"RAD_C6_": None}},
-            "rails": {"+5V": 3.6, "+3V3": 0.4, "+1V8": 0.06, "+3V3_AON": 0.005}},
-    # HDMI out only; the rest of the sheet is the video card
-    "video": {"only": ("VID_HDO",),
-              "keep": {"R5001": {}, "U5011": {"pin:IN+2": None, "pin:IN-2": "VID_5V_EXT", "pin:IN+3": None, "pin:IN-3": "VID_5V_EXT"},
-                       "U5012": {"VID_RGBO": None, "VID_LCD": None, "VID_BL": None}},
-              "rails": {"+5V": 0.1, "+3V3": 0.05, "+3V3_AON": 0.005}},
+    # the instrument Ethernet ports and their clock are the network card's
+    "comms": {"drop": ("COM_E1_", "COM_E2_", "COM_E3_", "COM_ETH_", "COM_CLK25"),
+              "rails": {"+3V3": 0.2, "+5V": 0.85, "+12V": 0.45, "+3V3_AON": 0.01, "+2V5": 0.05}},
+    # the fan headers and their controllers are on the case-header sheet (panel.py); the other feeds' monitors stay
+    "io": {"drop": ("IO_FAN1_", "IO_FAN2_", "IO_FAN3_", "IO_FAN4_"),
+           "rails": {"+3V3_AON": 0.2, "+3V3": 0.8, "+5V": 5.0, "+12V": 2.0}},
+    # hub port 4 feeds the front USB hub instead of a socket
+    "usb": {"drop": ("USB_P4_VBUS",), "keep": {"U4051": {"pin:IN+3": None, "pin:IN-3": "USB_P4_5V"}}},
     # the drive takes its power from the PC supply's own cable: the 22-contact socket and its 5 V switch go,
     # and a 7-contact data connector is added below
     "store": {"drop": ("STO_SATA_SW", "STO_SATA_5V", "STO_SATA_EN", "STO_SATA_ILIM", "STO_SATA_HOLD", "STO_SATA_FLTn"),
               "keep": {"U9010": {"pin:IN+3": None, "pin:IN-3": "STO_SD2_VDD"}, "U9011": {"STO_SATA": None}},
               "rails": {"+3V3": 0.45, "+3V3_AON": 0.002}},
-    # the two module supplies run from the 24-pin connector's +12 V, with the fans; the slots have the 8-pin connector
-    "compute": {"rename": {"VIN": "+12V"}},
+    # the two module supplies run from the 24-pin connector's +12 V, with the fans; the slots have the 8-pin connectors
+    "compute": {"rename": {"VIN": "+12V_SL"}},
 }
+# Which FPGA a sheet's requests go to: Cleo takes the outside world, the first FPGA keeps the Atari side, the
+# module link, slots, storage, compute and USB. A net prefix can override its sheet.
+FPGA_OF = {"audio": "cleo", "comms": "cleo", "io": "cleo", "proto": "cleo", "video": "cleo", "modem": "cleo"}
+FPGA_OF_NET = {"VID_HDO": "fpga"}
 RAIL_NETS = {"GND", "+5V", "+3V3", "+3V3_AON", "+1V8", "+2V5", "+1V2", "+1V0", "+12V", "-12V"}
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
 NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0, "guard": []}
 
+def _footprint_map():
+    """'Was' -> 'Footprint to use' from hardware/jezebel/FOOTPRINTS.md: the footprints fetched from real sources."""
+    out, path = {}, os.path.join(HW, "FOOTPRINTS.md")
+    if not os.path.exists(path): return out
+    for line in open(path):
+        cells = [c.strip() for c in line.split("|")]
+        if len(cells) > 5 and cells[3].startswith("`") and cells[4].startswith("`"):
+            for was in re.findall(r"`([^`]+)`", cells[3]): out[was] = re.findall(r"`([^`]+)`", cells[4])[0]
+    return out
+FOOTPRINT_MAP = _footprint_map()
+FOOTPRINT_FIX = {}      # further corrections, filled below
+DROPPED_REFS = {}
+
 def part(sheet, ref, sym, value, fp, pins, bom=None):
+    fp = FOOTPRINT_FIX.get(fp, FOOTPRINT_MAP.get(fp, fp))
     PARTS.append((sheet, ref, sym, value, fp, pins, bom if bom is not None else value))
 
 R0603 = "Resistor_SMD:R_0603_1608Metric"
@@ -731,37 +751,62 @@ if MAIN:
     LINK_FPGA = {7: "ZL_A2Z_CLK", 1: "ZL_A2Z_D0", 2: "ZL_A2Z_D1", 3: "ZL_A2Z_D2", 12: "ZL_Z2A_CLK", 4: "ZL_Z2A_D0", 5: "ZL_Z2A_D1", 6: "ZL_Z2A_D2"}
     BANK_USE = {"13": "bus bridge overflow, service controller; then single-ended lines", "14": "configuration flash, 50 MHz clock; then single-ended lines and HDMI out",
                 "15": "bus bridge; then single-ended lines", "16": "link to the module; slot links and direct pairs (2.5 V)", "34": "slot links and direct pairs (2.5 V)", "35": "slot links and direct pairs (2.5 V)"}
-FP = {}             # the board FPGA's pin tables, kept for assign_pins()
+FPS = {"fpga": {}, "cleo": {}}      # each FPGA's pin tables, kept for assign_pins()
+FP = FPS["fpga"]
 SOMP = {}           # the module connectors' pin tables, kept for assign_som()
+# Cleo, the second XC7A100T: every bank at 3.3 V but bank 16, which is 2.5 V for the link to the first FPGA,
+# the display's LVDS pairs and the level-bank lines whose translators' FPGA side is on +2V5.
+CLEO_SUPPLY = {"0": "+3V3", "13": "+3V3", "14": "+3V3", "15": "+3V3", "16": "+2V5", "34": "+3V3", "35": "+3V3", "12": "+3V3", "33": "+3V3"}
+CLEO_USE = {"13": "outside world, 3.3 V", "14": "configuration flash, clocks; outside world, 3.3 V", "15": "outside world, 3.3 V",
+            "16": "link to the first FPGA, display pairs, level-bank lines 0 to 14 (2.5 V)", "34": "outside world, 3.3 V", "35": "outside world, 3.3 V"}
+SUPPLY_OF = {"fpga": BANK_SUPPLY, "cleo": CLEO_SUPPLY}
+USE_OF = {"fpga": BANK_USE, "cleo": CLEO_USE}
+FPGA_NAME = {"fpga": "first FPGA (U60)", "cleo": "Cleo (U62)"}
+# The link between the two FPGAs: three single-ended 2.5 V lines each way (a strobe and two data lines) and one
+# transceiver lane for the bulk. Not LVDS pairs: the first FPGA's 2.5 V banks hold 72 pairs, the module link takes
+# 8 and the seven slots 63, so what is left there is one pair and the six pins that belong to no pair. Both FPGAs
+# run from the same 10 MHz reference, so the lines can be clocked from it; the strobes are there for a
+# source-synchronous link if the logic wants one (on the first FPGA the incoming strobe is not on a clock pin).
+XLINK = ["XL_A2C_STB", "XL_A2C_D0", "XL_A2C_D1", "XL_C2A_STB", "XL_C2A_D0", "XL_C2A_D1"]
 
 def bridge_nets():
     return ([vname(n) for n in READ] + ["VD%d" % i for i in range(8)] + ["VD_DIR", "VD_OEn"]
             + [vname(n) for n in DRIVEN] + ["VOUT_OEn"] + [vname(n) + "_PULL" for n in PULLED])
 
-def fpga():
+def fpga(key="fpga"):
+    """One XC7A100T with its configuration flash, decoupling and supplies. key "fpga" is the first FPGA (bus
+    bridge, module link, service lines); key "cleo" is the second, on its own sheet, with its own nets (CL_...)."""
+    cleo = key == "cleo"
+    two = MAIN                                   # the main board has both, in one JTAG chain
+    px = "CL_" if cleo else ""
+    supply = SUPPLY_OF[key]
+    U, UF, base = ("U62", "U63", 13800) if cleo else ("U60", "U61", 800)
     sp = symbol_pins(symbol_def(FPGA_SYM))
     pins, io = {}, {}
     for unit, number, name, *_ in sp:
         m = re.fullmatch(r"IO_(?:L(\d+)([PN])_)?.*_(\d+)", name)
         if m: io.setdefault(m.group(3), []).append((int(m.group(1) or 0), m.group(2) or "", name, number)); pins[number] = None
-        elif name.startswith("VCCO_"): pins[number] = BANK_SUPPLY[name[5:]]
+        elif name.startswith("VCCO_"): pins[number] = supply[name[5:]]
         elif name in ("VCCINT", "VCCBRAM"): pins[number] = "+1V0"
         elif name == "VCCAUX": pins[number] = "+1V8"
         elif name in ("GND", "GNDADC_0", "VCCBATT_0", "VP_0", "VN_0", "VREFP_0", "VREFN_0"): pins[number] = "GND"
-        elif name == "VCCADC_0": pins[number] = "VCCADC"
-        elif name.startswith("MGTAVCC"): pins[number] = "MGTAVCC"
-        elif name.startswith("MGTAVTT"): pins[number] = "MGTAVTT"
-        elif name.startswith("MGTRREF"): pins[number] = name
+        elif name == "VCCADC_0": pins[number] = px + "VCCADC"
+        elif name.startswith("MGTAVCC"): pins[number] = px + "MGTAVCC"
+        elif name.startswith("MGTAVTT"): pins[number] = px + "MGTAVTT"
+        elif name.startswith("MGTRREF"): pins[number] = px + name
         elif name.startswith("MGT") or name in ("DXP_0", "DXN_0"): pins[number] = None
         else:
-            pins[number] = {"CCLK_0": "CFG_CCLK", "CFGBVS_0": "+3V3", "DONE_0": "CFG_DONE", "INIT_B_0": "CFG_INIT_B",
-                            "PROGRAM_B_0": "CFG_PROGRAM_B", "M0_0": "CFG_M0", "M1_0": "GND", "M2_0": "GND",
-                            "TCK_0": "JTAG_TCK", "TDI_0": "JTAG_TDI", "TDO_0": "JTAG_TDO", "TMS_0": "JTAG_TMS"}[name]
+            # JTAG: one chain on the main board, the header's TDI into the first FPGA, its TDO into Cleo, Cleo's TDO back
+            tdi = "JTAG_MID" if cleo else "JTAG_TDI"
+            tdo = "JTAG_TDO" if (cleo or not two) else "JTAG_MID"
+            pins[number] = {"CCLK_0": px + "CFG_CCLK", "CFGBVS_0": "+3V3", "DONE_0": px + "CFG_DONE", "INIT_B_0": px + "CFG_INIT_B",
+                            "PROGRAM_B_0": px + "CFG_PROGRAM_B", "M0_0": px + "CFG_M0", "M1_0": "GND", "M2_0": "GND",
+                            "TCK_0": "JTAG_TCK", "TDI_0": tdi, "TDO_0": tdo, "TMS_0": "JTAG_TMS"}[name]
     for b in io: io[b].sort()
     def take(bank, test):
         for e in io[bank]:
             if test(e[2]) and pins[e[3]] is None and e[3] not in taken: taken.add(e[3]); return e[3]
-        sys.exit("bank %s: no pin left" % bank)
+        sys.exit("%s bank %s: no pin left" % (key, bank))
     taken = set()
     used = {b: [] for b in io}
     def give(bank, test, net):
@@ -769,30 +814,43 @@ def fpga():
     # configuration: master SPI from a quad flash in bank 14 (M[2:0] = 001), pull-ups off while configuring
     for tag, net in (("_D00_MOSI_", "CFG_D0"), ("_D01_DIN_", "CFG_D1"), ("_D02_", "CFG_D2"), ("_D03_", "CFG_D3"),
                      ("_FCS_B_", "CFG_FCS_B"), ("_PUDC_B_", "CFG_PUDC_B")):
-        give("14", lambda nm, t=tag: t in nm, net)
-    give("14", lambda nm: "L12P_T1_MRCC" in nm, "CLK50")
-    # the bus bridge: PHI2 and the color-clock oscillator on clock-capable pins of bank 15
-    nets = bridge_nets()
-    give("15", lambda nm: "L12P_T1_MRCC" in nm, "VPHI2"); nets.remove("VPHI2")
-    give("15", lambda nm: "L13P_T2_MRCC" in nm, "CLK14")
+        give("14", lambda nm, t=tag: t in nm, px + net)
+    give("14", lambda nm: "L12P_T1_MRCC" in nm, px + "CLK50")
     plain = lambda nm: "MRCC" not in nm and "SRCC" not in nm
-    free15 = sum(1 for e in io["15"] if plain(e[2]))
-    for i, net in enumerate(nets): give("15" if i < free15 else "13", plain, net)
-    for net in ("A7_CON_TX", "A7_CON_RX", "A7_HB", "SVC_HB"): give("13", plain, net)      # the service controller
-    # the link to the module
-    for n, base in sorted(LINK_FPGA.items()):
-        for pn in "PN":
-            give("16", lambda nm, n=n, pn=pn: nm.startswith("IO_L%d%s_" % (n, pn)), "%s_%s" % (base, pn))
-    part("fpga", "U60", FPGA_SYM, "XC7A100T-2FGG676I", "Package_BGA:Xilinx_FGG676", pins, bom="XC7A100T-2FGG676I")
-    NOTES["budget"] = [(b, len(io[b]), len(used[b]), BANK_SUPPLY[b], BANK_USE[b]) for b in sorted(io, key=int)]
-    NOTES["gtp"] = sum(1 for u, nb, nm, *_ in sp if nm.startswith("MGTPTXP"))
-    FP.update(io=io, pins=pins, sp=sp, fixed={n for n, v in pins.items() if v is not None})
+    if two:
+        # the 10 MHz reference on a clock-capable pin of each FPGA (the first FPGA's from the fan-out on the
+        # Cleo sheet; Cleo's is the Headers sheet's own line from the oscillator, IO_REF_10M, given by assign_pins)
+        if not cleo: give("14", lambda nm: "L13P_T2_MRCC" in nm, "REF10_A7")
+        if cleo:
+            give("16", lambda nm: "L13P_T2_MRCC" in nm, "XL_A2C_STB")
+            for net in XLINK[1:]: give("16", plain, net)
+        else:
+            lone = [(b, e[2]) for b in ("16", "34", "35") for e in io[b] if not e[0]]
+            if len(lone) < len(XLINK): sys.exit("first FPGA: fewer unpaired 2.5 V pins than the FPGA link needs")
+            for (b, nm0), net in zip(lone, XLINK): give(b, lambda nm, nm0=nm0: nm == nm0, net)
+    if not cleo:
+        # the bus bridge: PHI2 and the color-clock oscillator on clock-capable pins of bank 15
+        nets = bridge_nets()
+        give("15", lambda nm: "L12P_T1_MRCC" in nm, "VPHI2"); nets.remove("VPHI2")
+        give("15", lambda nm: "L13P_T2_MRCC" in nm, "CLK14")
+        free15 = sum(1 for e in io["15"] if plain(e[2]))
+        for i, net in enumerate(nets): give("15" if i < free15 else "13", plain, net)
+        for net in ("A7_CON_TX", "A7_CON_RX", "A7_HB", "SVC_HB"): give("13", plain, net)      # the service controller
+        # the link to the module
+        for n, base_net in sorted(LINK_FPGA.items()):
+            for pn in "PN":
+                give("16", lambda nm, n=n, pn=pn: nm.startswith("IO_L%d%s_" % (n, pn)), "%s_%s" % (base_net, pn))
+    part(key, U, FPGA_SYM, "XC7A100T-2FGG676I", "Package_BGA:Xilinx_FGG676", pins, bom="XC7A100T-2FGG676I")
+    if not cleo:
+        NOTES["budget"] = [(b, len(io[b]), len(used[b]), supply[b], BANK_USE[b]) for b in sorted(io, key=int)]
+        NOTES["gtp"] = sum(1 for u, nb, nm, *_ in sp if nm.startswith("MGTPTXP"))
+    FPS[key].update(io=io, pins=pins, sp=sp, fixed={n for n, v in pins.items() if v is not None})
 
-    n = {"R": 800, "C": 800}
-    def r(value, a, b): part("fpga", "R%d" % n["R"], "Device:R", value, R0603, {"1": a, "2": b}, bom="R " + value); n["R"] += 1
+    n = {"R": base, "C": base}
+    def r(value, a, b): part(key, "R%d" % n["R"], "Device:R", value, R0603, {"1": a, "2": b}, bom="R " + value); n["R"] += 1
     def c(value, a, count=1, fp=None):
         for _ in range(count):
-            part("fpga", "C%d" % n["C"], "Device:C_Polarized" if fp == CELEC else "Device:C", value,
+            part(key, "C%d" % n["C"], "Device:C_Polarized" if fp == CELEC else "Device:C", value,
                  fp or (C0805 if "u" in value and not value.startswith("0.") else C0603),
                  {"1": a, "2": "GND"}, bom=("CP " if fp == CELEC else "C ") + value); n["C"] += 1
     # Decoupling, per supply: one bulk, mid and high-frequency capacitors. The counts follow the scheme of
@@ -801,38 +859,73 @@ def fpga():
     c("330uF", "+1V0", 1, CELEC); c("4.7uF", "+1V0", 4); c("0.47uF", "+1V0", 8)
     c("47uF", "+1V8", 1, C0805); c("4.7uF", "+1V8", 2); c("0.47uF", "+1V8", 4)
     for bank in ("13", "14", "15", "16", "34", "35"):
-        c("47uF", BANK_SUPPLY[bank], 1, C0805); c("4.7uF", BANK_SUPPLY[bank], 2); c("0.47uF", BANK_SUPPLY[bank], 4)
+        c("47uF", supply[bank], 1, C0805); c("4.7uF", supply[bank], 2); c("0.47uF", supply[bank], 4)
     c("4.7uF", "+3V3"); c("0.47uF", "+3V3")                                    # bank 0
     # XADC supply through a bead; its inputs and reference pins are grounded (the converter is not used)
-    part("fpga", "L800", "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V8", "2": "VCCADC"}, bom="BLM18PG121SN1D")
-    c("0.47uF", "VCCADC"); c("100nF", "VCCADC")
+    part(key, "L%d" % base, "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V8", "2": px + "VCCADC"}, bom="BLM18PG121SN1D")
+    c("0.47uF", px + "VCCADC"); c("100nF", px + "VCCADC")
     # Transceiver supplies: 1.0 V and 1.2 V through a bead each, and each quad's 100 ohm calibration
-    # resistor to MGTAVTT. All eight transceivers are powered and none is wired yet.
-    part("fpga", "L801", "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V0", "2": "MGTAVCC"}, bom="BLM18PG121SN1D")
-    part("fpga", "L802", "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V2", "2": "MGTAVTT"}, bom="BLM18PG121SN1D")
-    c("4.7uF", "MGTAVCC", 2); c("100nF", "MGTAVCC", 4); c("4.7uF", "MGTAVTT", 2); c("100nF", "MGTAVTT", 4)
-    r("100R", "MGTRREF_213", "MGTAVTT"); r("100R", "MGTRREF_216", "MGTAVTT")
+    # resistor to MGTAVTT. All eight transceivers are powered.
+    part(key, "L%d" % (base + 1), "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V0", "2": px + "MGTAVCC"}, bom="BLM18PG121SN1D")
+    part(key, "L%d" % (base + 2), "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V2", "2": px + "MGTAVTT"}, bom="BLM18PG121SN1D")
+    c("4.7uF", px + "MGTAVCC", 2); c("100nF", px + "MGTAVCC", 4); c("4.7uF", px + "MGTAVTT", 2); c("100nF", px + "MGTAVTT", 4)
+    r("100R", px + "MGTRREF_213", px + "MGTAVTT"); r("100R", px + "MGTRREF_216", px + "MGTAVTT")
     # configuration
-    r("1k", "CFG_M0", "+3V3"); r("1k", "CFG_PUDC_B", "GND")
-    r("4k7", "CFG_PROGRAM_B", "+3V3"); r("4k7", "CFG_INIT_B", "+3V3"); r("330R", "CFG_DONE", "+3V3")
-    r("1k", "CFG_DONE", "CFG_LED"); part("fpga", "D800", "Device:LED", "DONE", "LED_SMD:LED_0603_1608Metric", {"A": "CFG_LED", "K": "GND"}, bom="LED 0603")
-    part("fpga", "SW800", "Switch:SW_Push", "PROGRAM", "Button_Switch_SMD:SW_SPST_TL3342", {"1": "CFG_PROGRAM_B", "2": "GND"}, bom="TS-1187A-B-A-B")
-    part("fpga", "U61", "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
-         {"~{CS}": "CFG_FCS_B", "DO/IO_{1}": "CFG_D1", "~{WP}/IO_{2}": "CFG_D2", "GND": "GND", "DI/IO_{0}": "CFG_D0",
-          "CLK": "CFG_CCLK", "~{HOLD}/~{RESET}/IO_{3}": "CFG_D3", "VCC": "+3V3"}, bom="W25Q128JVSIQ")
-    r("4k7", "CFG_FCS_B", "+3V3"); r("4k7", "CFG_D2", "+3V3"); r("4k7", "CFG_D3", "+3V3"); c("100nF", "+3V3")
+    r("1k", px + "CFG_M0", "+3V3"); r("1k", px + "CFG_PUDC_B", "GND")
+    r("4k7", px + "CFG_PROGRAM_B", "+3V3"); r("4k7", px + "CFG_INIT_B", "+3V3"); r("330R", px + "CFG_DONE", "+3V3")
+    r("1k", px + "CFG_DONE", px + "CFG_LED"); part(key, "D%d" % base, "Device:LED", "DONE", "LED_SMD:LED_0603_1608Metric", {"A": px + "CFG_LED", "K": "GND"}, bom="LED 0603")
+    part(key, "SW%d" % base, "Switch:SW_Push", "PROGRAM", "Button_Switch_SMD:SW_SPST_TL3342", {"1": px + "CFG_PROGRAM_B", "2": "GND"}, bom="TS-1187A-B-A-B")
+    part(key, UF, "Memory_Flash:W25Q128JVS", "W25Q128JVSIQ", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm",
+         {"~{CS}": px + "CFG_FCS_B", "DO/IO_{1}": px + "CFG_D1", "~{WP}/IO_{2}": px + "CFG_D2", "GND": "GND", "DI/IO_{0}": px + "CFG_D0",
+          "CLK": px + "CFG_CCLK", "~{HOLD}/~{RESET}/IO_{3}": px + "CFG_D3", "VCC": "+3V3"}, bom="W25Q128JVSIQ")
+    r("4k7", px + "CFG_FCS_B", "+3V3"); r("4k7", px + "CFG_D2", "+3V3"); r("4k7", px + "CFG_D3", "+3V3"); c("100nF", "+3V3")
     # No write-protect jumper: the IQ part's four-line bit is fixed at 1 (Winbond W25Q128JV data sheet,
     # section on the QE bit), which makes this pin IO2 and never a write-protect input.
-    # JTAG: the 2 x 7, 2 mm header AMD's cables use (odd pins ground, 2 reference, 4 TMS, 6 TCK, 8 TDO, 10 TDI)
-    jt = {str(i): "GND" for i in range(1, 15, 2)}
-    jt.update({"2": "+3V3", "4": "JTAG_TMS", "6": "JTAG_TCK", "8": "JTAG_TDO", "10": "JTAG_TDI", "12": None, "14": None})
-    part("fpga", "J60", "Connector_Generic:Conn_02x07_Odd_Even", "JTAG", "Connector_PinHeader_2.00mm:PinHeader_2x07_P2.00mm_Vertical", jt, bom="header 2x7 2mm")
-    # oscillators: 50 MHz for the logic, and the 130XE's 14.31818 MHz master, a quarter of which is the
-    # NTSC color clock the dropped oscillator fed to GTIA (COLOR_OSC)
-    for ref, value, net in (("Y60", "50MHz", "CLK50"), ("Y61", "14.31818MHz", "CLK14")):
-        part("fpga", ref, "Oscillator:ASE-xxxMHz", value, "Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm",
+    if not cleo:
+        # JTAG: the 2 x 7, 2 mm header AMD's cables use (odd pins ground, 2 reference, 4 TMS, 6 TCK, 8 TDO, 10 TDI)
+        jt = {str(i): "GND" for i in range(1, 15, 2)}
+        jt.update({"2": "+3V3", "4": "JTAG_TMS", "6": "JTAG_TCK", "8": "JTAG_TDO", "10": "JTAG_TDI", "12": None, "14": None})
+        part(key, "J60", "Connector_Generic:Conn_02x07_Odd_Even", "JTAG", "Connector_PinHeader_2.00mm:PinHeader_2x07_P2.00mm_Vertical", jt, bom="header 2x7 2mm")
+    # oscillators: 50 MHz for the logic, and on the first FPGA the 130XE's 14.31818 MHz master, a quarter of
+    # which is the NTSC color clock the dropped oscillator fed to GTIA (COLOR_OSC)
+    for ref, value, net in ((("Y62", "50MHz", "CL_CLK50"),) if cleo else (("Y60", "50MHz", "CLK50"), ("Y61", "14.31818MHz", "CLK14"))):
+        part(key, ref, "Oscillator:ASE-xxxMHz", value, "Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm",
              {"EN": "+3V3", "GND": "GND", "OUT": net, "Vdd": "+3V3"}, bom="oscillator " + value)
         c("100nF", "+3V3")
+    if cleo: refclock(r, c)
+
+CDCLVD1208 = [(1, "GND"), (2, "OUTP7"), (3, "OUTN7"), (4, "IN_SEL"), (5, "INP1"), (6, "INN1"), (7, "VAC_REF1"), (8, "VCC"),
+              (9, "INP0"), (10, "INN0"), (11, "VAC_REF0"), (12, "OUTP0"), (13, "OUTN0"), (14, "GND"), (15, "VCC"), (16, "OUTP1"),
+              (17, "OUTN1"), (18, "OUTP2"), (19, "OUTN2"), (20, "OUTP3"), (21, "OUTN3"), (22, "OUTP4"), (23, "OUTN4"), (24, "OUTP5"),
+              (25, "OUTN5"), (26, "OUTP6"), (27, "OUTN6"), (28, "VCC"), (29, "PAD")]
+def refclock(r, c):
+    """The time base's distribution, on the Cleo sheet. The 10 MHz oscillator is the Headers sheet's X7001 (its
+    output IO_REF_OUT also goes to Cleo's clock pin there). A CDCLVC1104 (pins as on the Serial sheet, from TI's
+    pin table) copies it to the first FPGA, the module and a test header; a CDCLVD1208 (TI SCAS901, pin table
+    read: 2.5 V supply, LVCMOS or differential in, eight LVDS pairs out, IN_SEL low = input 0) sends it to the
+    seven slots, and a second one sends the sync pulse, which the module makes."""
+    K = "cleo"
+    part(K, "U64", box_symbol("CDCLVC1104", [(1, "CLKIN"), (2, "1G"), (3, "Y0"), (4, "GND"), (5, "Y2"), (6, "VDD"), (7, "Y3"), (8, "Y1")]),
+         "CDCLVC1104", "Package_SO:TSSOP-8_4.4x3mm_P0.65mm",
+         {"CLKIN": "IO_REF_OUT", "1G": "+3V3", "Y0": "REF10_Y0", "Y1": "REF10_Y1", "Y2": "REF10_Y2", "Y3": "REF10_Y3", "GND": "GND", "VDD": "+3V3"},
+         bom="CDCLVC1104PWR")
+    c("100nF", "+3V3", 2)
+    r("33R", "REF10_Y0", "REF10_A7"); r("33R", "REF10_Y1", "REF10_ZQ"); r("33R", "REF10_Y3", "REF10_TP")
+    part(K, "J62", "Connector_Generic:Conn_01x02", "10 MHz test", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+         {"1": "REF10_TP", "2": "GND"}, bom="header 1x2")
+    sym = box_symbol("CDCLVD1208", CDCLVD1208)
+    for ref, src, sig in (("U65", "REF10_Y2", "REF10"), ("U66", "SYNC_SRC", "SYNC")):
+        t = sig + "_"
+        pins = {"GND": "GND", "PAD": "GND", "VCC": "+2V5", "IN_SEL": "GND", "INP0": t + "IN", "INN0": t + "VREF", "VAC_REF0": t + "VREF",
+                "INP1": t + "U1P", "INN1": t + "U1N", "VAC_REF1": None, "OUTP7": None, "OUTN7": None}
+        for i in range(7): pins["OUTP%d" % i], pins["OUTN%d" % i] = "SL%d_%s_P" % (i + 1, sig), "SL%d_%s_N" % (i + 1, sig)
+        part(K, ref, sym, "CDCLVD1208", "Package_DFN_QFN:VQFN-28-1EP_5x5mm_P0.5mm_EP3.25x3.25mm", pins, bom="CDCLVD1208RHDR")
+        # a 3.3 V line into a 2.5 V input: 82 ohm then 270 ohm to ground gives 2.53 V; the unused negative input
+        # sits on the chip's own bias (VAC_REF) with 100 nF, as the data sheet asks for a single-ended clock
+        r("82R", src, t + "IN"); r("270R", t + "IN", "GND"); c("100nF", t + "VREF")
+        r("1k", t + "U1P", "GND"); r("1k", t + "U1N", "GND")                  # the unused input, as the data sheet recommends
+        c("100nF", "+2V5", 3); c("10uF", "+2V5")
+    r("100k", "SYNC_SRC", "GND")
 
 # ------------------------------------------------------------------------------------------
 # Power
@@ -872,6 +965,10 @@ POWER_SOURCES = [
 ATX24 = ["+3V3", "+3V3", "COM", "+5V", "COM", "+5V", "COM", "PWR_OK", "+5VSB", "+12V", "+12V", "+3V3",
          "+3V3", "-12V", "COM", "PS_ON#", "COM", "COM", "COM", "NC", "+5V", "+5V", "+5V", "COM"]
 EPS8 = ["COM", "COM", "COM", "COM", "+12V", "+12V", "+12V", "+12V"]
+# Fuses on the PC supply's rails, from the per-rail sums in the budget and the connector contacts (6 A each, assumed):
+# +12V has two 24-pin contacts (12 A) and now carries fans, headers and analog only; +5V five contacts (30 A);
+# +3.3 V four (24 A); the slot and compute 12 V rail two 8-pin connectors, four contacts each, a 20 A fuse each.
+FUSE_MAIN = {"+12V": 10, "+5V": 25, "+3V3_PC": 20, "+12V_SL": 20}
 ATX_AMPS = 6.0      # per contact, assumed: the stocked header's listing says 9 A, PC supply cables are usually held to 6 A
 
 def power_atx(r, c, C1206, R2512):
@@ -890,6 +987,12 @@ def power_atx(r, c, C1206, R2512):
     part("power", "J53", box_symbol("EPS_8", [(i + 1, "%d %s" % (i + 1, nm)) for i, nm in enumerate(EPS8)], ref="J"), "12 V 8-pin",
          OWN + "Molex_MiniFit-Jr_5566-08A_2x04_P4.20mm_Vertical", {str(i + 1): {"COM": "GND", "+12V": "EPS_12V"}[nm] for i, nm in enumerate(EPS8)},
          bom="39281083")
+    # a second 8-pin connector onto the same slot and compute 12 V rail, with its own fuse: seven slots at their
+    # limits and two compute modules ask about 42 A, and one connector's four contacts are held to 24 A
+    part("power", "J54", box_symbol("EPS_8", [(i + 1, "%d %s" % (i + 1, nm)) for i, nm in enumerate(EPS8)], ref="J"), "12 V 8-pin (second)",
+         OWN + "Molex_MiniFit-Jr_5566-08A_2x04_P4.20mm_Vertical", {str(i + 1): {"COM": "GND", "+12V": "EPS2_12V"}[nm] for i, nm in enumerate(EPS8)},
+         bom="39281083")
+    part("power", "F56", "Device:Fuse", "20A", "Fuse:Fuse_2410_6125Metric", {"1": "EPS2_12V", "2": "ATX_12VC_F"}, bom="fuse 20A 2410")
     # standby 5 V to the always-on converter, through a 1.1 A resettable fuse
     part("power", "F50", "Device:Polyfuse", "1.1A", "Fuse:Fuse_1812_4532Metric", {"1": "ATX_5VSB", "2": "VIN_OR"}, bom="SMD1812P110TF/33")
     c("10uF", "VIN_OR"); c("100nF", "VIN_OR")
@@ -901,8 +1004,10 @@ def power_atx(r, c, C1206, R2512):
     r("100k", "VIN_IMON", "GND")                         # the controller's converter input 2 has nothing to read on this board
     for i, (src, out) in enumerate((("ATX_12V", "+12V"), ("ATX_5V", "+5V"), ("ATX_3V3", "+3V3_PC"), ("EPS_12V", "+12V_SL"))):
         mid = (src if src != "EPS_12V" else "ATX_12VC") + "_F"
-        part("power", "F%d" % (51 + i), "Device:Fuse", "15A", "Fuse:Fuse_2410_6125Metric", {"1": src, "2": mid}, bom="JFC2410-2150TS")
-        r("2mR", mid, out, R2512); c("22uF 25V", out, count=2, fp=C1206); c("100nF 50V", out)
+        amps = FUSE_MAIN[out]
+        part("power", "F%d" % (51 + i), "Device:Fuse", "%dA" % amps, "Fuse:Fuse_2410_6125Metric", {"1": src, "2": mid},
+             bom="JFC2410-2150TS" if amps == 15 else "fuse %dA 2410" % amps)
+        r("1mR" if out == "+12V_SL" else "2mR", mid, out, R2512); c("22uF 25V", out, count=2, fp=C1206); c("100nF 50V", out)
     # the 8-pin connector's 12 V has its own monitor on the bus itself: INA226, A1 and A0 to SCL is 0x4F (TI data sheet, table 6-2)
     part("power", "U84", "Sensor_Energy:INA226", "INA226", "Package_SO:MSOP-10_3x3mm_P0.5mm",
          {"A1": "SVC_SCL", "A0": "SVC_SCL", "~{Alert}": None, "SDA": "SVC_SDA", "SCL": "SVC_SCL", "VS": "+3V3_AON", "GND": "GND",
@@ -1312,6 +1417,7 @@ POWER_FLAGS = [("power", n) for n in ("+12V", "+12V_SL", "+3V3_PC", "-12V")] if 
 POWER_FLAGS += [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"), ("core", "U20G_VCC"),
                ("core", "U22_VCC"), ("venus", "VCCIO_34"), ("venus", "VCCIO_35"),
                ("fpga", "MGTAVCC"), ("fpga", "MGTAVTT"), ("fpga", "VCCADC"), ("fpga", "MGTRREF_213"), ("fpga", "MGTRREF_216"),
+               ("cleo", "CL_MGTAVCC"), ("cleo", "CL_MGTAVTT"), ("cleo", "CL_VCCADC"), ("cleo", "CL_MGTRREF_213"), ("cleo", "CL_MGTRREF_216"),
                ("power", "HUSB_VDD"), ("svc", "+3V3_AON"), ("svc", "VBUS_DBG"), ("svc", "RTC_VBAT"),
                ("power", "+5V"), ("power", "+3V3"), ("power", "+1V0"), ("power", "+1V8"), ("power", "+2V5"), ("power", "+1V2"),
                ("power", "VIN"), ("power", "VIN_OR"), ("power", "VIN_FUSED"), ("power", "VBUS_C"), ("power", "VBAT"), ("power", "VJACK"),
@@ -1324,6 +1430,10 @@ POWER_FLAGS += [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D
 MODULES, NOT_FITTED, MODULE_README, LCSC_CLASH = [], set(), [], []
 CARD_MODULES = []   # loaded but not built in this mode
 BUDGET_OUT = os.path.join(os.path.dirname(os.path.dirname(ROOT)), "temp", "jezebel", "budget.md")
+
+# On the main board several sheets share one stretch of the service bus where their addresses differ, because the
+# second expander (U99) has sixteen pins for stretch enables and its other lines.
+STRETCH_ALIAS = {"MODEM": "AUDIO", "COMPUTE": "AUDIO", "PROTO": "IO", "STORE": "VIDEO", "CELL": "SNS"}
 
 class SheetAccess:
     """What a sheet module's build() is handed: this generator, with one change. The sheet's parts on the
@@ -1349,10 +1459,10 @@ class SheetAccess:
                 elif "drop" in rule: keep = not any(v.startswith(rule["drop"]) for v in sig)
                 else: keep = True
             self._last = keep
-            if not keep: self.dropped += 1; return
+            if not keep: self.dropped += 1; DROPPED_REFS.setdefault(self._mod.KEY, []).append(ref); return
             ren = rule.get("rename", {})
             pins = {k: ren.get(v, v) for k, v in pins.items()}
-        seg = self._mod.KEY.upper()
+        seg = STRETCH_ALIAS.get(self._mod.KEY.upper(), self._mod.KEY.upper()) if MAIN else self._mod.KEY.upper()
         swap = {"SVC_SDA": "SB_%s_SDA" % seg, "SVC_SCL": "SB_%s_SCL" % seg}
         if any(v in swap for v in pins.values()) and seg not in dict(SEGMENTS):
             SEGMENTS.append((seg, "the %s sheet" % self._mod.TITLE))
@@ -1408,7 +1518,7 @@ STRETCH_MAP = {
            ("0x4C, 0x42", "EMC2101, INA3221", "branch 3, one position of the 74HC4052 selector at a time: fans")],
     "CELL": [("0x43", "U10010 INA3221", "cellular card supply"), ("0x21", "U10011 TCA9535", "supply enable, faults, card configuration lines")],
     "PROTO": [("0x43", "INA3221", "prototyping area supplies")],
-    "STORE": [("0x43", "U9010 INA3221", "card and SATA supplies"), ("0x21", "U9011 TCA9535", "holds, faults, card detect (moved from 0x27, the display's)")],
+    "STORE": [("0x43", "U9010 INA3221", "card and SATA supplies"), ("0x22", "U9011 TCA9535", "holds, faults, card detect")],
     "USB": [("0x42", "U4050 INA3221", "port supplies"), ("0x43", "U4051 INA3221", "port supplies"), ("0x21", "U4052 TCA9535", "port control")],
     "VIDEO": [("0x42", "INA3221", "video supplies"), ("0x21", "TCA9535", "video port control")],
     "COMPUTE": [("0x44, 0x45", "INA226", "compute socket supplies"), ("0x21", "TCA9535", "compute socket control")],
@@ -1418,6 +1528,7 @@ STRETCH_MAP = {
               ("0x77", "PCA9539", "M.2 sockets"), ("0x44, 0x45", "INA226", "M.2 supplies"),
               ("0x42", "INA3221", "behind each slot's monitor switch: that slot's +12 V, +5 V and +3.3 V"),
               ("0x50", "a card's ID chip", "behind each slot's ID switch, with the card's own parts")],
+    "MODEM": [("0x10", "ES8388 codec", "telephone line audio (address select low; the address is from memory)"), ("0x50", "M24C02", "the modem circuit's ID memory")],
     "SLOTB": [("0x21, 0x22", "TCA9535", "managers of slots 6 and 7"),
               ("0x42", "INA3221", "behind each slot's monitor switch"), ("0x50", "a card's ID chip", "behind each slot's ID switch")],
 }
@@ -1435,6 +1546,11 @@ def check_bus():
         for n in _addresses(a):
             if n in main: sys.exit("service bus: 0x%02X is both %s and %s" % (n, main[n], what))
             main[n] = what
+    if MAIN:
+        for member, to in STRETCH_ALIAS.items():
+            if member in STRETCH_MAP and to in STRETCH_MAP and not STRETCH_MAP[to][-1][2].endswith("(%s sheet)" % member.lower()):
+                STRETCH_MAP[to] = STRETCH_MAP[to] + [(a_, w_, u_ + " (%s sheet)" % member.lower()) for a_, w_, u_ in STRETCH_MAP[member]]
+        for member in STRETCH_ALIAS: STRETCH_MAP.pop(member, None)
     for key, _ in SEGMENTS:
         if key not in STRETCH_MAP: sys.exit("no address list for the %s stretch of the service bus" % key)
         for a, what, use in STRETCH_MAP[key]:
@@ -1458,7 +1574,7 @@ RATINGS = [("VIN", 4.5, "U73 fuse limit"), ("+5V", 5.0, "U74 TPS54560B"), ("+3V3
 def budget_tables():
     """The three tables: pins asked of the two FPGAs, amps asked of each rail, the service bus addresses."""
     w = []
-    if MAIN: return main_budget() + bus_table()
+    if MAIN: return main_budget() + area_table() + rear_panel() + bus_table()
     kinds, soms = [], []
     for m in MODULES:
         for sig in getattr(m, "FPGA_SIGNALS", []):
@@ -1544,65 +1660,97 @@ def main_extras():
          {"S1": "GND", "S2": "STO_SATA_TXP_C", "S3": "STO_SATA_TXN_C", "S4": "GND", "S5": "STO_SATA_RXN_C", "S6": "STO_SATA_RXP_C", "S7": "GND"},
          bom="SATA-004-M07S1BY-B")
 
+NO_PIN = []                 # (sheet title, net): requests with no pin anywhere; the budget says so
+OVERFLOW = []               # (sheet title, net): Cleo requests that went to the module's free 3.3 V pins
 def assign_pins(nets):
-    """Give every FPGA request that exists on this board a real ball. Differential requests go to whole pairs
-    in a bank of the right supply (LVDS_25 in the 2.5 V banks, TMDS_33 in a 3.3 V bank), clocks coming in go to
-    clock-capable pins, and the build stops if a bank group has no pin left."""
-    io, pins, sp = FP["io"], FP["pins"], FP["sp"]
+    """Give every FPGA request that exists on this board a real ball, on the FPGA its sheet belongs to.
+    Differential requests go to whole pairs in a bank of the right supply (LVDS_25 in a 2.5 V bank, TMDS_33 in a
+    3.3 V bank), plain 2.5 V requests to a 2.5 V bank, clocks coming in to clock-capable pins. The first FPGA's
+    build stops if a bank group has no pin left. When Cleo's 3.3 V banks are full, the remaining plain 3.3 V
+    requests go to the module's free 3.3 V FPGA pins (assign_som), and the build stops if those run out too."""
     cc = lambda name: "MRCC" in name or "SRCC" in name
-    banks = lambda supply: [b for b in ("13", "14", "34", "16", "35", "15") if b in io and BANK_SUPPLY[b] == supply]
-    def pair(base, title, supply, clock):
-        for want in ((True,) if clock else (False, True)):
-            for b in banks(supply):
-                byn = {}
-                for e in io[b]:
-                    if e[0] and pins[e[3]] is None: byn.setdefault(e[0], {})[e[1]] = e
-                for k in sorted(byn):
-                    if "P" in byn[k] and "N" in byn[k] and cc(byn[k]["P"][2]) == want:
-                        for q in "PN":
-                            pins[byn[k][q][3]] = "%s_%s" % (base, q); ASSIGNED.append((title, "%s_%s" % (base, q), byn[k][q][3], byn[k][q][2], b))
-                        return
-        sys.exit("board FPGA: no %s%s pair left for %s: the %s banks are overcommitted" % ("clock-capable " if clock else "", "differential", base, supply))
-    def single(net, title, clock):
-        for want in ((True,) if clock else (False, True)):
-            for b in banks("+3V3"):
-                for e in io[b]:
-                    if pins[e[3]] is None and cc(e[2]) == want and (not clock or e[1] == "P"):
-                        pins[e[3]] = net; ASSIGNED.append((title, net, e[3], e[2], b)); return
-        sys.exit("board FPGA: no %s3.3 V pin left for %s: the 3.3 V banks are overcommitted" % ("clock-capable " if clock else "", net))
+    order = ("13", "14", "34", "16", "35", "15")
+    def tools(fk):
+        io, pins, sup = FPS[fk]["io"], FPS[fk]["pins"], SUPPLY_OF[fk]
+        banks = lambda supply: [b for b in order if b in io and sup[b] == supply]
+        def pair(base, title, supply, clock):
+            for want in ((True,) if clock else (False, True)):
+                for b in banks(supply):
+                    byn = {}
+                    for e in io[b]:
+                        if e[0] and pins[e[3]] is None: byn.setdefault(e[0], {})[e[1]] = e
+                    for k in sorted(byn):
+                        if "P" in byn[k] and "N" in byn[k] and cc(byn[k]["P"][2]) == want:
+                            for q in "PN":
+                                pins[byn[k][q][3]] = "%s_%s" % (base, q); ASSIGNED.append((title, "%s_%s" % (base, q), byn[k][q][3], byn[k][q][2], b, fk))
+                            return
+            sys.exit("%s: no %sdifferential pair left for %s: the %s banks are overcommitted" % (FPGA_NAME[fk], "clock-capable " if clock else "", base, supply))
+        def single(net, title, clock, supply="+3V3"):
+            for want in ((True, False) if clock else (False, True)):       # a clock takes a plain pin only when no clock pin is left
+                for b in banks(supply):
+                    for e in io[b]:
+                        if pins[e[3]] is None and cc(e[2]) == want and (not (clock and want) or e[1] == "P"):
+                            pins[e[3]] = net; ASSIGNED.append((title, net, e[3], e[2], b, fk))
+                            if clock and not want: NOTES.setdefault("plain_clock", []).append(net)
+                            return
+            if fk == "cleo" and supply == "+3V3" and not clock: OVERFLOW.append((title, net)); return
+            sys.exit("%s: no %s%s pin left for %s: those banks are overcommitted" % (FPGA_NAME[fk], "clock-capable " if clock else "", supply, net))
+        return pair, single
+    T = {fk: tools(fk) for fk in FPS if FPS[fk]}
     diff, one, lane_nets = [], [], set()
     for m in MODULES:
         for sig in getattr(m, "FPGA_SIGNALS", []):
             name, kind, direction = sig[0], sig[1], sig[2]
             if name not in nets: continue                      # not on this board (a cut part), or not a net at all
+            fk = FPGA_OF.get(m.KEY, "fpga")
+            for pre, to in FPGA_OF_NET.items():
+                if name.startswith(pre): fk = to
+            if fk not in T: fk = "fpga"
             if kind.startswith(("transceiver", "GTP", "MGT")): lane_nets.add(name); continue
             if "LVDS" in kind or "TMDS" in kind:
                 base = name[:-2]
                 if "TMDS" in kind: DIFF33[name] = "TMDS"
-                if name.endswith("_P"): diff.append(("clock" not in direction, base, m.TITLE, "+2V5" if "LVDS" in kind else "+3V3"))
-            else: one.append((not (direction == "in" and name.endswith("_CLK")), name, m.TITLE))
-    for plain, base, title, supply in sorted(diff, key=lambda d: d[0]): pair(base, title, supply, not plain)
-    for plain, name, title in sorted(one, key=lambda d: d[0]): single(name, title, not plain)
-    # Transceivers: eight lanes in two quads. (quad, channel, use, the FPGA transmits on, the FPGA receives on)
-    plan = [("213", 0, "M.2 drive", "CARD_M2M_TX", "CARD_M2M_RX"), ("213", 1, "SATA", "STO_SATA_TX", "STO_SATA_RX"),
-            ("213", 2, "compute socket 1", "CM1_PCIE_RX_", "CM1_PCIE_TX_"), ("213", 3, "slot 1", "SL1_TX_", "SL1_RX_"),
-            ("216", 0, "compute socket 2", "CM2_PCIE_RX_", "CM2_PCIE_TX_"), ("216", 1, "slot 2", "SL2_TX_", "SL2_RX_"),
-            ("216", 2, "slot 3", "SL3_TX_", "SL3_RX_"), ("216", 3, "slot 4", "SL4_TX_", "SL4_RX_")]
-    ball = {name: number for unit, number, name, *_ in sp}
-    def join(pin_name, net):
-        if net not in nets: return False
-        pins[ball[pin_name]] = net; lane_nets.discard(net); return True
+                if name.endswith("_P"): diff.append(("clock" not in direction, base, m.TITLE, "+2V5" if "LVDS" in kind else "+3V3", fk))
+            else:
+                clock = (direction == "in" and name.endswith("_CLK")) or "clock-capable" in sig[3] or "MRCC" in sig[3]
+                one.append((not clock, name, m.TITLE, "+2V5" if kind.startswith("2V5") else "+3V3", fk))
+    for plain, base, title, supply, fk in sorted(diff, key=lambda d: d[0]): T[fk][0](base, title, supply, not plain)
+    for plain, name, title, supply, fk in sorted(one, key=lambda d: (d[0], d[3] != "+2V5")): T[fk][1](name, title, not plain, supply)
+    # Transceivers: eight lanes in two quads on each FPGA. (FPGA, quad, channel, use, the FPGA transmits on, the FPGA receives on)
+    plan = [("fpga", "213", 0, "M.2 drive", "CARD_M2M_TX", "CARD_M2M_RX"), ("fpga", "213", 1, "SATA", "STO_SATA_TX", "STO_SATA_RX"),
+            ("fpga", "213", 2, "compute socket 1", "CM1_PCIE_RX_", "CM1_PCIE_TX_"), ("fpga", "213", 3, "slot 1", "SL1_TX_", "SL1_RX_"),
+            ("fpga", "216", 0, "compute socket 2", "CM2_PCIE_RX_", "CM2_PCIE_TX_"), ("fpga", "216", 1, "slot 2", "SL2_TX_", "SL2_RX_"),
+            ("fpga", "216", 2, "slot 3", "SL3_TX_", "SL3_RX_"), ("fpga", "216", 3, "link to Cleo", "XL_A2C_LANE_", "XL_C2A_LANE_"),
+            ("cleo", "213", 0, "link to the first FPGA", "XL_C2A_LANE_", "XL_A2C_LANE_"), ("cleo", "213", 1, "slot 4", "SL4_TX_", "SL4_RX_"),
+            ("cleo", "213", 2, "slot 5", "SL5_TX_", "SL5_RX_"), ("cleo", "213", 3, "slot 6", "SL6_TX_", "SL6_RX_"),
+            ("cleo", "216", 0, "slot 7", "SL7_TX_", "SL7_RX_"), ("cleo", "216", 1, "free", None, None),
+            ("cleo", "216", 2, "free", None, None), ("cleo", "216", 3, "free", None, None)]
     def lane_net(base, q):
         for cand in (base + q, base + "_" + q):                     # SL1_TX_P, STO_SATA_TXP, CARD_M2M_TX_P, CM1_PCIE_RX_P
             if cand in nets: return cand
         return base + q
-    for quad, ch, use, tx, rx in plan:
-        ok = [join("MGTP%s%s%d_%s" % (d, q, ch, quad), lane_net(base.rstrip("_"), q)) for d, base in (("TX", tx), ("RX", rx)) for q in "PN"]
-        LANES.append((quad, ch, use if all(ok) else "free (%s is not on this board)" % use))
+    for fk, quad, ch, use, tx, rx in plan:
+        if fk not in T: continue
+        pins, ball = FPS[fk]["pins"], {name: number for unit, number, name, *_ in FPS[fk]["sp"]}
+        if tx is None: LANES.append((fk, quad, ch, use)); continue
+        ok = []
+        for d, base in (("TX", tx), ("RX", rx)):
+            for q in "PN":
+                net = lane_net(base.rstrip("_"), q)
+                if base.startswith("XL_"): net = base + q; pins[ball["MGTP%s%s%d_%s" % (d, q, ch, quad)]] = net; ok.append(True); continue   # FPGA to FPGA, direct
+                if net in nets: pins[ball["MGTP%s%s%d_%s" % (d, q, ch, quad)]] = net; lane_nets.discard(net); ok.append(True)
+                else: ok.append(False)
+        LANES.append((fk, quad, ch, use if all(ok) else "free (%s is not on this board)" % use))
+    pins, ball = FPS["fpga"]["pins"], {name: number for unit, number, name, *_ in FPS["fpga"]["sp"]}
     for quad, n in (("213", 1), ("216", 2)):
-        for q in "PN": join("MGTREFCLK0%s_%s" % (q, quad), "CM%d_PCIE_CLK_%s" % (n, q))
-    if lane_nets: sys.exit("board FPGA: transceiver nets with no lane: %s" % sorted(lane_nets))
-    NOTES["budget"] = [(b, len(io[b]), sum(1 for e in io[b] if pins[e[3]] is not None), BANK_SUPPLY[b], BANK_USE[b]) for b in sorted(io, key=int)]
+        for q in "PN":
+            net = "CM%d_PCIE_CLK_%s" % (n, q)
+            if net in nets: pins[ball["MGTREFCLK0%s_%s" % (q, quad)]] = net; lane_nets.discard(net)
+    if lane_nets: sys.exit("transceiver nets with no lane: %s" % sorted(lane_nets))
+    NOTES["budget"] = [(b, len(FP["io"][b]), sum(1 for e in FP["io"][b] if FP["pins"][e[3]] is not None), BANK_SUPPLY[b], BANK_USE[b]) for b in sorted(FP["io"], key=int)]
+    if FPS["cleo"]:
+        io, pins = FPS["cleo"]["io"], FPS["cleo"]["pins"]
+        NOTES["budget_cleo"] = [(b, len(io[b]), sum(1 for e in io[b] if pins[e[3]] is not None), CLEO_SUPPLY[b], CLEO_USE[b]) for b in sorted(io, key=int)]
 
 def assign_som(nets):
     """The module's pins: 3.3 V requests go to its bank 34 and then bank 13 FPGA pins, the USB host
@@ -1628,11 +1776,18 @@ def assign_som(nets):
                 _, ref, n, e = free.pop(0)
             else: SOM_UNASSIGNED.append((m.TITLE, name, kind)); continue
             SOMP[ref][0][str(n)] = name; SOM_ASSIGNED.append((m.TITLE, name, ref, n, e))
+    for name in ("REF10_ZQ", "SYNC_SRC"):                    # the time base: the reference in, the sync pulse out
+        if name in nets and free:
+            _, ref, n, e = free.pop(0); SOMP[ref][0][str(n)] = name; SOM_ASSIGNED.append(("Second FPGA (Cleo) and reference clock", name, ref, n, e))
+    for title, name in OVERFLOW:
+        if not free: NO_PIN.append((title, name)); continue      # reported loudly in the budget: an open question, not a pass
+        _, ref, n, e = free.pop(0); SOMP[ref][0][str(n)] = name; SOM_ASSIGNED.append((title + " (overflow from Cleo)", name, ref, n, e))
     NOTES["som_free"] = len(free)
 
-RATINGS_MAIN = [("+12V", 12.0, "two 24-pin contacts at 6 A (assumed); fuse F51 is 15 A"), ("+12V_SL", 15.0, "fuse F54; four 8-pin contacts at 6 A (assumed)"),
-                ("+5V", 15.0, "fuse F52; five 24-pin contacts"), ("+3V3_PC", 15.0, "fuse F53; four 24-pin contacts"),
-                ("-12V", 0.3, "a PC supply's usual -12 V rating (from memory); fuse F55 is 0.5 A"),
+RATINGS_MAIN = [("+12V", 10.0, "fuse F51, 10 A; two 24-pin contacts at 6 A (assumed)"),
+                ("+12V_SL", 40.0, "fuses F54 and F56, 20 A each, one per 8-pin connector; eight contacts at 6 A (assumed)"),
+                ("+5V", 25.0, "fuse F52, 25 A; five 24-pin contacts at 6 A (assumed) are 30 A"), ("+3V3_PC", 20.0, "fuse F53, 20 A; four 24-pin contacts are 24 A"),
+                ("-12V", 0.3, "a PC supply's -12 V is usually 0.3 to 0.8 A (from memory); fuse F55 is 0.5 A"),
                 ("+3V3", 2.0, "U77 SY8089A1 from +5V"), ("+1V8", 2.0, "U76 SY8089A1"), ("+2V5", 2.0, "U78 SY8089A1"), ("+1V2", 2.0, "U79 SY8089A1"),
                 ("+1V0", 2.0, "U75 SY8089A1"), ("+3V3_AON", 1.0, "U97 LMR38010 from the standby 5 V")]
 
@@ -1641,22 +1796,37 @@ def main_budget():
          "| Bank | Supply | Pins | Used | Free | Use |\n| --- | --- | --- | --- | --- | --- |"]
     for b, total, used, supply, use in NOTES["budget"]: w.append("| %s | %s | %d | %d | %d | %s |" % (b, supply, total, used, total - used, use))
     w.append("| all | | %d | %d | %d | |" % (sum(b[1] for b in NOTES["budget"]), sum(b[2] for b in NOTES["budget"]), sum(b[1] - b[2] for b in NOTES["budget"])))
-    w.append("\n### Board FPGA pins, by sheet\n\n| Sheet | 2.5 V pairs (pins) | 3.3 V pairs (pins) | 3.3 V single | All |\n| --- | --- | --- | --- | --- |")
-    titles = []
-    for t, *_ in ASSIGNED:
-        if t not in titles: titles.append(t)
-    lv = lambda t: sum(1 for a in ASSIGNED if a[0] == t and BANK_SUPPLY[a[4]] == "+2V5")
-    td = lambda t: sum(1 for a in ASSIGNED if a[0] == t and BANK_SUPPLY[a[4]] == "+3V3" and "TMDS" in DIFF33.get(a[1], ""))
-    for t in titles:
-        n = sum(1 for a in ASSIGNED if a[0] == t)
-        w.append("| %s | %d | %d | %d | %d |" % (t, lv(t), td(t), n - lv(t) - td(t), n))
-    w.append("| all sheets | %d | %d | %d | %d |" % (sum(lv(t) for t in titles), sum(td(t) for t in titles),
-                                                    len(ASSIGNED) - sum(lv(t) + td(t) for t in titles), len(ASSIGNED)))
-    w.append("\nBefore these, the bus bridge, configuration, service and module link pins take %d.\n" % (sum(b[2] for b in NOTES["budget"]) - len(ASSIGNED)))
-    w.append("### Transceiver lanes\n\n| Quad | Lane | Use |\n| --- | --- | --- |")
-    for quad, ch, use in LANES: w.append("| %s | %d | %s |" % (quad, ch, use))
-    w.append("\nSlots 5, 6 and 7 have no lane. Reference clocks: each compute socket's own PCI Express clock goes to input 0 of the\n"
-             "quad its lane is in; input 1 of both quads is free. No reference clock generator is drawn for the drive, SATA or the slots.\n")
+    if NOTES.get("budget_cleo"):
+        w.append("\n### Cleo (second FPGA) pins, by bank\n\n| Bank | Supply | Pins | Used | Free | Use |\n| --- | --- | --- | --- | --- | --- |")
+        for b, total, used, supply, use in NOTES["budget_cleo"]: w.append("| %s | %s | %d | %d | %d | %s |" % (b, supply, total, used, total - used, use))
+        bc = NOTES["budget_cleo"]
+        w.append("| all | | %d | %d | %d | |" % (sum(b[1] for b in bc), sum(b[2] for b in bc), sum(b[1] - b[2] for b in bc)))
+        w.append("\n%d plain 3.3 V requests did not fit Cleo's 3.3 V banks and are on the module's free 3.3 V FPGA pins%s\n"
+                 % (len(OVERFLOW), (": " + ", ".join("`%s`" % n for _, n in OVERFLOW) + ".") if OVERFLOW else "."))
+    if NO_PIN:
+        w.append("**NOT ASSIGNED: %d requests have no pin.** Cleo's 3.3 V banks and the module's free 3.3 V pins are both full. These nets "
+                 "are labels only and the board is over its pin budget by this many until something is decided: %s.\n"
+                 % (len(NO_PIN), ", ".join("`%s`" % n for _, n in NO_PIN)))
+    if NOTES.get("plain_clock"): w.append("Clock inputs on a pin that is not clock-capable, because none was left: " + ", ".join("`%s`" % n for n in NOTES["plain_clock"]) + ".\n")
+    w.append("\n### FPGA pins, by sheet\n\n| Sheet | FPGA | 2.5 V pins | 3.3 V pair pins | 3.3 V single | All |\n| --- | --- | --- | --- | --- | --- |")
+    keys = []
+    for a in ASSIGNED:
+        if (a[0], a[5]) not in keys: keys.append((a[0], a[5]))
+    sup = lambda a: SUPPLY_OF[a[5]][a[4]]
+    for t, fk in keys:
+        mine = [a for a in ASSIGNED if a[0] == t and a[5] == fk]
+        lv = sum(1 for a in mine if sup(a) == "+2V5"); td = sum(1 for a in mine if sup(a) == "+3V3" and "TMDS" in DIFF33.get(a[1], ""))
+        w.append("| %s | %s | %d | %d | %d | %d |" % (t, FPGA_NAME[fk], lv, td, len(mine) - lv - td, len(mine)))
+    w.append("| all sheets | | | | | %d |" % len(ASSIGNED))
+    w.append("\nBefore these, on the first FPGA the bus bridge, configuration, service, reference, module link and FPGA link pins take %d;\n"
+             "on Cleo, configuration, the 50 MHz clock and the FPGA link take %d.\n"
+             % (sum(b[2] for b in NOTES["budget"]) - sum(1 for a in ASSIGNED if a[5] == "fpga"),
+                sum(b[2] for b in NOTES.get("budget_cleo", [])) - sum(1 for a in ASSIGNED if a[5] == "cleo")))
+    w.append("### Transceiver lanes\n\n| FPGA | Quad | Lane | Use |\n| --- | --- | --- | --- |")
+    for fk, quad, ch, use in LANES: w.append("| %s | %s | %d | %s |" % (FPGA_NAME[fk], quad, ch, use))
+    w.append("\nEvery slot has a lane. Reference clocks: each compute socket's own PCI Express clock goes to input 0 of the first FPGA's\n"
+             "quad its lane is in. **No lane reference clock generator is drawn** for the drive, SATA, the slots or the FPGA link: the\n"
+             "10 MHz reference and the sync pulse are distributed (Cleo sheet), the lanes' own reference is not.\n")
     w.append("### Module pins\n")
     by = {}
     for t, name, ref, n, e in SOM_ASSIGNED: by.setdefault(t, []).append(e)
@@ -1669,7 +1839,7 @@ def main_budget():
                  + ", ".join("`%s`" % n for _, n, _ in SOM_UNASSIGNED) + ".\n")
     w.append("### Amps asked of each rail\n")
     w.append("Each sheet's own estimate at the limits it sets, not a measurement, and not the expected load: the slot figures are\n"
-             "all seven slots at their switch limits at once. The first six sheets' own load is not in the sum.\n")
+             "all seven slots at their switch limits at once. The first seven sheets' own load (both FPGAs among them) is not in the sum.\n")
     def rails_of(m):
         rule = MAIN_RULES.get(m.KEY, {})
         r = dict(rule.get("rails", getattr(m, "RAILS", {})))
@@ -1680,6 +1850,73 @@ def main_budget():
         vals = [rails_of(m).get(r) for m in MODULES]
         total = sum(v for v in vals if v)
         w.append("| %s | %s | %.2f | %.1f A | %s | %s |" % (r, " | ".join("%.2f" % v if v else "" for v in vals), total, a, src, "over" if total > a else "within"))
+    return w
+
+# Rear-panel connectors on the main board: (what, width along the edge in mm, estimated from the part's footprint or its usual size)
+REAR = [("Two joystick ports (DE-9, side by side)", 62), ("SIO", 28), ("Monitor DIN", 21), ("HDMI out", 16), ("HDMI in", 16),
+        ("Network jack with two USB, compute socket 1", 18), ("Network jack, compute socket 2", 17), ("Service network jack", 17),
+        ("USB host, stacked pair x2", 30), ("USB-C device port", 10), ("USB-C recovery, compute sockets x2", 20), ("USB 3, compute sockets x2", 30),
+        ("Composite in and out (RCA x2)", 24), ("Analog RGB in and out (two connectors)", 50), ("Line in, line out, S/PDIF optical in and out", 48),
+        ("MIDI in and out (DIN-5 x2)", 42), ("RS-232 (DE-9)", 31), ("RS-422/485 and current loop (terminal blocks)", 35),
+        ("Telephone line (RJ11)", 14), ("Compute HDMI", 16), ("Antenna jacks: FujiNet, Wi-Fi 6, cellular x2, GNSS", 50)]
+REAR_WINDOW = 158.75
+def rear_panel():
+    w = ["\n### Rear panel\n",
+         "Widths are estimates, to the nearest connector body, not measured from footprints. The rear window of an ATX case is %.2f mm wide\n"
+         "and about 44 mm high, so connectors can stack two high where a stacked part exists; none is chosen here except as drawn.\n" % REAR_WINDOW,
+         "| Connector | Width, mm | Running total |\n| --- | --- | --- |"]
+    run = 0
+    for what, mm in REAR:
+        run += mm; w.append("| %s | %d | %d%s |" % (what, mm, run, "" if run <= REAR_WINDOW else " (past the window)"))
+    w.append("\nAll of it side by side is %d mm against %.0f mm: about %.1f windows' worth. The Atari connectors, HDMI out, the network jacks and\n"
+             "USB fit in the window in one row (the first rows above); everything from the first line marked past the window has to stack above\n"
+             "another connector, go on a case-bracket plate in a slot position on a cable from a header, or go to the front bay. Which goes where\n"
+             "is a question for the owner; nothing has been moved.\n" % (run, REAR_WINDOW, run / REAR_WINDOW))
+    return w
+
+_AREA = {}
+def footprint_area(fp):
+    """mm2 of a footprint: its front courtyard's bounding box, or its pads' if it has none. None if the file is not found."""
+    if fp in _AREA: return _AREA[fp]
+    lib, _, name = fp.partition(":")
+    path = os.path.join(HW, lib + ".pretty", name + ".kicad_mod") if lib == NAME else os.path.join("/usr/share/kicad/footprints", lib + ".pretty", name + ".kicad_mod")
+    area = None
+    if name and os.path.exists(path):
+        text = open(path).read()
+        xs, ys = [], []
+        for blk in re.findall(r"\((?:fp_line|fp_rect|fp_poly|fp_circle)\b(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)", text):
+            if "CrtYd" not in blk: continue
+            for x, y in re.findall(r"\((?:start|end|xy|center)\s+(-?[\d.]+)\s+(-?[\d.]+)\)", blk): xs.append(float(x)); ys.append(float(y))
+        if not xs:
+            for x, y, w, h in re.findall(r"\(pad\b[^\n]*?\(at\s+(-?[\d.]+)\s+(-?[\d.]+)[^)]*\)\s*\(size\s+([\d.]+)\s+([\d.]+)\)", text.replace("\n", " ")):
+                xs += [float(x) - float(w) / 2, float(x) + float(w) / 2]; ys += [float(y) - float(h) / 2, float(y) + float(h) / 2]
+        if xs: area = (max(xs) - min(xs)) * (max(ys) - min(ys))
+    _AREA[fp] = area
+    return area
+
+BOARD_MM2 = 304.8 * 243.84
+# Keep-outs on the top side, estimates: seven slot connectors with the strip a card's edge and bracket need (7 x 20.3 x 100),
+# the module (60 x 35 counted once: parts fit under it only on the back), two compute modules (2 x 70 x 45), nine mounting holes.
+KEEPOUT_MM2 = 7 * 20.3 * 100 + 60 * 35 + 2 * 70 * 45 + 9 * 80
+def area_table():
+    w = ["\n### Placement area estimate\n",
+         "The sum of each part's footprint courtyard (bounding box), by sheet, from the footprint files. It is not a placement: parts need\n"
+         "routing room around them, usually taken as two to three times their own area on a dense board. Not fitted parts are counted.\n",
+         "| Sheet | Parts | Footprints found | Courtyard area, mm2 |\n| --- | --- | --- | --- |"]
+    tot = found = parts = 0.0
+    for key, title in SHEETS:
+        mine = [p for p in PARTS if p[0] == key]
+        a = [footprint_area(p[4]) for p in mine]
+        got = [x for x in a if x is not None]
+        w.append("| %s | %d | %d | %.0f |" % (title, len(mine), len(got), sum(got)))
+        tot += sum(got); found += len(got); parts += len(mine)
+    w.append("| all | %d | %d | %.0f |" % (parts, found, tot))
+    usable = 2 * BOARD_MM2 - KEEPOUT_MM2
+    w.append("\nThe ATX board is %.0f mm2 a side, %.0f mm2 on two sides. Less the slot strips, the modules and the mounting holes on the top side\n"
+             "(%.0f mm2, estimated) that leaves %.0f mm2. The parts' own area is %.0f mm2: **%.0f %% of the two-sided area** before any routing room;\n"
+             "at two and a half times its own area a part would need %.0f mm2, which is %.0f %% of it. %d parts have no footprint file and are not in the sum.\n"
+             "Through-hole sockets and connectors occupy both sides, which this does not count twice.\n"
+             % (BOARD_MM2, 2 * BOARD_MM2, KEEPOUT_MM2, usable, tot, 100 * tot / usable, 2.5 * tot, 250 * tot / usable, parts - found))
     return w
 
 def netlist():
@@ -1791,6 +2028,7 @@ def make_sheet(out, key, page_title, root, sheet_uuid, resolved, WIDTH=900.0):
 
 def make_schematic(out):
     core(); venus(); bridge(); fpga(); power()
+    if MAIN: fpga("cleo")
     for m in MODULES:
         acc = SheetAccess(m); m.build(acc)
         if acc.dropped: CUT[m.KEY] = acc.dropped
@@ -1834,6 +2072,9 @@ def make_schematic(out):
     open(os.path.join(d, "sym-lib-table"), "w").write(
         '(sym_lib_table\n  (version 7)\n  (lib (name "%s")(type "KiCad")(uri "${KIPRJMOD}/%s.kicad_sym")'
         '(options "")(descr "Sockets and connectors drawn by tools/make_jezebel.py"))\n)\n' % (NAME, NAME))
+    open(os.path.join(d, "fp-lib-table"), "w").write(
+        '(fp_lib_table\n  (version 7)\n  (lib (name "%s")(type "KiCad")(uri "${KIPRJMOD}/%s.pretty")'
+        '(options "")(descr "Footprints fetched for Jezebel; see FOOTPRINTS.md"))\n)\n' % (NAME, NAME))
     open(os.path.join(d, NAME + ".kicad_pro"), "w").write(
         json.dumps({"meta": {"filename": NAME + ".kicad_pro", "version": 3},
                     "schematic": {"page_layout_descr_file": "fujibench.kicad_wks"}}, indent=2) + "\n")
@@ -1852,14 +2093,18 @@ def write_readme(path, counts, nets):
              "and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.\n")
     w.append("Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.\n")
     if MAIN:
-        w.append("**This is the ATX main board** (305 x 244 mm, a PC case and a PC power supply): the Atari core, the board\n"
-                 "FPGA, the Zynq module, the service controller, storage, the USB host side with the on-board FujiNet, HDMI\n"
-                 "out, the two compute sockets, seven card slots (`SLOTS.md` defines them) and the headers a PC case plugs\n"
-                 "into. Sound, serial ports, the instrument network, video in, the radios, the cellular socket and the\n"
-                 "prototype area are cards: their sheet modules (%s) stay in `tools/jezebel_sheets/` and are not built here.\n"
+        w.append("**This is the ATX main board** (305 x 244 mm, a PC case and a PC power supply), complete on its own: the Atari\n"
+                 "core, two FPGAs, the Zynq module, the service controller, storage, USB with the on-board FujiNet and the\n"
+                 "ESP32-C6 radio, video in and out, sound, serial ports and the level bank, the cellular socket, the telephone\n"
+                 "line and modem, the headers, lights, sensors and receiver, the prototype area, two compute sockets and the\n"
+                 "headers a PC case plugs into. The seven card slots (`SLOTS.md`) are for expansion only. The first FPGA (U60)\n"
+                 "has the Atari side, the module link, the slots, storage and the compute sockets; the second, Cleo (U62), has\n"
+                 "the outside world. They are joined by six 2.5 V lines and one transceiver lane, and share one JTAG chain and\n"
+                 "the 10 MHz reference. Not on this board: the instrument network ports and SFP cage (cut from the Serial\n"
+                 "sheet by net prefix; they are the card **Lacey**), and the card-only modules (%s).\n"
                  "`python3 tools/make_jezebel.py sch <file> --all` still builds the earlier everything-on-one-board\n"
                  "schematic with its own DC inputs, kept so that nothing is deleted. **This board is a PC motherboard: its\n"
-                 "only power input is the PC supply** (the 24-pin connector and the 8-pin 12 V connector).\n" % ", ".join(sorted(m.KEY for m in CARD_MODULES)))
+                 "only power input is the PC supply** (the 24-pin connector and two 8-pin 12 V connectors).\n" % (", ".join(sorted(m.KEY for m in CARD_MODULES)) or "none"))
         if CUT: w.append("Sheet modules cut down for the main board (parts left out): %s. The rules are `MAIN_RULES` in the generator.\n"
                          % ", ".join("%s %d" % (k, CUT[k]) for k in sorted(CUT)))
     w.append("## Sheets\n\n| Sheet | File | Parts | Nets |\n| --- | --- | --- | --- |")
@@ -2070,6 +2315,19 @@ def write_readme(path, counts, nets):
     open(path, "w").write("\n".join(w) + "\n")
 
 OPEN_POINTS = [
+    "Pin budget: with every standard function on the board, the second FPGA's 3.3 V banks and the module's free 3.3 V pins are full and "
+    "seven requests of the Video sheet have no pin (listed in the budget). To be decided, not chosen here.",
+    "The link between the two FPGAs is three single-ended 2.5 V lines each way and one transceiver lane, not LVDS pairs: the first FPGA has "
+    "no pairs left after the module link and the seven slots.",
+    "The sync pulse to the slots is made by the module (SYNC_SRC), because neither FPGA has a pin left for it; the first FPGA has the "
+    "10 MHz reference only.",
+    "No reference clock is drawn for the transceiver lanes (M.2 drive, SATA, slots, the FPGA link); the two compute sockets supply their own.",
+    "The second FPGA's DONE and PROGRAM lines are not read or driven by the service controller (its expanders are full); it has its own "
+    "button and light.",
+    "Supplies at the sheets' limits exceed their ratings on +5V, +3V3 (the 2 A converter against about 4 A asked, before the two FPGAs' own "
+    "pins), the PC supply's 3.3 V, the slot 12 V rail and -12 V; see the budget. The +3V3 rail should probably come from the PC supply's "
+    "3.3 V through a switch; not drawn.",
+    "The 20 A, 25 A and 10 A fuses on the PC supply's rails have no supplier number.",
     "PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts "
     "the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the "
     "control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).",

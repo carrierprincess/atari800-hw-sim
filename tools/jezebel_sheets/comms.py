@@ -73,6 +73,9 @@ UNCONFIRMED = {
 _E = [("TXCLK", "in"), ("TXEN", "out"), ("TXD0", "out"), ("TXD1", "out"), ("TXD2", "out"), ("TXD3", "out"),
       ("RXCLK", "in"), ("RXDV", "in"), ("RXER", "in"), ("RXD0", "in"), ("RXD1", "in"), ("RXD2", "in"), ("RXD3", "in"),
       ("INT_N", "in"), ("EVT", "out"), ("TRG", "in"), ("PTPCLK", "in")]
+# Lines 0 to 14 have the FPGA side of their translator on +2V5 (the SN74LVC1T45 takes 1.65 to 5.5 V on either side),
+# so they can sit in the second FPGA's 2.5 V bank and leave its 3.3 V pins to the parts that need them.
+LINES_2V5 = 15
 FPGA_SIGNALS = (
     [("COM_S%d_%s" % (p, s), "3V3", d, "RS-232 port %d" % p) for p in (1, 2)
      for s, d in (("TX", "out"), ("RX", "in"), ("RTS", "out"), ("CTS", "in"))]
@@ -86,8 +89,8 @@ FPGA_SIGNALS = (
     + [("COM_SDA0", "3V3", "io", "expanders: slow serial lines, bank groups 0 and 1"), ("COM_SCL0", "3V3", "out", ""),
        ("COM_SDA1", "3V3", "io", "expanders: bank groups 2 and 3"), ("COM_SCL1", "3V3", "out", ""),
        ("COM_PLUG_SDA", "3V3", "io", "port plug ID chip"), ("COM_PLUG_SCL", "3V3", "out", "")]
-    + [("COM_BK_D%d" % i, "3V3", "io", "level bank line %d data" % i) for i in range(32)]
-    + [("COM_BK_DIR%d" % i, "3V3", "out", "level bank line %d direction (high drives the line)" % i) for i in range(32)])
+    + [("COM_BK_D%d" % i, "2V5" if i < LINES_2V5 else "3V3", "io", "level bank line %d data" % i) for i in range(32)]
+    + [("COM_BK_DIR%d" % i, "2V5" if i < LINES_2V5 else "3V3", "out", "level bank line %d direction (high drives the line)" % i) for i in range(32)])
 SOM_SIGNALS = [("COM_GE_" + s, "bank 501 level", d, "gigabit port, NOT DRAWN: processor GEM0 RGMII on MIO16-27, MDIO on MIO52-53")
                for s, d in (("TXC", "out"), ("TXD0", "out"), ("TXD1", "out"), ("TXD2", "out"), ("TXD3", "out"), ("TXCTL", "out"),
                             ("RXC", "in"), ("RXD0", "in"), ("RXD1", "in"), ("RXD2", "in"), ("RXD3", "in"), ("RXCTL", "in"),
@@ -363,7 +366,7 @@ def build(g):
     for i in range(32):
         grp = i // 8
         g.part(S, "U%d" % (6110 + i), "Logic_LevelTranslator:SN74LVC1T45DBV", "SN74LVC1T45", SOT236,
-               {"VCCA": "+3V3", "GND": "GND", "A": "COM_BK_D%d" % i, "B": "COM_BK_B%d" % i, "DIR": "COM_BK_DIR%d" % i, "VCCB": "COM_BK_V%d" % grp},
+               {"VCCA": "+2V5" if i < LINES_2V5 else "+3V3", "GND": "GND", "A": "COM_BK_D%d" % i, "B": "COM_BK_B%d" % i, "DIR": "COM_BK_DIR%d" % i, "VCCB": "COM_BK_V%d" % grp},
                bom="SN74LVC1T45DBVR")
         r("10k", "COM_BK_DIR%d" % i, "GND")                     # reads the line until the FPGA says otherwise
         r("100R", "COM_BK_B%d" % i, "COM_BK_L%d" % i); r("4k7", "COM_BK_PU%d" % i, "COM_BK_L%d" % i); tvs("COM_BK_L%d" % i)

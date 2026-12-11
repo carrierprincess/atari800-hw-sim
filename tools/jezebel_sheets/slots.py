@@ -18,7 +18,7 @@ TITLE = "Card slots"
 BOARD = "main"          # built for the ATX main board only
 
 ALL = (1, 2, 3, 4, 5, 6, 7)
-LANE_SLOTS = (1, 2, 3, 4)   # the board FPGA has eight lanes: drive, SATA, two compute sockets, then these
+LANE_SLOTS = (1, 2, 3, 4, 5, 6, 7)   # slots 1 to 3 on the first FPGA, 4 to 7 on Cleo
 DIRECT = 5                  # direct pairs a slot (ten lines)
 
 LCSC = {
@@ -34,7 +34,7 @@ UNCONFIRMED = {
                  "(1.1 A assumed, the PCI Express figure as remembered), rated insertions and the footprint are unchecked",
     "TPS259474LRPWR": "limit resistors: the data sheet's table rows read before are 3.32k for 1.0 A and 1.65k for 2.0 A; 665 ohm (5 A) and "
                       "1k1 (3 A) are scaled from those rows, not read from the table, and 5 A is close to the part's top limit, which was not re-read",
-    "time base": "no 10 MHz reference oscillator, fan-out or sync driver is drawn: each slot's REF10 and SYNC pairs are labels only",
+    "time base": "on the main board REF10 and SYNC are driven by two CDCLVD1208 fan-outs on the second FPGA's sheet; the sync pulse itself comes from the module",
     "slot reference clock": "no clock generator or fan-out is drawn: each slot's REFCLK pair and the M.2 drive's are labels only",
     "PCI Express contact names": "the contact table is from memory of the Card Electromechanical specification, not re-read",
     "negative rail switch": "the AO3400A gate drive (a PNP fed from the enable line) is calculated, not simulated",
@@ -245,7 +245,7 @@ def slots_md():
     sup = sum(count[k] for k in ("+12V", "+12VH", "+5V", "+3V3", "-12V"))
     kinds = [("Supplies", sup, "+12 V %d, +12VH %d, +5 V %d, +3.3 V %d, -12 V %d" % tuple(count[k] for k in ("+12V", "+12VH", "+5V", "+3V3", "-12V"))),
              ("Ground", count["GND"], ""), ("Packet link", link, "four pairs"),
-             ("Transceiver lane and its reference clock", lane, "three pairs; wired on slots %s, **not connected on slots 5, 6 and 7 because the board FPGA has no lane left for them**" % ", ".join(str(x) for x in LANE_SLOTS)),
+             ("Transceiver lane and its reference clock", lane, "three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 7 to the second); **no lane reference clock source is drawn, so each REFCLK pair is a label only**"),
              ("10 MHz reference and sync pulse", clk, "two pairs"),
              ("Service: bus, presence, reset, interrupt, ID supply", svc_n, ""),
              ("Analog pairs", an, "four pairs"),
