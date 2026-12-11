@@ -13,7 +13,7 @@
 #define STEP_PS 10000000ull             /* the step: 10 us of clocked bytes at a time */
 #define MS      1000000000ull
 
-const char W25Q16_PIN_LIST[] = "/CS:M DO:X /WP:M GND:P DI:M CLK:M /HOLD:M VCC:P";
+const char W25Q16_PIN_LIST[] = "/CS:M DO:X /WP:M GND:P DI:M CLK:M /HOLD:M VCC:M";
 
 typedef struct {
     block_t    blk;

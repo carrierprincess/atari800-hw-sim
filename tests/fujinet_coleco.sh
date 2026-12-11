@@ -16,6 +16,21 @@ if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -o "$OUT/w25q16_test" tests/blo
 then echo "PASS  w25q16   ($(tail -1 "$OUT/w25q16.log"))"
 else echo "FAIL  w25q16   (see $OUT/w25q16.log)"; fail=$((fail + 1)); fi
 
+if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -o "$OUT/lvc_test" tests/blocks/lvc_test.c \
+       src/blocks/lvc1g/lvc1g.c src/blocks/sn74lvc245/sn74lvc245.c src/graph/graph.c -lm > "$OUT/lvc.log" 2>&1 &&
+   "$OUT/lvc_test" >> "$OUT/lvc.log" 2>&1
+then echo "PASS  lvc   ($(tail -1 "$OUT/lvc.log"))"
+else echo "FAIL  lvc   (see $OUT/lvc.log)"; fail=$((fail + 1)); fi
+
+# the board's table in src/ is what the generator makes of the FujiNet project's Rev0 board
+# (FNCOLECO_HW, default ~/dev/vendor/fujinet-org/fujinet-hardware), below the source comment
+HW=${FNCOLECO_HW:-$HOME/dev/vendor/fujinet-org/fujinet-hardware}
+if python3 -I tools/gen_board_from_kicad.py "$HW/ColecoVision/FujiNet-ColecoVision-Rev0/FujiNet-ColecoVision-Rev0.kicad_pcb" \
+       bd_fujinet_coleco --title "FUJINET-COLECOVISION REV0" --ref-prefix FNC_ > "$OUT/board_data.c" 2> "$OUT/board.log" &&
+   cmp -s <(sed -n '/^#include/,$p' "$OUT/board_data.c") <(sed -n '/^#include/,$p' src/blocks/fujinet_coleco/board_data.c)
+then echo "PASS  board-table fujinet-coleco"
+else echo "FAIL  board-table fujinet-coleco   (src/blocks/fujinet_coleco/board_data.c differs from the generator's)"; fail=$((fail + 1)); fi
+
 RP_SRC="src/blocks/rp2350/rp2350.c src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c
   src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/fn2600/fw_fn2600.c src/blocks/rp2350/kim1card/fw_kim1card.c
   src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/blocks/w25q16/w25q16.c src/qspi_link.c
