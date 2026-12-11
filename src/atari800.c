@@ -2338,6 +2338,16 @@ atari800_t *atari800_create(bool with_basic) {
     /* Attach the AltirraOS 800 10KB ROM slices to Personality Card sockets A402, A403, A401.
      * The chips read the board's own copy so the hex editor can patch it live. */
     memcpy(a->os_rom, rom_altirraos_800, sizeof(a->os_rom));
+    /* A800HW_OS_ROM=file: a 10K operating system image for the three OS ROM sockets, in place
+     * of the built-in one. It is only ever read from the file. */
+    if (getenv("A800HW_OS_ROM")) {
+        FILE *f = fopen(getenv("A800HW_OS_ROM"), "rb");
+        uint8_t img[sizeof(a->os_rom) + 1];
+        size_t n = f ? fread(img, 1, sizeof(img), f) : 0;
+        if (f) fclose(f);
+        if (n == sizeof(a->os_rom)) memcpy(a->os_rom, img, n);
+        else fprintf(stderr, "A800HW_OS_ROM: %s is not a %zu byte image; using the built-in OS\n", getenv("A800HW_OS_ROM"), sizeof(a->os_rom));
+    }
     ((rom_chip_state_t *)s->parts[a->p_rom_math].state)->data = a->os_rom + 0x0000;
     ((rom_chip_state_t *)s->parts[a->p_rom_e].state)->data    = a->os_rom + 0x0800;
     ((rom_chip_state_t *)s->parts[a->p_rom_f].state)->data    = a->os_rom + 0x1800;
