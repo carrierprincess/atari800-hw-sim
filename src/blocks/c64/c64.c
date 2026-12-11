@@ -30,6 +30,7 @@ extern const board_data_t bd_c64;
 enum { BP_OPEN, BP_IN, BP_OUT, BP_BOTH, BP_POWER };
 typedef struct {
     block_t *chip;
+    struct c64 *board;
     int      n;
     struct { uint8_t k, kind; int pin; } pins[64];
 } bridge_t;
@@ -54,7 +55,7 @@ typedef struct c64 {
     ic_type_t type[MAX_CHIPS];      /* the chip's pin list, for the solver */
     bridge_t  bridge[MAX_CHIPS];
     block_t  *cpu, *vic, *clk, *dram[2];
-    int       clk_part;
+    int       clk_part, clk_chip;
     bool      last_phi2;
     /* the A/V socket's composite video: the board's video stage sums the VIC-II's S/LUM and
      * COLOR pins; each set cabled to it reads from its own place */
@@ -63,6 +64,16 @@ typedef struct c64 {
     video_jack_t av;
     struct { const video_reader_t *who; mos656x_reader_t at; } readers[4];
     float     lum[2048], col[2048];
+    /* the closed box: see "Closed box" below */
+    bool      closed;
+    struct fnet *fnets;
+    int       nfnets;
+    int16_t   fnet_of[MAX_CHIPS][65];   /* chip pin to its bus net, -1 for a pin left to the solver */
+    drive_t   last[MAX_CHIPS][65];      /* what each chip pin last put on its bus net */
+    int       phi2_fnet;
+    int      *fnet_of_root;             /* solver net root to its carried net, -1 for none */
+    struct cpin { int16_t k, f; int pin; uint8_t kind; } outs[MAX_CHIPS][64], outer_in[MAX_CHIPS][64];
+    int       nouts[MAX_CHIPS], nouter_in[MAX_CHIPS];
     int       por_part;         /* C43, the power-on reset capacitor */
     bool      por_done;
     ps_t      por_ps;
@@ -204,6 +215,7 @@ static bool seat(c64_t *c, const char *ref, block_t *chip, const char *pins) {
     c->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
     ic_bind_type(&c->sim, part, &c->type[i]);
     bridge_init(&c->sim, &c->sim.parts[part], &c->bridge[i], chip);
+    c->bridge[i].board = c;
     c->sim.parts[part].user = &c->bridge[i];
     return true;
 }
@@ -278,6 +290,235 @@ static void setup_passives(c64_t *c) {
     }
 }
 
+
+/* ------------------------------------------------------------------------ */
+/* Closed box                                                                */
+/* ------------------------------------------------------------------------ */
+
+/* With the box closed the chips are the same blocks with the same state, settled by the same
+ * code in the same order, but the nets that join only chips (and the resistors holding them up)
+ * are carried straight from one chip's port to the next: each such net keeps the list of chip
+ * pins that drive it and read it, works out what each reader is given when a driver changes, by
+ * the solver's own rules (strongest wins, low wins a tie, a net nobody drives keeps its level and
+ * reads high on a TTL input), and wakes the net's readers through the solver's queue when its
+ * level changes or it starts or stops floating, as the solver would. So the machine runs the
+ * same, edge for edge, without the solver's bookkeeping on those nets: no faults, open pins or
+ * probes there. Nets that reach anything else (the connectors, the reset capacitor) stay with the
+ * solver. Opening the box hands every chip output back to the solver and settles it once;
+ * closing it reads the solver's levels into the carried nets. Either can happen between any two
+ * clock edges. */
+typedef struct { int16_t chip, k; } fpin_t;
+typedef struct fnet {
+    drive_t level;              /* last resolved level, kept while nothing drives the net */
+    bool    floating;
+    int     root;               /* the solver's net, whose readers are woken as the solver would */
+    drive_t pull;               /* what the resistors on it drive */
+    int     nd, nr;
+    fpin_t *drv, *rd;
+    uint8_t *sense;
+    int16_t *self_drv;          /* for each reader, its own entry among the drivers, or -1 */
+} fnet_t;
+
+static drive_t fnet_resolve(const c64_t *c, const fnet_t *n, int skip_chip, int skip_k) {
+    drive_t d = n->pull;
+    for (int i = 0; i < n->nd; i++) {
+        if (n->drv[i].chip == skip_chip && n->drv[i].k == skip_k) continue;
+        drive_t o = c->chip[n->drv[i].chip]->ports[0].out[n->drv[i].k];
+        if (DRV_STRENGTH(o) > S_Z) d = drive_join(d, o);
+    }
+    return d;
+}
+
+/* What each chip pin on the net is given, as the solver would give it (chip_eval): an input
+ * reads the net's level, held strongly; a pin that also drives is given what the rest of the net
+ * drives, or, when that is nothing, the net's level held by no one. A net nobody drives keeps its
+ * last level, and a TTL input on it reads high. */
+static void fnet_update(c64_t *c, int id) {
+    fnet_t *n = &c->fnets[id];
+    drive_t all = fnet_resolve(c, n, -1, -1);
+    bool floating = DRV_STRENGTH(all) == S_Z;
+    bool changed = floating != n->floating || (!floating && DRV_LEVEL(all) != DRV_LEVEL(n->level));
+    n->floating = floating;
+    if (!floating) n->level = all;
+    for (int i = 0; i < n->nr; i++) {
+        int ci = n->rd[i].chip, k = n->rd[i].k;
+        int lvl = floating && (n->sense[i] & 2) ? 1 : DRV_LEVEL(n->level);
+        drive_t d;
+        if (n->sense[i] & 4) {
+            int sd = n->self_drv[i];
+            /* leaving out a pin that drives nothing changes nothing */
+            d = sd < 0 || DRV_STRENGTH(c->chip[ci]->ports[0].out[k]) == S_Z ? all : fnet_resolve(c, n, ci, k);
+            if (DRV_STRENGTH(d) == S_Z) d = DRIVE(S_Z, lvl);
+        } else {
+            d = DRIVE(S_STRONG, lvl);
+        }
+        port_t *pt = &c->chip[ci]->ports[0];
+        pt->in[k] = d;
+    }
+    /* the solver wakes a net's readers when its level changes or it starts or stops floating */
+    if (changed) {
+        const sim_net_t *sn = &c->sim.nets[n->root];
+        for (int i = 0; i < sn->nreaders; i++) net_sim_mark_dirty(&c->sim, sn->readers[i]);
+    }
+}
+
+/* Settles chip i and passes on what changed on its pins. */
+static void closed_settle(c64_t *c, int i) {
+    block_t *b = c->chip[i];
+    port_t *pt = &b->ports[0];
+    bridge_t *br = &c->bridge[i];
+    (void)br;
+    b->cls->settle(b);
+    const struct cpin *op = c->outs[i];
+    for (int j = 0, n = c->nouts[i]; j < n; j++) {
+        int k = op[j].k;
+        drive_t o = pt->out[k];
+        if (op[j].f >= 0) {
+            if (o != c->last[i][k]) { c->last[i][k] = o; fnet_update(c, op[j].f); }
+        } else {
+            net_sim_drive(&c->sim, op[j].pin, o);
+        }
+    }
+}
+
+/* The solver asks a chip to look at its pins on solver nets. */
+static void closed_eval(net_sim_t *s, sim_part_t *p) {
+    bridge_t *br = p->user;
+    c64_t *c = br->board;
+    int i = (int)(br - c->bridge);
+    port_t *pt = &br->chip->ports[0];
+    for (int j = 0, n = c->nouter_in[i]; j < n; j++) {
+        int k = c->outer_in[i][j].k, pin = c->outer_in[i][j].pin;
+        if (c->outer_in[i][j].kind == BP_BOTH) {
+            drive_t d = net_rest(s, pin);
+            pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
+        } else {
+            pt->in[k] = DRIVE(S_STRONG, net_sim_read(s, pin));
+        }
+    }
+    closed_settle(c, i);
+}
+
+static void closed_run(c64_t *c) { net_sim_settle(&c->sim); }
+
+/* Finds the nets that join only chips and resistors, once, when the board is built. */
+static void closed_build(c64_t *c) {
+    net_sim_t *s = &c->sim;
+    int chip_of_part[SIM_MAX_PARTS];
+    for (int i = 0; i < s->nparts; i++) chip_of_part[i] = -1;
+    for (int i = 0; i < c->nchips; i++) chip_of_part[c->part[i]] = i;
+    int *id_of_root = malloc(sizeof(int) * (size_t)s->nnets);
+    bool *outer = calloc((size_t)s->nnets, 1);
+    for (int r = 0; r < s->nnets; r++) id_of_root[r] = -1;
+    /* a net is the solver's if any part on it other than a chip does something */
+    for (int q = 0; q < s->npins; q++) {
+        int root = s->pins[q].root, part = s->pins[q].part;
+        if (root < 0 || part < 0) continue;
+        if (s->nets[root].rail != RAIL_NONE) { outer[root] = true; continue; }
+        if (chip_of_part[part] >= 0) continue;
+        const sim_part_t *p = &s->parts[part];
+        bool pull = p->eval == network_eval || p->kind == PART_RESISTOR;
+        if (p->eval && !pull) outer[root] = true;
+    }
+    c->fnets = calloc((size_t)s->nnets, sizeof *c->fnets);
+    c->nfnets = 0;
+    for (int i = 0; i < c->nchips; i++) for (int k = 0; k <= 64; k++) c->fnet_of[i][k] = -1;
+    for (int i = 0; i < c->nchips; i++) {
+        bridge_t *br = &c->bridge[i];
+        for (int j = 0; j < br->n; j++) {
+            int k = br->pins[j].k, kind = br->pins[j].kind, pin = br->pins[j].pin;
+            if (kind == BP_OPEN || kind == BP_POWER) continue;
+            int root = s->pins[pin].root;
+            if (root < 0 || outer[root]) continue;
+            if (id_of_root[root] < 0) { id_of_root[root] = c->nfnets; c->fnets[c->nfnets++].root = root; }
+            fnet_t *n = &c->fnets[id_of_root[root]];
+            c->fnet_of[i][k] = (int16_t)id_of_root[root];
+            if (kind == BP_OUT || kind == BP_BOTH) {
+                n->drv = realloc(n->drv, sizeof *n->drv * (size_t)(n->nd + 1));
+                n->drv[n->nd++] = (fpin_t){ (int16_t)i, (int16_t)k };
+            }
+            if (kind == BP_IN || kind == BP_BOTH) {
+                n->rd = realloc(n->rd, sizeof *n->rd * (size_t)(n->nr + 1));
+                n->sense = realloc(n->sense, (size_t)(n->nr + 1));
+                n->rd[n->nr] = (fpin_t){ (int16_t)i, (int16_t)k };
+                n->sense[n->nr++] = (uint8_t)(((s->pins[pin].flags & PIN_SENSE) ? 1 : 0) | ((s->pins[pin].flags & PIN_TTL) ? 2 : 0) |
+                                              (kind == BP_BOTH ? 4 : 0));
+            }
+        }
+    }
+    for (int i = 0; i < c->nchips; i++) {
+        bridge_t *br = &c->bridge[i];
+        c->nouts[i] = c->nouter_in[i] = 0;
+        for (int j = 0; j < br->n; j++) {
+            int k = br->pins[j].k, kind = br->pins[j].kind;
+            struct cpin cp = { (int16_t)k, c->fnet_of[i][k], br->pins[j].pin, (uint8_t)kind };
+            if (kind == BP_OUT || kind == BP_BOTH) c->outs[i][c->nouts[i]++] = cp;
+            if ((kind == BP_IN || kind == BP_BOTH) && cp.f < 0) c->outer_in[i][c->nouter_in[i]++] = cp;
+        }
+    }
+    for (int f = 0; f < c->nfnets; f++) {
+        fnet_t *n = &c->fnets[f];
+        n->self_drv = malloc(sizeof *n->self_drv * (size_t)(n->nr ? n->nr : 1));
+        for (int i = 0; i < n->nr; i++) {
+            n->self_drv[i] = -1;
+            for (int j = 0; j < n->nd; j++)
+                if (n->drv[j].chip == n->rd[i].chip && n->drv[j].k == n->rd[i].k) n->self_drv[i] = (int16_t)j;
+        }
+    }
+    /* the resistors' drives, as the solver has them */
+    for (int q = 0; q < s->npins; q++) {
+        int root = s->pins[q].root, part = s->pins[q].part;
+        if (root < 0 || part < 0 || id_of_root[root] < 0 || chip_of_part[part] >= 0) continue;
+        fnet_t *n = &c->fnets[id_of_root[root]];
+        n->pull = drive_join(n->pull, s->pins[q].eff);
+    }
+    int phi2 = net_sim_find_net(s, "C64$PHI2");
+    c->phi2_fnet = phi2 >= 0 && s->pins[s->nets[phi2].pins[0]].root >= 0 ? id_of_root[s->pins[s->nets[phi2].pins[0]].root] : -1;
+    c->fnet_of_root = id_of_root;
+    free(outer);
+}
+
+/* Opens or closes the box, between two edges of the clock. */
+void c64_set_closed(block_t *b, bool closed) {
+    c64_t *c = self(b);
+    net_sim_t *s = &c->sim;
+    if (closed == c->closed) return;
+    if (closed) {
+        for (int i = 0; i < c->nchips; i++) {
+            port_t *pt = &c->chip[i]->ports[0];
+            for (int k = 0; k <= 64 && k <= pt->npins; k++) c->last[i][k] = pt->out[k];
+        }
+        for (int f = 0; f < c->nfnets; f++) {
+            fnet_t *n = &c->fnets[f];
+            if (!n->nr) continue;
+            int k = n->rd[0].k;
+            bridge_t *br = &c->bridge[n->rd[0].chip];
+            for (int j = 0; j < br->n; j++)
+                if (br->pins[j].k == k) n->level = DRIVE(S_Z, s->nets[n->root].level);
+            n->floating = s->nets[n->root].strength == S_Z;
+        }
+        for (int i = 0; i < c->nchips; i++) s->parts[c->part[i]].eval = closed_eval;
+        c->closed = true;
+        for (int f = 0; f < c->nfnets; f++) fnet_update(c, f);
+        closed_run(c);
+    } else {
+        closed_run(c);
+        for (int i = 0; i < c->nchips; i++) {
+            bridge_t *br = &c->bridge[i];
+            port_t *pt = &br->chip->ports[0];
+            for (int j = 0; j < br->n; j++)
+                if (br->pins[j].kind != BP_OPEN && br->pins[j].kind != BP_POWER)
+                    net_sim_drive(s, br->pins[j].pin, pt->out[br->pins[j].k]);
+            s->parts[c->part[i]].eval = chip_eval;
+            net_sim_mark_dirty(s, c->part[i]);
+        }
+        c->closed = false;
+        net_sim_settle(s);
+    }
+}
+
+bool c64_closed(const block_t *b) { return self(b)->closed; }
+
 /* ------------------------------------------------------------------------ */
 /* Running                                                                   */
 /* ------------------------------------------------------------------------ */
@@ -290,9 +531,14 @@ static ps_t c64_step(block_t *b) {
         c->por_done = true;
         if (c->por_part >= 0) net_sim_mark_dirty(&c->sim, c->por_part);
     }
-    chip_eval(&c->sim, &c->sim.parts[c->clk_part]);
     conn_check(c);
-    net_sim_settle(&c->sim);
+    if (c->closed) {
+        closed_settle(c, c->clk_chip);
+        closed_run(c);
+    } else {
+        chip_eval(&c->sim, &c->sim.parts[c->clk_part]);
+        net_sim_settle(&c->sim);
+    }
     return t;
 }
 
@@ -303,7 +549,8 @@ void c64_run_cycles(block_t *b, uint64_t n) {
     uint64_t falls = 0;
     while (falls < n) {
         b->now = c64_step(b);
-        bool lvl = pin >= 0 && net_sim_read(&c->sim, pin);
+        bool lvl = c->closed && c->phi2_fnet >= 0 ? DRV_LEVEL(c->fnets[c->phi2_fnet].level)
+                                                  : pin >= 0 && net_sim_read(&c->sim, pin);
         if (c->last_phi2 && !lvl) falls++;
         c->last_phi2 = lvl;
     }
@@ -404,6 +651,7 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
               seat(c, "C64_U2", mos6526_create(), MOS6526_PIN_LIST);
     if (!ok) { snprintf(msg, msglen, "a chip could not be seated"); return NULL; }
     c->clk_part = c->part[8];
+    c->clk_chip = 8;
     /* The DRAMs' power-up contents: the pattern VICE x64sc starts with (by the processor's
      * address, $FF where bit 2 of address+2 differs from A14, else $00), so a boot can be
      * compared with it byte for byte. Through this board's wiring that is a pattern of rows and
@@ -440,6 +688,7 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
     for (int i = 0; i < c->sim.nparts; i++)
         if (c->sim.parts[i].eval) net_sim_mark_dirty(&c->sim, i);
     net_sim_settle(&c->sim);
+    closed_build(c);
     c->av = (video_jack_t){ .ctx = c, .read = av_read };
     port_init_source(&c->ports[C64_PORT_AV], &c->blk, "A/V", VIDEO_COMPOSITE_FAMILY, &c->av);
     c->blk.ports = c->ports;
@@ -451,6 +700,9 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
 static void c64_destroy(block_t *b) {
     c64_t *c = self(b);
     for (int i = 0; i < c->nchips; i++) c->chip[i]->cls->destroy(c->chip[i]);
+    for (int f = 0; f < c->nfnets; f++) { free(c->fnets[f].drv); free(c->fnets[f].rd); free(c->fnets[f].sense); free(c->fnets[f].self_drv); }
+    free(c->fnets);
+    free(c->fnet_of_root);
     net_sim_free(&c->sim);
     port_free(&c->ports[C64_PORT_KEYBOARD]);
     port_free(&c->ports[C64_PORT_SERIAL]);
@@ -469,5 +721,11 @@ int c64_probe(block_t *b, const char *net) {
     snprintf(full, sizeof full, "C64$%s", net);
     int n = net_sim_find_net(&c->sim, full);
     if (n < 0 || !c->sim.nets[n].npins) return -1;
+    int root = c->sim.pins[c->sim.nets[n].pins[0]].root;
+    if (c->closed && root >= 0 && c->fnet_of_root[root] >= 0) {
+        const fnet_t *f = &c->fnets[c->fnet_of_root[root]];
+        if (f->floating && (c->sim.pins[c->sim.nets[n].pins[0]].flags & PIN_TTL)) return 1;
+        return DRV_LEVEL(f->level);
+    }
     return net_sim_read(&c->sim, c->sim.nets[n].pins[0]);
 }

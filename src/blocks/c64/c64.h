@@ -25,6 +25,12 @@ typedef struct {
 
 block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen);
 
+/* The box closed runs the same chips without the pin-level solver on the nets that join only
+ * chips (fast, no probing or faults there); open, every net is solved. Either way can be
+ * switched to at any time, the chips keeping their state. A new board starts open. */
+void c64_set_closed(block_t *b, bool closed);
+bool c64_closed(const block_t *b);
+
 /* Runs the board for n processor cycles (PHI2 periods). */
 void c64_run_cycles(block_t *b, uint64_t n);
 

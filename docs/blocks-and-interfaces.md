@@ -137,6 +137,18 @@ and calls each chip block's cycle entry with values, not pins:
   as before.
 - A probe, a fault or opening the box asks for the switch; it happens at the next boundary.
 
+**Built so far (stage 1, 2026-12-11).** The closed box keeps every chip's pin-level `settle` and
+the solver's order of work, and replaces only the solver's bookkeeping on the nets that join
+chips alone (and their pull-up resistors): each such net carries its drivers' outputs straight to
+its readers' inputs by the solver's own rules, and wakes its readers through the solver's queue
+when the solver would. Nets that reach a connector or the reset capacitor stay with the solver.
+Because nothing else changes, the closed board runs edge for edge as the open one, and the box can
+be opened or closed between any two clock edges: opening hands every chip output back to the
+solver and settles it once; closing reads the solver's levels into the carried nets. Measured on a
+2.5 million cycle boot: open 0.090, closed 0.151 of a PAL C64's speed. Stage 2 is the per-cycle
+stepping above (cycle entries, the bus from the board table), which removes the per-edge
+settles and is where the closed box gets fast; `c64_modes_test` is the check it must pass.
+
 **Proof.** A test runs the same power-on, KERNAL boot and a typed `PRINT 6*7` three ways: open
 all the way, closed all the way, and switching every few thousand cycles; it compares the
 program counter, the cycle count and the screen bytes at the same fixed points ($FD50, $FF5E,

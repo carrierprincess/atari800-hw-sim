@@ -30,5 +30,6 @@ fi
 export C64_VICE_DOTS="$OUT/vice_boot.dots" C64_SHOTS="$OUT"
 run c64-keyboard tests/blocks/c64_keyboard_test.c "$C64_SRC src/blocks/c64_keyboard/c64_keyboard.c src/tv.c src/blocks/monitor/monitor.c src/png_out.c"
 run c64-serial tests/blocks/c64_serial_test.c "$C64_SRC src/blocks/c64_keyboard/c64_keyboard.c"
+run c64-modes tests/blocks/c64_modes_test.c "$C64_SRC src/blocks/c64_keyboard/c64_keyboard.c"
 run c64-video tests/blocks/c64_video_test.c "$C64_SRC src/tv.c src/blocks/monitor/monitor.c src/png_out.c"
 exit $fail
