@@ -22,7 +22,7 @@
  * What it runs is the firmware it was flashed with, the block's parameter "firmware", by the
  * same firmware interface as the S3 module (esp32s3_fw_t: levels in and drives out by GPIO
  * number, step_ps its loop time):
- *   (none yet; each firmware adds its line to the table in esp32.c)
+ *   "fujinet-apple2"  the FujiNet for the Apple II, on a FujiApple Rev1.1 (fw_fujinet_apple2.h).
  * A module with no firmware runs nothing and drives nothing. Other parameters are the
  * firmware's own. A firmware that sets .usb is refused: this module has no USB. */
 #ifndef BLOCKS_ESP32_H

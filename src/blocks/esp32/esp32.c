@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fw_fujinet_apple2.h"
+
 enum { P_GND = 1, P_3V3 = 2, P_EN = 3 };
 
 /* the GPIO on each pad, -1 for the supply pads and the pads that are not connected */
@@ -19,7 +21,10 @@ const char ESP32_WROVER_E_PIN_LIST[] =
     "IO5:X IO18:X IO19:X NC:N IO21:X RXD0:X TXD0:X IO22:X IO23:X GND:P EPAD:P";
 
 /* the firmwares a module can be flashed with; NULL ends the list */
-static const esp32s3_fw_t *const firmwares[] = { NULL };
+static const esp32s3_fw_t *const firmwares[] = {
+    &FW_FUJINET_APPLE2,
+    NULL,
+};
 
 typedef struct {
     block_t blk;
