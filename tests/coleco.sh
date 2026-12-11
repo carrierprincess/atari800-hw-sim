@@ -70,6 +70,11 @@ else
     then echo "PASS  bios-title-tv   ($(grep 'real time' "$OUT/title.out"); $(grep '^set:' "$OUT/title.out"))"
          cp "$OUT/ours_00099_tv.png" "$SHOTS/bios-title_tv.png" 2>/dev/null
     else echo "FAIL  bios-title-tv   (see $OUT/title.out)"; fail=$((fail + 1)); fi
+    # J4 pin 8 lifted: the RF board gets no subcarrier, so the set gets no burst and no chroma and
+    # shows the title in black and white, as a console with that fault does
+    if CV_BIOS="$BIOS" CV_FRAMES=30 CV_FAULT=CV_J4.8:open CV_COLOR=off CV_OUT="$OUT/subc" "$OUT/cv_test" > "$OUT/subc.out" 2>&1
+    then echo "PASS  subcarrier-open   ($(grep '^set:' "$OUT/subc.out"))"
+    else echo "FAIL  subcarrier-open   (see $OUT/subc.out)"; fail=$((fail + 1)); fi
     if command -v "$MAME_BIN" > /dev/null &&
        (cd "$OUT" && CV_MAME_OUT="$OUT/mame" CV_MAME_DUMP="$(seq -s, 2 97)" CV_MAME_FRAMES=98 \
         "$MAME_BIN" coleco -rompath "$ZIPS" -video none -sound none -nothrottle -skip_gameinfo \

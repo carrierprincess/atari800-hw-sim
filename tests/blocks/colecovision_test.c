@@ -7,6 +7,9 @@
  * CV_OUT_<frame>.idx ("W H\n" and a byte per pixel clock, its color number) and the set's picture
  * to CV_OUT_<frame>_tv.png. Frames are counted from power on, as the VDP completes them.
  *
+ * CV_FAULT puts a fault on the board first ("CV_J4.8:open", as net_sim_apply_fault reads it);
+ * CV_COLOR (default "on") is whether the set must then show color.
+ *
  * Checked here: the graph audit; the processor leaves reset; the set locks to the console and
  * shows color over the picture; and the speed, as a share of a real ColecoVision's, printed. */
 #include <stdio.h>
@@ -19,6 +22,7 @@
 #include "blocks/z80/z80.h"
 #include "blocks/monitor/monitor.h"
 #include "png_out.h"
+#include "net_sim.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -57,6 +61,9 @@ int main(void) {
     graph_add(&g, cv);
     graph_add(&g, tv);
     CHECK(graph_link(&g, colecovision_rf_port(cv), block_port(tv, "ANTENNA")) != NULL);
+    const char *fault = getenv("CV_FAULT");
+    if (fault && *fault && !net_sim_apply_fault(cv->cls->sim(cv), fault)) { printf("FAIL: the board takes no fault %s\n", fault); return 1; }
+    bool want_color = !getenv("CV_COLOR") || strcmp(getenv("CV_COLOR"), "off");
     tv_t *t = monitor_tv(tv);
     t->input = TV_IN_RF;
     t->channel_hz = 61.25e6;
@@ -120,7 +127,7 @@ int main(void) {
     CHECK(r.clocks > 0);
     /* the VDP sends no burst in vertical blanking (data manual, Figure 5-9), so the set's killer
      * may drop color there; over the picture it must have it */
-    CHECK(t->h_locked && t->v_locked && color_last >= 80);
+    CHECK(t->h_locked && t->v_locked && (want_color ? color_last >= 80 : color_last == 0));
     printf("%s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

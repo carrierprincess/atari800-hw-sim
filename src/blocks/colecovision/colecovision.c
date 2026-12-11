@@ -33,6 +33,8 @@ extern const board_data_t bd_colecovision;
 #define CPU_HZ    3579545.0             /* Y1 halved: the processor clock, and the subcarrier */
 #define SUBSTEPS  12                    /* time steps per processor clock */
 #define TWO_PI    6.283185307179586
+#define SUBC_RING (1u << 22)            /* 4 fsc ticks kept of J4 pin 8: about 290 ms, more than
+                                           the VDP's ring of pixel records */
 
 enum { BP_OPEN, BP_IN, BP_OUT, BP_BOTH, BP_POWER };
 typedef struct {
@@ -56,7 +58,8 @@ typedef struct {
     const video_reader_t *who;
     tms9928a_reader_t vid;
     sn76489_reader_t  aud;
-    uint64_t k;                         /* output samples made, for the subcarrier's phase */
+    uint64_t k;                         /* the 4 fsc tick of the next output sample */
+    uint64_t p0, t0;                    /* the pixel record and 4 fsc tick the reader started at */
     double   frac;                      /* where the next output sample falls between pixel clocks */
     double   snd_phase;
     float    audio;
@@ -90,6 +93,11 @@ typedef struct cv {
     int       q3_part;
     int       net_exviden, net_vmux;
     double    carrier_hz;
+    /* J4 pin 8, the RF board's subcarrier input, as the board drives it: sampled four times a
+     * cycle of the processor clock (4 fsc ticks) */
+    uint8_t  *subc;
+    uint64_t  t4;
+    int       subc_pin;                 /* J4 pin 8 */
     video_jack_t rf;
     rf_reader_t readers[4];
     rf_iq_t   iq[4096];
@@ -215,7 +223,7 @@ static bool seat(cv_t *v, const char *ref, block_t *chip, const char *pins, int 
     int i = v->nchips++;
     v->chip[i] = chip;
     v->part[i] = part;
-    v->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, (uint8_t)tech };
+    v->type[i] = (ic_type_t){ .name = chip->name, .pins = pins, .eval = chip_eval, .tech = (uint8_t)tech };
     ic_bind_type(&v->sim, part, &v->type[i]);
     bridge_init(&v->sim, &v->sim.parts[part], &v->bridge[i], chip);
     v->bridge[i].on = &v->on;
@@ -268,7 +276,7 @@ static int rail_of(const char *net) {
 
 static int kind_of(const char *ref) {
     const char *r = !strncmp(ref, "CV_", 3) ? ref + 3 : ref;
-    static const char *const links[] = { "R22", "R23", "R19", "R20", "R60", "R61", "R78", "C1", "R26" };
+    static const char *const links[] = { "R22", "R23", "R19", "R20", "R60", "R61", "R78", "C1", "R26", "L15", "C78" };
     for (size_t i = 0; i < sizeof links / sizeof *links; i++) if (!strcmp(r, links[i])) return PART_LINK;
     if (!strcmp(r, "U25") || !strcmp(r, "U26")) return PART_OTHER;
     if (r[0] == 'U') return PART_IC;
@@ -315,6 +323,8 @@ static int own_part(cv_t *v, const char *ref, part_eval_fn eval, int outpin) {
 /* Running                                                                   */
 /* ------------------------------------------------------------------------ */
 
+static int net_level(cv_t *v, int net);
+
 static ps_t step_time(uint64_t step) { return (ps_t)((double)step * 1e12 / (SUBSTEPS * CPU_HZ)); }
 
 /* One twelfth of a processor clock, and whatever edge falls on it. */
@@ -335,6 +345,10 @@ static ps_t cv_step(block_t *b) {
     for (int i = 0; i < v->nchips; i++) v->chip[i]->now = t;
     conn_check(v);
     if (edge || v->sim.qhead != v->sim.qtail) net_sim_settle(&v->sim);
+    if (v->step % 3 == 0) {
+        v->t4++;
+        v->subc[v->t4 & (SUBC_RING - 1)] = (uint8_t)(v->on && v->subc_pin >= 0 && net_sim_read(&v->sim, v->subc_pin));
+    }
     return t;
 }
 
@@ -358,8 +372,12 @@ static void cv_settle(block_t *b) {
     net_sim_settle(&v->sim);
 }
 
+/* a net's level; one joined to others through links reads as the net they make */
 static int net_level(cv_t *v, int net) {
-    return net >= 0 && v->sim.nets[net].npins ? net_sim_read(&v->sim, v->sim.nets[net].pins[0]) : 0;
+    if (net < 0) return 0;
+    int r = v->sim.nets[net].root >= 0 ? v->sim.nets[net].root : net;
+    if (v->sim.nets[r].npins) return net_sim_read(&v->sim, v->sim.nets[r].pins[0]);
+    return v->sim.nets[net].npins ? net_sim_read(&v->sim, v->sim.nets[net].pins[0]) : 0;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -386,9 +404,11 @@ static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
         r->vid.rd = wr;
         r->aud.ready = false;
         r->clamp_ry = r->clamp_by = V_BLACK;
+        r->p0 = wr;
+        r->t0 = r->k = v->t4;
+        r->frac = 0;
         rd->ready = true;
     }
-    static const float SIN4[4] = { 0, 1, 0, -1 }, COS4[4] = { 1, 0, -1, 0 };
     const double fs = 4.0 * CPU_HZ, pix = tms9928a_pixel_hz(v->vdp);
     bool internal = net_level(v, v->net_vmux) != 0;
     float y[1024], ry[1024], by[1024], au[64];
@@ -398,6 +418,12 @@ static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
         if (rd->budget && sent + want > rd->budget) want = rd->budget > sent ? rd->budget - sent : 0;
         size_t n = want ? tms9928a_yrb(v->vdp, &r->vid, y, ry, by, want) : 0;
         if (!n) break;
+        /* the 4 fsc tick of this batch's first pixel: pixel records and ticks are locked (8 ticks
+         * to 3 pixels); a reader that fell behind the VDP's ring skips ahead */
+        {
+            uint64_t first = r->vid.rd - n, at = r->t0 + (uint64_t)((double)(first - r->p0) * 8.0 / 3.0);
+            if (at > r->k + 3 || at + 3 < r->k) { r->k = at; r->frac = 0; }
+        }
         size_t na = sn76489_audio(v->psg, &r->aud, au, n / 24 + 2);
         size_t ai = 0, m = 0;
         for (size_t i = 0; i < n; i++) {
@@ -409,8 +435,15 @@ static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
             r->frac += fs / pix;
             while (r->frac >= 1.0 && m < sizeof v->iq / sizeof *v->iq) {
                 r->frac -= 1.0;
-                int k = (int)(r->k++ & 3);
-                float sg = ire + u * SIN4[k] + w * COS4[k];
+                /* the RF board's encoder runs on J4 pin 8 as the board drove it at this
+                 * tick. Sampled four times a cycle, a square wave's quadrature pair is the
+                 * level now and a quarter cycle back, each less its value half a cycle earlier
+                 * (the coupling cap): no subcarrier, no chroma */
+                uint64_t t = r->k++;
+                const uint8_t *sc = v->subc;
+                float a = (float)sc[t & (SUBC_RING - 1)] - (float)sc[(t - 2) & (SUBC_RING - 1)];
+                float bq = (float)sc[(t - 1) & (SUBC_RING - 1)] - (float)sc[(t - 3) & (SUBC_RING - 1)];
+                float sg = ire + (u * a - w * bq) * 0.70710678f;
                 float env = 1.0f - 0.875f * (sg + 40.0f) / 140.0f;
                 if (env < 0.0f) env = 0.0f;
                 double dev = ((double)r->audio / 4.0 - 0.5) * 2.0 * 25e3;
@@ -542,6 +575,12 @@ block_t *colecovision_create(char *msg, size_t msglen) {
     }
     v->net_exviden = net_sim_find_net(&v->sim, "CV$EXVIDEN");
     v->net_vmux = net_sim_find_net(&v->sim, "CV$VMUX_SEL");
+    {
+        int j4 = net_sim_find_part(&v->sim, "CV_J4");
+        v->subc_pin = j4 >= 0 ? part_pin(&v->sim.parts[j4], 8) : -1;
+    }
+    v->subc = calloc(SUBC_RING, 1);
+    if (!v->subc) { snprintf(msg, msglen, "out of memory"); return NULL; }
     net_sim_rebuild(&v->sim);
     for (int i = 0; i < v->sim.nparts; i++) net_sim_update_part_power(&v->sim, i);
     for (int i = 0; i < v->sim.nparts; i++)
@@ -559,6 +598,7 @@ static void cv_destroy(block_t *b) {
     cv_t *v = self(b);
     for (int i = 0; i < v->nchips; i++) v->chip[i]->cls->destroy(v->chip[i]);
     net_sim_free(&v->sim);
+    free(v->subc);
     for (int i = 0; i < NCONN; i++) port_free(&v->ports[i]);
     free(v);
 }

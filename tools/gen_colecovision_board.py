@@ -206,6 +206,10 @@ dip("U23", "CD4066", ["RF_BY", "VMUX_C", "VMUX_C", "RF_RY", "VMUX_SEL", "EXVIDEN
 two("R43", "10K", "EXVIDEN", "GND", 220, 230)
 # Q3 closes A, B and D while EXVIDEN is low (its base through R48, folded in here)
 row("Q3", "2N3906", "TO-92", ["+12V", "EXVIDEN", "VMUX_SEL"], 240, 230)
+# J4 pin 8: the RF board's color subcarrier, PCLK through L15 (32 uH) and C78 (10 nF); both carried
+# as links. The RF board's encoder takes its subcarrier from this pin.
+two("L15", "32uH", "PCLK", "SUBC_L", 220, 236)
+two("C78", "10nF", "SUBC_L", "RF_SUBC", 220, 238)
 row("J4", "RF BOARD", "RISER-8", ["GND", "RF_AUDIO", "RF_RY", "RF_POWER", "VMUX_C", "RF_EXVID", "RF_BY", "RF_SUBC"],
     220, 240)
 

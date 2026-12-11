@@ -16,7 +16,8 @@
  *     the reset switch S1 discharges it (parameter "reset": down, up).
  *   - Q3, the video switch's driver, and the RF board: the VDP's Y, R-Y and B-Y pins (as the
  *     VDP gives their voltages) through U23's switches when EXVIDEN is low, encoded with the
- *     burst the VDP puts on B-Y and the sound chip's AUDIO OUT on the 4.5 MHz sound carrier,
+ *     burst the VDP puts on B-Y, on the subcarrier the board sends it on J4 pin 8 (PCLK through
+ *     L15 and C78), and the sound chip's AUDIO OUT on the 4.5 MHz sound carrier,
  *     on channel 3 or 4.
  * The time step is a twelfth of a processor clock: the oscillator moves every third step, the
  * tank every second.
