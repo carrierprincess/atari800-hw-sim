@@ -22,6 +22,9 @@
 #include "blocks/sram2114/sram2114.h"
 #include "blocks/ttl/ttl.h"
 #include "blocks/mos6526/mos6526.h"
+#include <stddef.h>
+#include "graph/state.h"
+#include "net_sim_state.h"
 
 extern const board_data_t bd_c64;
 
@@ -833,9 +836,91 @@ static void c64_destroy(block_t *b) {
     free(c);
 }
 
+/* ------------------------------------------------------------------------ */
+/* Save states                                                               */
+/* ------------------------------------------------------------------------ */
+
+/* The board's own record: its solver, its own fields (the connectors' state, the reset capacitor,
+ * the closed box's carried levels), the video stage and what each set cabled to the A/V socket has
+ * still to read. The chips seated on it are blocks of their own (c64_child), saved by the graph. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(c64_t, chip), STATE_KEEP(c64_t, type), STATE_KEEP(c64_t, bridge), STATE_KEEP(c64_t, cpu),
+    STATE_KEEP(c64_t, vic), STATE_KEEP(c64_t, clk), STATE_KEEP(c64_t, dram), STATE_KEEP(c64_t, last_lum),
+    STATE_KEEP(c64_t, av_ring), STATE_KEEP(c64_t, ports), STATE_KEEP(c64_t, conn[0].c), STATE_KEEP(c64_t, conn[0].port),
+    STATE_KEEP(c64_t, conn[1].c), STATE_KEEP(c64_t, conn[1].port), STATE_KEEP(c64_t, conn[2].c),
+    STATE_KEEP(c64_t, conn[2].port), STATE_KEEP(c64_t, av), STATE_KEEP(c64_t, readers[0].who),
+    STATE_KEEP(c64_t, readers[1].who), STATE_KEEP(c64_t, readers[2].who), STATE_KEEP(c64_t, readers[3].who),
+    STATE_KEEP(c64_t, fnets), STATE_KEEP(c64_t, nfnets), STATE_KEEP(c64_t, fnet_of_root) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void c64_save(block_t *b, state_out_t *o) {
+    c64_t *c = self(b);
+    state_u8(o, c->pal);
+    net_sim_save(&c->sim, o);
+    state_put_struct(o, "C64 board", c, offsetof(c64_t, pal), sizeof *c, save_keep, SAVE_NKEEP);
+    const pin_run_t *lum = net_sim_net_run(&c->sim, c->net_lum, NULL);
+    state_u8(o, c->last_lum && c->last_lum == lum);
+    state_u32(o, (uint32_t)c->nfnets);
+    for (int f = 0; f < c->nfnets; f++) { state_u8(o, c->fnets[f].level); state_u8(o, c->fnets[f].floating); }
+    /* the composite samples a set may still read: from the furthest-behind set to the newest */
+    uint64_t from = c->av_wr > AV_RING / 2 ? c->av_wr - AV_RING / 2 : 0, low = c->av_wr;
+    for (int i = 0; i < 4; i++)
+        if (c->readers[i].who && c->readers[i].rd < low) low = c->readers[i].rd;
+    if (low > from) from = low;
+    state_u64(o, from);
+    for (uint64_t at = from; at < c->av_wr; at++) state_put(o, &c->av_ring[at & (AV_RING - 1)], sizeof(float));
+}
+
+static const char *c64_load(block_t *b, state_in_t *in) {
+    c64_t *c = self(b);
+    uint8_t pal = state_get_u8(in);
+    if (state_ok(in) && pal != c->pal) return pal ? "it is a PAL C64 in the state file" : "it is an NTSC C64 in the state file";
+    c64_t *t = malloc(sizeof *t);
+    if (!t) return "out of memory";
+    memcpy(t, c, sizeof *t);
+    if (!net_sim_load(&c->sim, in) ||
+        !state_get_struct(in, "C64 board", t, offsetof(c64_t, pal), sizeof *t, save_keep, SAVE_NKEEP)) {
+        free(t);
+        return NULL;
+    }
+    bool same_lum = state_get_u8(in);
+    /* the closed box's carried nets are worked out from the board as loaded, then given their levels */
+    memcpy((uint8_t *)c + offsetof(c64_t, pal), (uint8_t *)t + offsetof(c64_t, pal), sizeof *c - offsetof(c64_t, pal));
+    c->closed = false;
+    closed_rebuild(c);
+    t->fnets = c->fnets;
+    t->nfnets = c->nfnets;
+    t->fnet_of_root = c->fnet_of_root;
+    memcpy((uint8_t *)c + offsetof(c64_t, pal), (uint8_t *)t + offsetof(c64_t, pal), sizeof *c - offsetof(c64_t, pal));
+    free(t);
+    uint32_t nf = state_get_u32(in);
+    if (state_ok(in) && (int)nf != c->nfnets) return "its closed box carries another set of nets in the state file";
+    for (int f = 0; f < c->nfnets && state_ok(in); f++) {
+        c->fnets[f].level = state_get_u8(in);
+        c->fnets[f].floating = state_get_u8(in);
+    }
+    /* the chips' parts on the solver are worked out the way the box is: closed or open */
+    for (int i = 0; i < c->nchips; i++) c->sim.parts[c->part[i]].eval = c->closed ? closed_eval : chip_eval;
+    c->last_lum = same_lum ? net_sim_net_run(&c->sim, c->net_lum, NULL) : NULL;
+    /* each set cabled to the A/V socket finds its place again when it next reads, in turn */
+    for (int i = 0; i < 4; i++) c->readers[i].who = NULL;
+    uint64_t from = state_get_u64(in);
+    if (state_ok(in) && (from > c->av_wr || c->av_wr - from > AV_RING / 2)) return "its video stage is damaged in the state file";
+    for (uint64_t at = from; at < c->av_wr && state_ok(in); at++) state_get(in, &c->av_ring[at & (AV_RING - 1)], sizeof(float));
+    return NULL;
+}
+
+static block_t *c64_child(block_t *b, int i, const char **where) {
+    c64_t *c = self(b);
+    if (i < 0 || i >= c->nchips) return NULL;
+    if (where) *where = c->sim.parts[c->part[i]].ref;
+    return c->chip[i];
+}
+
 const block_class_t C64_BLOCK = {
     .type = "c64", .title = "Commodore 64",
     .destroy = c64_destroy, .step = c64_step, .settle = c64_settle, .plugged = c64_plugged, .sim = c64_sim,
+    .state_version = 1, .save = c64_save, .load = c64_load, .child = c64_child,
 };
 
 /* For probes: the level on a net by its name on the board ("/A15", "PHI2"); -1 if there is none. */

@@ -14,6 +14,8 @@
 #include <math.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_IRQ = 8, P_LP = 9, P_CS = 10, P_RW = 11, P_BA = 12, P_VDD = 13, P_COLOR = 14, P_LUM = 15,
@@ -500,9 +502,35 @@ static void vic_destroy(block_t *b) {
     free(v);
 }
 
+/* Save states: the counters, the cycle's plan, the video and sprite logic, the dots being drawn
+ * and both frame buffers (the one being drawn and the last whole one). */
+static const state_keep_t save_keep[] = { STATE_KEEP(vic_t, frame), STATE_KEEP(vic_t, shown) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void chip_save(block_t *b, state_out_t *o) {
+    const vic_t *v = self(b);
+    state_u32(o, (uint32_t)v->model);
+    state_put_struct(o, "VIC-II", v, offsetof(vic_t, model), sizeof *v, save_keep, SAVE_NKEEP);
+    size_t n = (size_t)v->ncyc * 8 * v->nlines;
+    state_blob(o, v->frame, n);
+    state_blob(o, v->shown, n);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    vic_t *v = self(b);
+    uint32_t model = state_get_u32(in);
+    if (state_ok(in) && model != (uint32_t)v->model) return "the VIC-II is another part in the state file";
+    state_get_struct(in, "VIC-II", v, offsetof(vic_t, model), sizeof *v, save_keep, SAVE_NKEEP);
+    size_t n = (size_t)v->ncyc * 8 * v->nlines;
+    state_get_blob(in, v->frame, n);
+    state_get_blob(in, v->shown, n);
+    return NULL;
+}
+
 const block_class_t MOS656X_BLOCK = {
     .type = "mos656x", .title = "VIC-II",
     .create = create_default, .destroy = vic_destroy, .settle = vic_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };
 
 /* ------------------------------------------------------------------------ */
