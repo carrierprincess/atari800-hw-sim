@@ -1,6 +1,7 @@
 // sim.ts - the page's side of the simulator worker.
 
 import { TvPresenter } from "./tvpresent";
+import { recall, SOCKETS } from "./roms";
 
 export type TvStatus = { id: number; standard: "NTSC" | "PAL"; on: boolean; input: "antenna" | "video"; h_locked: boolean; v_locked: boolean; color: boolean; rows: number; fields: number };
 export type CoreStatus = {
@@ -127,7 +128,22 @@ export class BenchSim {
   async scope(target: number) { return (await this.ask<{ ok: boolean }>({ t: "scope", target })).ok; }
   /** Puts a block of a kind ("joystick", "atari800xl") down: resolves to its name on the bench,
    * or to name "" and the bench's reason for refusing it. */
-  async blockAdd(type: string) { return this.ask<{ name: string; why: string }>({ t: "blockAdd", type }); }
+  /** Puts a block on the bench. A block with ROM sockets gets the owner's files remembered in this
+   * browser (lib/roms.ts); the sockets with none stay empty. */
+  async blockAdd(type: string) {
+    const r = await this.ask<{ name: string; why: string }>({ t: "blockAdd", type });
+    if (r.name) for (const s of SOCKETS[type] ?? []) {
+      const f = recall(type, s.id);
+      if (f) this.romFiles.set(`${r.name}\n${s.id}`, (await this.romSet(r.name, s.id, f.buf)) ? "" : f.name);
+    }
+    return r;
+  }
+  /** Puts a ROM image in one of a block's sockets; resolves to "" or why the socket did not take it. */
+  async romSet(name: string, socket: string, buf: ArrayBuffer) { return (await this.ask<{ why: string }>({ t: "romSet", name, socket, buf })).why; }
+  /** The file name in a block's socket, as far as this page put one there. */
+  romFile(name: string, socket: string) { return this.romFiles.get(`${name}\n${socket}`) ?? ""; }
+  noteRom(name: string, socket: string, file: string) { this.romFiles.set(`${name}\n${socket}`, file); }
+  private romFiles = new Map<string, string>();
   /** Sets one of a block's own parameters ("standard" to "PAL"); resolves to "" or the refusal. */
   async blockSet(name: string, key: string, value: string) { return (await this.ask<{ why: string }>({ t: "blockSet", name, key, value })).why; }
   blockRemove(name: string) { this.send({ t: "blockRemove", name }); }

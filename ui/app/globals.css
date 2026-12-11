@@ -173,6 +173,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .fb-card-face { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 16px;
   font-family: var(--font-mono); font-size: 9px; color: var(--text-dim); }
 .fb-card-face span { padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-3); }
+.fb-rom { padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-3);
+  color: var(--text-dim); font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-rom[data-file=""] { border-style: dashed; }
 
 /* ---- joystick ---- */
 .fb-joystick { width: 168px; height: 160px; }

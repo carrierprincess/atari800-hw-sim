@@ -329,6 +329,15 @@ const handlers = {
     M._free(d); M._free(n); M._free(p);
     postMessage({ t: "reply", rid: m.rid, why });
   },
+  romSet(m) {
+    const bytes = new Uint8Array(m.buf);
+    const p = M._malloc(bytes.length);
+    M.HEAPU8.set(bytes, p);
+    const b = cstr(m.name), k = cstr(m.socket);
+    const why = str(M._wc_rom_set(b, k, p, bytes.length));
+    M._free(b); M._free(k); M._free(p);
+    postMessage({ t: "reply", rid: m.rid, why });
+  },
   disk2Eject(m) { const d = cstr(m.drive); M._wc_disk2_eject(d); M._free(d); },
   disk2Face(m) {
     const d = cstr(m.drive);

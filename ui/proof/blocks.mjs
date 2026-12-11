@@ -165,6 +165,21 @@ await page.locator('[data-act="recipes"]').click();
 await loadRow("apple2plus-disk2-monitor-ntsc");
 await sleep(4000);
 const a2 = {};
+// a fresh browser has no ROM files: the sockets are empty and the screen shows what that does
+a2.emptySockets = await page.locator('.fb-rom[data-file=""]').count();
+a2.emptyScreen = (await text()).split("\n").filter((l) => l.trim()).slice(0, 2);
+await shot("05-apple-empty-sockets");
+// the owner's ROM files put in on the faces, then off and on
+const A2_ROMS = "/home/user/dev/research/references/apple2/roms";
+await page.locator('[data-act="rom-file-rom"]').setInputFiles(`${A2_ROMS}/apple2plus_system.rom`);
+await page.locator('[data-act="rom-file-chargen"]').setInputFiles(`${A2_ROMS}/apple2plus_chargen.rom`);
+await page.locator('[data-act="rom-file-p5"]').setInputFiles(`${A2_ROMS}/disk2_p5.rom`);
+await page.locator('[data-act="rom-file-p6"]').setInputFiles(`${A2_ROMS}/disk2_p6.rom`);
+await sleep(500);
+a2.filledSockets = await page.locator('.fb-rom:not([data-file=""])').count();
+a2.remembered = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("fujibench.rom.")).sort());
+await page.locator('[data-act="power"]').click(); await sleep(500);
+await page.locator('[data-act="power"]').click(); await sleep(3000);
 a2.blocks = (await bench()).blocks.map((b) => `${b.name} (${b.type})`);
 a2.links = (await bench()).links.map((l) => `${l.a.block} ${l.a.port} - ${l.b.block} ${l.b.port}`);
 a2.audit = await audit();

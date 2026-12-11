@@ -6,6 +6,7 @@ import { Handle, NodeResizeControl, Position, useReactFlow, type NodeProps, type
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Maximize2, PanelTopClose, PanelTopOpen, Power, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { BenchSim, StatusMsg } from "@/lib/sim";
+import { remember, SOCKETS } from "@/lib/roms";
 
 export type BenchContext = {
   sim: BenchSim | null;
@@ -117,6 +118,7 @@ function ComputerNode({ id, data, selected }: NodeProps) {
             </select>
           </div>
           {!apple && consoleKeys}
+          {apple && <RomSockets type="apple2plus" name={data.name as string} />}
           <div className="fb-keys" aria-hidden />
         </div>
       )}
@@ -245,6 +247,46 @@ function DriveNode({ id, data, selected }: NodeProps) {
   );
 }
 
+// ---- ROM sockets ----
+
+/** The ROM sockets on a block's face: each shows the file in it, or that it is empty, and takes
+ * the owner's file by a click or a drop. The browser remembers the file for the next block of
+ * this type. */
+function RomSockets({ type, name }: { type: string; name: string }) {
+  const { sim } = useContext(BenchCtx);
+  const [files, setFiles] = useState<Record<string, string>>({});
+  const [why, setWhy] = useState<Record<string, string>>({});
+  const inputs = useRef<Record<string, HTMLInputElement | null>>({});
+  const put = async (socket: string, f: File) => {
+    if (!sim) return;
+    const buf = await f.arrayBuffer();
+    const no = await sim.romSet(name, socket, buf);
+    setWhy((w) => ({ ...w, [socket]: no }));
+    if (no) return;
+    sim.noteRom(name, socket, f.name);
+    remember(type, socket, { name: f.name, buf });
+    setFiles((x) => ({ ...x, [socket]: f.name }));
+  };
+  return (
+    <div className="fb-card-face nodrag">
+      {(SOCKETS[type] ?? []).map((s) => {
+        const file = files[s.id] || sim?.romFile(name, s.id) || "";
+        return (
+          <button key={s.id} className="fb-rom" data-act={`rom-${s.id}`} data-file={file}
+            title={why[s.id] || (file ? `${s.label}: ${file}` : `${s.label}: click or drop the ROM file`)}
+            onClick={() => inputs.current[s.id]?.click()}
+            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer.files?.[0]; if (f) put(s.id, f); }}>
+            {s.label}: {file || "empty socket"}
+            <input ref={(el) => { inputs.current[s.id] = el; }} type="file" accept={s.accept} hidden data-act={`rom-file-${s.id}`}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) put(s.id, f); e.target.value = ""; }} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 // ---- the Disk II ----
 
 /** The Disk II interface card: its edge goes in one of the Apple's slots, and it has two drive
@@ -252,7 +294,7 @@ function DriveNode({ id, data, selected }: NodeProps) {
 function Disk2CardNode({ id, data, selected }: NodeProps) {
   return (
     <Box id={id} title="Disk II card" sub={data.name as string} live={!!data.cabled} selected={selected} extra className="fb-disk2-card">
-      <div className="fb-card-face"><span>P5 boot PROM</span><span>P6 sequencer PROM</span></div>
+      <RomSockets type="disk2-card" name={data.name as string} />
       <Port id="slot" side="bottom" at={88} label="Slot" fam="storage" />
       <Port id="drive1" side="top" at={48} label="Drive 1" fam="storage" />
       <Port id="drive2" side="top" at={128} label="Drive 2" fam="storage" />
