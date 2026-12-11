@@ -61,6 +61,7 @@ open(w + "/flash.bin", "wb").write(head + b"\xff" * (off - len(head)) + body)
 # Flashed into a chip and kept as a record.
 gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I"$ROOT/src" -o "$WORK/fn2600_chip" "$HERE/fn2600_chip.c" \
     "$ROOT/src/blocks/rp2350/rp2350.c" "$ROOT/src/blocks/rp2350/fn2600/fw_fn2600.c" "$ROOT/src/blocks/rp2350/fn2600/display.c" "$ROOT/src/blocks/rp2350/fn2600/vcs_render.c" \
+    "$ROOT/src/blocks/rp2350/coleco/fw_fujicoleco.c" "$ROOT/src/blocks/rp2350/coleco/colmap.c" "$ROOT/src/blocks/rp2350/common/fujibus.c" "$ROOT/src/blocks/rp2350/common/fuji_cfg.c" \
     "$ROOT/src/chips/chip_record.c" "$ROOT/src/graph/graph.c" -lm
 COMMIT=$(git -C "$FW" rev-parse --short HEAD 2>/dev/null || echo unknown)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
