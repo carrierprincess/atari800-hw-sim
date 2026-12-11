@@ -70,7 +70,8 @@ fi
 # they go side by side: first a DUMP and LOAD of 16 bytes here (its tape saved as a WAV) while
 # MAME's kim1 dumps the same bytes to its own WAV; then each machine loads the other's tape, and
 # the board is loaded with VR1 turned far off its factory center, C13 (the VCO capacitor) open,
-# and no +12 V on A-N, each of which must fail to load.
+# and no +12 V on A-N, each of which must fail to load. Measured: tapes load with VR1 from 1800 to
+# 3200 ohms and not at 1700 or below, or 3500 or above (factory setting 2490).
 TBYTES=3C0B5279E0AFB65D84F31A212817FE85
 tape() { env KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_TAPE_BYTES=$TBYTES "$@"; }
 if [ -f "$U2" ] && [ -f "$U3" ]; then
@@ -104,6 +105,10 @@ if [ -f "$U2" ] && [ -f "$U3" ]; then
        grep -q "^0200 $(echo $TBYTES | sed 's/../& /g; s/ $//')\$" "$OUT/mame-load.txt"
     then echo "PASS  tape-to-mame   (this board's DUMP, loaded by MAME: 0000 shown, 16 of 16 bytes back at 0200)"
     else echo "FAIL  tape-to-mame   (see $OUT/mame-load.log and $OUT/mame-load.txt)"; fail=$((fail + 1)); fi
+    # Appendix E's adjustment: the calibration tone strapped back, VR1 turned up until PLL TEST reads 1
+    if tape KIM1_TAPE_PLLCAL=1 "$OUT/kim1_tape_test" > "$OUT/pllcal.out" 2>&1
+    then echo "PASS  tape-pllcal   ($(grep -h '^pllcal' "$OUT/pllcal.out"))"
+    else echo "FAIL  tape-pllcal   (see $OUT/pllcal.out)"; fail=$((fail + 1)); fi
     for c in "vr1:VR1 at 0 ohms" "c13:C13 open" "no12v:no +12 V on A-N"; do
         f="$OUT/tape-${c%%:*}.out"
         if [ -f "$f" ] && grep -q PASS "$f"

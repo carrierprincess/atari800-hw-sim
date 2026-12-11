@@ -61,9 +61,12 @@ typedef struct { kim1_chip_t u2, u3; } kim1_build_t;
 #define KIM1_CPU_HZ       1000000.0
 #define KIM1_FRAME_CYCLES 16667
 
-/* VR1, the 565's frequency adjustment, as set at the factory (Appendix E: the loop's free-running
- * frequency half way between 2400 and 3700 Hz): its resistance in ohms, of 5000. */
-#define KIM1_VR1_FACTORY  2327.0
+/* VR1, the 565's frequency adjustment, as set at the factory by Appendix E's procedure: A-P strapped
+ * to A-L, the monitor's PLL calibration tone (1A6B, 166 us half periods, 3012 Hz) playing, VR1
+ * turned slowly up until PLL TEST (E-X) goes from 0 to 1, which on this board it does at 2490
+ * ohms (the 311's hysteresis puts it above the loop's center). Its resistance in ohms, of 5000.
+ * Tapes load with VR1 from 1800 to 3200 ohms; at 1700 and below or 3500 and above they do not. */
+#define KIM1_VR1_FACTORY  2490.0
 
 /* Builds a KIM-1 with the chips in build (NULL: both positions empty). NULL, with the reason in
  * msg, when a chip does not fit its position: a part that is not a 6530 mask this model knows,

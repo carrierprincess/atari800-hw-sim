@@ -19,6 +19,10 @@
  * hold the bytes again. With KIM1_TAPE_EXPECT=fail the load must not: the display stays dark or
  * shows FFFF, and the bytes are not all back.
  *
+ * KIM1_TAPE_PLLCAL=1 runs Appendix E's adjustment instead: A-P strapped to A-L, the monitor's
+ * calibration tone (1A6B) playing, VR1 turned slowly up from 2000 ohms until PLL TEST (expansion
+ * contact X) reads 1; that must come within 50 ohms of the factory setting.
+ *
  * Settings for the failing cases: KIM1_TAPE_VR1 (VR1 in ohms, set before the load), KIM1_TAPE_FAULT
  * (a board fault put on before the load, as net_sim_apply_fault takes it: "KIM_C13:removed"),
  * KIM1_TAPE_12V=off (no +12 V on A-N). KIM1_TAPE_SAVE names a WAV file the tape is saved to after
@@ -158,6 +162,30 @@ int main(void) {
     press("RS");
     run_ms(200);
     char txt[7];
+    /* Appendix E's adjustment: A-P strapped to A-L, the calibration tone from 1A6B, PLL TEST (E-X)
+     * read as a voltmeter would, steady after the loop settles */
+    const char *cal = getenv("KIM1_TAPE_PLLCAL");
+    if (cal && *cal) {
+        /* VR1 turned slowly up from 2000 ohms, 10 ohms each 20 ms, until PLL TEST reads 1 */
+        CHECK(!block_set(hook, "audio", "loop"));
+        CHECK(!block_set(kim, "vr1", "2000"));
+        press("AD"); type_hex("1A6B"); press("GO");
+        run_ms(300);
+        port_t *exp = kim1_expansion_port(kim);
+        int x = kim1_edge_pin("X");
+        double at = -1;
+        for (double ohms = 2000; ohms <= 3000 && at < 0; ohms += 10) {
+            char o[32];
+            snprintf(o, sizeof o, "%g", ohms);
+            CHECK(!block_set(kim, "vr1", o));
+            run_ms(20);
+            if (DRV_STRENGTH(exp->out[x]) > S_Z && DRV_LEVEL(exp->out[x])) at = ohms;
+        }
+        printf("pllcal: PLL TEST went from 0 to 1 with VR1 at %.0f ohms (factory setting %.0f)\n", at, KIM1_VR1_FACTORY);
+        CHECK(at > 0 && fabs(at - KIM1_VR1_FACTORY) <= 50);
+        printf("%s\n", fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
     const char *play = getenv("KIM1_TAPE_PLAY");
     if (!play || !*play) {
         press("AD"); type_hex("0200"); press("DA");
