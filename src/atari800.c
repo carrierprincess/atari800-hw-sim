@@ -487,10 +487,13 @@ static void pia_eval(net_sim_t *s, sim_part_t *p) {
     pia6520_t *pia = &a->pia;
 
     for (int i = 0; i < 8; i++) {
-        if ((pia->ddra >> i) & 1)
-            pin_out(s, p, pia_pa_pins[i], ((pia->ora >> i) & 1) ? DRV_PULLUP : DRV_LO);
+        /* Port A has a pull-up inside the chip on every pin: an output only ever pulls low, and
+         * an input with nothing on it reads high (the XL and XE boards have no resistors of
+         * their own on the joystick lines and rely on it). */
+        if (((pia->ddra >> i) & 1) && !((pia->ora >> i) & 1))
+            pin_out(s, p, pia_pa_pins[i], DRV_LO);
         else
-            pin_out(s, p, pia_pa_pins[i], DRV_Z);
+            pin_out(s, p, pia_pa_pins[i], DRV_PULLUP);
 
         if ((pia->ddrb >> i) & 1)
             pin_out(s, p, pia_pb_pins[i], DRV_BIT((pia->orb >> i) & 1));
