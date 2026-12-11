@@ -51,6 +51,24 @@ double mos656x_sample_hz(const block_t *b);
  * first dot of a row being the first of cycle 1. */
 const uint8_t *mos656x_frame(const block_t *b, uint32_t *frames);
 
+/* For a board running its chips cycle by cycle (a closed box): one processor cycle, sixteen
+ * edges of the dot clock from just after PHI0 has fallen to its next fall, doing on each what
+ * the pin-level chip does and leaving its pins as it would. In place of its data, select and
+ * register lines the chip asks the board: fetch() for what its address reads (a refresh drives
+ * no data, but the color RAM still answers), and cpu() at dot 5 of a cycle the processor has,
+ * for the processor's select, direction and register; wdata is what the processor writes, and
+ * a register read is left in rdata. */
+enum { MOS656X_FETCH_PHI1, MOS656X_FETCH_REFRESH, MOS656X_FETCH_PHI2 };
+typedef struct {
+    uint16_t (*fetch)(void *ctx, uint16_t addr, int kind);
+    void     (*cpu)(void *ctx, bool *sel, bool *rw, uint8_t *reg);
+    void     *ctx;
+    uint8_t  wdata;
+    uint8_t  rdata;
+    bool     rvalid;
+} mos656x_bus_t;
+void mos656x_cycle(block_t *b, mos656x_bus_t *bus);
+
 /* For instruments: the raster position. */
 void mos656x_beam(const block_t *b, int *line, int *cycle);
 /* A parameter: where the raster and cycle counters stand when power comes on (a real chip's

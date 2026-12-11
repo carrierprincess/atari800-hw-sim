@@ -347,15 +347,10 @@ static void release_addr(vic_t *v) {
     chip_out_bus(&v->pins, hi_pins + 2, 4, 0, false);      /* A6, A7 are outputs only and stay driven */
 }
 
-static void vic_settle(block_t *b) {
-    vic_t *v = self(b);
+/* One edge of the dot clock. With bus NULL the chip reads its pins; a board running cycle by
+ * cycle passes what its pins would carry instead (mos656x_cycle). */
+static void dot_edge(vic_t *v, bool dot, mos656x_bus_t *bus) {
     port_t *p = &v->pins;
-    if (!chip_powered(p, P_VCC, P_GND)) { chip_release(p); v->started = false; return; }
-    bool dot = chip_in(p, P_DOT);
-    if (dot == v->dot_clk && v->started) {
-        /* nothing but the bus moved: a register read keeps its data on the lines */
-        return;
-    }
     v->dot_clk = dot;
     if (!v->started) {
         v->started = true;
@@ -383,8 +378,9 @@ static void vic_settle(block_t *b) {
     v->dot = (v->dot + 1) & 7;
     if (v->dot == 0) {
         /* the end of PHI2 */
-        if (v->own2) take_data(v, v->kind2, (uint16_t)chip_in_bus(p, d_pins, 12));
-        if (v->cs_sel && !v->cs_rw) reg_write(v, v->cs_reg, (uint8_t)chip_in_bus(p, d_pins, 8));
+        if (v->own2) take_data(v, v->kind2, bus ? bus->fetch(bus->ctx, v->addr2, MOS656X_FETCH_PHI2)
+                                                : (uint16_t)chip_in_bus(p, d_pins, 12));
+        if (v->cs_sel && !v->cs_rw) reg_write(v, v->cs_reg, bus ? bus->wdata : (uint8_t)chip_in_bus(p, d_pins, 8));
         v->cs_sel = false;
         if (++v->cycle > v->ncyc) {
             v->cycle = 1;
@@ -405,10 +401,12 @@ static void vic_settle(block_t *b) {
     } else if (v->dot == 2) {
         if (v->kind1 != F_REFRESH) chip_bit(p, P_CAS, false);
     } else if (v->dot == 4) {
+        uint16_t d12 = bus ? bus->fetch(bus->ctx, v->addr1, v->kind1 == F_REFRESH ? MOS656X_FETCH_REFRESH : MOS656X_FETCH_PHI1)
+                           : (uint16_t)chip_in_bus(p, d_pins, 12);
         if (v->kind1 != F_IDLE && v->kind1 != F_REFRESH)
-            take_data(v, v->kind1, (uint16_t)chip_in_bus(p, d_pins, 12));
+            take_data(v, v->kind1, d12);
         else if (v->kind1 == F_IDLE && v->cycle >= 16 && v->cycle <= 55)
-            take_data(v, F_G, (uint16_t)chip_in_bus(p, d_pins, 12));
+            take_data(v, F_G, d12);
         chip_bit(p, P_RAS, true);
         chip_bit(p, P_CAS, true);
         chip_bit(p, P_PHI0, true);
@@ -419,10 +417,18 @@ static void vic_settle(block_t *b) {
         else release_addr(v);
     } else if (v->dot == 5) {
         if (!v->own2) {
-            v->cs_sel = !chip_in(p, P_CS);
-            v->cs_rw = chip_in(p, P_RW);
-            v->cs_reg = (uint8_t)chip_in_bus(p, ma_pins, 6);
-            if (v->cs_sel && v->cs_rw) chip_out_bus(p, d_pins, 8, reg_read(v, v->cs_reg), true);
+            if (bus) {
+                bus->cpu(bus->ctx, &v->cs_sel, &v->cs_rw, &v->cs_reg);
+            } else {
+                v->cs_sel = !chip_in(p, P_CS);
+                v->cs_rw = chip_in(p, P_RW);
+                v->cs_reg = (uint8_t)chip_in_bus(p, ma_pins, 6);
+            }
+            if (v->cs_sel && v->cs_rw) {
+                uint8_t r = reg_read(v, v->cs_reg);
+                chip_out_bus(p, d_pins, 8, r, true);
+                if (bus) { bus->rdata = r; bus->rvalid = true; }
+            }
         }
         chip_bit(p, P_RAS, false);
     } else if (v->dot == 6) {
@@ -431,6 +437,24 @@ static void vic_settle(block_t *b) {
     chip_bit(p, P_BA, !v->ba);
     chip_out(p, P_IRQ, (v->irq_latch & 0x80) ? DRV_LO : DRV_Z);
     put_dot(v);
+}
+
+static void vic_settle(block_t *b) {
+    vic_t *v = self(b);
+    port_t *p = &v->pins;
+    if (!chip_powered(p, P_VCC, P_GND)) { chip_release(p); v->started = false; return; }
+    bool dot = chip_in(p, P_DOT);
+    if (dot == v->dot_clk && v->started) {
+        /* nothing but the bus moved: a register read keeps its data on the lines */
+        return;
+    }
+    dot_edge(v, dot, NULL);
+}
+
+void mos656x_cycle(block_t *b, mos656x_bus_t *bus) {
+    vic_t *v = self(b);
+    bus->rvalid = false;
+    for (int e = 0; e < 16; e++) dot_edge(v, !v->dot_clk, bus);
 }
 
 block_t *mos656x_create(int model) {
