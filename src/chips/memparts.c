@@ -96,14 +96,18 @@ static const mempart_t PARTS[] = {
       4.5f, 5.5f, 7.0f, 0.0f, 7.0f, ALG_FLASH_SST, 0, 5.0f, 0.0f, 20000u, 0, 0, 0,
       0, 4096, 25000000u, 100000000u, 0xBF, 0xB7, 100000u, SST_39SF },
     /* the machines' mask ROMs: read only, contents from the owner's dump (the factory import) */
-#define MASK(nm, mk, wh, pins_, sz, pl) \
-    { nm, mk, wh, MP_MASK, pins_, sz, pl, 450, 450, 450, 4.75f, 5.25f, 7.0f, 0.0f, 7.0f, ALG_NONE, 0, \
+#define MASK_T(nm, mk, wh, pins_, sz, pl, t) \
+    { nm, mk, wh, MP_MASK, pins_, sz, pl, t, t, t, 4.75f, 5.25f, 7.0f, 0.0f, 7.0f, ALG_NONE, 0, \
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, MASK_SRC }
-    MASK("CO12399B", "Atari", "Atari 800 OS card A402: floating point, 2K mask ROM", 24, 2048, PIN_2316_HLH),
-    MASK("CO12499B", "Atari", "Atari 800 OS card A403: OS $E000, 4K mask ROM", 24, 4096, PIN_2332_LL),
-    MASK("CO14599B", "Atari", "Atari 800 OS card A401: OS $F000, 4K mask ROM", 24, 4096, PIN_2332_HL),
-    MASK("CO61598B", "Atari", "Atari XL/XE OS, 16K mask ROM", 28, 16384, PIN_23128),
-    MASK("CO24947A", "Atari", "Atari BASIC rev C, 8K mask ROM", 24, 8192, PIN_2364),
+#define MASK(nm, mk, wh, pins_, sz, pl) MASK_T(nm, mk, wh, pins_, sz, pl, 450)
+/* Atari's mask ROMs run on the 1.79 MHz 6502C, which leaves about 370 ns from address to data:
+ * they are taken at the family's 300 ns grade (an assumption until a part's own grade is known). */
+#define MASK_ATARI(nm, wh, pins_, sz, pl) MASK_T(nm, "Atari", wh, pins_, sz, pl, 300)
+    MASK_ATARI("CO12399B", "Atari 800 OS card A402: floating point, 2K mask ROM", 24, 2048, PIN_2316_HLH),
+    MASK_ATARI("CO12499B", "Atari 800 OS card A403: OS $E000, 4K mask ROM", 24, 4096, PIN_2332_LL),
+    MASK_ATARI("CO14599B", "Atari 800 OS card A401: OS $F000, 4K mask ROM", 24, 4096, PIN_2332_HL),
+    MASK_ATARI("CO61598B", "Atari XL/XE OS, 16K mask ROM", 28, 16384, PIN_23128),
+    MASK_ATARI("CO24947A", "Atari BASIC rev C, 8K mask ROM", 24, 8192, PIN_2364),
     MASK("CO19156", "Atari", "Atari 5200 BIOS, 2K mask ROM", 24, 2048, PIN_2316_HLH),
     MASK("251913-01", "Commodore", "C64 KERNAL and BASIC, 16K mask ROM", 28, 16384, PIN_23128),
     MASK("901225-01", "Commodore", "C64 character ROM, 4K mask ROM", 24, 4096, PIN_2332_HL),
@@ -111,6 +115,8 @@ static const mempart_t PARTS[] = {
     MASK("901227-03", "Commodore", "C64 KERNAL rev 3, 8K mask ROM", 24, 8192, PIN_2364),
     MASK("9464C-0036", "Coleco", "ColecoVision BIOS (U2, Coleco R73108), 8K mask ROM", 28, 8192, PIN_9464),
 #undef MASK
+#undef MASK_ATARI
+#undef MASK_T
 };
 
 const mempart_t *mempart_find(const char *part) {
