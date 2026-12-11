@@ -21,6 +21,7 @@
  * pulled and stays out; "replug": pulled and put back after a second.
  * BB_PROXY_MS: when set, both consoles reach the relay through a proxy in this process that
  * holds every byte that many milliseconds in each direction.
+ * BB_HOST_NAME, BB_GUEST_NAME: the Lobby usernames (2-8 letters or digits; Roxxi and Candi).
  *
  * Prints SIM lines, STAT lines and a VERDICT; the script compares with the relay's log. */
 #include <arpa/inet.h>
@@ -87,6 +88,8 @@ typedef struct {
     bool     on;
     /* the script */
     int      phase, presses, hold, next_move;
+    int      sel, sel_up;                /* the lobby cursor, as the guest counts its presses */
+    bool     fired;
     float    x, y;
     bool     fire;
     uint32_t rng;
@@ -108,6 +111,9 @@ static uint32_t simhash(const uint8_t *ram) {
 
 static void probe(void *ctx, uint16_t addr, uint8_t data) {
     console_t *c = ctx;
+    /* GAME OVER: the tick whose logic wrote it (the consoles reach it at different times) */
+    if (addr == G_STATE && data == 0x08 && !c->over_tick && c->ram[STAT + 0x19] == 1)
+        c->over_tick = c->ram[STAT + 0x22] | c->ram[STAT + 0x23] << 8;
     if (addr != STAT + 0x23 || c->ram[STAT + 0x19] != 1) return;
     int tick = c->ram[STAT + 0x22] | data << 8;
     if (tick % sim_every == 0 && !c->have[tick]) {
@@ -149,7 +155,14 @@ static void play(console_t *c, bool host) {
         return;
     case 1:                                                 /* the lobby */
         if (s == 4 || s == 5) { c->phase = 2; return; }
-        if (!host && s == 3 && c->frame % 120 == 0) PRESS(0, 0, 0, true);   /* challenge whoever is listed */
+        /* the guest tries each player listed in turn, as a person would when the one under the
+         * cursor is busy in another match: fire, then down; up to the top after eight */
+        if (!host && s == 3 && c->frame % 40 == 0) {
+            if (c->sel_up > 0) { PRESS(0, 0, -1, false); c->sel_up--; }
+            else if (!c->fired) { PRESS(0, 0, 0, true); c->fired = true; }
+            else if (c->sel < 7) { PRESS(0, 0, 1, false); c->sel++; c->fired = false; }
+            else { c->sel_up = c->sel; c->sel = 0; c->fired = false; }
+        }
         return;
     case 2:                                                 /* the title and options: the host's keypad */
         if (st & 0x84) { c->phase = 3; c->next_move = c->frame; return; }
@@ -158,7 +171,7 @@ static void play(console_t *c, bool host) {
         else if (st == 0x02 && c->frame % 30 == 0) PRESS(CX52_KEY(CX52_START), 0, 0, false);
         return;
     case 3:                                                 /* the match */
-        if (st == 0x08) { if (!c->over_tick) c->over_tick = tick_of(c); c->phase = 4; cx52_set(c->pad, 0, 0, 0, false, false); return; }
+        if (st == 0x08) { c->phase = 4; cx52_set(c->pad, 0, 0, 0, false, false); return; }
         /* the project's own rig fuzz (LS_FUZZ): a new stick every 8 frames, half the time
          * straight ahead (a random walk never scores); the bottom button down 3 frames in 8 */
         if (c->frame % 8 == 0) {
@@ -338,7 +351,9 @@ int main(void) {
     if (proxy_ms > 0 && (port = proxy_start(relay_port, proxy_ms)) < 0) { printf("FAIL: proxy\n"); return 1; }
     char url[64];
     snprintf(url, sizeof url, "TCP://127.0.0.1:%d/", port);
-    if (!write_key(sd_host, "00010100.key", "Roxxi") || !write_key(sd_guest, "00010100.key", "Candi") ||
+    const char *host_name = getenv("BB_HOST_NAME") ? getenv("BB_HOST_NAME") : "Roxxi";
+    const char *guest_name = getenv("BB_GUEST_NAME") ? getenv("BB_GUEST_NAME") : "Candi";
+    if (!write_key(sd_host, "00010100.key", host_name) || !write_key(sd_guest, "00010100.key", guest_name) ||
         !write_key(sd_host, "0001012b.key", url) || !write_key(sd_guest, "0001012b.key", url)) {
         printf("FAIL: appkeys\n");
         return 1;

@@ -4,21 +4,29 @@
 #
 # Nothing of the game, the BIOS or the firmware is in the repository; they load from files:
 #   A5200_BIOS     the 2K 5200 BIOS (FujiNet uses Altirra's 5200 OS)
-#   FN5200_FLASH   the cartridge RP's flash image (rp2350.h layout, FujiNet's baked CONFIG)
+#   FN5200_FLASH   the cartridge RP's flash image (rp2350.h layout, FujiNet's baked CONFIG); when
+#                  unset, tools/fn5200_firmware_data.sh makes it into BB_OUT from FN5200_FW
 #   BB_IMAGE       Ballblazer.a52, the netplay image (TNFS apps.irata.online/ATARI-5200/FUJINET)
 #   BB_PROJECT     the fujinet-atari5200-ballblazer checkout (default ~/dev/vendor/fujinet-org/...):
 #                  its relay (server/c, built into BB_OUT) and its src/gen/simcells.inc
 #   BB_OUT         pictures and logs (default /tmp/ballblazer-match)
+#   BB_RUNS        the runs (default "match latency"); empty builds the relay and the test only
 # Runs: "match" (a one-minute match to GAME OVER, then the guest is unplugged and plugged back:
 # OPPONENT LEFT), "latency" (every byte held 75 ms each way, +150 ms round trip: in lockstep, then
 # the guest is unplugged for good: CONNECTION LOST). Each run is paced to the wall clock.
 set -u
 cd "$(dirname "$0")/.."
-: "${A5200_BIOS:?}" "${FN5200_FLASH:?}" "${BB_IMAGE:?}"
+: "${A5200_BIOS:?}" "${BB_IMAGE:?}"
 PROJ=${BB_PROJECT:-$HOME/dev/vendor/fujinet-org/fujinet-atari5200-ballblazer}
 OUT=${BB_OUT:-/tmp/ballblazer-match}
-RUNS=${BB_RUNS:-match latency}
+RUNS=${BB_RUNS-match latency}
 mkdir -p "$OUT"
+if [ -z "${FN5200_FLASH:-}" ]; then
+    FN5200_FLASH="$OUT/fn5200-flash.bin"
+    tools/fn5200_firmware_data.sh "${FN5200_FW:-}" "$FN5200_FLASH" > "$OUT/flash.log" 2>&1 ||
+        { echo "FAIL  fn5200 flash (see $OUT/flash.log)"; exit 1; }
+fi
+export FN5200_FLASH
 fail=0
 
 RELAY="$OUT/bb-relay"

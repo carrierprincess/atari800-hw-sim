@@ -1,6 +1,7 @@
 /* fujinet5200_test.c - the FujiNet 5200 cartridge in an Atari 5200, running CONFIG from a flash
  * image (FN5200_FLASH, the rp2350.h layout with FujiNet's baked CONFIG as its CONF section, made
- * outside the repository from the owner's firmware checkout) programmed into its RP2354B.
+ * outside the repository by tools/fn5200_firmware_data.sh from the owner's firmware checkout)
+ * programmed into its RP2354B.
  *
  * The 5200 (A5200_BIOS, a 2K BIOS file outside the repository) runs FN5200_FRAMES frames (default
  * 300) with the cartridge in its slot and a CX52 on jack 1. Checked: the graph audit; the BIOS
