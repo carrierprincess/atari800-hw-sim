@@ -82,11 +82,15 @@ class FujiEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 60}
 
     def __init__(self, spec, backend="stella", frameskip=4, sticky=0.25, noop_max=30,
-                 max_frames=108000, seed=1, render_mode=None, view=None, backend_kw=None):
+                 max_frames=108000, seed=1, render_mode=None, view=None, backend_kw=None, delay=0):
         self.spec = load_spec(spec) if isinstance(spec, str) else spec
         self.b = BACKENDS[backend](self.spec["rom_path"], seed=seed, **(backend_kw or {}))
         self.view = view if view is not None else VIEW.get((backend, self.spec["machine"]))
         self.frameskip, self.sticky, self.noop_max, self.max_frames = frameskip, sticky, noop_max, max_frames
+        # frames before a decision reaches the stick's switches: a player watching the set sees a
+        # frame only after it ends, which on the bench is after the game has read the stick for
+        # the next one (the AI stick: its tuner finds the end of a field 4-9 lines into the next)
+        self.delay = delay
         self.render_mode = render_mode
         self.actions = [sum(BITS[k] for k in a if k) if a != [0] else 0 for a in self.spec["actions"]]
         self.action_space = gym.spaces.Discrete(len(self.actions))
@@ -153,7 +157,9 @@ class FujiEnv(gym.Env):
         bits = self.actions[int(action)]
         prev = None
         for i in range(self.frameskip):
-            if self.sticky and self.rng.random() < self.sticky:
+            if i < self.delay:
+                held = self.last_bits
+            elif self.sticky and self.rng.random() < self.sticky:
                 held = self.last_bits
             else:
                 held = bits
