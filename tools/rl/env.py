@@ -9,7 +9,10 @@ The game is described by a spec file (JSON, kept with the training code, not her
                                                          inputs from power-on to the first play frame
       "ready": [{"addr": "0xa0", "eq": 1}, ...],         all checked after setup
       "score": [{"addr": "0x8b", "fmt": "bin", "bytes": 1, "sign": 1}, ...],
-      "done": {"addr": "0xa0", "eq": 2},
+                                                         a field may also have "and" (a mask on each
+                                                         byte before decoding) and "scale"
+      "lives": {"addr": "0xb9"},                         optional; given to wrappers as info["lives"]
+      "done": {"addr": "0xa0", "eq": 2},                 or a list: any one of them ends the game
       "actions": [[0], ["up"], ["down"]]                 the stick switches each action holds
     }
 
@@ -51,15 +54,19 @@ def _addr(s):
 def read_value(backend, field):
     n = field.get("bytes", 1)
     raw = backend.ram(_addr(field["addr"]), n)
+    if "and" in field:
+        raw = bytes(b & _addr(field["and"]) for b in raw)
     if field.get("fmt", "bin") == "bcd":
         v = 0
         for b in raw:
             v = v * 100 + (b >> 4) * 10 + (b & 15)
-        return v
-    return int.from_bytes(raw, "little")
+        return v * field.get("scale", 1)
+    return int.from_bytes(raw, "little") * field.get("scale", 1)
 
 
 def matches(backend, rule):
+    if isinstance(rule, list):
+        return any(matches(backend, r) for r in rule)
     v = read_value(backend, rule)
     if "eq" in rule:
         return v == rule["eq"]
@@ -157,7 +164,11 @@ class FujiEnv(gym.Env):
             self.frames += extra
         self.score = self._score()
         g = self.gray()
-        return self.obs84(g), {}
+        return self.obs84(g), self._info()
+
+    def _info(self):
+        lives = self.spec.get("lives")
+        return {"lives": read_value(self.b, lives)} if lives else {}
 
     def _score(self):
         return sum(f.get("sign", 1) * read_value(self.b, f) for f in self.spec["score"])
@@ -188,4 +199,4 @@ class FujiEnv(gym.Env):
         self.score = s
         terminated = matches(self.b, self.spec["done"])
         truncated = self.frames >= self.max_frames
-        return self.obs84(g), reward, terminated, truncated, {}
+        return self.obs84(g), reward, terminated, truncated, self._info()
