@@ -167,11 +167,12 @@ POWER_NETS = ["+3V3", "V5", "VKIM", "VBUS", "GND"]
 CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.4, 0.15, 0.6, 0.3)}
 CLASS_OF = {n: "Power" for n in POWER_NETS}
 SES = os.path.join(ROOT, "hardware", NAME, NAME + ".ses")
-# JLCPCB's one- and two-layer capabilities (jlcpcb.com/capabilities/pcb-capabilities): trace/space
-# 0.127/0.127 mm, via 0.3 mm hole / 0.5 mm diameter, routed edge to copper 0.3 mm. The board's own
+# JLCPCB's capabilities (jlcpcb.com/capabilities/pcb-capabilities, read 2026-12-11): 2-layer via
+# 0.15 mm hole / 0.25 mm diameter, 0.2 mm the preferred least hole (the ESP32-S3 module's ground pad
+# has 0.2 mm holes); trace/space 0.127 mm here, routed edge to copper 0.3 mm. The board's own
 # classes stay wider (see CLASSES).
-JLC_2LAYER = {"min_clearance": 0.127, "min_track_width": 0.127, "min_via_diameter": 0.5,
-              "min_through_hole_diameter": 0.3, "min_via_annular_width": 0.1, "min_copper_edge_clearance": 0.3,
+JLC_2LAYER = {"min_clearance": 0.127, "min_track_width": 0.127, "min_via_diameter": 0.4,
+              "min_through_hole_diameter": 0.2, "min_via_annular_width": 0.1, "min_copper_edge_clearance": 0.3,
               "min_hole_clearance": 0.25, "min_hole_to_hole": 0.5}
 STITCH = 5.0
 
@@ -439,7 +440,9 @@ def make_board(out, routed=False):
     if routed:
         if not os.path.exists(SES): sys.exit("%s: no routing session; run tools/route_fujinet_kim1.py" % SES)
         wires, vias = add_routes(board, pcbnew, netinfo, SES, stable_id)
-        stitched = stitch(board, pcbnew, netinfo, stable_id, ORIGIN[0], ORIGIN[1], ORIGIN[0] + BOARD_W, ORIGIN[1] + BOARD_H)
+        stitched = stitch(board, pcbnew, netinfo, stable_id, ORIGIN[0], ORIGIN[1], ORIGIN[0] + BOARD_W, ORIGIN[1] + BOARD_H,
+                          [(ORIGIN[0] + k[0] - 1.0, ORIGIN[1] + k[1] - 1.0, ORIGIN[0] + k[2] + 1.0, ORIGIN[1] + k[3] + 1.0)
+                           for k in keepouts])
         routing = "; routed: %d segments and %d vias from the session, %d ground vias" % (wires, vias, stitched)
     for layer in (pcbnew.F_Cu, pcbnew.B_Cu):           # ground pours on both sides
         z = pcbnew.ZONE(board)
@@ -447,7 +450,7 @@ def make_board(out, routed=False):
         z.SetLayerSet(ls)
         z.SetNet(netinfo["GND"])
         z.SetZoneName("GND")
-        z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+        z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
         z.SetMinThickness(mm(0.2))
         z.SetLocalClearance(mm(0.25))
         o = z.Outline(); o.NewOutline()
@@ -493,7 +496,7 @@ def silk(board, pcbnew, placed, P, mm):
     text("Z", edge_x("Z"), EDGE_Y + SLOT["body"][1] / 2 + 1.2, 1.0)
     for ref, name in (("JP1", "DECODE EN"), ("JP2", "KB/TTY"), ("SW1", "BOOT"), ("SW2", "RESET")):
         q = placed[ref].GetPosition()
-        text(name, pcbnew.ToMM(q.x) - ORIGIN[0], pcbnew.ToMM(q.y) - ORIGIN[1] - 3.2, 0.8)
+        text(name, pcbnew.ToMM(q.x) - ORIGIN[0], pcbnew.ToMM(q.y) - ORIGIN[1] - (4.4 if ref.startswith("SW") else 3.2), 0.8)
     text("%s rev %s" % (NAME, REV), BOARD_W / 2, 30.0, 1.5, pcbnew.B_SilkS)
 
 # ------------------------------------------------------------------------------------------
@@ -852,9 +855,10 @@ def add_routes(board, pcbnew, netinfo, path, stable_id):
             stable_id(via); board.Add(via); added[1] += 1
     return added
 
-def stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1):
+def stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1, avoid=()):
     """Ground vias on a grid wherever one fits clear of all other copper, holes, the outline and
-    the silkscreen, so the two ground pours are tied together across the board."""
+    the silkscreen, and outside the areas in avoid (the antenna's), so the two ground pours are
+    tied together across the board."""
     d, h, gap = 0.6, 0.3, 0.3
     obstacles = []
     for fp in board.GetFootprints():
@@ -875,7 +879,8 @@ def stitch(board, pcbnew, netinfo, stable_id, x0, y0, x1, y1):
         x = x0 + 1.5
         while x < x1 - 1.0:
             at = pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
-            if not any(o.Collide(at, clear) for o in obstacles):
+            inside = any(a[0] <= x <= a[2] and a[1] <= y <= a[3] for a in avoid)
+            if not inside and not any(o.Collide(at, clear) for o in obstacles):
                 via = pcbnew.PCB_VIA(board)
                 via.SetPosition(at); via.SetWidth(pcbnew.FromMM(d)); via.SetDrill(pcbnew.FromMM(h))
                 via.SetNet(netinfo["GND"]); stable_id(via); board.Add(via); n += 1
