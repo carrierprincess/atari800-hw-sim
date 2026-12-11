@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "fw_fujinet_apple2_media.h"
+#include "fw_fujinet_apple2_sp.h"
 
 #define PS_PER_NS       1000ull
 #define PS_PER_MS       1000000000ull
@@ -42,6 +43,15 @@ enum {                                  /* the module's pins (a2_rev0.h, common.
 };
 
 enum { EN_OFF, EN_OFF2ON, EN_ON, EN_ON2OFF };           /* iwm_enable_state_t */
+
+/* SmartPort (iwm_ll.h) */
+#define COMMAND_PACKET_LEN 27
+#define BLOCK_PACKET_LEN   604
+#define SPI_SP_LEN         6000
+#define SPTX_PS            1000000ull       /* the sending SPI clocks out at 1 MHz */
+enum { SP_STANDBY, SP_COMMAND, SP_RXDATA };              /* sp_cmd_state_t */
+enum { ISR_NONE, ISR_RX, ISR_WAIT_REQ_FALL };
+enum { SV_IDLE, SV_RESET_WAIT, SV_REQ_FALL, SV_TX_REQ_RISE, SV_TX_SEND, SV_TX_REQ_FALL, SV_TX_REQ_FALL2 };
 enum { PULL_NONE, PULL_UP, PULL_DOWN };
 
 /* iwmDisk2 */
@@ -98,6 +108,30 @@ typedef struct {
     size_t  d2w_position;               /* in bytes */
     uint32_t d2w_begin;
     unsigned writes, write_errors;
+
+    /* SmartPort: the devices, and the bus as iwm_ll and systemBus run it */
+    sp_bus_t sp;
+    int     sp_mode;
+    uint8_t command_packet[COMMAND_PACKET_LEN + 1];
+    uint8_t packet_buffer[BLOCK_PACKET_LEN + 1];
+    int     isr_state;
+    uint8_t *rx_dest;
+    int     rx_len;
+    uint8_t rx_buf[SPI_SP_LEN];
+    size_t  rx_samples, rx_limit, rx_quiet;
+    bool    rx_edge, rx_last;
+    ps_t    rx_next, isr_deadline;
+    bool    dec_prev;                   /* iwm_decode_byte's static prev_level */
+    int     sv_state, sv_after;
+    ps_t    sv_deadline;
+    sp_reply_t reply;
+    int     tx_retry;
+    uint8_t tx_bits[SPI_SP_LEN];
+    int     tx_nbits, tx_pos;
+    ps_t    tx_next;
+    unsigned sp_cmd_errors, sp_data_errors, sp_req_timeouts, sp_packets, sp_send_errors;
+    bool    sp_disk_writable[SP_DISKS];
+    char    sp_disk_name[SP_DISKS][256];
 
     char    status[200];
 } fw_t;
@@ -380,13 +414,307 @@ static void wreq_isr(fw_t *f) {
 }
 
 /* ------------------------------------------------------------------------ */
+/* SmartPort packets (iwm_ll.cpp: iwm_read_packet_spi, encode_packet, iwm_send_packet_spi) */
+/* ------------------------------------------------------------------------ */
+
+static uint8_t sp_phases(const fw_t *f) { return f->phases; }
+static bool req(const fw_t *f) { return pin(f, SP_REQ); }
+
+/* iwm_ll::iwm_decode_byte, over the samples taken so far */
+static uint8_t decode_byte(fw_t *f, const uint8_t *src, size_t src_size, int timeout_us, size_t *bit_offset, bool *more_avail) {
+    const int samples_per_cell = SAMPLES_PER_CELL, half_samples = samples_per_cell / 2;
+    size_t offset = *bit_offset;
+    int timeout_ctr = (int)(SPIRX_HZ / 1000000u) * timeout_us;
+    uint8_t byte = 0;
+    bool bit, current_level;
+    *more_avail = true;
+    for (int numbits = 8; numbits; numbits--) {
+        int idx;
+        for (idx = 0, bit = false; idx < samples_per_cell; idx++) {
+            if (offset / 8 >= src_size) { numbits = 1; *more_avail = false; break; }
+            current_level = ((src[offset / 8] << (offset % 8)) & 0x80) != 0;
+            offset++;
+            if (f->dec_prev != current_level) { bit = true; idx = half_samples; }
+            f->dec_prev = current_level;
+        }
+        byte = (uint8_t)(byte << 1 | bit);
+    }
+    for (; timeout_ctr; timeout_ctr--) {
+        if (offset / 8 >= src_size) { *more_avail = false; break; }
+        current_level = ((src[offset / 8] << (offset % 8)) & 0x80) != 0;
+        offset++;
+        if (f->dec_prev != current_level) break;
+    }
+    if (!timeout_ctr) *more_avail = false;
+    *bit_offset = offset;
+    return byte;
+}
+
+/* iwm_read_packet_spi's decoding and its on-the-fly checksum: 0 good, 2 checksum error */
+static int read_packet_decode(fw_t *f, uint8_t *buffer, int packet_len) {
+    uint8_t checksum = 0, numodd = 0, numgrps = 0, oddbits = 0, evenbits = 0;
+    int grpstart = 14, group = 0, idx = 0;
+    size_t ctr = 0, size = (f->rx_samples + 7) / 8;
+    bool more_data = true, have_data = true, synced = false;
+    do {
+        if (idx > 6 && idx < 12) checksum ^= buffer[idx - 1];
+        else if (idx == 12) { numodd = buffer[idx - 1] & 0x7f; checksum ^= buffer[idx - 1]; }
+        else if (idx == 13) { numgrps = buffer[idx - 1] & 0x7f; checksum ^= buffer[idx - 1]; }
+        else if (numodd != 0 && idx == 14 + numodd) {
+            for (int i = 0; i < numodd; i++)
+                checksum ^= (uint8_t)(((buffer[idx - 1 - numodd] << (i + 1)) & 0x80) | (buffer[idx - numodd + i] & 0x7f));
+            grpstart = 14 + numodd + 1;
+        } else if (numgrps != 0 && group < numgrps && idx == grpstart + group * 8 + 7) {
+            for (int k = 1; k <= 7; k++)
+                checksum ^= (uint8_t)(((buffer[idx - 8] << k) & 0x80) | (buffer[idx - 8 + k] & 0x7f));
+            group++;
+        } else if (idx == 14 + numodd + (numodd != 0) + numgrps * 8 + 1) {
+            evenbits = buffer[idx - 2] & 0x55;
+            oddbits = (uint8_t)((buffer[idx - 1] & 0x55) << 1);
+        }
+        uint8_t rxbyte = decode_byte(f, f->rx_buf, size, 19, &ctr, &more_data);
+        if (rxbyte == 0xc3 && !synced) { synced = true; idx = 5; }
+        buffer[idx++] = rxbyte;
+        if (idx > packet_len || !more_data) have_data = false;
+    } while (have_data);
+    if (checksum == (oddbits | evenbits)) return 0;
+    if (numodd + numgrps * 7 > 0xff && numodd + numgrps * 7 < 0x200) return 0;   /* Liron, IIc rom0 bug workaround */
+    return 2;
+}
+
+/* The receiver: the packet's bits on WRDATA at 2 MHz, from REQ until the decoder runs out of
+ * edges (19 us without one) or the transfer's length. */
+static void rx_start(fw_t *f, uint8_t *dest, int len) {
+    f->rx_dest = dest;
+    f->rx_len = len;
+    f->rx_samples = f->rx_quiet = 0;
+    memset(f->rx_buf, 0, sizeof f->rx_buf);
+    f->rx_limit = (size_t)len * 11 / 10 * 8 * SAMPLES_PER_CELL;
+    if (f->rx_limit > SPI_SP_LEN * 8) f->rx_limit = SPI_SP_LEN * 8;
+    f->rx_edge = false;
+    f->rx_last = pin(f, SP_WRDATA);
+    f->rx_next = f->now;
+    f->isr_state = ISR_RX;
+}
+
+static bool rx_sample(fw_t *f) {
+    while (f->now >= f->rx_next) {
+        bool level = pin(f, SP_WRDATA);
+        size_t bit = f->rx_samples;
+        uint8_t mask = (uint8_t)(0x80 >> (bit % 8));
+        if (level) f->rx_buf[bit / 8] |= mask; else f->rx_buf[bit / 8] &= (uint8_t)~mask;
+        f->rx_samples++;
+        if (level != f->rx_last) { f->rx_edge = true; f->rx_quiet = 0; } else f->rx_quiet++;
+        f->rx_last = level;
+        f->rx_next += SPIRX_PS;
+        if (f->rx_samples >= f->rx_limit || (f->rx_edge && f->rx_quiet >= 19 * SPIRX_HZ / 1000000u)) return true;
+    }
+    return false;
+}
+
+/* the phase interrupt's SmartPort part, once the packet is in */
+static void isr_packet_in(fw_t *f) {
+    int error = read_packet_decode(f, f->rx_dest, f->rx_len);
+    f->isr_state = ISR_NONE;
+    if (f->sp_mode == SP_STANDBY) {
+        uint8_t c = f->command_packet[14] & 0x0f;
+        if (!error) {
+            f->sp_packets++;
+            if (c == SP_CMD_INIT) { f->ack_out = true; f->sp_mode = SP_COMMAND; }
+            else if (sp_has_device(&f->sp, f->command_packet[6])) {
+                f->ack_out = true;
+                if (c == SP_CMD_WRITEBLOCK || c == SP_CMD_CONTROL || c == SP_CMD_WRITE) {
+                    f->isr_state = ISR_WAIT_REQ_FALL;
+                    f->isr_deadline = f->now + 550 * PS_PER_NS * 1000;
+                } else f->sp_mode = SP_COMMAND;
+            }
+        } else if (error == 2) f->sp_cmd_errors++;
+    } else if (f->sp_mode == SP_RXDATA) {
+        if (!error) { f->ack_out = true; f->sp_mode = SP_COMMAND; }
+        else if (error == 2) {
+            f->sp_data_errors++;
+            if (f->command_packet[14] == 0x84 && f->command_packet[19] == 0x80) { f->ack_out = true; f->sp_mode = SP_COMMAND; }
+        }
+    }
+}
+
+static void isr_run(fw_t *f) {
+    if (f->isr_state == ISR_RX) {
+        if (rx_sample(f)) isr_packet_in(f);
+    } else if (f->isr_state == ISR_WAIT_REQ_FALL) {
+        if (!req(f)) {
+            memset(f->packet_buffer, 0, sizeof f->packet_buffer);
+            f->ack_out = false;             /* iwm_ack_set */
+            f->sp_mode = SP_RXDATA;
+            f->isr_state = ISR_NONE;
+        } else if (f->now >= f->isr_deadline) { f->sp_req_timeouts++; f->isr_state = ISR_NONE; }
+    }
+}
+
+/* iwm_sp_ll::encode_packet and encode_spi_packet: the reply as 1 MHz SPI bits, a 4 us cell to
+ * each bit, a one being a pulse in the cell's second microsecond */
+static void encode_reply(fw_t *f, const sp_reply_t *r) {
+    uint8_t *pb = f->packet_buffer;
+    memset(pb, 0, sizeof f->packet_buffer);
+    uint8_t checksum = 0;
+    int numgrps = 0, numodds = 0, num = r->len;
+    const uint8_t *data = r->data;
+    if (num) {
+        for (int i = 0; i < num; i++) checksum ^= data[i];
+        numgrps = num / 7;
+        numodds = num % 7;
+        for (int g = numgrps - 1; g >= 0; g--) {
+            const uint8_t *gb = data + numodds + g * 7;
+            uint8_t grpmsb = 0;
+            for (int b = 0; b < 7; b++) grpmsb |= (uint8_t)((gb[b] >> (b + 1)) & (0x80 >> (b + 1)));
+            int grpstart = 13 + numodds + (numodds != 0) + 1;
+            pb[grpstart + g * 8] = grpmsb | 0x80;
+            for (int b = 0; b < 7; b++) pb[grpstart + 1 + g * 8 + b] = gb[b] | 0x80;
+        }
+        if (numodds) {
+            pb[14] = 0x80;
+            for (int i = 0; i < numodds; i++) { pb[14] |= (uint8_t)((data[i] & 0x80) >> (1 + i)); pb[15 + i] = data[i] | 0x80; }
+        }
+    }
+    static const uint8_t head[6] = { 0xff, 0x3f, 0xcf, 0xf3, 0xfc, 0xff };
+    memcpy(pb, head, 6);
+    pb[6] = 0xc3; pb[7] = 0x80; pb[8] = r->source; pb[9] = r->type; pb[10] = 0x80;
+    pb[11] = r->status | 0x80; pb[12] = (uint8_t)(numodds | 0x80); pb[13] = (uint8_t)(numgrps | 0x80);
+    for (int i = 7; i < 14; i++) checksum ^= pb[i];
+    int last = 14 + numodds + (numodds != 0) + numgrps * 8;
+    pb[last++] = checksum | 0xaa;
+    pb[last++] = (uint8_t)((checksum >> 1) | 0xaa);
+    pb[last++] = 0xc8;
+    pb[last] = 0x00;
+    /* encode_spi_packet: four SPI bytes to a packet byte, the last SPI byte not sent */
+    memset(f->tx_bits, 0, sizeof f->tx_bits);
+    int j = 0;
+    for (int i = 0; pb[i]; i++) {
+        uint8_t mask = 0x80;
+        for (int k = 0; k < 4; k++) {
+            if (pb[i] & mask) f->tx_bits[j] |= 0x40;
+            mask >>= 1;
+            if (pb[i] & mask) f->tx_bits[j] |= 0x04;
+            mask >>= 1;
+            j++;
+        }
+    }
+    f->tx_nbits = (j - 1) * 8;
+}
+
+/* ------------------------------------------------------------------------ */
+/* The SmartPort service (iwm.cpp: serviceSmartPort, handle_init, iwm_process, iwm_send_packet) */
+/* ------------------------------------------------------------------------ */
+
+static void sv_finish(fw_t *f) {
+    f->sp_mode = SP_STANDBY;
+    memset(f->command_packet, 0, sizeof f->command_packet);
+    f->ack_out = false;                 /* iwm_ack_deassert: hi-z */
+    f->bus_led = false;
+    f->sv_state = SV_IDLE;
+}
+
+static void sv_send_try(fw_t *f) {
+    /* iwm_send_packet_spi: ACK high says ready, then wait for REQ */
+    f->ack_out = false;
+    f->sv_state = SV_TX_REQ_RISE;
+    f->sv_deadline = f->now + 30 * PS_PER_MS;
+}
+
+static void sv_reply(fw_t *f) {
+    if (!f->reply.send) { sv_finish(f); return; }
+    encode_reply(f, &f->reply);
+    f->tx_retry = 5;
+    sv_send_try(f);
+}
+
+static void sv_send_failed(fw_t *f) {
+    f->sp_send_errors++;
+    if (--f->tx_retry > 0) sv_send_try(f);
+    else sv_finish(f);
+}
+
+/* Returns true while SmartPort has the bus (serviceSmartPort's return) */
+static bool service_sp(fw_t *f) {
+    switch (f->sv_state) {
+    case SV_RESET_WAIT:
+        if (sp_phases(f) == 0x05) return true;
+        f->en35_host = pin(f, SP_EN35);
+        f->sv_state = SV_IDLE;
+        return true;
+    case SV_REQ_FALL:
+        if (!req(f)) {
+            f->bus_led = true;
+            if (f->sv_after == SP_CMD_INIT) sp_handle_init(&f->sp, f->command_packet[6], &f->reply);
+            else sp_process(&f->sp, f->command_packet, f->sp_mode == SP_COMMAND ? f->packet_buffer : NULL, &f->reply);
+            sv_reply(f);
+        } else if (f->now >= f->sv_deadline) {
+            f->sp_req_timeouts++;
+            if (f->sv_after == SP_CMD_INIT) f->sv_state = SV_IDLE;     /* return true: try again */
+            else { f->ack_out = false; f->sv_state = SV_IDLE; }
+        }
+        return true;
+    case SV_TX_REQ_RISE:
+        if (req(f)) {
+            f->output_enabled = true;       /* enable_output */
+            f->tx_pos = 0;
+            f->tx_next = f->now;
+            f->sv_state = SV_TX_SEND;
+        } else if (f->now >= f->sv_deadline) sv_send_failed(f);
+        return true;
+    case SV_TX_SEND:
+        while (f->now >= f->tx_next && f->tx_pos < f->tx_nbits) {
+            f->rd_level = (f->tx_bits[f->tx_pos / 8] >> (7 - f->tx_pos % 8)) & 1;
+            f->tx_pos++;
+            f->tx_next += SPTX_PS;
+        }
+        if (f->tx_pos >= f->tx_nbits && f->now >= f->tx_next) {
+            f->rd_level = false;
+            f->output_enabled = false;      /* disable_output */
+            f->ack_out = true;              /* iwm_ack_clr */
+            f->sv_state = SV_TX_REQ_FALL;
+            f->sv_deadline = f->now + 500 * PS_PER_NS * 1000;
+        }
+        return true;
+    case SV_TX_REQ_FALL:
+        if (!req(f)) { sv_finish(f); return true; }
+        if (f->now >= f->sv_deadline) { f->sv_state = SV_TX_REQ_FALL2; f->sv_deadline = f->now + 10 * PS_PER_MS; }
+        return true;
+    case SV_TX_REQ_FALL2:
+        if (!req(f) || f->now >= f->sv_deadline) sv_send_failed(f);
+        return true;
+    default:
+        break;
+    }
+    uint8_t ph = sp_phases(f);
+    if (ph == 0x05) {                   /* reset */
+        sp_reset(&f->sp);
+        f->sv_state = SV_RESET_WAIT;
+        return true;
+    }
+    if (ph != 0x0A && ph != 0x0B) return false;
+    /* enable: the floppy is forced off, which softSP needs */
+    if (f->old_enable_state != EN_OFF) { f->old_enable_state = EN_OFF; ll_stop(f); }
+    if (f->sp_mode != SP_COMMAND) return true;
+    f->sv_after = (f->command_packet[14] & 0x7f) == 0x05 ? SP_CMD_INIT : -1;
+    if (f->sv_after != SP_CMD_INIT && !sp_has_device(&f->sp, f->command_packet[6])) { sv_finish(f); return true; }
+    f->sv_state = SV_REQ_FALL;
+    f->sv_deadline = f->now + 5 * PS_PER_MS;
+    return true;
+}
+
+/* ------------------------------------------------------------------------ */
 /* The phase interrupt and the service loop (iwm_ll.cpp, iwm.cpp)            */
 /* ------------------------------------------------------------------------ */
 
 static void phi_isr(fw_t *f, uint8_t changed) {
     f->phases = (uint8_t)((pin(f, SP_PHI0) ? 1 : 0) | (pin(f, SP_PHI1) ? 2 : 0) | (pin(f, SP_PHI2) ? 4 : 0) |
                           (pin(f, SP_PHI3) ? 8 : 0));
-    if (f->phases == 0x0B) return;      /* a SmartPort command packet follows: not in this model yet */
+    if (f->phases == 0x0B) {            /* REQ with the bus enabled: a packet follows */
+        if (f->sp_mode == SP_STANDBY) rx_start(f, f->command_packet, COMMAND_PACKET_LEN);
+        else if (f->sp_mode == SP_RXDATA) rx_start(f, f->packet_buffer, BLOCK_PACKET_LEN);
+        return;
+    }
     /* the softSP edge case: PH1 falling while PH3 is still high does not step the head */
     disk2_t *d = active_disk2(f);
     if (d && !((changed & 2) && f->phases == 0x08) && move_head(f, d)) {
@@ -450,6 +778,15 @@ static void service_disk2(fw_t *f) {
     }
 }
 
+/* a SmartPort disk: iwmDisk::mount from the SD folder */
+static void sp_mount(fw_t *f, int n) {
+    const char *why = sp_disk_mount(&f->sp, n, f->sp_disk_name[n], f->sp_disk_writable[n]);
+    if (why) snprintf(f->status, sizeof f->status, "disk %d: %s: %s", n + 1, f->sp_disk_name[n], why);
+    else if (f->sp_disk_name[n][0])
+        snprintf(f->status, sizeof f->status, "disk %d: %s (%u blocks, %s)", n + 1, f->sp_disk_name[n],
+                 a2m_block_count(&f->sp.disks[n].media), f->sp.disks[n].readonly ? "read only" : "read/write");
+}
+
 /* fnSystem::check_hardware_ver, the FujiApple part: IO25 read with the chip's pull-up and then
  * its pull-down; low both times is a Rev1 whose buffers IO25 opens. */
 static void check_hardware(fw_t *f) {
@@ -476,6 +813,7 @@ static void setup(fw_t *f) {
     f->rd_level = false;
     f->bus_led = false;
     for (int n = 0; n < MAX_DISK2; n++) d2_mount(f, n);
+    for (int n = 0; n < SP_DISKS; n++) sp_mount(f, n);
     f->phases = (uint8_t)((pin(f, SP_PHI0) ? 1 : 0) | (pin(f, SP_PHI1) ? 2 : 0) | (pin(f, SP_PHI2) ? 4 : 0) |
                           (pin(f, SP_PHI3) ? 8 : 0));
     f->started = true;
@@ -491,12 +829,14 @@ static void *fw_create(void) {
     fw_t *f = calloc(1, sizeof *f);
     if (!f) return NULL;
     for (int n = 0; n < MAX_DISK2; n++) { flux_init(&f->d2[n].media); f->d2[n].readonly = true; }
+    sp_bus_init(&f->sp, f->sd);
     return f;
 }
 
 static void fw_destroy(void *p) {
     fw_t *f = p;
     for (int n = 0; n < MAX_DISK2; n++) d2_unmount(&f->d2[n]);
+    sp_bus_free(&f->sp);
     free(f);
 }
 
@@ -530,6 +870,14 @@ static void fw_boot(void *p, ps_t now, usb_cdc_end_t *usb) {
     f->d2w_started = f->d2w_writing = false;
     f->d2w_samples = 0;
     f->writes = f->write_errors = 0;
+    sp_bus_free(&f->sp);
+    sp_bus_init(&f->sp, f->sd);
+    f->sp_mode = SP_STANDBY;
+    f->isr_state = ISR_NONE;
+    f->sv_state = SV_IDLE;
+    f->dec_prev = true;
+    memset(f->command_packet, 0, sizeof f->command_packet);
+    f->sp_cmd_errors = f->sp_data_errors = f->sp_req_timeouts = f->sp_packets = f->sp_send_errors = 0;
     snprintf(f->status, sizeof f->status, "starting");
 }
 
@@ -545,13 +893,26 @@ static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t o
     }
     uint8_t phases = (uint8_t)((pin(f, SP_PHI0) ? 1 : 0) | (pin(f, SP_PHI1) ? 2 : 0) | (pin(f, SP_PHI2) ? 4 : 0) |
                                (pin(f, SP_PHI3) ? 8 : 0));
-    if (phases != f->phases) phi_isr(f, phases ^ f->phases);
+    bool sending = f->sv_state == SV_TX_SEND;   /* interrupts are off while a packet goes out */
+    if (f->isr_state != ISR_NONE) {
+        isr_run(f);
+        put_outputs(f);
+        memcpy(out, f->out, sizeof f->out);
+        return;
+    }
+    if (phases != f->phases && !sending) phi_isr(f, phases ^ f->phases);
+    if (f->isr_state != ISR_NONE) {
+        isr_run(f);
+        put_outputs(f);
+        memcpy(out, f->out, sizeof f->out);
+        return;
+    }
     if (f->d2w_started) {
         d2w_sample(f);
         bool wreq = pin(f, SP_WREQ);
         if (wreq != f->wreq_level) { f->wreq_level = wreq; wreq_isr(f); }
     }
-    service_disk2(f);
+    if (!service_sp(f)) service_disk2(f);
     if (f->rmt_started) play(f);
     put_outputs(f);
     memcpy(out, f->out, sizeof f->out);
@@ -566,6 +927,21 @@ static const char *fw_set(void *p, const char *key, const char *value) {
         f->d2[n].writable = value[0] == 'w';
         if (f->started) d2_mount(f, n);
         return NULL;
+    }
+    int unit = 0, used = 0;
+    if (sscanf(key, "disk %d%n", &unit, &used) == 1 && unit >= 1 && unit <= SP_DISKS) {
+        int n = unit - 1;
+        if (!key[used]) {
+            snprintf(f->sp_disk_name[n], sizeof f->sp_disk_name[n], "%s", value);
+            if (f->started) sp_mount(f, n);
+            return NULL;
+        }
+        if (!strcmp(key + used, " mode")) {
+            if (strcmp(value, "r") && strcmp(value, "w")) return "mode is r or w";
+            f->sp_disk_writable[n] = value[0] == 'w';
+            if (f->started) sp_mount(f, n);
+            return NULL;
+        }
     }
     if (!strcmp(key, "disk2 1") || !strcmp(key, "disk2 2")) {
         int n = key[6] - '1';
@@ -582,6 +958,12 @@ const char *fa2_status(const void *fw) { return fw_status(fw); }
 bool fa2_bus_led(const void *fw) { return ((const fw_t *)fw)->bus_led; }
 int fa2_quarter_track(const void *fw, int drive) { return drive >= 1 && drive <= MAX_DISK2 ? ((const fw_t *)fw)->d2[drive - 1].track_pos : -1; }
 bool fa2_buffered(const void *fw) { return ((const fw_t *)fw)->hasbuffer; }
+unsigned fa2_sp_packets(const void *fw, unsigned *errors) {
+    const fw_t *f = fw;
+    if (errors) *errors = f->sp_cmd_errors + f->sp_data_errors + f->sp_req_timeouts + f->sp_send_errors;
+    return f->sp_packets;
+}
+const char *fa2_sp_last(const void *fw) { return ((const fw_t *)fw)->sp.last; }
 unsigned fa2_disk2_writes(const void *fw, unsigned *errors) {
     if (errors) *errors = ((const fw_t *)fw)->write_errors;
     return ((const fw_t *)fw)->writes;
