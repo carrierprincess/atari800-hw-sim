@@ -22,6 +22,10 @@ These are the owner's design rules. They are binding for every change, human or 
   connection behaves as the real one would (wrong levels, contention, nothing happening, damage
   shown as damage), per the behavior rules below. A port is pins; a cable is wires; a jumper
   wire from one pin to another is a link too.
+- To join two different interfaces properly, you build a board that does it: an adapter block
+  with the proper interface on each side (a level shifter, a null modem, an SIO-to-RS-232
+  box, a video converter). Adapters are ordinary blocks; users make their own from a circuit,
+  a script or a board file, as docs/bench-interface.md describes.
 - Every device is its own block, in its own folder under `src/blocks/<name>/`, and sees only
   the port and link code and the chip models it is built from.
 - Blocks meet only through ports and links (cables), as in GNU Radio. Only signals cross a link:
