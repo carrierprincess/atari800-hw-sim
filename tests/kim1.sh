@@ -1,0 +1,74 @@
+#!/bin/bash
+# The KIM-1's tests: its board of chip blocks, driven from its own keypad, checked against MAME.
+#
+# Needs, outside the repository (the 6530 mask ROMs are MOS's and never ship with fujibench):
+#   KIM1_ROMS   folder holding 6530-002.bin and 6530-003.bin (default
+#               /home/user/dev/research/references/kim1/roms-zimmers; hashes in the README there);
+#               or KIM1_U2_ROM and KIM1_U3_ROM naming the two files
+#   MAME        the referee, MAME with its kim1 driver (default: mame on the PATH)
+#   KIM1_SHOTS  where the display's picture goes (default /home/user/dev/temp/fuji-kim1)
+# Without the ROMs or the referee a check cannot run, and that is reported as a failure.
+cd "$(dirname "$0")/.."
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-kim1.XXXXXX")
+ROMS=${KIM1_ROMS:-/home/user/dev/research/references/kim1/roms-zimmers}
+U2=${KIM1_U2_ROM:-$ROMS/6530-002.bin}
+U3=${KIM1_U3_ROM:-$ROMS/6530-003.bin}
+MAME=${MAME:-mame}
+SHOTS=${KIM1_SHOTS:-/home/user/dev/temp/fuji-kim1}
+mkdir -p "$SHOTS"
+fail=0
+SRC="src/blocks/kim1/kim1.c src/blocks/kim1/board_data.c src/blocks/kim1_hookup/kim1_hookup.c
+  src/blocks/mos6502/mos6502.c src/blocks/mos6530/mos6530.c src/blocks/sn74145/sn74145.c
+  src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c src/blocks/ttl7400/ttl7400.c
+  src/blocks/ne556/ne556.c src/chips/riot6530.c src/chips/riot6532.c src/png_out.c
+  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c"
+OWN="tests/blocks/kim1_test.c src/blocks/kim1/kim1.c src/blocks/kim1_hookup/kim1_hookup.c src/blocks/mos6502/mos6502.c
+  src/blocks/mos6530/mos6530.c src/blocks/sn74145/sn74145.c src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c
+  src/blocks/ttl7400/ttl7400.c src/blocks/ne556/ne556.c src/chips/riot6530.c"
+inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
+if ! { for f in $OWN; do gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -fsyntax-only "$f" || exit 1; done &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/kim1_test" tests/blocks/kim1_test.c $SRC -lm -lpthread; } > "$OUT/build.log" 2>&1; then
+    echo "FAIL  build   (see $OUT/build.log)"; exit 1
+fi
+
+# the program typed in: 25 + 5 x 7 into 0010, then the monitor shows 0010 and what it holds
+#   0200 D8 CLD; 18 CLC; A9 25 LDA #$25; A2 05 LDX #$05; 69 07 ADC #$07; CA DEX; D0 FB BNE 0206
+#   020B 85 10 STA $10; A9 00 85 FB; A9 10 85 FA (POINTH, POINTL = 00 10); 4C 4F 1C JMP START
+PROG="D8 18 A9 25 A2 05 69 07 CA D0 FB 85 10 A9 00 85 FB A9 10 85 FA 4C 4F 1C"
+KEYS="AD 0 2 0 0 DA"
+for b in $PROG; do KEYS="$KEYS ${b:0:1} ${b:1:1} +"; done
+KEYS="$KEYS AD 0 2 0 0 GO"
+
+if [ ! -f "$U2" ] || [ ! -f "$U3" ]; then
+    echo "FAIL  monitor   (not run: no 6530 ROM files at $U2 and $U3)"; fail=$((fail + 1))
+    echo "FAIL  program-mame   (not run: no ROM files)"; fail=$((fail + 1))
+else
+    if KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_KEYS="$KEYS" KIM1_OUT="$OUT/ours.txt" KIM1_FACE="$SHOTS/kim1-face.png" \
+       "$OUT/kim1_test" > "$OUT/program.out" 2>&1
+    then echo "PASS  monitor   ($(grep 'after reset' "$OUT/program.out"); $(grep 'real 1 MHz' "$OUT/program.out"))"
+    else echo "FAIL  monitor   (see $OUT/program.out)"; fail=$((fail + 1)); fi
+    # MAME wants the ROMs under its own names, in a folder named for the driver. MAME resets the
+    # machine as it starts, so its sequence has no RS (pressing RS there loses the next keys).
+    mkdir -p "$OUT/roms/kim1"
+    ln -s "$(realpath "$U2")" "$OUT/roms/kim1/6530-002.u2"
+    ln -s "$(realpath "$U3")" "$OUT/roms/kim1/6530-003.u3"
+    if command -v "$MAME" > /dev/null &&
+       KIM_KEYS="$KEYS" KIM_OUT="$OUT/mame.txt" timeout 300 "$MAME" kim1 -rompath "$OUT/roms" -video none -sound none \
+           -nothrottle -skip_gameinfo -noplugins -autoboot_script tests/kim1_referee.lua > "$OUT/mame.log" 2>&1 &&
+       [ -f "$OUT/mame.txt" ] && [ -f "$OUT/ours.txt" ] &&
+       python3 -I tests/kim1_compare.py "$OUT/ours.txt" "$OUT/mame.txt" > "$OUT/program.cmp" 2>&1
+    then echo "PASS  program-mame   ($(tail -1 "$OUT/program.cmp"); MAME $("$MAME" -version 2>/dev/null))"
+    else echo "FAIL  program-mame   (see $OUT/program.cmp and $OUT/mame.log)"; fail=$((fail + 1)); fi
+fi
+
+# an empty socket's worth: the -002 with no ROM image; the monitor never runs, the display stays dark
+if KIM1_U2_ROM="" KIM1_U3_ROM="$U3" KIM1_EXPECT=dark KIM1_KEYS="AD 0" "$OUT/kim1_test" > "$OUT/norom.out" 2>&1
+then echo "PASS  no-u2-rom   (display dark: $(grep 'at the end' "$OUT/norom.out"))"
+else echo "FAIL  no-u2-rom   (see $OUT/norom.out)"; fail=$((fail + 1)); fi
+
+# nothing on the application connector: DECODE ENABLE floats high, nothing is selected
+if [ -f "$U2" ] && KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_HOOKUP=off KIM1_EXPECT=dark KIM1_KEYS="AD 0" \
+   "$OUT/kim1_test" > "$OUT/unplugged.out" 2>&1
+then echo "PASS  unplugged   (display dark: $(grep 'at the end' "$OUT/unplugged.out"))"
+else echo "FAIL  unplugged   (see $OUT/unplugged.out)"; fail=$((fail + 1)); fi
+exit $fail
