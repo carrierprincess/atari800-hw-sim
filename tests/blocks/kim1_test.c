@@ -11,17 +11,28 @@
  * bytes, bit 0 a ... bit 6 g, as the eye sees them), the graph audit, and the speed as a share
  * of a real 1 MHz KIM-1. KIM1_OUT names a file that gets the final digits and RAM 0000-03FF in
  * the referee's format (tests/kim1.sh compares it with MAME's); KIM1_FACE names a PNG of the
- * display's brightness, the face as the eye sees it, in gray levels only (the face's colors are
- * the page's to set).
+ * display as the eye sees it: each segment SEGMENT_RGB at its on-time brightness.
+ *
+ * KIM1_TTY=<baud> puts a teletype in place of the hookup: a stand-in block on the application
+ * connector with the same two straps (DECODE ENABLE to ground, and the KB/TTY jumper A-21 to
+ * A-V), whose keyboard contact closes the keyboard loop (A-R to A-T: mark, current flowing) and
+ * opens it (space), and whose printer magnet sits between A-S and A-U: current flows, a mark,
+ * while A-U is pulled low and A-S carries the loop supply. After RS it types RUBOUT at that
+ * rate, as the User Manual asks, then prints what the printer received; the check is that the
+ * monitor answered with its "KIM" prompt. With KIM1_TTY_LOOP=open the keyboard loop is never
+ * closed (no current: a broken loop or no teletype supply): the line reads as one long start
+ * bit, and the check is that no "KIM" is ever printed.
  *
  * KIM1_EXPECT=dark checks that the display stays dark (no monitor running); otherwise the check
  * is that the reset left all six digits lit and showing hex digits. */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "blocks/kim1/kim1.h"
+#include "links/kim1_edge.h"
 #include "blocks/kim1_hookup/kim1_hookup.h"
 #include "blocks/mos6502/mos6502.h"
 #include "png_out.h"
@@ -69,7 +80,16 @@ static void press(block_t *kim, const char *key, int hold, int gap) {
     run_ms(kim, gap);
 }
 
-/* The face as gray levels: six digits, each segment a bar as bright as the eye sees it. */
+/* The lit segments' color, the owner's pick (2026-12-11): the spectral red of a GaAsP LED,
+ * typical peak emission 6500 A (Monsanto Directory of GaAsLITE Products, GaAsP red parts; the
+ * KIM-1's U18-U23 are "MAN-72 type" displays, for which no period sheet was found), taken through
+ * the CIE 1931 2-degree matching functions to linear sRGB (0.754, -0.074, -0.006), which is
+ * outside the sRGB gamut, and clipped: #FF0000. The page's value is --kim1-segment in
+ * ui/app/theme.css. */
+static const uint8_t SEGMENT_RGB[3] = { 0xFF, 0x00, 0x00 };
+
+/* The face: six digits, each segment a bar in SEGMENT_RGB as bright as the eye sees it, on no
+ * light at all. */
 static void face_png(block_t *kim, const char *path) {
     enum { DW = 48, DH = 80, W = 6 * DW + 16, H = DH + 16 };
     static uint32_t px[W * H];
@@ -85,16 +105,121 @@ static void face_png(block_t *kim, const char *path) {
                                  {2, 32, 6, 56}, {2, 4, 6, 28}, {6, 28, 26, 32} };
     for (int d = 0; d < 6; d++)
         for (int s = 0; s < 7; s++) {
-            uint8_t g = (uint8_t)(255.0f * br[d][s] / max);
+            float k = br[d][s] / max;
             for (int y = r[s][1]; y < r[s][3]; y++)
                 for (int x = r[s][0]; x < r[s][2]; x++) {
                     int X = 8 + d * DW + 8 + x, Y = 18 + y;
                     if (X >= W || Y >= H) continue;
                     uint8_t *q = &bytes[4 * (Y * W + X)];
-                    q[0] = q[1] = q[2] = g;
+                    for (int c = 0; c < 3; c++) q[c] = (uint8_t)(SEGMENT_RGB[c] * k + 0.5f);
                 }
         }
     png_write_rgba(path, px, W, H);
+}
+
+/* ---- the teletype stand-in ---- */
+
+typedef struct {
+    block_t blk;
+    port_t  edge;
+    bool    mark;           /* the keyboard contact: closed (mark) or open (space) */
+} tty_t;
+
+static void tty_settle(block_t *b) {
+    tty_t *t = b->self;
+    port_t *p = &t->edge;
+    for (int i = 1; i <= p->npins; i++) p->out[i] = DRV_Z;
+    int k = kim1_edge_pin("K"), g = kim1_edge_pin("1"), a21 = kim1_edge_pin("21"), v = kim1_edge_pin("V");
+    p->out[k] = p->in[g]; p->out[g] = p->in[k];
+    p->out[a21] = p->in[v]; p->out[v] = p->in[a21];
+    int r = kim1_edge_pin("R"), tt = kim1_edge_pin("T");
+    if (t->mark) { p->out[tt] = p->in[r]; p->out[r] = p->in[tt]; }
+}
+
+static const block_class_t TTY_STANDIN = { .type = "tty-standin", .title = "teletype (test stand-in)", .settle = tty_settle };
+
+static block_t *tty_create(void) {
+    tty_t *t = calloc(1, sizeof *t);
+    t->blk.cls = &TTY_STANDIN;
+    t->blk.self = t;
+    t->mark = true;
+    snprintf(t->blk.name, sizeof t->blk.name, "teletype");
+    port_init_wires(&t->edge, &t->blk, "EDGE", KIM1_APP_FAMILY, KIM1_EDGE_PINS);
+    t->blk.ports = &t->edge;
+    t->blk.nports = 1;
+    return &t->blk;
+}
+
+/* Current in the printer magnet: A-U sunk while A-S has the loop supply on it. */
+static bool tty_printer_current(block_t *b) {
+    port_t *p = &((tty_t *)b->self)->edge;
+    drive_t u = p->in[kim1_edge_pin("U")], s = p->in[kim1_edge_pin("S")];
+    return DRV_STRENGTH(u) >= S_STRONG && !DRV_LEVEL(u) && DRV_STRENGTH(s) >= S_PULL && DRV_LEVEL(s);
+}
+
+static void tty_contact(block_t *kim, block_t *tty, bool mark) {
+    ((tty_t *)tty->self)->mark = mark;
+    kim->cls->plugged(kim, kim1_application_port(kim));
+}
+
+/* Runs the KIM for us microseconds while decoding the printer's line at baud into out. */
+static void tty_listen(block_t *kim, block_t *tty, int baud, int us, char *out, size_t cap, size_t *n) {
+    double bit = 1e6 / baud;
+    int step = 20, t = 0;
+    while (t < us) {
+        kim1_run_cycles(kim, (uint64_t)step);
+        t += step;
+        if (tty_printer_current(tty)) continue;
+        /* a start bit: the middle of each data bit, LSB first */
+        int c = 0;
+        kim1_run_cycles(kim, (uint64_t)(bit / 2)); t += (int)(bit / 2);
+        for (int i = 0; i < 8; i++) {
+            kim1_run_cycles(kim, (uint64_t)bit); t += (int)bit;
+            if (tty_printer_current(tty)) c |= 1 << i;
+        }
+        kim1_run_cycles(kim, (uint64_t)bit); t += (int)bit;
+        if (*n + 1 < cap) { out[(*n)++] = (char)(c & 0x7F); out[*n] = 0; }
+    }
+}
+
+/* Types one character on the teletype keyboard: start bit, eight data bits LSB first, two stop
+ * bits, printing what comes back while it does. */
+static void tty_type(block_t *kim, block_t *tty, int baud, int c) {
+    int bit = 1000000 / baud;
+    tty_contact(kim, tty, false);
+    kim1_run_cycles(kim, (uint64_t)bit);
+    for (int i = 0; i < 8; i++) { tty_contact(kim, tty, (c >> i) & 1); kim1_run_cycles(kim, (uint64_t)bit); }
+    tty_contact(kim, tty, true);
+    kim1_run_cycles(kim, (uint64_t)(2 * bit));
+}
+
+static int tty_test(block_t *kim, graph_t *g, int baud) {
+    block_t *tty = tty_create();
+    graph_add(g, tty);
+    CHECK(graph_link(g, kim1_application_port(kim), block_port(tty, "EDGE")) != NULL);
+    char why[256] = "";
+    CHECK(graph_audit(g, why, sizeof why) == 0);
+    run_ms(kim, 100);
+    press(kim, "RS", 60, 100);
+    uint8_t seg[6];
+    show("after reset (TTY)", kim, seg);
+    CHECK(!(seg[0] | seg[1] | seg[2] | seg[3] | seg[4] | seg[5]));   /* in TTY mode the display is not scanned */
+    printf("KBD loop closed: A-T sees %s, KBD_IN %d, PA7 %d\n",
+           DRV_STRENGTH(kim1_application_port(kim)->in[kim1_edge_pin("T")]) >= S_PULL ? "the loop supply" : "nothing",
+           kim1_probe(kim, "KBD_IN"), kim1_probe(kim, "PA7_2"));
+    bool open = getenv("KIM1_TTY_LOOP") && !strcmp(getenv("KIM1_TTY_LOOP"), "open");
+    if (open) tty_contact(kim, tty, false);
+    else tty_type(kim, tty, baud, 0x7F);
+    char out[256] = "";
+    size_t n = 0;
+    tty_listen(kim, tty, baud, 25 * 11 * 1000000 / baud, out, sizeof out, &n);
+    printf("printer (%d baud): \"", baud);
+    for (size_t i = 0; i < n; i++) printf(out[i] == 13 ? "\\r" : out[i] == 10 ? "\\n" : out[i] == 0 ? "\\0" : "%c", out[i]);
+    printf("\"\n");
+    bool kim_seen = memmem(out, n, "KIM", 3) != NULL;   /* out holds the monitor's NUL padding too */
+    CHECK(open ? !kim_seen : kim_seen);
+    printf(fails ? "FAIL: %d checks\n" : "PASS\n", fails);
+    return fails != 0;
 }
 
 int main(void) {
@@ -109,6 +234,7 @@ int main(void) {
     graph_t g;
     graph_init(&g);
     graph_add(&g, kim);
+    if (getenv("KIM1_TTY")) return tty_test(kim, &g, atoi(getenv("KIM1_TTY")));
     block_t *hook = NULL;
     const char *hk = getenv("KIM1_HOOKUP");
     if (!hk || strcmp(hk, "off")) {

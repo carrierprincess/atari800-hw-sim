@@ -273,6 +273,20 @@ static void q_eval(net_sim_t *s, sim_part_t *p) {
     net_sim_drive(s, part_pin(p, 3), net_sim_read(s, part_pin(p, 2)) ? DRV_Z : DRV_HI);
 }
 
+/* Q7, the teletype keyboard loop's receiver. Its base (TTY_KBD, contact A-T) is shunted to
+ * ground by R47 220R (with CR5 and C5), which the transistor stands for here: current flows
+ * into the base only while something on the far side of A-T drives it high at pull strength or
+ * more (the loop closed from A-R's +5 V through R49, or a driver); a base left floating, or
+ * pulled low, has R47 holding it at 0 V and carries no current. With base current the collector
+ * (KBD_IN) is pulled hard to ground; without it, R17 holds it up. C5's 73 us (with R47) is not
+ * modeled: at the teletype's 110-1200 baud it is a small part of a bit. */
+static void q7_eval(net_sim_t *s, sim_part_t *p) {
+    int base = part_pin(p, 2);
+    int root = base >= 0 ? s->pins[base].root : -1;
+    bool current = root >= 0 && s->nets[root].strength >= S_PULL && s->nets[root].level;
+    net_sim_drive(s, part_pin(p, 1), current ? DRV_LO : DRV_Z);
+}
+
 static int rail_of(const char *net) {
     const char *n = strchr(net, '$') ? strchr(net, '$') + 1 : net;
     if (!strcmp(n, "+5V")) return RAIL_VCC;
@@ -288,6 +302,7 @@ static int kind_of(const char *ref) {
         int n = atoi(r + 1);
         if ((n >= 26 && n <= 32) || (n >= 41 && n <= 46)) return PART_LINK;   /* series resistors */
         if (n == 12 || n == 13) return PART_OTHER;                           /* the RC networks' */
+        if (n == 47) return PART_OTHER;                                      /* Q7's base shunt */
         return PART_RESISTOR;
     }
     return PART_OTHER;
@@ -433,6 +448,13 @@ uint8_t kim1_peek_ram(block_t *b, uint16_t addr) {
     return x;
 }
 
+bool kim1_set_rom(block_t *b, const char *socket, const uint8_t *data, size_t len, char *msg, size_t msglen) {
+    kim_t *v = self(b);
+    block_t *chip = !strcmp(socket, "u2") ? v->u2 : !strcmp(socket, "u3") ? v->u3 : NULL;
+    if (!chip) { snprintf(msg, msglen, "the KIM-1 has no ROM socket %s", socket); return false; }
+    return mos6530_set_rom(chip, data, len, msg, msglen);
+}
+
 int kim1_probe(block_t *b, const char *net) {
     kim_t *v = self(b);
     char full[64];
@@ -537,6 +559,15 @@ block_t *kim1_create(char *msg, size_t msglen) {
         }
         snprintf(an, sizeof an, "KIM$AN%d", i + 1);
         v->net_an[i] = net_sim_find_net(&v->sim, an);
+    }
+    int q7 = net_sim_find_part(&v->sim, "KIM_Q7");
+    if (q7 >= 0) {
+        sim_part_t *p = &v->sim.parts[q7];
+        p->eval = q7_eval;
+        p->user = v;
+        v->sim.pins[part_pin(p, 1)].flags = PIN_OUT;
+        v->sim.pins[part_pin(p, 2)].flags = PIN_IN | PIN_SENSE | PIN_SWITCH;
+        v->sim.pins[part_pin(p, 3)].flags = 0;
     }
     for (int s = 0; s < 7; s++) {
         char n[16];

@@ -26,6 +26,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "graph/block.h"
 #include "riot6530.h"
 
@@ -36,6 +37,8 @@ enum { MOS6530_002, MOS6530_003 };
 block_t *mos6530_create(int part);
 /* Loads the 1024 byte ROM image from a file. False, with the reason in msg, when it cannot. */
 bool mos6530_load(block_t *b, const char *path, char *msg, size_t msglen);
+/* The same from bytes in memory (the page's file picker): len must be 1024. */
+bool mos6530_set_rom(block_t *b, const uint8_t *data, size_t len, char *msg, size_t msglen);
 /* For instruments: the chip's registers, RAM and timer. */
 const riot6530_t *mos6530_state(const block_t *b);
 

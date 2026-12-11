@@ -106,18 +106,23 @@ block_t *mos6530_create(int part) {
     return &r->blk;
 }
 
-bool mos6530_load(block_t *b, const char *path, char *msg, size_t msglen) {
+bool mos6530_set_rom(block_t *b, const uint8_t *data, size_t len, char *msg, size_t msglen) {
     rriot_t *r = self(b);
+    if (len != 1024) { snprintf(msg, msglen, "%zu bytes: a 6530's ROM is 1024", len); return false; }
+    memcpy(r->rom, data, 1024);
+    r->chip.rom = r->rom;
+    snprintf(msg, msglen, "%s: 1K ROM image loaded", b->name);
+    return true;
+}
+
+bool mos6530_load(block_t *b, const char *path, char *msg, size_t msglen) {
     FILE *f = fopen(path, "rb");
     if (!f) { snprintf(msg, msglen, "cannot open %s", path); return false; }
     uint8_t buf[1025];
     size_t n = fread(buf, 1, sizeof buf, f);
     fclose(f);
     if (n != 1024) { snprintf(msg, msglen, "%s: %zu bytes, a 6530's ROM is 1024", path, n); return false; }
-    memcpy(r->rom, buf, 1024);
-    r->chip.rom = r->rom;
-    snprintf(msg, msglen, "%s: 1K ROM image loaded", b->name);
-    return true;
+    return mos6530_set_rom(b, buf, n, msg, msglen);
 }
 
 const riot6530_t *mos6530_state(const block_t *b) { return &self(b)->chip; }

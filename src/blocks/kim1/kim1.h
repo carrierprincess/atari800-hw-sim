@@ -62,6 +62,10 @@ void     kim1_display(block_t *b, float bright[6][7]);
  * dark. */
 void     kim1_display_segments(block_t *b, uint8_t seg[6]);
 
+/* Fills a 6530's ROM socket from bytes (the page's file picker): socket "u2" (6530-002) or "u3"
+ * (6530-003), 1024 bytes. False, with the reason in msg, when it does not fit. */
+bool     kim1_set_rom(block_t *b, const char *socket, const uint8_t *data, size_t len, char *msg, size_t msglen);
+
 /* For instruments and tests: the chip blocks, a byte of the 1K RAM (read out of the eight
  * 6102s' cells), and the level on a net by its name ("K7"; -1 if there is none). */
 block_t *kim1_cpu(block_t *b);

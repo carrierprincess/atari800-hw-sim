@@ -16,10 +16,16 @@ the 556 (U25) with the RS and ST keys' networks, the six digit drivers (Q1-Q6) a
 common-anode displays (U18-U23), the keypad's 23 keys, RS, ST and the SST switch, the crystal,
 the pull-ups, and both edge connectors.
 
+The 20 mA loop stage: the teletype keyboard's loop runs from A-R (KBD_R, +5V through R49 150R)
+through the teletype's contacts back into A-T (TTY_KBD), the base of Q7 (2N5371), shunted to
+ground by R47 220R, CR5 and C5 330nF; Q7's collector (KBD_IN, R17 1K up) is the 7400's input
+(U15D) that makes PA7 of the -002. The printer's loop runs from A-S (PTR_R, +5V through R48 150R)
+through the printer magnet into A-U (PTR), the 7438's open collector (U26C), clamped by CR6.
+C1 and CR7 on the loop supply are not modeled.
+
 Not here yet: the cassette's analog stages (the 565 PLL U27 and the 311 comparator U28; the
-comparator's output net TAPE_IN is on the board with its pull-up R16 and nothing driving it),
-and the 20 mA loop's transistor stage (Q7, CR5, CR6): the 7438 gate that drives it (U26C) ends
-on the PTR contact. The regulator is not on the board (the manual's power supply is off-board).
+comparator's output net TAPE_IN is on the board with its pull-up R16 and nothing driving it).
+The regulator is not on the board (the manual's power supply is off-board).
 
 Reference designators are the manual's. The 560 ohm pull-ups on K6 and K7 are named R36 and R37
 from the parts list's R35-R40 run (the scans do not show their labels legibly). Pad positions
@@ -110,9 +116,9 @@ dip("U14", "74125", ["RAM_OE", "DO3", "D3", "RAM_OE", "DO2", "D2", "GND",
                      "D0", "DO0", "RAM_OE", "D1", "DO1", "RAM_OE", "+5V"], 25, 110)
 
 # U15 7400: A RAMRW = /(/R/W . O2); B RAM_OE = /(R/W . /K0); C TAPE_OUT = /(PB7 . 1);
-# D PA7 of the -002 = /(KBD . /PB5)
+# D PA7 of the -002 = /(KBD_IN . /PB5)
 dip("U15", "7400", ["/RW", "O2", "RAMRW", "RW", "/K0", "RAM_OE", "GND",
-                    "TAPE_OUT", "PB7_2", "+5V", "PA7_2", "KBD", "/PB5", "+5V"], 40, 110)
+                    "TAPE_OUT", "PB7_2", "+5V", "PA7_2", "KBD_IN", "/PB5", "+5V"], 40, 110)
 # U16 7404: A /K0, B /R/W, C R/W (buffered), D /PB5, E O2, F the clock's inverter (/O2)
 dip("U16", "7404", ["K0", "/K0", "RW_CPU", "/RW", "/RW", "RW", "GND",
                     "/PB5", "PB5_2", "O2", "/O2", "/O2", "PHI2_CPU", "+5V"], 55, 110)
@@ -158,7 +164,7 @@ two("R38", "560", "+5V", "K5", 25, 68)
 two("R36", "560", "+5V", "K6", 25, 70)
 two("R37", "560", "+5V", "K7", 25, 72)
 two("R39", "560", "+5V", "RAMRW", 40, 64)
-two("R17", "1K", "+5V", "KBD", 40, 66)
+two("R17", "1K", "+5V", "KBD_IN", 40, 66)
 two("R16", "1K", "+5V", "TAPE_IN", 40, 68)
 two("R40", "560", "+5V", "TAPE_OUT", 40, 70)
 
@@ -182,6 +188,16 @@ KEYS = [("0", 0, "G"), ("1", 0, "F"), ("2", 0, "E"), ("3", 0, "D"), ("4", 0, "C"
 for i, (k, r, c) in enumerate(KEYS):
     two("S_" + k, k if k != "PLUS" else "+", "ROW%d" % r, "COL" + c, 130 + 8 * (i % 7), 140 + 4 * (i // 7))
 
+# the 20 mA loops: Q7 2N5371 (1 collector, 2 base, 3 emitter) and its base network; the loop
+# supplies R49 (keyboard) and R48 (printer); CR6 across the printer's 7438 output
+row("Q7", "2N5371", "TO-92", ["KBD_IN", "TTY_KBD", "GND"], 55, 130)
+two("R47", "220", "TTY_KBD", "GND", 55, 134)
+two("CR5", "1N4001", "GND", "TTY_KBD", 55, 138)
+two("C5", "330nF", "TTY_KBD", "GND", 55, 142)
+two("CR6", "1N4001", "GND", "PTR", 70, 134)
+two("R49", "150", "+5V", "KBD_R", 70, 138)
+two("R48", "150", "+5V", "PTR_R", 70, 142)
+
 # X1 1 MHz crystal, between the 6502's PHI0 input and the 7404 (U16F) that closes the loop
 row("X1", "1 MHz", "XTAL", ["PHI0", "/O2"], 10, 60)
 
@@ -190,7 +206,7 @@ APP = {1: "GND", 2: "PA3", 3: "PA2", 4: "PA1", 5: "PA4", 6: "PA5", 7: "PA6", 8: 
        11: "PB2", 12: "PB3", 13: "PB4", 14: "PA0", 15: "PB7", 16: "PB5", 17: "ROW0", 18: "COLF", 19: "COLB",
        20: "COLE", 21: "COLA", 22: "COLD",
        "A": "+5V", "B": "K0", "C": "K1", "D": "K2", "E": "K3", "F": "K4", "H": "K5", "J": "K7", "K": "DECEN",
-       "L": "AUDIN", "M": "AUD_L", "N": "+12V", "P": "AUD_H", "R": "KBD_R", "S": "PTR_R", "T": "KBD", "U": "PTR",
+       "L": "AUDIN", "M": "AUD_L", "N": "+12V", "P": "AUD_H", "R": "KBD_R", "S": "PTR_R", "T": "TTY_KBD", "U": "PTR",
        "V": "ROW3", "W": "COLG", "X": "ROW2", "Y": "COLC", "Z": "ROW1"}
 EXP = {1: "SYNC", 2: "RDY", 3: "PHI1", 4: "/IRQ", 5: "RO", 6: "/NMI", 7: "/RES", 16: "K6", 17: "SST",
        21: "+5V", 22: "GND", "U": "O2", "V": "RW", "W": "/RW", "X": "PLL_TEST", "Y": "/O2", "Z": "RAMRW"}

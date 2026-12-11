@@ -61,6 +61,15 @@ else
     else echo "FAIL  program-mame   (see $OUT/program.cmp and $OUT/mame.log)"; fail=$((fail + 1)); fi
 fi
 
+# the 20 mA loop: a teletype stand-in types RUBOUT at 300 baud, the monitor answers "KIM"
+if [ -f "$U2" ] && KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_TTY=300 "$OUT/kim1_test" > "$OUT/tty.out" 2>&1
+then echo "PASS  tty-loop   ($(grep 'printer' "$OUT/tty.out"))"
+else echo "FAIL  tty-loop   (see $OUT/tty.out)"; fail=$((fail + 1)); fi
+# the keyboard loop open (no current): the monitor waits on a start bit that never ends
+if [ -f "$U2" ] && KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_TTY=300 KIM1_TTY_LOOP=open "$OUT/kim1_test" > "$OUT/ttyopen.out" 2>&1
+then echo "PASS  tty-loop-open   ($(grep 'printer' "$OUT/ttyopen.out"))"
+else echo "FAIL  tty-loop-open   (see $OUT/ttyopen.out)"; fail=$((fail + 1)); fi
+
 # an empty socket's worth: the -002 with no ROM image; the monitor never runs, the display stays dark
 if KIM1_U2_ROM="" KIM1_U3_ROM="$U3" KIM1_EXPECT=dark KIM1_KEYS="AD 0" "$OUT/kim1_test" > "$OUT/norom.out" 2>&1
 then echo "PASS  no-u2-rom   (display dark: $(grep 'at the end' "$OUT/norom.out"))"
