@@ -28,7 +28,7 @@ Regenerate a table after editing a board:
     python3 tools/gen_board_from_kicad.py hardware/atari130xe/atari130xe.kicad_pcb bd_atari130xe \
         --title "ATARI 130XE MAIN BOARD (C070067)" --y0 40 --top-margin 14 > src/atari130xe_board_data.c
     python3 tools/gen_board_from_kicad.py hardware/apple2/apple2.kicad_pcb bd_apple2 \
-        --title "APPLE II MAIN BOARD (REV 0)" > src/apple2_board_data.c
+        --title "APPLE II MAIN BOARD (REV 0)" > src/blocks/apple2/board_data.c
     python3 tools/gen_board_from_kicad.py hardware/vbxe21/vbxe21.kicad_pcb bd_vbxe \
         --title "VIDEOBOARD XE 2.1" --ref-prefix VB_ > src/vbxe_board_data.c
     python3 tools/gen_board_from_kicad.py hardware/atari800xl/atari800xl.kicad_pcb bd_atari800xl \

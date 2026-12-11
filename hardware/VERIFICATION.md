@@ -142,10 +142,10 @@ Schematic file: none of ours (`not drawn`). The upstream project has one; see "O
 
 | Block | Our file | Drawn from | Checks passed so far | State |
 | --- | --- | --- | --- | --- |
-| Whole main board | `apple2/apple2.kicad_pcb` | Board file by reifsnyderb (Apple II Rev 0), a rework of Mike Willegal's Gerbers, with a schematic taken from the Bit Preserve project | Pad connectivity identical to the upstream board file: 484 of 484 nets, 2201 pads, compared by machine for this audit. `src/apple2_board_data.c` is byte-for-byte what the generator writes from the file, but it is not compiled into the simulator. | `drawn, unchecked` |
+| Whole main board | `apple2/apple2.kicad_pcb` | Board file by reifsnyderb (Apple II Rev 0), a rework of Mike Willegal's Gerbers, with a schematic taken from the Bit Preserve project | Pad connectivity identical to the upstream board file: 484 of 484 nets, 2201 pads, compared by machine for this audit. `src/blocks/apple2/board_data.c` is byte-for-byte what the generator writes from the file, but it is not compiled into the simulator. | `drawn, unchecked` |
 
-The Apple II Plus that boots on the bench (`src/apple2.c`) is a model of the machine as the
-processor sees it. It does not run on this board's nets, so nothing here is checked against a
+The Apple II Plus that boots on the bench (the main board block, `src/blocks/apple2/apple2.c`) is a
+model of the machine as the processor sees it. It does not run on this board's nets, so nothing here is checked against a
 running net list.
 
 ## Atari 810 disk drive
@@ -260,7 +260,7 @@ Apple II:
   difference in revision has not been reconciled.
 - The upstream project lists its own status as "Some errors have been found and corrected",
   with cleanup of the schematic and the board still to do.
-- The generated table `src/apple2_board_data.c` is not compiled into the simulator.
+- The generated table `src/blocks/apple2/board_data.c` is not compiled into the simulator.
 
 Cartridge (from commit `cb0a60a`):
 

@@ -26,7 +26,7 @@ check fujinet src/blocks/fujinet/board_data.c hardware/fujinet/fujinet.kicad_pcb
     --title "FUJINET (FN32ROV 1.7.1)" --ref-prefix FN_ --net-prefix 'FN$'
 check fujinet-apple2 src/blocks/fujinet_a2/board_data.c hardware/fujinet-apple2/fujinet-apple2.kicad_pcb bd_fujinet_a2 \
     --title "FUJIAPPLE (REV 1.1)" --ref-prefix FA_ --net-prefix 'FA$'
-check apple2 src/apple2_board_data.c hardware/apple2/apple2.kicad_pcb bd_apple2 \
+check apple2 src/blocks/apple2/board_data.c hardware/apple2/apple2.kicad_pcb bd_apple2 \
     --title "APPLE II MAIN BOARD (REV 0)"
 check c64 src/blocks/c64/board_data.c hardware/c64/c64.kicad_pcb bd_c64 \
     --title "COMMODORE 64 MAIN BOARD (250469)" --ref-prefix C64_ --net-prefix 'C64$'
