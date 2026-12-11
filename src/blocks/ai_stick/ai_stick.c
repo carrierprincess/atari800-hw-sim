@@ -37,6 +37,8 @@ typedef struct {
     bool    stacked;
     net_t  *net;
     float  *a1, *a2, *a3, *h;           /* the network's activations */
+    bool    best;                       /* "play" best: always the likeliest action */
+    uint64_t rng;                       /* the firmware's own generator, from "seed" */
 } stick_t;
 
 static stick_t *self(const block_t *b) { return b->self; }
@@ -132,14 +134,22 @@ static int decide(stick_t *s) {
         s->h[o] = acc > 0 ? acc : 0;
     }
     int best = 0;
-    float bv = -INFINITY;
+    float bv = -INFINITY, logit[MAX_ACTIONS];
     for (int a = 0; a < n->actions; a++) {
         float acc = n->pb[a];
         const float *wr = n->pw + (size_t)a * 512;
         for (int i = 0; i < 512; i++) acc += wr[i] * s->h[i];
+        logit[a] = acc;
         if (acc > bv) { bv = acc; best = a; }
     }
-    return best;
+    if (s->best) return best;
+    /* as it was trained: an action drawn from the policy's own odds */
+    double p[MAX_ACTIONS], sum = 0;
+    for (int a = 0; a < n->actions; a++) sum += p[a] = exp((double)(logit[a] - bv));
+    s->rng ^= s->rng << 13; s->rng ^= s->rng >> 7; s->rng ^= s->rng << 17;
+    double u = (double)(s->rng >> 11) / 9007199254740992.0 * sum;
+    for (int a = 0; a < n->actions; a++) if ((u -= p[a]) < 0) return a;
+    return n->actions - 1;
 }
 
 /* A field has just ended on the decoder's screen. */
@@ -247,6 +257,16 @@ static const char *stick_set(block_t *b, const char *key, const char *value) {
         else snprintf(b->name, sizeof b->name, "AI stick");
         return NULL;
     }
+    if (!strcmp(key, "play")) {
+        if (!strcmp(value, "best")) s->best = true;
+        else if (!strcmp(value, "sample")) s->best = false;
+        else return "play best or sample";
+        return NULL;
+    }
+    if (!strcmp(key, "seed")) {
+        s->rng = strtoull(value, NULL, 0) * 0x9E3779B97F4A7C15ull + 1;
+        return NULL;
+    }
     if (!strcmp(key, "channel")) {
         if (!strcmp(value, "2")) s->tv.channel_hz = 55.25e6;
         else if (!strcmp(value, "3")) s->tv.channel_hz = 61.25e6;
@@ -283,6 +303,7 @@ static block_t *stick_create(void) {
     tv_init(&s->tv, TV_STD_NTSC);
     s->tv.input = TV_IN_RF;
     s->tv.channel_hz = 61.25e6;
+    s->rng = 0x9E3779B97F4A7C16ull;
     s->blk.ports = s->ports;
     s->blk.nports = P_N;
     return &s->blk;

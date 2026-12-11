@@ -22,6 +22,9 @@
  * Parameters:
  *   "model"    path of a model file (written by fujirl's export_stick.py); "" takes it out
  *   "channel"  2 or 3 (default 3), the channel its tuner is set to
+ *   "play"     sample (default: each action drawn from the player's own odds, as it was trained)
+ *              or best (always the likeliest action)
+ *   "seed"     a number for the firmware's random generator (default 0), so a game replays
  *
  * Model file (little-endian): "FJSTICK1", u32 version (1), u32 actions, u32 bits[actions] (the
  * switches each action holds: UP 1, DOWN 2, LEFT 4, RIGHT 8, FIRE 16), i32 view[4] (x0, y0, x1,

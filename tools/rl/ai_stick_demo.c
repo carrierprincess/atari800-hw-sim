@@ -12,6 +12,8 @@
  * STICK_OUT_<frame>.png every STICK_SHOT_EVERY frames, and prints the score bytes STICK_SCORE
  * ("0x8b,0x8c") as they change.
  *
+ * STICK_PLAY (sample or best) and STICK_SEED set the stick's parameters of those names.
+ *
  * With STICK_UNPLUG=N the cable to the stick's antenna is pulled at frame N: the stick then plays
  * on its decoder's noise, which is what a real one would do.
  *
@@ -82,6 +84,8 @@ int main(void) {
     block_t *tv = monitor_create(TV_STD_NTSC);
     block_t *stick = AI_STICK_BLOCK.create();
     if ((why = block_set(stick, "model", model))) { printf("FAIL: %s: %s\n", model, why); return 1; }
+    if ((why = block_set(stick, "play", env("STICK_PLAY", "sample")))) { printf("FAIL: play: %s\n", why); return 1; }
+    if ((why = block_set(stick, "seed", env("STICK_SEED", "0")))) { printf("FAIL: seed: %s\n", why); return 1; }
     graph_t g;
     graph_init(&g);
     graph_add(&g, vcs); graph_add(&g, cart); graph_add(&g, split); graph_add(&g, tv); graph_add(&g, stick);
