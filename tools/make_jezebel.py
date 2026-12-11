@@ -869,6 +869,15 @@ def fpga(key="fpga"):
         for quad, idx in LANE_REF[key]:
             for q in "PN": pins[ballof["MGTREFCLK%d%s_%s" % (idx, q, quad)]] = "%sMGTRC%s_%s" % (px, quad, q)
     part(key, U, FPGA_SYM, "XC7A100T-2FGG676I", "Package_BGA:Xilinx_FGG676", pins, bom="XC7A100T-2FGG676I")
+    # the clocks that come in on pins fixed above, for check_pins()
+    CLOCK_IN[key].add(px + "CLK50")
+    if first: CLOCK_IN[key].update(["VPHI2", "CLK14"])
+    if two:
+        if first: CLOCK_IN[key].add("REF10_A7")
+        if key == "f3": CLOCK_IN[key].update(["REF10_F3_P", "REF10_F3_N"])
+        for other in (("cleo", "f3") if first else (key,)):
+            for n_first, n_other, net in XLINK[other][1]:
+                if net.endswith("_CK") and ("2A_CK" in net) == first: CLOCK_IN[key].update([net + "_P", net + "_N"])
     if first:
         NOTES["budget"] = [(b, len(io[b]), len(used[b]), supply[b], BANK_USE[b]) for b in sorted(io, key=int)]
         NOTES["gtp"] = sum(1 for u, nb, nm, *_ in sp if nm.startswith("MGTPTXP"))
@@ -1809,6 +1818,13 @@ def f3_spares():
                  "Connector_PinHeader_2.54mm:PinHeader_2x20_P2.54mm_Vertical", hp, bom="header 2x20")
             ref += 1
 
+def is_clock_input(name, direction, note=""):
+    """A requested signal is a clock coming into the FPGA when its sheet says so ("clock" in the direction, or
+    clock-capable or MRCC in its note), or when it can be driven from outside ("in" or "io") and is named as a
+    clock (_CLK, _BCLK, _BCK, _CK). A clock the FPGA only drives ("out") needs no clock-capable pin."""
+    return ("clock" in direction or "clock-capable" in note or "MRCC" in note
+            or (direction in ("in", "io") and re.search(r"_(CLK|BCLK|BCK|CK)$", name) is not None))
+
 NO_PIN = []                 # (sheet title, net): requests with no pin anywhere; the budget says so
 OVERFLOW = []               # (sheet title, net): Cleo requests that went to the module's free 3.3 V pins
 def assign_pins(nets):
@@ -1832,10 +1848,11 @@ def assign_pins(nets):
                         if "P" in byn[k] and "N" in byn[k] and cc(byn[k]["P"][2]) == want:
                             for q in "PN":
                                 pins[byn[k][q][3]] = "%s_%s" % (base, q); ASSIGNED.append((title, "%s_%s" % (base, q), byn[k][q][3], byn[k][q][2], b, fk))
+                                if clock: CLOCK_IN[fk].add("%s_%s" % (base, q))
                             return
             sys.exit("%s: no %sdifferential pair left for %s: the %s banks are overcommitted" % (FPGA_NAME[fk], "clock-capable " if clock else "", base, supply))
         def single(net, title, clock, supply="+3V3"):
-            for want in ((True, False) if clock else (False, True)):       # a clock takes a plain pin only when no clock pin is left
+            for want in ((True,) if clock else (False, True)):             # a clock coming in takes a clock-capable P ball or the build stops
                 for b in banks(supply):
                     for e in io[b]:
                         if pins[e[3]] is None and cc(e[2]) == want and (not (clock and want) or e[1] == "P"):
@@ -1847,6 +1864,7 @@ def assign_pins(nets):
         return pair, single
     T = {fk: tools(fk) for fk in FPS if FPS[fk]}
     diff, one, lane_nets = [], [], set()
+    single_names = {sig[0] for m in MODULES for sig in getattr(m, "FPGA_SIGNALS", []) if sig[0] in nets and "LVDS" not in sig[1] and "TMDS" not in sig[1]}
     for m in MODULES:
         for sig in getattr(m, "FPGA_SIGNALS", []):
             name, kind, direction = sig[0], sig[1], sig[2]
@@ -1861,7 +1879,13 @@ def assign_pins(nets):
                 if "TMDS" in kind: DIFF33[name] = "TMDS"
                 if name.endswith("_P"): diff.append(("clock" not in direction, base, m.TITLE, "+2V5" if "LVDS" in kind else "+3V3", fk))
             else:
-                clock = (direction == "in" and name.endswith("_CLK")) or "clock-capable" in sig[3] or "MRCC" in sig[3]
+                clock = is_clock_input(name, direction, sig[3])
+                if clock: CLOCK_IN[fk].add(name)
+                elif name[-2:] in ("_P", "_N") and name[:-2] + "_P" in single_names and name[:-2] + "_N" in single_names:
+                    # two plain lines named as the P and N of one thing (the display's low-power lines): on the P and N
+                    # balls of one pair, so the names match the balls
+                    if name.endswith("_P"): diff.append((True, name[:-2], m.TITLE, "+2V5" if kind.startswith("2V5") else "+3V3", fk))
+                    continue
                 one.append((not clock, name, m.TITLE, "+2V5" if kind.startswith("2V5") else "+3V3", fk))
     for plain, base, title, supply, fk in sorted(diff, key=lambda d: d[0]): T[fk][0](base, title, supply, not plain)
     for plain, name, title, supply, fk in sorted(one, key=lambda d: (d[0], d[3] != "+2V5")): T[fk][1](name, title, not plain, supply)
@@ -1908,6 +1932,43 @@ def assign_pins(nets):
     if FPS["f3"]:
         io, pins = FPS["f3"]["io"], FPS["f3"]["pins"]
         NOTES["budget_f3"] = [(b, len(io[b]), sum(1 for e in io[b] if pins[e[3]] is not None), F3_SUPPLY[b], F3_USE[b]) for b in sorted(io, key=int)]
+
+PKG_PINS = os.path.join(ROOT, "data", "xc7a100tfgg676_pins.tsv")
+CLOCK_IN = {"fpga": set(), "cleo": set(), "f3": set()}     # nets that are clocks coming into that FPGA
+PIN_CHECK = {}
+def check_pins():
+    """Pin legality against AMD's package table (data/xc7a100tfgg676_pins.tsv: ball, bank, function), not against
+    names kept here: the symbol's pin name must be the table's function for every ball; every net pair X_P / X_N
+    on I/O balls of one FPGA must sit on the P and N balls of one pair of one bank; every clock coming in must be
+    on a clock-capable ball (MRCC or SRCC), a single line on the P side. The build stops on any fault."""
+    table = {}
+    for line in open(PKG_PINS):
+        if line.startswith("#") or not line.strip(): continue
+        ball, bank, fn = line.rstrip("\n").split("\t"); table[ball] = fn
+    faults, pairs, clocks = [], 0, 0
+    for fk in FPS:
+        if not FPS[fk]: continue
+        pins = FPS[fk]["pins"]
+        for unit, number, name, *_ in FPS[fk]["sp"]:
+            if number in table and table[number] != name: faults.append("%s ball %s: the symbol says %s, the package table %s" % (FPGA_NAME[fk], number, name, table.get(number)))
+        at = {net: ball for ball, net in pins.items() if net and table.get(ball, "").startswith("IO_")}
+        for net, ball in sorted(at.items()):
+            if net.endswith("_P") and net[:-2] + "_N" in at:
+                pairs += 1
+                a = re.fullmatch(r"IO_L(\d+)P_.*_(\d+)", table[ball]); b = re.fullmatch(r"IO_L(\d+)N_.*_(\d+)", table[at[net[:-2] + "_N"]])
+                if not (a and b and a.groups() == b.groups()):
+                    faults.append("%s: %s on %s (%s) and %s on %s (%s) are not the P and N of one pair" % (FPGA_NAME[fk], net, ball, table[ball], net[:-2] + "_N", at[net[:-2] + "_N"], table[at[net[:-2] + "_N"]]))
+        for net in sorted(CLOCK_IN[fk]):
+            if net not in at: faults.append("%s: clock input %s is on no I/O ball" % (FPGA_NAME[fk], net)); continue
+            clocks += 1
+            fn = table[at[net]]
+            lone = not (net.endswith(("_P", "_N")) and (net[:-2] + "_P") in at and (net[:-2] + "_N") in at)
+            if not re.search(r"[MS]RCC", fn) or (lone and not re.fullmatch(r"IO_L\d+P_.*", fn)):
+                faults.append("%s: clock input %s is on %s (%s), not a clock-capable ball" % (FPGA_NAME[fk], net, at[net], fn))
+    PIN_CHECK.update(pairs=pairs, clocks=clocks, faults=faults)
+    print("pin check: %d pairs, %d clock inputs, %d faults" % (pairs, clocks, len(faults)))
+    for f in faults: print("  " + f)
+    if faults and not os.environ.get("JEZEBEL_PIN_REPORT_ONLY"): sys.exit("pin check failed")
 
 def assign_som(nets):
     """The module's pins: 3.3 V requests go to its bank 34 and then bank 13 FPGA pins, the USB host
@@ -2265,7 +2326,7 @@ def make_schematic(out):
     svc()
     nets, resolved = netlist()
     if MAIN:
-        assign_pins(nets); assign_som(nets)
+        assign_pins(nets); check_pins(); assign_som(nets)
         nets, resolved = netlist()
         check_nets(nets)
         open(os.path.join(os.path.dirname(os.path.abspath(out)), "SLOTS.md"), "w").write(
@@ -2552,7 +2613,7 @@ def write_readme(path, counts, nets):
     open(path, "w").write("\n".join(w) + "\n")
 
 BEFORE_LAYOUT = [
-    "FPGA pin assignment is not verified in Vivado: bank rules, clock-capable pins, differential standards and simultaneous switching are the generator's own checks only.",
+    "FPGA pin assignment is not verified in Vivado: bank rules, differential standards and simultaneous switching are the generator's own checks only. The build now checks, against AMD's package table (`data/xc7a100tfgg676_pins.tsv`), that every P/N net pair is on the P and N balls of one pair and every clock coming in is on a clock-capable ball; a clock an FPGA only drives is not held to that.",
     "No placement study: the area figure is a sum of courtyards, and the rear panel list is wider than the window.",
     "No audit of each custom symbol and footprint against its data sheet; 17 parts had no footprint at the last ERC before this pass and FOOTPRINTS.md's corrections are not applied.",
     "Clocks: the 100 MHz lane reference is drawn (one generator, three buffers) but SATA's reference frequency is not settled (a GTP usually wants 150 MHz for it; UG482 not read), the FPGA inputs' 100 nF coupling is from memory, and the tree's jitter is not worked out.",
