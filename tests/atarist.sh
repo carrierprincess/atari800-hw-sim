@@ -67,5 +67,7 @@ chiptest mc68901 tests/blocks/mc68901_test.c src/blocks/mc68901/mc68901.c
 chiptest mc6850 tests/blocks/mc6850_test.c src/blocks/mc6850/mc6850.c
 chiptest ym2149 tests/blocks/ym2149_test.c src/blocks/ym2149/ym2149.c
 chiptest st_shifter tests/blocks/st_shifter_test.c src/blocks/st_shifter/st_shifter.c
+chiptest wd1772 tests/blocks/wd1772_test.c src/chips/wd1772.c src/blocks/wd1772/wd1772.c
+chiptest atarist_dma tests/blocks/atarist_dma_test.c src/blocks/atarist_dma/atarist_dma.c src/blocks/wd1772/wd1772.c src/chips/wd1772.c
 
 exit $fail
