@@ -85,5 +85,7 @@ else
     else echo "FAIL  bios-title-mame   (see $OUT/title.cmp and $OUT/mame.log)"; fail=$((fail + 1)); fi
 fi
 
-[ $fail -eq 0 ] && rm -rf "$OUT"
+# CV_KEEP=1 keeps the frames and logs for a look after a pass
+[ $fail -eq 0 ] && [ -z "${CV_KEEP:-}" ] && rm -rf "$OUT"
+[ -n "${CV_KEEP:-}" ] && echo "kept $OUT"
 exit $fail

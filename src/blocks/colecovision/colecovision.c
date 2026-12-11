@@ -78,6 +78,9 @@ typedef struct cv {
     bridge_t  bridge[MAX_CHIPS];
     block_t  *cpu, *vdp, *psg;
     int       net_rom_cs;               /* /AD0000, U2's select */
+    int       net_cpuclk;               /* CPUCLK, the Z80's clock */
+    bool      cpuclk;                   /* its level after the last step */
+    uint64_t  cpuclk_fell;              /* the step at which it last fell */
     port_t    ports[CV_NPORTS];
     conn_t    conn[NCONN];
     /* the clocks: Y1 and the tank */
@@ -346,11 +349,16 @@ static ps_t cv_step(block_t *b) {
         }
     }
     for (int i = 0; i < v->nchips; i++) v->chip[i]->now = t;
-    /* the chip in U2 answers its address after its access time: while it is selected, the socket
-     * is asked again at each edge of the oscillator, so its data reaches the bus when it comes */
-    if (v->step % 3 == 0 && v->ports[CV_PORT_U2].link && !net_level(v, v->net_rom_cs)) net_sim_mark_dirty(&v->sim, v->conn[4].part);
+    /* The chip in U2 answers its address only after its access time, and nothing on the board
+     * changes when that time is up. While it is selected, the socket is asked again in the step
+     * before each falling edge of CPUCLK, where the Z80 takes its data. */
+    if (v->step - v->cpuclk_fell == SUBSTEPS - 1 && v->ports[CV_PORT_U2].link && !net_level(v, v->net_rom_cs))
+        net_sim_mark_dirty(&v->sim, v->conn[4].part);
     conn_check(v);
     if (edge || v->sim.qhead != v->sim.qtail) net_sim_settle(&v->sim);
+    bool clk = net_level(v, v->net_cpuclk) == 1;
+    if (v->cpuclk && !clk) v->cpuclk_fell = v->step;
+    v->cpuclk = clk;
     if (v->step % 3 == 0) {
         v->t4++;
         v->subc[v->t4 & (SUBC_RING - 1)] = (uint8_t)(v->on && v->subc_pin >= 0 && net_sim_read(&v->sim, v->subc_pin));
@@ -579,6 +587,7 @@ block_t *colecovision_create(char *msg, size_t msglen) {
     v->net_exviden = net_sim_find_net(&v->sim, "CV$EXVIDEN");
     v->net_vmux = net_sim_find_net(&v->sim, "CV$VMUX_SEL");
     v->net_rom_cs = net_sim_find_net(&v->sim, "CV$/AD0000");
+    v->net_cpuclk = net_sim_find_net(&v->sim, "CV$CPUCLK");
     {
         int j4 = net_sim_find_part(&v->sim, "CV_J4");
         v->subc_pin = j4 >= 0 ? part_pin(&v->sim.parts[j4], 8) : -1;

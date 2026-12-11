@@ -22,7 +22,10 @@
  *     names the address only in the clock it also ends the read, where the part has it out from
  *     T1. The block steps a copy of the model once to see the read coming, and drives its address,
  *     /MREQ, /RD (and /M1) from the falling edge before. The data still comes in where the model
- *     takes it, so a memory gets about two clocks from address to data, as on the part.
+ *     takes it, so a memory gets about two clocks from address to data, as on the part. Such a
+ *     cycle is a clock further on than the model's step, so /WAIT for it is the level at the
+ *     falling edge before the model's T2 step, where the part samples it: the ColecoVision's
+ *     one-clock wait on every /M1 (U8A) lands in the same T-state as on the part.
  *   - The data of a write is driven from the step that starts the write until the rising edge of
  *     CLK after /WR goes high again, so a chip that latches on /WR's rising edge sees it held.
  *   - /INT and /NMI are read at each step; /NMI acts on its falling edge.

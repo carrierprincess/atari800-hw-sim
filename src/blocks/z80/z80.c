@@ -27,6 +27,8 @@ typedef struct {
     uint64_t bus;               /* the model's pin word after its last step */
     uint64_t ahead;             /* a memory read the model starts at its next step: its address and
                                    strobes go out now, a clock early (see z80.h) */
+    bool     early;             /* the model's bus cycle in progress went out early */
+    bool     wait_prev;         /* /WAIT was low at the last falling edge */
     bool     clk;
     bool     in_reset;          /* /RESET was low at the last falling edge */
     bool     started;           /* powered and past reset at least once: the buses are driven */
@@ -94,6 +96,7 @@ static void cpu_settle(block_t *b) {
             c->bus = z80_reset(&c->cpu);
             c->hold_data = false;
             c->ahead = 0;
+            c->early = false;
         } else {
             if (c->in_reset) {
                 /* the first falling edge with /RESET high: the processor leaves reset, and the
@@ -109,11 +112,19 @@ static void cpu_settle(block_t *b) {
             bool rd = ((w & (Z80_MREQ | Z80_IORQ)) && (w & Z80_RD)) || (w & (Z80_IORQ | Z80_M1)) == (Z80_IORQ | Z80_M1);
             if (rd) { Z80_SET_DATA(w, (uint8_t)chip_in_bus(p, data_pins, 8)); }
             w &= ~(Z80_INT | Z80_NMI | Z80_WAIT);
-            if (!chip_in(p, P_WAIT)) w |= Z80_WAIT;
+            /* a cycle that went out a clock early is a clock further on than the model's step:
+             * the part samples /WAIT in its T2 at the edge before this one */
+            bool wait_now = !chip_in(p, P_WAIT);
+            if (c->early ? c->wait_prev : wait_now) w |= Z80_WAIT;
+            c->wait_prev = wait_now;
+            uint64_t was_ahead = c->ahead;
             if (!chip_in(p, P_INT)) w |= Z80_INT;
             if (!chip_in(p, P_NMI)) w |= Z80_NMI;
             c->bus = z80_tick(&c->cpu, w);
             c->clocks++;
+            /* early from the step that makes the read seen coming, through its wait states */
+            if (was_ahead) c->early = (c->bus & (0xFFFFull | Z80_MREQ | Z80_RD | Z80_M1)) == was_ahead;
+            else if ((c->bus & (Z80_MREQ | Z80_RD)) != (Z80_MREQ | Z80_RD)) c->early = false;
             look_ahead(c);
             if (c->bus & Z80_WR) {
                 c->hold_data = true;
