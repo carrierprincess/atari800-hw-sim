@@ -36,6 +36,7 @@ run_machine() { # name, test source, the sources it stands on
 }
 run_machine sio-port tests/core/sio_port_test.c "$MACHINE_SRC"
 run_machine fujinet tests/core/fujinet_test.c "$FUJINET_SRC"
+run_machine paths tests/core/paths_test.c "$MACHINE_SRC"
 # every board carries the site's name on its front silkscreen (tools/stamp_fujibench.py puts it there)
 for b in hardware/*/*.kicad_pcb; do
     if grep -A2 '(gr_text "fujibench.com"' "$b" | grep -q '(layer "F.SilkS")'
