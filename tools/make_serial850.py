@@ -438,12 +438,18 @@ def make_schematic(out):
             pos["x"] += w + 4.0
             pos["shelf"] = max(pos["shelf"], h)
             top = min(-p[4] for p in mine)
+            if horiz:                                   # names above the body
+                ref_at = (["at", num(sx), num(sy + top - 6.35), "0"], ["at", num(sx), num(sy + top - 3.81), "0"])
+                ref_font = font
+            else:                                       # a two-pin part standing up: names to its right, clear of the labels
+                ref_at = (["at", num(sx + 2.54), num(sy - 1.27), "0"], ["at", num(sx + 2.54), num(sy + 1.27), "0"])
+                ref_font = ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", "left"]]
             fitted = not ref.startswith(("#", "TP"))
             inst = ["symbol", ["lib_id", Q(symname)], ["at", num(sx), num(sy), "0"], ["unit", str(unit)],
                     ["exclude_from_sim", "no"], ["in_bom", "yes" if fitted else "no"], ["on_board", "yes"], ["dnp", "no"],
                     ["uuid", Q(str(uuid.uuid5(NS, "symbol %s unit %d" % (ref, unit))) if unit > 1 else sym_uuid(ref))],
-                    ["property", Q("Reference"), Q(ref), ["at", num(sx), num(sy + top - 6.35), "0"], font],
-                    ["property", Q("Value"), Q(value), ["at", num(sx), num(sy + top - 3.81), "0"], font],
+                    ["property", Q("Reference"), Q(ref), ref_at[0], ref_font],
+                    ["property", Q("Value"), Q(value), ref_at[1], ref_font],
                     ["property", Q("Footprint"), Q(fp), ["at", num(sx), num(sy), "0"], hidden]]
             if fitted:
                 lcsc = supplier(bom)
