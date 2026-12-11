@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "jezebel")(type "KiCad")(uri "${KIPRJMOD}/jezebel.kicad_sym")(options "")(descr "Sockets and connectors drawn by tools/make_jezebel.py"))
+)

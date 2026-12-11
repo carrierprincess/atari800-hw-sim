@@ -1,0 +1,141 @@
+# Jezebel
+
+Our 130XE-compatible main board: the five large chips in sockets, the 130XE's own video, keyboard,
+controller, SIO, cartridge and ECI circuits, and an FPGA module in place of the RAM, ROM, decoding
+and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.
+
+Stage 1 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.
+
+## Sheets
+
+| Sheet | File | Parts | Nets |
+| --- | --- | --- | --- |
+| Atari core | `jezebel-core.kicad_sch` | 260 | 236 |
+| Venus module | `jezebel-venus.kicad_sch` | 8 | 5 |
+| Bus bridge | `jezebel-bridge.kicad_sch` | 32 | 113 |
+
+## 130XE parts left out
+
+The netlist is `data/atari130xe_board.json` (C070067).
+
+| Parts | Why |
+| --- | --- |
+| A1 (~) | RF modulator (replaced by header J9 with its five signals) |
+| C9 (1nF), C12 (1nF), C14 (1nF), C32 (18pF), C33 (10pF), C105 (100nF), L2 (FB), L37 (FB or 470R), Q4 (2N3904), Q5 (2N3904), R18 (220R), R26 (2k2), R27 (220R), R28 (910k), R29 (1M), YA1 (See Note), YB1 (See Note) | main oscillator and its +5B supply (clocks come from the 3.3 V logic) |
+| C29 (100nF), L103 (100uH), U6 (C061991/FREDDIE) | FREDDIE and its supply filter |
+| C34 (100nF), C35 (100nF), C36 (100nF), C37 (100nF), C38 (100nF), C39 (100nF), C40 (100nF), C41 (100nF), C113 (100nF), C114 (100nF), C115 (100nF), C116 (100nF), C117 (100nF), C118 (100nF), C119 (100nF), C120 (100nF) | RAM decoupling |
+| C59 (22pF), C60 (56pF), C61 (100nF), C111 (820pF), C206 (27pF), L8 (15uH), Q6 (2N3904), R69 (6k8), R70 (10k), R71 (470R), R72 (1k), R73 (1k), U21 (74LS74), W2 (Jumper_2_Open), Y2 (4.33618MHz) | PAL color oscillator (the color clock comes from the 3.3 V logic) |
+| J7 (DIN-7), SW1 (SW_SPDT) | power jack and switch (power input is a later sheet) |
+| R12 (3k), U2 (74LS138) | address decoder (chip selects come from the 3.3 V logic) |
+| R110 (33R), R111 (33R), U3 (MMU), U34 (MMMU) | MMU and EMMU (address decoding and bank select move to the 3.3 V logic) |
+| U4 (BASIC), U5 (OS ROM) | OS and BASIC ROM sockets (ROMs load from files) |
+| U9 (4164), U10 (4164), U11 (4164), U12 (4164), U13 (4164), U14 (4164), U15 (4164), U16 (4164), U26 (4164), U27 (4164), U28 (4164), U29 (4164), U30 (4164), U31 (4164), U32 (4164), U33 (4164) | RAM: served on the bus by the 3.3 V logic |
+| U35 (74LS95) | HALT delay for the EMMU |
+
+## 130XE parts kept
+
+259 parts, with the 130XE's reference numbers and nets: C1, C2, C3, C4, C5, C6, C7, C8, C10, C11, C13, C15, C16, C17, C18, C19, C20, C21, C22, C23, C24, C25, C26, C27, C28, C30, C31, C42, C43, C44, C45, C46, C47, C48, C50, C51, C58, C62, C63, C64, C65, C66, C68, C69, C70, C71, C72, C73, C74, C75, C76, C77, C78, C79, C80, C81, C82, C83, C84, C85, C86, C87, C88, C89, C90, C91, C92, C93, C94, C95, C96, C97, C98, C101, C102, C103, C112, C200, C201, C204, C205, C301, C302, C303, C304, C305, C306, C307, C308, C309, C310, CR2, CR3, CR4, CR5, J1, J2, J5, J6, J8, JA4, JB4, L1, L3, L4, L5, L6, L7, L9, L10, L11, L12, L13, L15, L16, L17, L18, L19, L20, L21, L22, L23, L25, L26, L27, L28, L29, L30, L31, L32, L102, Q1, Q2, Q3, Q7, R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R13, R14, R15, R19, R20, R21, R22, R23, R24, R25, R30, R31, R33, R34, R35, R36, R37, R38, R39, R40, R41, R42, R43, R44, R45, R46, R47, R48, R49, R50, R51, R52, R53, R74, R75, R76, R77, R78, R79, R80, R81, R82, R83, R84, R85, R86, R87, R88, R89, R90, R91, R92, R93, R94, R95, R96, R116, R117, R118, R119, R120, R121, R122, R123, R124, R125, R126, R127, R128, R129, R130, R131, R132, R133, R134, R135, R136, R137, R138, R139, R140, R141, R142, R143, R144, R145, R146, R147, R148, R149, R150, R151, R152, R153, R200, R201, R202, R203, R204, R205, R206, U1, U7, U8, U17, U18, U19, U20, U22, U23, U24, U25, W1.
+
+Through-hole parts became surface-mount ones of the same value; the 2N3904s became MMBT3904, the MPSA55
+an MMBTA56, the 74LS08 a 74HCT08. J9 is new: a header with the RF modulator's five pins and ground.
+
+## Pins left open
+
+These pins sat alone on a net once the parts above were gone, and are marked not connected:
+
+.
+
+## Bus bridge
+
+| Part | 5 V net | 3.3 V net | Use |
+| --- | --- | --- | --- |
+| U40 | `A0` | `VA0` | read |
+| U40 | `A1` | `VA1` | read |
+| U40 | `A2` | `VA2` | read |
+| U40 | `A3` | `VA3` | read |
+| U40 | `A4` | `VA4` | read |
+| U40 | `A5` | `VA5` | read |
+| U40 | `A6` | `VA6` | read |
+| U40 | `A7` | `VA7` | read |
+| U41 | `A8` | `VA8` | read |
+| U41 | `A9` | `VA9` | read |
+| U41 | `A10` | `VA10` | read |
+| U41 | `A11` | `VA11` | read |
+| U41 | `A12` | `VA12` | read |
+| U41 | `A13` | `VA13` | read |
+| U41 | `A14` | `VA14` | read |
+| U41 | `A15` | `VA15` | read |
+| U42 | `R//W` | `VRW` | read |
+| U42 | `PHI2` | `VPHI2` | read |
+| U42 | `HALT` | `VHALT` | read |
+| U42 | `/REF` | `VnREF` | read |
+| U42 | `/RST` | `VnRST` | read |
+| U42 | `/IRQ` | `VnIRQ` | read |
+| U42 | `/NMI` | `VnNMI` | read |
+| U42 | `RDY` | `VRDY` | read |
+| U43 | `PB0` | `VPB0` | read |
+| U43 | `PB1` | `VPB1` | read |
+| U43 | `PB2` | `VPB2` | read |
+| U43 | `PB3` | `VPB3` | read |
+| U43 | `PB4` | `VPB4` | read |
+| U43 | `PB5` | `VPB5` | read |
+| U43 | `PB7` | `VPB7` | read |
+| U43 | `RD4` | `VRD4` | read |
+| U44 | `RD5` | `VRD5` | read |
+| U44 | `/MPD` | `VnMPD` | read |
+| U44 | `/EXTSEL` | `VnEXTSEL` | read |
+| U45 | `D0` | `VD0` | both ways |
+| U45 | `D1` | `VD1` | both ways |
+| U45 | `D2` | `VD2` | both ways |
+| U45 | `D3` | `VD3` | both ways |
+| U45 | `D4` | `VD4` | both ways |
+| U45 | `D5` | `VD5` | both ways |
+| U45 | `D6` | `VD6` | both ways |
+| U45 | `D7` | `VD7` | both ways |
+| U46 | `COLOR_OSC` | `VCOLOR_OSC` | driven |
+| U46 | `PAL` | `VPAL` | driven |
+| U46 | `GTIAsel` | `VGTIAsel` | driven |
+| U46 | `/POKEYCS` | `VnPOKEYCS` | driven |
+| U46 | `/PIACS` | `VnPIACS` | driven |
+| U46 | `/CCTL` | `VnCCTL` | driven |
+| U46 | `D1xx` | `VD1xx` | driven |
+| U46 | `S4` | `VS4` | driven |
+| U47 | `S5` | `VS5` | driven |
+| U48 | `/IRQ` | `VnIRQ_PULL` | pulled low |
+| U48 | `/NMI` | `VnNMI_PULL` | pulled low |
+| U48 | `RDY` | `VRDY_PULL` | pulled low |
+
+`VD_DIR` high sends the 3.3 V side onto the data bus; `VD_OEn` and `VOUT_OEn` are pulled high, so the bridge
+drives nothing until the 3.3 V logic is running. 58 signals cross it.
+
+## Open points
+
+- The 3.3 V side of the bus bridge ends in labels. No FPGA is attached: the module has 120 FPGA pins, too few for everything, and a second FPGA on this board is the likely owner of the 5 V bus.
+- No module pin has a job yet. Banks 34 and 35 are fed 3.3 V through R600 and R601; the module wants that supply to rise after its 5 V, which the power sheet has to arrange.
+- Composite video left the 130XE through the RF modulator (its pin 5). With the modulator gone, the monitor jack's composite pin has a signal only when a modulator is on J9. Luma, chroma and audio are as on the 130XE.
+- /RST is driven by the NE555 as on the 130XE. The 3.3 V logic reads it and cannot yet pull it.
+- The +3V3, +5V and VCCIO rails have no source in this stage; the power sheet comes later.
+- The netlist puts A0 on PIA pin 35 and A1 on pin 36. The 6520 data sheet names pin 36 RS0 and pin 35 RS1, which would make that swapped. The symbol shows the data sheet's names and the netlist's nets; to be checked against the 130XE schematic.
+- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI and module connectors) are still to be drawn.
+- Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to the remaining chips one by one.
+
+## Supplier numbers
+
+From a search of JLCPCB's parts list on 2026-12-11.
+
+| Part | LCSC | Stock that day |
+| --- | --- | --- |
+| 1N4148WS | C2128 | 4910075 |
+| AXK6A2337YG | C2843222 | 3298 |
+| CD4050BDR | C352821 | 4203 |
+| CD4051BM96 | C21379 | 98622 |
+| LM358DR2G | C7950 | 187291 |
+| MMBT3904 | C7420353 | 6889880 |
+| MMBTA56LT1G | C85394 | 115499 |
+| NE555DR | C7593 | 174420 |
+| SN74AHCT245PWR | C10910 | 3879 |
+| SN74LVC07APWR | C7809 | 5724 |
+| SN74LVC245APWR | C7848 | 47133 |
+| SN74LVC8T245PWR | C27643 | 50660 |
+| 74HCT08 | unconfirmed | no 74HCT08 found in the search; any SOIC-14 74HCT08 fits |
+| DIP-40 socket | unconfirmed | not looked up |
