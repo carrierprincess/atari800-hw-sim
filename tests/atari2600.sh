@@ -31,6 +31,8 @@ inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
 FN_FW=${FN2600_FW:-/home/user/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware}
 if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/vcs.o" tests/blocks/atari2600_test.c &&
        gcc -std=gnu11 -O2 -w $inc -o "$OUT/vcs_test" "$OUT/vcs.o" $VCS_SRC -lm -lpthread &&
+       gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/modes.o" tests/blocks/atari2600_modes_test.c &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/modes_test" "$OUT/modes.o" $VCS_SRC -lm -lpthread &&
        gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/fn.o" tests/blocks/fujinet2600_test.c &&
        gcc -std=gnu11 -O2 -w $inc -o "$OUT/fn_test" "$OUT/fn.o" $VCS_SRC src/blocks/fujinet2600/fujinet2600.c src/blocks/rp2350/rp2350.c \
            src/blocks/rp2350/fn2600/fw_fn2600.c src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/chips/chip_record.c \
@@ -61,6 +63,11 @@ else
               "$SRC_STELLA/src/common/PaletteHandler.cxx" "$SHOTS" "$name" 148 208 > "$OUT/$name.cmp" 2>&1
     then echo "PASS  $name-stella   ($(grep 'frames compared' "$OUT/$name.cmp"); $(grep 'joystick' "$OUT/$name.cmp"))"
     else echo "FAIL  $name-stella   (see $OUT/$name.cmp and $OUT/stella.log)"; fail=$((fail + 1)); fi
+    # the closed box against the open box: open all the way, closed all the way and switched every
+    # 37 lines, compared through the fire button's start and the stick held right
+    if VCS_ROM="$ROM" VCS_FRAMES=150 VCS_HOLD="fire:59-63,right:100-149" "$OUT/modes_test" > "$OUT/modes.out" 2>&1
+    then echo "PASS  $name-closed-box   ($(grep '^compared' "$OUT/modes.out" | cut -d';' -f1); $(grep '^speed' "$OUT/modes.out"))"
+    else echo "FAIL  $name-closed-box   (see $OUT/modes.out)"; fail=$((fail + 1)); fi
     # COL's pad lifted off the board: the set gets no burst and no chroma, so it shows the picture
     # in black and white, as a real console with that fault does
     if VCS_ROM="$ROM" VCS_FRAMES=40 VCS_FAULT=VCS_A201.9:open VCS_COLOR=off VCS_DUMP=39 VCS_OUT="$OUT/col_open" \

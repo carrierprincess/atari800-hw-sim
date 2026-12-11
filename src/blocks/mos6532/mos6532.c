@@ -51,6 +51,9 @@ static void drive_ports(riot_t *r) {
     p->out[P_IRQ] = riot6532_irq(&r->riot) ? DRV_LO : DRV_Z;
 }
 
+static void phi2_edge(riot_t *r, bool phi2);
+static void drive_outputs(riot_t *r);
+
 static void riot_settle(block_t *b) {
     riot_t *r = self(b);
     port_t *p = &r->pins;
@@ -61,22 +64,54 @@ static void riot_settle(block_t *b) {
         r->was_off = false;
     }
     bool phi2 = chip_in(p, P_PHI2);
-    uint8_t pa = (uint8_t)chip_in_bus(p, pa_pins, 8), pb = (uint8_t)chip_in_bus(p, pb_pins, 8);
-    if (phi2 != r->phi2) {
-        r->phi2 = phi2;
-        if (phi2) {
-            if (!chip_in(p, P_RES)) riot6532_reset(&r->riot);
-            else riot6532_tick(&r->riot, pa);
-        } else if (r->sel && chip_in(p, P_RES)) {
-            if (r->rw) riot6532_read(&r->riot, r->rs, r->addr, pa, pb);
-            else riot6532_write(&r->riot, r->rs, r->addr, r->data);
-        }
-    }
+    if (phi2 != r->phi2) phi2_edge(r, phi2);
     if (phi2) sample(r);
-    bool out = phi2 && r->sel && r->rw;
-    chip_out_bus(p, data_pins, 8, out ? riot6532_peek(&r->riot, r->rs, r->addr, pa, pb) : 0, out);
+    drive_outputs(r);
+}
+
+/* PHI2 changes: rising, the timer counts (or /RES clears the chip); falling, the access the
+ * chip saw takes effect. */
+static void phi2_edge(riot_t *r, bool phi2) {
+    port_t *p = &r->pins;
+    uint8_t pa = (uint8_t)chip_in_bus(p, pa_pins, 8), pb = (uint8_t)chip_in_bus(p, pb_pins, 8);
+    r->phi2 = phi2;
+    if (phi2) {
+        if (!chip_in(p, P_RES)) riot6532_reset(&r->riot);
+        else riot6532_tick(&r->riot, pa);
+    } else if (r->sel && chip_in(p, P_RES)) {
+        if (r->rw) riot6532_read(&r->riot, r->rs, r->addr, pa, pb);
+        else riot6532_write(&r->riot, r->rs, r->addr, r->data);
+    }
+}
+
+static bool driving(const riot_t *r) { return r->phi2 && r->sel && r->rw; }
+
+static uint8_t read_value(riot_t *r) {
+    port_t *p = &r->pins;
+    return riot6532_peek(&r->riot, r->rs, r->addr, (uint8_t)chip_in_bus(p, pa_pins, 8), (uint8_t)chip_in_bus(p, pb_pins, 8));
+}
+
+static void drive_outputs(riot_t *r) {
+    bool out = driving(r);
+    chip_out_bus(&r->pins, data_pins, 8, out ? read_value(r) : 0, out);
     drive_ports(r);
 }
+
+/* The closed box's cycle entries: see mos6532.h. */
+void mos6532_bus(block_t *b, bool sel, bool rw, bool rs, uint8_t addr, uint8_t data) {
+    riot_t *r = self(b);
+    r->sel = sel;
+    r->rw = rw;
+    r->rs = rs;
+    r->addr = addr;
+    r->data = data;
+}
+void mos6532_phi2(block_t *b, bool phi2) { phi2_edge(self(b), phi2); }
+int mos6532_read(block_t *b) {
+    riot_t *r = self(b);
+    return driving(r) ? read_value(r) : -1;
+}
+void mos6532_drive(block_t *b) { drive_outputs(self(b)); }
 
 block_t *mos6532_create(void) {
     riot_t *r = calloc(1, sizeof *r);

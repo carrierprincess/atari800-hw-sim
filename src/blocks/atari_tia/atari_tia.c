@@ -51,6 +51,12 @@ static void sample(tia_block_t *t) {
 }
 
 static inline drive_t open_drain(bool high) { return high ? DRV_Z : DRV_LO; }
+static void drive_outputs(tia_block_t *t);
+
+void atari_tia_col_wave(int hue, float v[ATARI_TIA_COL_POINTS]) {
+    for (int k = 0; k < ATARI_TIA_COL_POINTS; k++)
+        v[k] = (k - (hue - 1) + 2 * ATARI_TIA_COL_POINTS) % ATARI_TIA_COL_POINTS < ATARI_TIA_COL_POINTS / 2 ? 5.0f : 0.0f;
+}
 
 /* At each color clock: COL's waveform through the clock, and the two audio levels. */
 static void analog_out(tia_block_t *t, ps_t now) {
@@ -58,11 +64,10 @@ static void analog_out(tia_block_t *t, ps_t now) {
     double hz = t->period ? 1e12 / (double)t->period : 3579545.0;
     /* COL: the subcarrier (OSC itself) through the delay chain, one fourteenth of a cycle later
      * for each hue after hue 1, which is also the burst's; held up while there is no chroma */
-    int hue = t->chip.burst_out ? 1 : t->chip.color_out >> 4;
+    int hue = atari_tia_hue(&t->blk);
     if (hue) {
         float v[ATARI_TIA_COL_POINTS];
-        for (int k = 0; k < ATARI_TIA_COL_POINTS; k++)
-            v[k] = (k - (hue - 1) + 2 * ATARI_TIA_COL_POINTS) % ATARI_TIA_COL_POINTS < ATARI_TIA_COL_POINTS / 2 ? 5.0f : 0.0f;
+        atari_tia_col_wave(hue, v);
         pin_drive_samples(p, P_COL, v, ATARI_TIA_COL_POINTS, hz * ATARI_TIA_COL_POINTS, now);
     } else {
         pin_drive_no_samples(p, P_COL);
@@ -73,6 +78,36 @@ static void analog_out(tia_block_t *t, ps_t now) {
         pin_drive_samples(p, ch ? P_AUD1 : P_AUD0, &v, 1, hz, now);
         p->run[ch ? P_AUD1 : P_AUD0].sum = 1;
     }
+}
+
+int atari_tia_hue(const block_t *b) {
+    const tia_block_t *t = self(b);
+    return t->chip.burst_out ? 1 : t->chip.color_out >> 4;
+}
+
+/* OSC rises: one color clock. */
+static void osc_rise(tia_block_t *t, ps_t now, bool runs) {
+    port_t *p = &t->pins;
+    t->osc = true;
+    if (t->rise && now > t->rise) t->period = now - t->rise;
+    t->rise = now;
+    tia_inputs(&t->chip, chip_in(p, input_pins[4]), chip_in(p, input_pins[5]));
+    tia_clock(&t->chip);
+    t->div3 = (uint8_t)((t->div3 + 1) % 3);
+    if (runs) analog_out(t, now);
+}
+
+/* PHI2 changes: when it falls, a write to the chip takes effect. */
+static void phi2_edge(tia_block_t *t, bool phi2) {
+    t->phi2 = phi2;
+    if (!phi2 && t->sel && !t->rw) tia_write(&t->chip, t->addr, t->data);
+}
+
+/* What the chip puts on D7 and D6 for a read of the register it has selected. */
+static uint8_t read_value(tia_block_t *t) {
+    bool in[6];
+    read_inputs(t, in);
+    return tia_read(&t->chip, t->addr, in);
 }
 
 static void tia_settle(block_t *b) {
@@ -95,29 +130,19 @@ static void tia_settle(block_t *b) {
         t->was_off = false;
     }
     bool osc = chip_in(p, P_OSC);
-    if (osc && !t->osc) {
-        if (t->rise && b->now > t->rise) t->period = b->now - t->rise;
-        t->rise = b->now;
-        tia_inputs(&t->chip, chip_in(p, input_pins[4]), chip_in(p, input_pins[5]));
-        tia_clock(&t->chip);
-        t->div3 = (uint8_t)((t->div3 + 1) % 3);
-        analog_out(t, b->now);
-    }
+    if (osc && !t->osc) osc_rise(t, b->now, true);
     t->osc = osc;
     bool phi2 = chip_in(p, P_PHI2);
-    if (phi2 != t->phi2) {
-        t->phi2 = phi2;
-        if (!phi2 && t->sel && !t->rw) tia_write(&t->chip, t->addr, t->data);
-    }
+    if (phi2 != t->phi2) phi2_edge(t, phi2);
     if (phi2) sample(t);
-    /* a read: D7 and D6 only */
-    bool out = phi2 && t->sel && t->rw;
-    uint8_t v = 0;
-    if (out) {
-        bool in[6];
-        read_inputs(t, in);
-        v = tia_read(&t->chip, t->addr, in);
-    }
+    drive_outputs(t);
+}
+
+/* The pins from the state: a read on D7 and D6, the dump on I0-I3, the clocks and the video. */
+static void drive_outputs(tia_block_t *t) {
+    port_t *p = &t->pins;
+    bool out = t->phi2 && t->sel && t->rw;
+    uint8_t v = out ? read_value(t) : 0;
     p->out[34] = out ? DRV_BIT(v >> 7 & 1) : DRV_Z;
     p->out[33] = out ? DRV_BIT(v >> 6 & 1) : DRV_Z;
     for (int i = 0; i < 4; i++) p->out[input_pins[i]] = t->chip.dump ? DRV_LO : DRV_Z;
@@ -134,6 +159,24 @@ static void tia_settle(block_t *b) {
     p->out[P_AUD0] = DRV_Z;
     p->out[P_AUD1] = DRV_Z;
 }
+
+/* The closed box's cycle entries: see atari_tia.h. */
+void atari_tia_osc_rise(block_t *b, ps_t now) { osc_rise(self(b), now, false); }
+bool atari_tia_phi0(const block_t *b) { return self(b)->div3 != 0; }
+void atari_tia_bus(block_t *b, bool sel, bool rw, uint8_t addr, uint8_t data) {
+    tia_block_t *t = self(b);
+    t->sel = sel;
+    t->rw = rw;
+    t->addr = addr;
+    t->data = data;
+}
+void atari_tia_phi2(block_t *b, bool phi2) { phi2_edge(self(b), phi2); }
+int atari_tia_read(block_t *b) {
+    tia_block_t *t = self(b);
+    return t->phi2 && t->sel && t->rw ? read_value(t) : -1;
+}
+void atari_tia_drive(block_t *b) { drive_outputs(self(b)); }
+void atari_tia_runs(block_t *b, ps_t now) { analog_out(self(b), now); }
 
 block_t *atari_tia_create(void) {
     tia_block_t *t = calloc(1, sizeof *t);

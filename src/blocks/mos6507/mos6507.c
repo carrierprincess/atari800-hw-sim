@@ -41,6 +41,24 @@ static void drive_bus(cpu_t *c) {
     chip_out_bus(p, data_pins, 8, M6502_GET_DATA(c->bus), c->started && !rw && c->phi0);
 }
 
+/* PHI0 rises: RDY is sampled for the cycle. */
+static void phi0_rise(cpu_t *c, bool rdy) {
+    c->phi0 = true;
+    c->rdy_low = !rdy;
+}
+
+/* PHI0 falls, the end of the cycle: a read takes the data lines, the next cycle begins. */
+static void phi0_fall(cpu_t *c, uint8_t data, bool res) {
+    c->phi0 = false;
+    if (c->started && (c->bus & M6502_RW)) M6502_SET_DATA(c->bus, data);
+    uint64_t in = c->bus & ~(M6502_RDY | M6502_IRQ | M6502_NMI | M6502_RES);
+    if (c->rdy_low) in |= M6502_RDY;
+    if (!res) in |= M6502_RES;
+    c->bus = m6502_tick(&c->cpu, in);
+    c->started = true;
+    c->cycles++;
+}
+
 static void cpu_settle(block_t *b) {
     cpu_t *c = self(b);
     port_t *p = &c->pins;
@@ -51,23 +69,28 @@ static void cpu_settle(block_t *b) {
     }
     bool phi0 = chip_in(p, P_PHI0);
     if (phi0 != c->phi0) {
-        c->phi0 = phi0;
-        if (phi0) {
-            c->rdy_low = !chip_in(p, P_RDY);
-        } else {
-            /* the end of the cycle: a read takes the data lines, the next cycle begins */
-            if (c->started && (c->bus & M6502_RW)) M6502_SET_DATA(c->bus, (uint8_t)chip_in_bus(p, data_pins, 8));
-            uint64_t in = c->bus & ~(M6502_RDY | M6502_IRQ | M6502_NMI | M6502_RES);
-            if (c->rdy_low) in |= M6502_RDY;
-            if (!chip_in(p, P_RES)) in |= M6502_RES;
-            c->bus = m6502_tick(&c->cpu, in);
-            c->started = true;
-            c->cycles++;
-        }
+        if (phi0) phi0_rise(c, chip_in(p, P_RDY));
+        else phi0_fall(c, (uint8_t)chip_in_bus(p, data_pins, 8), chip_in(p, P_RES));
     }
-    p->out[P_PHI2] = DRV_BIT(phi0);
+    mos6507_drive(b);
+}
+
+void mos6507_drive(block_t *b) {
+    cpu_t *c = self(b);
+    c->pins.out[P_PHI2] = DRV_BIT(c->phi0);
     drive_bus(c);
 }
+
+/* The closed box's cycle entries: see mos6507.h. */
+void mos6507_phi0_rise(block_t *b, bool rdy) { phi0_rise(self(b), rdy); }
+uint64_t mos6507_phi0_fall(block_t *b, uint8_t data, bool res) {
+    cpu_t *c = self(b);
+    phi0_fall(c, data, res);
+    return c->bus;
+}
+uint64_t mos6507_bus(const block_t *b) { return self(b)->bus; }
+bool mos6507_phi0(const block_t *b) { return self(b)->phi0; }
+bool mos6507_started(const block_t *b) { return self(b)->started; }
 
 static void cpu_power(block_t *b, bool on) {
     if (!on) self(b)->started = false;

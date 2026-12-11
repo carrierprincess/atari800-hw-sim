@@ -22,4 +22,16 @@ block_t *mos6532_create(void);
 /* For instruments: the chip's registers, RAM and timer. */
 const riot6532_t *mos6532_state(const block_t *b);
 
+/* The closed box's entries, on the same state as the pins (the board calls them in place of
+ * settling the pins; the port lines and /RES are still read from the pins):
+ *   mos6532_bus    what the chip sees on the bus while PHI2 is high: selected (CS1 high and /CS2
+ *                  low), R/W, /RS, A0-A6, D0-D7
+ *   mos6532_phi2   PHI2 changes (the timer counts as it rises, an access takes effect as it falls)
+ *   mos6532_read   the byte a read drives, or -1 when it drives nothing
+ *   mos6532_drive  sets the pins (the data lines, the ports, /IRQ) from the state */
+void mos6532_bus(block_t *b, bool sel, bool rw, bool rs, uint8_t addr, uint8_t data);
+void mos6532_phi2(block_t *b, bool phi2);
+int  mos6532_read(block_t *b);
+void mos6532_drive(block_t *b);
+
 #endif

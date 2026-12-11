@@ -31,4 +31,16 @@ typedef struct {
 } mos6507_regs_t;
 void mos6507_regs(const block_t *b, mos6507_regs_t *r);
 
+/* The closed box's cycle entries, on the same state as the pins (the board calls them in place
+ * of settling the pins): PHI0's rise with RDY's level, PHI0's fall with the data lines and
+ * /RES, which ends the cycle and returns the next one's pin word (M6502_GET_ADDR, M6502_RW,
+ * M6502_GET_DATA, as src/chips/m6502.h has them). PHI2 follows PHI0. mos6507_drive sets the
+ * pins from the state without stepping, for the box being opened again. */
+void     mos6507_phi0_rise(block_t *b, bool rdy);
+uint64_t mos6507_phi0_fall(block_t *b, uint8_t data, bool res);
+uint64_t mos6507_bus(const block_t *b);
+bool     mos6507_phi0(const block_t *b);
+bool     mos6507_started(const block_t *b);
+void     mos6507_drive(block_t *b);
+
 #endif

@@ -29,7 +29,13 @@
  * fault there shows; the hue is the TIA's (a pin of this bench carries no phase).
  *
  * The block's parameters (the switch board): "color" (color, bw), "left difficulty" and
- * "right difficulty" (a, b), "channel" (2, 3); the momentary "reset" and "select" (down, up). */
+ * "right difficulty" (a, b), "channel" (2, 3); the momentary "reset" and "select" (down, up);
+ * "box" (closed, open).
+ *
+ * The box is closed by default: the chips run through their cycle entries and the board carries
+ * the bus between them itself (see "The closed box" in atari2600.c), edge for edge as the open
+ * board runs. Opened ("box" open, a probe, a fault on the board, the power switch) every net is
+ * solved at pin level. The switch is made at the next processor cycle boundary. */
 #ifndef BLOCKS_ATARI2600_H
 #define BLOCKS_ATARI2600_H
 
@@ -45,7 +51,7 @@ port_t  *atari2600_cart_port(block_t *b);
 port_t  *atari2600_controller_port(block_t *b, int right);
 port_t  *atari2600_rf_port(block_t *b);
 
-/* Runs the board for n color clocks. */
+/* Runs the board for n color clocks (closed, on to the end of the processor cycle they end in). */
 void     atari2600_run_clocks(block_t *b, uint64_t n);
 
 /* For instruments and tests: the chip blocks, and the level on a net by its name ("A12"). */
@@ -53,6 +59,12 @@ block_t *atari2600_cpu(block_t *b);
 block_t *atari2600_tia(block_t *b);
 block_t *atari2600_riot(block_t *b);
 int      atari2600_probe(block_t *b, const char *net);
+/* The box: asked closed or open (taking effect at the next cycle boundary), and how it runs now. */
+void     atari2600_set_closed(block_t *b, bool closed);
+bool     atari2600_closed(const block_t *b);
+/* For comparisons: the video stage's records (one a color clock), the ring they are kept in and
+ * its mask; returns how many have been written. */
+uint64_t atari2600_records(const block_t *b, const uint32_t **ring, uint32_t *mask);
 /* What the RF modulator's sound input last took: the audio net's run as a level, 0-30. */
 int      atari2600_sound(const block_t *b);
 
