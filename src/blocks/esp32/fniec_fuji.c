@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 
 #define FN_VERSION "v1.6.2-dev"         /* include/version.h FN_VERSION_FULL */
@@ -160,14 +161,28 @@ static void dir_entry(fniec_t *f, int maxlen, uint8_t addtl) {
     fniec_ent_t *e = &f->dir[f->dir_pos++];
     int at = 0;
     if (addtl & DIR_ADDITIONAL) {
-        /* iecFuji::set_additional_direntry_details: modified (6), size (4 LE), flags, media type */
+        /* iecFuji::set_additional_direntry_details: modified (6: year - 1900, month, day, hour,
+         * minute, second, from localtime with the ESP32's time zone unset: UTC), size (4 LE),
+         * flags, media type (MediaType::discover_mediatype: by the name's extension) */
         uint8_t *d = out;
-        d[0] = 70; d[1] = 1; d[2] = 1;                  /* the bench keeps no file times: 1970-01-01 */
+        time_t mt = (time_t)e->mtime;
+        struct tm tm;
+        gmtime_r(&mt, &tm);
+        d[0] = (uint8_t)tm.tm_year; d[1] = (uint8_t)(tm.tm_mon + 1); d[2] = (uint8_t)tm.tm_mday;
+        d[3] = (uint8_t)tm.tm_hour; d[4] = (uint8_t)tm.tm_min; d[5] = (uint8_t)tm.tm_sec;
         d[6] = (uint8_t)e->size; d[7] = (uint8_t)(e->size >> 8); d[8] = (uint8_t)(e->size >> 16); d[9] = (uint8_t)(e->size >> 24);
         d[10] = e->dir ? 0x01 : 0;
         int room = maxlen - 12 - (e->dir ? 1 : 0);
         if ((int)strlen(e->name) >= room) d[10] |= 0x02;
-        d[11] = 0;
+        d[11] = 0;                                      /* MEDIATYPE_UNKNOWN */
+        size_t l = strlen(e->name);
+        if (l > 4 && e->name[l - 4] == '.') {
+            const char *ext = e->name + l - 3;
+            if (!strcasecmp(ext, "PRG")) d[11] = 1;
+            else if (!strcasecmp(ext, "D64")) d[11] = 2;
+            else if (!strcasecmp(ext, "D71")) d[11] = 3;
+            else if (!strcasecmp(ext, "D81")) d[11] = 4;
+        }
         at = 12;
     }
     int buflen = maxlen - at;

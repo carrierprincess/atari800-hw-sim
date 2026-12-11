@@ -189,6 +189,7 @@ static int list_plain(fniec_t *f, int src, const char *host, const char *path, f
         for (int i = 0; i < n; i++) {
             snprintf(e[i].name, sizeof e[i].name, "%s", te[i].name);
             e[i].size = te[i].size;
+            e[i].mtime = te[i].mtime;
             e[i].dir = te[i].is_dir;
         }
         free(te);
@@ -210,7 +211,11 @@ static int list_plain(fniec_t *f, int src, const char *host, const char *path, f
         char fp[1400];
         struct stat st;
         snprintf(fp, sizeof fp, "%s/%s", hp, de->d_name);
-        if (stat(fp, &st) == 0) { e[n].dir = S_ISDIR(st.st_mode); e[n].size = e[n].dir ? 0 : (uint32_t)st.st_size; }
+        if (stat(fp, &st) == 0) {
+            e[n].dir = S_ISDIR(st.st_mode);
+            e[n].size = e[n].dir ? 0 : (uint32_t)st.st_size;
+            e[n].mtime = (uint32_t)st.st_mtime;
+        }
         n++;
     }
     closedir(d);

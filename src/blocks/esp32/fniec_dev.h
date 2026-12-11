@@ -35,6 +35,7 @@ enum { SRC_FLASH, SRC_TNFS, SRC_IMAGE };
 typedef struct {
     char     name[256];                 /* UTF-8, as the file system has it */
     uint32_t size;
+    uint32_t mtime;                     /* modified, seconds since 1970 (0: none known) */
     bool     dir;
     uint8_t  cbm_type;                  /* in a disk image: the directory entry's type byte */
     uint16_t blocks;                    /* in a disk image: the directory entry's block count */

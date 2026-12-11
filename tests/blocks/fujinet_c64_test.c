@@ -156,6 +156,7 @@ int main(int argc, char **argv) {
     block_t *psu = usb_power_create();
     CHECK(fn && psu);
     CHECK(fn->cls->set(fn, "flash", argv[1]) == NULL);
+    if (argc > 5 && !strcmp(argv[2], "config")) CHECK(fn->cls->set(fn, "sd", argv[3]) == NULL);   /* the SD card's folder */
     graph_t g;
     graph_init(&g);
     graph_add(&g, c);
@@ -195,6 +196,96 @@ int main(int argc, char **argv) {
         dump(c, "config");
         picture(tv, "config");
         CHECK(screen_has(c, "TNFS.FUJINET.ONLINE") && screen_has(c, "APPS.IRATA.ONLINE"));
+        if (argc > 5) {
+            /* argv[3] is the SD card's folder, argv[4] text of the disk image's name as the browser
+             * shows it, argv[5] the image's directory as c1541 reads it. RETURN on host 1 (SD)
+             * browses the card; RETURN on the image and RETURN on drive slot 1 mount it read-only. */
+            c64_keyboard_type(kb, "\n");
+            for (int s = 0; s < 30 && !screen_has(c, argv[4]); s++) frames(&g, tv, 1000);
+            frames(&g, tv, 500);
+            dump(c, "config-browse");
+            picture(tv, "config-browse");
+            CHECK(screen_has(c, argv[4]));
+            c64_keyboard_type(kb, "\n");                  /* the image: on to the drive slots */
+            for (int s = 0; s < 20 && !screen_has(c, "READ ONLY") && !screen_has(c, "R/W"); s++) frames(&g, tv, 500);
+            frames(&g, tv, 500);
+            dump(c, "config-slot");
+            c64_keyboard_type(kb, "\n");                  /* slot 1, read only */
+            frames(&g, tv, 3000);
+            for (int s = 0; s < 20 && !screen_has(c, "HOST LIST"); s++) frames(&g, tv, 500);
+            frames(&g, tv, 500);
+            dump(c, "config-mounted");
+            picture(tv, "config-mounted");
+            /* CONFIG's set device filename (E2) only records the slot, as stock does; leaving
+             * with the left arrow (back to the host list, then BOOT) mounts every slot (F8) and
+             * returns to BASIC with LOAD"*",8,1 and RUN on the screen and RETURN keyed in */
+            if (!screen_has(c, "HOST LIST")) {
+                c64_keyboard_type(kb, "_");
+                for (int s = 0; s < 20 && !screen_has(c, "HOST LIST"); s++) frames(&g, tv, 500);
+            }
+            c64_keyboard_type(kb, "_");
+            for (int s = 0; s < 120 && !screen_has(c, "LOADING"); s++) frames(&g, tv, 500);
+            dump(c, "boot-loading");
+            CHECK(screen_has(c, "LOADING"));
+            for (int s = 0; s < 240 && screen_has(c, "LOADING"); s++) frames(&g, tv, 500);
+            frames(&g, tv, 5000);                       /* the program the image booted, running */
+            dump(c, "booted");
+            picture(tv, "booted");
+            frames(&g, tv, 12000);                      /* and later: its text, to set beside VICE */
+            picture(tv, "booted-later");
+            /* to list the drive, the C64 is switched off and on: the FujiNet stays on its USB
+             * power with the image mounted (a bus reset closes channels only, as iecDrive::reset) */
+            CHECK(c->cls->set(c, "power", "off") == NULL);
+            frames(&g, tv, 1000);
+            CHECK(c->cls->set(c, "power", "on") == NULL);
+            for (int s = 0; s < 40 && !screen_has(c, "READY."); s++) frames(&g, tv, 100);
+            frames(&g, tv, 200);
+            CHECK(screen_has(c, "READY."));
+            run_line(&g, c, kb, "LOAD\"$\",8\n", 60000);
+            run_line(&g, c, kb, "LIST\n", 20000);
+            frames(&g, tv, 200);
+            dump(c, "mounted-listing");
+            picture(tv, "mounted-listing");
+            /* each line of c1541's directory is on the screen, its words in order */
+            FILE *e = fopen(argv[5], "r");
+            CHECK(e != NULL);
+            char want[200];
+            int lines = 0;
+            while (e && fgets(want, sizeof want, e)) {
+                if (!isdigit((unsigned char)want[0])) continue;     /* c1541's own messages */
+                char norm[200];
+                size_t n = 0;
+                for (char *q = want; *q && *q != '\n' && n + 1 < sizeof norm; q++) {
+                    if (*q == ' ' && (n == 0 || norm[n - 1] == ' ')) continue;
+                    norm[n++] = (char)toupper((unsigned char)*q);
+                }
+                while (n && norm[n - 1] == ' ') n--;
+                norm[n] = 0;
+                /* the header line: the stock firmware's directory handler (iecChannelHandlerDir::
+                 * readBufferData) puts the device number where a 1541 puts the disk ID, as
+                 * "\" %02i 2A"; the disk name between the quotes is the image's, as c1541 reads it */
+                char *q2 = norm[0] == '0' && norm[1] == ' ' && norm[2] == '"' ? strchr(norm + 3, '"') : NULL;
+                if (q2) snprintf(q2 + 1, sizeof norm - (size_t)(q2 + 1 - norm), " 08 2A");
+                bool found = false;
+                for (int row = 0; row < 25 && !found; row++) {
+                    char line[41], got[41];
+                    screen_text(c, row, line);
+                    size_t m = 0;
+                    for (char *q = line; *q; q++) {
+                        if (*q == ' ' && (m == 0 || got[m - 1] == ' ')) continue;
+                        got[m++] = *q;
+                    }
+                    while (m && got[m - 1] == ' ') m--;
+                    got[m] = 0;
+                    found = !strcmp(got, norm);
+                }
+                printf("c1541: %-40s %s\n", norm, found ? "on screen" : "MISSING");
+                CHECK(found);
+                lines++;
+            }
+            if (e) fclose(e);
+            CHECK(lines >= 2);
+        }
         printf("firmware log:\n%s\n", fujinet_c64_log(fn));
         mos6510_regs_t r;
         mos6510_regs(c64_cpu(c), &r);

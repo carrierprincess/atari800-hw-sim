@@ -11,6 +11,10 @@
 # TNFSD, if set, is a tnfsd binary (spectrumero's TNFS server): the TNFS test runs one on this
 # computer's TNFS port (16384), serving a copy of the same firmware files, and loads from it by
 # Meatloaf's tnfs:// URL. Without it the TNFS test says "not run" and fails.
+# C64_D64, if set, is a real C64 disk image: the CONFIG test puts a copy on the board's SD card,
+# browses the card, mounts the image in drive slot 1, leaves CONFIG with RUN/STOP-RESTORE and lists
+# the drive with LOAD"$",8; each line must match the image's directory as VICE's c1541 reads it.
+# Without it (or without c1541) that part says "not run" and fails.
 cd "$(dirname "$0")/.."
 FW=${FUJINET_FW:-/home/user/dev/vendor/fujinet-org/fujinet-firmware}
 if [ ! -f "$FW/data/webui/device_specific/BUILD_IEC/fb64" ]; then
@@ -45,7 +49,16 @@ run() { # name, extra argument
 }
 run fujinet-c64
 # CONFIG loads 22 KB at the stock KERNAL's speed: about a minute of the C64's time
-run fujinet-c64-config config
+if [ -n "${C64_D64:-}" ] && [ -f "$C64_D64" ] && command -v c1541 > /dev/null; then
+    mkdir -p "$OUT/sd"
+    cp "$C64_D64" "$OUT/sd/"
+    c1541 -attach "$C64_D64" -dir > "$OUT/d64-dir.txt" 2> /dev/null
+    name=$(basename "$C64_D64" | tr 'a-z' 'A-Z' | cut -c1-8)
+    run fujinet-c64-config "config $OUT/sd $name $OUT/d64-dir.txt"
+else
+    run fujinet-c64-config config
+    echo "FAIL  fujinet-c64-mount not run: set C64_D64 to a real C64 disk image (and install VICE's c1541)"; fail=$((fail + 1))
+fi
 if [ -n "${TNFSD:-}" ] && [ -x "$TNFSD" ]; then
     if ss -uln 2>/dev/null | grep -q ':16384 '; then
         echo "FAIL  fujinet-c64-tnfs not run: something already holds UDP port 16384"; fail=$((fail + 1))
