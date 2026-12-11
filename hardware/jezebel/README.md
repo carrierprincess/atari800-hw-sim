@@ -41,9 +41,7 @@ an MMBTA56, the 74LS08 a 74HCT08. J9 is new: a header with the RF modulator's fi
 
 ## Pins left open
 
-These pins sat alone on a net once the parts above were gone, and are marked not connected:
-
-.
+None: no kept pin was left alone on a net once the parts above were gone.
 
 ## Bus bridge
 

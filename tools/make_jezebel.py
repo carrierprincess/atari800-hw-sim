@@ -599,8 +599,12 @@ def write_readme(path, counts, nets):
         len(NOTES["kept"]), ", ".join(r for r, _ in NOTES["kept"])))
     w.append("Through-hole parts became surface-mount ones of the same value; the 2N3904s became MMBT3904, the MPSA55\n"
              "an MMBTA56, the 74LS08 a 74HCT08. J9 is new: a header with the RF modulator's five pins and ground.\n")
-    w.append("## Pins left open\n\nThese pins sat alone on a net once the parts above were gone, and are marked not connected:\n")
-    w.append(", ".join("%s pin %s (%s)" % o for o in NOTES["orphans"]) + ".\n")
+    w.append("## Pins left open\n")
+    if NOTES["orphans"]:
+        w.append("These pins sat alone on a net once the parts above were gone, and are marked not connected:\n")
+        w.append(", ".join("%s pin %s (%s)" % o for o in NOTES["orphans"]) + ".\n")
+    else:
+        w.append("None: no kept pin was left alone on a net once the parts above were gone.\n")
     w.append("## Bus bridge\n\n| Part | 5 V net | 3.3 V net | Use |\n| --- | --- | --- | --- |")
     for row in NOTES["bridge"]: w.append("| %s | `%s` | `%s` | %s |" % row)
     w.append("\n`VD_DIR` high sends the 3.3 V side onto the data bus; `VD_OEn` and `VOUT_OEn` are pulled high, so the bridge\n"
