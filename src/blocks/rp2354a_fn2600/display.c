@@ -5,13 +5,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum {
-    B_RAW = 0, B_TEXT = 1, B_PATH = 7, B_TCELL = 8, B_POKE = 14, B_PATHPOKE = 15, B_K36 = 20, B_K36BG = 21,
-};
+#include "fuji_mailbox.h"
+#include "vcs_render.h"
+
+/* vcs_render.c's font: the FN12 of the chip being run (vcs_font.h), set before each call */
+const uint8_t (*fn2600_font12)[5];
+
+enum { B_PATH = FN_BLIT_PATH, B_TCELL = FN_BLIT_TCELL, B_K36 = 20, B_K36BG = 21 };
 enum { P_RST, P_POP, P_TX, P_TXRAW, P_POPCH, P_SEL0, P_SEL3 = 8, P_COMMIT, P_SEED };
-#define T_ROWS     21
-#define T_COLS     12
-#define CELL_H     6
 #define SCRATCH    3
 #define BANK_SIZE  2048
 #define COL_TEXT   0x0E
@@ -20,31 +21,29 @@ enum { P_RST, P_POP, P_TX, P_TXRAW, P_POPCH, P_SEL0, P_SEL3 = 8, P_COMMIT, P_SEE
 
 /* ---- the files ---- */
 
-static bool read_all(const char *dir, const char *name, uint8_t *buf, size_t n) {
-    char path[4096];
-    snprintf(path, sizeof path, "%s/%s", dir, name);
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    size_t got = fread(buf, 1, n, f);
-    fclose(f);
-    return got == n;
-}
-
 /* k36-slots.txt: "P bank off 0 n" or "S bank off alt n", each followed by n lines
  * "row line col bit out" (the pixels that OR `out` into the byte, or that swap it for `alt`);
  * "C bank off kind row val" for a color or band byte (kind 0 text color, 1 background, 2 band
  * zero page, 3 band zero page + 1, 4 band constant `val`). */
-static bool load_slots(fn_display_t *d, const char *dir) {
-    char path[4096], line[128];
-    snprintf(path, sizeof path, "%s/k36-slots.txt", dir);
-    FILE *f = fopen(path, "r");
-    if (!f) return false;
+static bool next_line(const char *text, size_t len, size_t *at, char *line, size_t cap) {
+    if (*at >= len) return false;
+    size_t n = 0;
+    while (*at < len && text[*at] != '\n') { if (n + 1 < cap) line[n++] = text[*at]; (*at)++; }
+    if (*at < len) (*at)++;
+    line[n] = 0;
+    return true;
+}
+
+static bool load_slots(fn_display_t *d, const char *text, size_t len) {
+    char line[128];
+    size_t at = 0;
     uint32_t cpos = 4096, cpix = 32768, ccol = 512;
     d->pos = malloc(sizeof *d->pos * cpos);
     d->pix = malloc(sizeof *d->pix * cpix);
     d->color = malloc(sizeof *d->color * ccol);
     bool ok = d->pos && d->pix && d->color;
-    while (ok && fgets(line, sizeof line, f)) {
+#define NEXT_LINE() next_line(text, len, &at, line, sizeof line)
+    while (ok && NEXT_LINE()) {
         unsigned a, b, c, e, g;
         char k;
         if (line[0] == '#') continue;
@@ -61,13 +60,13 @@ static bool load_slots(fn_display_t *d, const char *dir) {
         *p = (fnd_pos_t){ (uint16_t)a, (uint16_t)b, (uint8_t)(k == 'S'), (uint8_t)c, d->npix, e };
         for (unsigned i = 0; i < e && ok; i++) {
             unsigned row, ln, col, bit, out;
-            if (!fgets(line, sizeof line, f) || sscanf(line, "%u %u %u %u %u", &row, &ln, &col, &bit, &out) != 5 ||
+            if (!NEXT_LINE() || sscanf(line, "%u %u %u %u %u", &row, &ln, &col, &bit, &out) != 5 ||
                 row >= FND_K36_ROWS || ln >= 12 || col >= FND_K36_COLS || bit > 2) { ok = false; break; }
             if (d->npix == cpix) { fnd_pix_t *m = realloc(d->pix, sizeof *m * (cpix *= 2)); if (!m) { ok = false; break; } d->pix = m; }
             d->pix[d->npix++] = (fnd_pix_t){ (uint8_t)row, (uint8_t)ln, (uint8_t)col, (uint8_t)(1u << bit), (uint8_t)out };
         }
     }
-    fclose(f);
+#undef NEXT_LINE
     return ok && d->npos;
 }
 
@@ -79,35 +78,38 @@ void fn_display_free(fn_display_t *d) {
     d->have_k36 = d->have_font12 = d->k36_on = false;
 }
 
-const char *fn_display_load(fn_display_t *d, const char *dir) {
+const char *fn_display_load(fn_display_t *d, const uint8_t *banks, size_t banks_len, const uint8_t *font36,
+                            size_t font36_len, const char *slots, size_t slots_len, const uint8_t *font12,
+                            size_t font12_len) {
     fn_display_free(d);
-    d->have_font12 = read_all(dir, "font12.bin", &d->font12[0][0], sizeof d->font12);
+    if (banks_len != FND_K36_BANKS * BANK_SIZE || font36_len != sizeof d->font36 || font12_len != sizeof d->font12)
+        return "a section of the flash has the wrong size";
+    memcpy(d->font12, font12, sizeof d->font12);
+    memcpy(d->font36, font36, sizeof d->font36);
     d->k36_base = malloc(FND_K36_BANKS * BANK_SIZE);
     d->k36_code = malloc(FND_K36_BANKS * BANK_SIZE);
     if (!d->k36_base || !d->k36_code) { fn_display_free(d); return "out of memory"; }
-    d->have_k36 = read_all(dir, "k36-banks.bin", d->k36_base, FND_K36_BANKS * BANK_SIZE) &&
-                  read_all(dir, "k36-font.bin", &d->font36[0][0], sizeof d->font36) && load_slots(d, dir);
-    if (!d->have_font12 || !d->have_k36) {
-        fn_display_free(d);
-        return "the firmware data is missing or damaged (make it with tools/fn2600_firmware_data.sh)";
-    }
+    memcpy(d->k36_base, banks, banks_len);
+    if (!load_slots(d, slots, slots_len)) { fn_display_free(d); return "the kernel tables in the flash are damaged"; }
+    d->have_font12 = d->have_k36 = true;
     return NULL;
 }
 
-/* ---- the twelve-column planes ---- */
+/* ---- the twelve-column planes: FujiNet's own renderer (vcs_render.c) over a window ---- */
 
-static void put_cell(fn_display_t *d, unsigned row, unsigned col, uint8_t c) {
-    if (row >= T_ROWS || col >= T_COLS || !d->have_font12) return;
-    unsigned shift = col & 1 ? 1 : 5;
-    uint8_t *p = d->planes + (col / 2) * 0x80 + row * CELL_H;
-    for (unsigned s = 0; s < CELL_H; s++) {
-        uint8_t ink = s < 5 ? d->font12[c][s] : 0;
-        p[s] = (uint8_t)((p[s] & ~(7u << shift)) | (ink << shift));
-    }
+/* vcs_render.c works on the 4K window the cartridge serves: the planes at $1800 and the reply
+ * slice at $1B00. The block keeps those apart, so a call gets them laid out as the window. */
+typedef struct { uint8_t b[FN_WINDOW_SIZE]; } win_t;
+
+static uint8_t *win_in(fn_display_t *d, win_t *w, const uint8_t *reply) {
+    memcpy(w->b + (FN_T_BASE - FN_WINDOW_BASE), d->planes, FND_PLANES_LEN);
+    if (reply) memcpy(w->b + (FN_R_DATA - FN_WINDOW_BASE), reply, FN_R_SLICE_LEN);
+    fn2600_font12 = (const uint8_t (*)[5])d->font12;
+    return w->b;
 }
 
-static void plane_row(fn_display_t *d, unsigned row, const uint8_t *text, unsigned len) {
-    for (unsigned c = 0; c < T_COLS; c++) put_cell(d, row, c, c < len ? text[c] : ' ');
+static void win_out(fn_display_t *d, const win_t *w) {
+    memcpy(d->planes, w->b + (FN_T_BASE - FN_WINDOW_BASE), FND_PLANES_LEN);
 }
 
 /* ---- the 36-column kernel ---- */
@@ -186,53 +188,34 @@ void fn_display_row_render(fn_display_t *d) {
     if (d->k36_on) {
         k36_row(d, d->trow, d->tbuf, d->tlen, d->tattr);
         k36_write(d);
-    } else {
-        plane_row(d, d->trow, d->tbuf, d->tlen);
+    } else if (d->have_font12) {
+        win_t w;
+        vcs_render_row(win_in(d, &w, NULL), d->trow, d->tbuf, (uint8_t)(d->tlen < FN_T_COLS ? d->tlen : FN_T_COLS));
+        win_out(d, &w);
     }
 }
 
-static void path_row(fn_display_t *d, unsigned row, unsigned src, unsigned cnt, unsigned width) {
+/* FN_BLIT_PATH on the 36-column kernel */
+static void k36_path_row(fn_display_t *d, unsigned row, unsigned src, unsigned cnt) {
     uint8_t line[FND_K36_COLS];
     unsigned n = 0;
     const uint8_t *p = d->path[d->path_sel];
-    for (; n < cnt && n < width; n++) line[n] = src + n < d->path_len[d->path_sel] ? p[src + n] : ' ';
-    if (d->k36_on) { k36_row(d, row, line, n, 0); k36_write(d); }
-    else plane_row(d, row, line, n);
+    for (; n < cnt && n < FND_K36_COLS; n++) line[n] = src + n < d->path_len[d->path_sel] ? p[src + n] : ' ';
+    k36_row(d, row, line, n, 0);
+    k36_write(d);
 }
 
+/* The kernel's transforms are this block's (the 36-column route); every other one is FujiNet's
+ * own, in the order its fuji_cart.c tries them. */
 void fn_display_blit(fn_display_t *d, const uint8_t *window) {
     unsigned src = d->blit_src, dst = d->blit_dst, cnt = d->blit_cnt;
+    const uint8_t *path = d->path[d->path_sel];
+    uint16_t plen = d->path_len[d->path_sel];
+    win_t w;
+    uint8_t *win;
     switch (d->blit_xform) {
-    case B_RAW:
-        for (unsigned i = 0; i < cnt; i++)
-            if (src + i < 512 && dst + i < FND_PLANES_LEN) d->planes[dst + i] = window[src + i];
-        break;
-    case B_TEXT: {
-        uint8_t line[T_COLS];
-        unsigned n = 0;
-        for (; n < cnt && n < T_COLS; n++) line[n] = src + n < 512 ? window[src + n] : ' ';
-        plane_row(d, dst, line, n);
-        break;
-    }
-    case B_PATH:
-        path_row(d, dst & 0xFF, src, cnt, d->k36_on ? FND_K36_COLS : T_COLS);
-        break;
-    case B_TCELL:
-        if (d->k36_on) {
-            if (dst / FND_K36_COLS < FND_K36_ROWS) { d->text[dst / FND_K36_COLS][dst % FND_K36_COLS] = (uint8_t)src; k36_write(d); }
-        } else {
-            put_cell(d, dst / T_COLS, dst % T_COLS, (uint8_t)src);
-        }
-        break;
-    case B_POKE:
-        if (dst < FND_PLANES_LEN) d->planes[dst] = (uint8_t)src;
-        break;
-    case B_PATHPOKE:
-        for (unsigned i = 0; i < cnt; i++)
-            if (src + i < d->path_len[d->path_sel] && dst + i < FND_PLANES_LEN) d->planes[dst + i] = d->path[d->path_sel][src + i];
-        break;
     case B_K36:
-        if ((src & 0xFF) && !d->have_k36) { d->not_modeled++; break; }
+        if ((src & 0xFF) && !d->have_k36) { d->not_modeled++; return; }
         if (src & 0xFF) {
             if (!d->k36_on) k36_reset(d);                     /* off then on starts over */
             d->k36_on = true;
@@ -243,17 +226,36 @@ void fn_display_blit(fn_display_t *d, const uint8_t *window) {
         } else {
             d->k36_on = false;
         }
-        break;
+        return;
     case B_K36BG:
-        if (!d->k36_on) break;
+        if (!d->k36_on) break;                                /* FujiNet's vcs_blit() then */
         if ((dst & 0xFF) == 0xFF) d->bar_col = (uint8_t)cnt;
         else if ((dst & 0xFF) < FND_K36_ROWS) d->bg_col[dst & 0xFF] = (uint8_t)cnt;
         k36_write(d);
-        break;
+        return;
+    case B_TCELL:
+        if (!d->k36_on) break;
+        if (dst / FND_K36_COLS < FND_K36_ROWS) { d->text[dst / FND_K36_COLS][dst % FND_K36_COLS] = (uint8_t)src; k36_write(d); }
+        return;
+    case B_PATH:
+        if (!d->k36_on) break;
+        k36_path_row(d, dst & 0xFF, src, cnt);
+        return;
     default:
-        d->not_modeled++;                                     /* the game transforms */
         break;
     }
+    if (!d->have_font12) { d->not_modeled++; return; }
+    win = win_in(d, &w, window);
+    switch (d->blit_xform) {
+    case FN_BLIT_TCELL: vcs_render_cell(win, (uint8_t)(dst / FN_T_COLS), (uint8_t)(dst % FN_T_COLS), (uint8_t)src); break;
+    case FN_BLIT_PATH: vcs_render_path_row(win, path, plen, (uint16_t)src, (uint8_t)dst, (uint8_t)cnt); break;
+    case FN_BLIT_PATHPOKE: vcs_render_path_poke(win, path, plen, (uint16_t)src, (uint16_t)dst, (uint8_t)cnt); break;
+    case FN_BLIT_PATHTILE: vcs_render_path_tile(win, path, plen, (uint16_t)src, (uint8_t)dst, (uint8_t)cnt); break;
+    default:
+        if (!vcs_blit(win, d->board, (uint16_t)src, (uint16_t)dst, (uint8_t)cnt, d->blit_xform)) d->not_modeled++;
+        break;
+    }
+    win_out(d, &w);
 }
 
 void fn_display_path_char(fn_display_t *d, uint8_t c) {

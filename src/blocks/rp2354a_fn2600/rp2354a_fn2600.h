@@ -26,9 +26,9 @@
  * A launch (SEQ committed): the request (DEVICE, CMD, the TX stream's NPARAM parameters as
  * FujiBus fields and the rest as payload) goes to the ESP32-S3 as a FujiBus packet in SLIP
  * framing; the reply is painted into the reply window, then REPLY_CMD, ERR, RXLEN, STATUS and
- * ACKSEQ last. ERR: 1 no link (at once, when the channel is down), 2 timeout (5 s; 60 s for
+ * ACKSEQ last. ERR: 1 no link (the channel not up within 3 s of the launch), 2 timeout (5 s; 60 s for
  * MOUNT_IMAGE and COPY_FILE; 90 s for a network OPEN, STATUS, READ and CLOSE), 3 a bad frame,
- * 4 a request over 320 bytes. STATUS bit 0 is the channel being up.
+ * 4 a request over 320 bytes; 3 also for a parameter size other than 1, 2 or 4. STATUS bit 0 is the channel being up.
  *
  * Power: VSENSE low for 10 ms starts the bus side over at the next power-on (bank 0, the gate
  * shut, the path buffers emptied); while it is low the chip drives nothing on the bus.
@@ -40,12 +40,25 @@
  * kernel on/off with its band (20) and its colors (21). Rows and blits wait while a transaction is
  * out. While the kernel is on, banks $10-$1D are its code and $0F maps the client's bank back.
  *
+ * The flash: the RP2354A's 2 MB of flash inside its package holds, in this model, not the
+ * firmware's ARM binary (fujibench runs no ARM code) but a layout of what that binary carries,
+ * made by tools/fn2600_firmware_data.sh from the owner's firmware checkout:
+ *   $00  "FB2354A-FN2600" padded with NULs to 16 bytes
+ *   $10  version, 1 (32-bit little-endian)
+ *   $14  the number of sections, n
+ *   $18  n entries of 12 bytes: a 4-byte tag, offset, length (little-endian)
+ * Sections: CONF the client served at power-on (CONFIG, baked into the firmware), KBNK the
+ * 36-column kernel's 14 banks as a blank-text template, KSLT where the text's pixels and the
+ * colors land in them (display.c), KFNT the kernel's font (256 codes x 12 lines), FN12 the
+ * twelve-column font (256 codes x 5 lines). The rest reads $FF. At power-on the chip starts from
+ * the flash; a blank part, or one whose flash holds anything else, does nothing on the bus or the
+ * USB channel. A programmed chip is a chip record of part RP2354A (chips/chip_record.h) with the
+ * 2 MB as its contents. The tool flashes it as a debug probe on SWD would (the board's first
+ * flashing, per its README); BOOTSEL and UF2 over USB are not modeled.
+ *
  * Not modeled yet: the game blits (Battleship's boards, cards, the playfield tables, M.U.L.E.),
  * user glyphs for the kernel, booting a game (the swap, $1DFE) and the game mappers; those stores
- * do nothing. Parameters: "image", the client served at power-on (CONFIG on a real cartridge,
- * baked into its firmware; a file the owner provides, never in the repository); "fwdata", the
- * folder tools/fn2600_firmware_data.sh writes from the owner's firmware checkout (its fonts and the
- * kernel's code), read at run time. */
+ * do nothing. Parameter: "record", a chip record file to seat (its flash taken as this chip's). */
 #ifndef BLOCKS_RP2354A_FN2600_H
 #define BLOCKS_RP2354A_FN2600_H
 
@@ -62,8 +75,18 @@ enum { RPF_IOVDD = 31, RPF_GND = 32, RPF_PINS = 32 };
 #define RPF_GP_D0     15                /* D0-D7 on GP15-GP22 */
 #define RPF_GP_VSENSE 27
 
+#define RPF_FLASH_SIZE  (2u << 20)
+#define RPF_FLASH_MAGIC "FB2354A-FN2600\0\0"
+
 block_t *rp2354a_fn2600_create(void);
-const char *rp2354a_fn2600_load_bytes(block_t *b, const uint8_t *data, size_t n);
+/* Writes the flash as a debug probe does over SWD: these bytes from address 0, the rest erased.
+ * NULL, or why not. */
+const char *rp2354a_fn2600_program(block_t *b, const uint8_t *data, size_t n);
+const uint8_t *rp2354a_fn2600_flash(const block_t *b);
+/* The chip as a collection record (part RP2354A, the 2 MB flash as its contents), and back. */
+uint8_t *rp2354a_fn2600_record(block_t *b, const char *label, const char *origin_json, size_t *len);
+const char *rp2354a_fn2600_seat_record(block_t *b, const uint8_t *rec, size_t len);
+block_t *rp2354a_fn2600_from_record(const uint8_t *rec, size_t len, char *msg, size_t msglen);
 
 /* What the chip has seen, for tests and the bench window. */
 typedef struct {

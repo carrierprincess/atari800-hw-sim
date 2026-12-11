@@ -15,11 +15,11 @@
  * USB-C socket, its power path and the CP2102N are not modeled. With the console off the
  * cartridge is dead, and both chips start from cold when it comes on.
  *
- * Port: EDGE (family atari2600-cart). Parameters: "image", the client the RP2354A serves at
- * power-on (CONFIG on a real cartridge, baked into its firmware: a file the owner provides, never
- * in the repository); "fwdata", the folder of the firmware's fonts and 36-column kernel that
- * tools/fn2600_firmware_data.sh makes (also outside the repository); "sd", the folder the ESP32-S3
- * has as its SD card ("" for none). */
+ * Port: EDGE (family atari2600-cart). Parameters: "u1", a chip record of a programmed RP2354A
+ * (tools/fn2600_firmware_data.sh makes one from the owner's firmware checkout into the collection,
+ * never the repository) seated as U1, whose flash holds CONFIG, the fonts and the 36-column
+ * kernel; a new cartridge's U1 is blank and does nothing. "sd", the folder the ESP32-S3 has as its
+ * SD card ("" for none). */
 #ifndef BLOCKS_FUJINET2600_H
 #define BLOCKS_FUJINET2600_H
 
@@ -32,8 +32,8 @@
 extern const block_class_t FUJINET2600_BLOCK;
 
 block_t *fujinet2600_create(void);
-/* Loads the client image from bytes; NULL when done, or why not. */
-const char *fujinet2600_load_bytes(block_t *b, const uint8_t *data, size_t n);
+/* Seats U1 from a chip record (part RP2354A): NULL when done, or why not. */
+const char *fujinet2600_seat_u1(block_t *b, const uint8_t *rec, size_t len);
 
 /* The two chips on its board, for a look inside (tests, the bench window). */
 block_t *fujinet2600_rp(block_t *b);

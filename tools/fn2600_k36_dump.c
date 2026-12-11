@@ -1,6 +1,9 @@
 /* fn2600_k36_dump.c - reads the FujiNet 2600 firmware's 36-column kernel generator and its fonts
  * into data files the fujibench cartridge block loads at run time.
  *
+ * The generator it runs is from the FujiNet project (FujiNetWIFI/fujinet-firmware,
+ * pico/atari-2600/firmware/src/vcs_k36.c, read from the owner's checkout; tested at commit d2d6729).
+ *
  * Built and run only by tools/fn2600_firmware_data.sh, against the owner's own checkout of the
  * firmware: this file includes that checkout's src/vcs_k36.c and the vcs_font.h its tools/mkfont.py
  * writes. Neither the firmware's source nor anything this program writes goes into the

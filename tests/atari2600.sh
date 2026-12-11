@@ -11,8 +11,8 @@
 #   VCS_SHOTS   where the side-by-side pictures go (default /home/user/dev/temp/fuji-2600)
 #   FN2600_FW   the FujiNet 2600 cartridge's firmware source, for the CONFIG image baked into it
 #               (default /home/user/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware);
-#               the image is taken out of baked/fujiconfigrom.h into the test's own folder, and
-#               tools/fn2600_firmware_data.sh makes the fonts and 36-column kernel tables from it
+#               tools/fn2600_firmware_data.sh programs an RP2354A from it (CONFIG, the fonts, the
+#               36-column kernel) into a chip record in the test's own folder
 # Without the referee the comparison cannot run, and that is reported as a failure.
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-2600.XXXXXX")
@@ -33,7 +33,7 @@ if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/vcs.o" tests/bl
        gcc -std=gnu11 -O2 -w $inc -o "$OUT/vcs_test" "$OUT/vcs.o" $VCS_SRC -lm -lpthread &&
        gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/fn.o" tests/blocks/fujinet2600_test.c &&
        gcc -std=gnu11 -O2 -w $inc -o "$OUT/fn_test" "$OUT/fn.o" $VCS_SRC src/blocks/fujinet2600/fujinet2600.c src/blocks/rp2354a_fn2600/rp2354a_fn2600.c \
-           src/blocks/rp2354a_fn2600/display.c \
+           src/blocks/rp2354a_fn2600/display.c src/blocks/rp2354a_fn2600/vcs_render.c src/chips/chip_record.c \
            src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujinet_kim1.c \
            src/usb_cdc_link.c src/tnfs.c src/fn_netio.c \
            -lm -lpthread; } > "$OUT/build.log" 2>&1; then
@@ -83,18 +83,15 @@ for case in "on:" "off:VCS_A201.12:open,VCS_A201.13:open"; do
     else echo "FAIL  flappy-sound-$want   (see $OUT/sound_$want.out)"; fail=$((fail + 1)); fi
 done
 
-# The FujiNet 2600 cartridge running CONFIG: the gate opened, the USB channel up, requests answered
-# by the ESP32-S3, the screens drawn by the 36-column kernel. FIRE picks the network the WiFi screen
-# lists, SELECT opens the password keyboard's menu, FIRE accepts: CONFIG sends SET_SSID.
-if tools/fn2600_firmware_data.sh "$FN_FW" "$OUT/fwdata" > "$OUT/fn.out" 2>&1 && python3 -I -c '
-import re, sys
-t = open(sys.argv[1]).read()
-b = bytes(int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]{2})", t[t.index("{") + 1:t.index("};")]))
-open(sys.argv[2], "wb").write(b)' "$FN_FW/baked/fujiconfigrom.h" "$OUT/config.bin" 2>> "$OUT/fn.out" &&
-   FN2600_IMAGE="$OUT/config.bin" FN2600_FWDATA="$OUT/fwdata" FN2600_OUT="$SHOTS/fn2600-config" \
-   FN2600_FIRE=300-306,560-566 FN2600_SELECT=480-486 FN2600_FRAMES=720 FN2600_EXPECT_SSID=1 \
+# The FujiNet 2600 cartridge running CONFIG: the gate opened, the USB channel up (a launch waits up
+# to 3 s for it, as the firmware's does), requests answered by the ESP32-S3, the screens drawn by
+# the 36-column kernel. The ESP32-S3 reports its network up, so CONFIG goes to its host list.
+mkdir -p "$OUT/chips"
+if tools/fn2600_firmware_data.sh "$FN_FW" "$OUT/chips" > "$OUT/fn.out" 2>&1 &&
+   FN2600_U1=$(ls "$OUT"/chips/rp2354a-*.chip) FN2600_OUT="$SHOTS/fn2600-config" \
+   FN2600_FRAMES=720 FN2600_EXPECT_TITLE="FN HOSTS" \
    "$OUT/fn_test" >> "$OUT/fn.out" 2>&1
-then echo "PASS  fujinet2600-config   ($(grep '^k36:' "$OUT/fn.out"); $(grep '^cartridge' "$OUT/fn.out"); $(grep '^kernel' "$OUT/fn.out"); picture $SHOTS/fn2600-config_tv.png)"
+then echo "PASS  fujinet2600-config   ($(grep '^fn2600_chip' "$OUT/fn.out" | sed 's/, record .*//'); $(grep '^k36:' "$OUT/fn.out"); $(grep '^cartridge' "$OUT/fn.out"); $(grep '^kernel' "$OUT/fn.out"); picture $SHOTS/fn2600-config_tv.png)"
 else echo "FAIL  fujinet2600-config   (see $OUT/fn.out)"; fail=$((fail + 1)); fi
 
 # The cartridge's ESP32-S3 alone on its USB channel: FujiBus packets, the Fuji device, N1 over TCP

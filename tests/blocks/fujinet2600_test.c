@@ -1,14 +1,15 @@
-/* fujinet2600_test.c - the FujiNet 2600 cartridge's edge side, in an Atari 2600, running a real
- * client: CONFIG, as baked into the cartridge's firmware (FN2600_IMAGE, a file; tests/atari2600.sh
- * takes it out of the firmware's source, outside the repository).
+/* fujinet2600_test.c - the FujiNet 2600 cartridge in an Atari 2600, running CONFIG from a
+ * programmed RP2354A seated as U1 (FN2600_U1, a chip record tools/fn2600_firmware_data.sh makes
+ * from the owner's firmware checkout, outside the repository).
  *
- * The 2600 runs FN2600_FRAMES frames (default 120) with the cartridge in its slot and a set on its
- * RF lead. Checked: the graph audit; the program opened the control page's gate through the edge
- * (stores the cartridge recovered from the data lines with no read/write line); the USB channel
- * between the RP2354A and the ESP32-S3 came up; CONFIG launched requests, the ESP32-S3 took them
- * as FujiBus packets with no bad frame and answered at least one with an ACK, and the RP2354A
- * painted the answers (ERR 0, REPLY_CMD ACK or NAK). The set's picture is written to
- * FN2600_OUT_tv.png for a look; what CONFIG draws needs the 36-column kernel, not modeled yet. */
+ * The 2600 runs FN2600_FRAMES frames (default 120) with the cartridge in its slot, a joystick and
+ * a set on its RF lead. Checked: the graph audit; the program opened the control page's gate
+ * through the edge (stores the cartridge recovered from the data lines with no read/write line);
+ * the USB channel between the RP2354A and the ESP32-S3 came up; CONFIG launched requests, the
+ * ESP32-S3 took them as FujiBus packets with no bad frame and answered at least one with an ACK,
+ * and the RP2354A painted the answers; the 36-column kernel is on with text in it. With
+ * FN2600_EXPECT_SSID, the ESP32-S3 took a SET_SSID for its network. The set's picture is written
+ * to FN2600_OUT_tv.png. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,19 +39,17 @@ static bool held(const char *var, int frame) {
 }
 
 int main(void) {
-    const char *image = getenv("FN2600_IMAGE");
+    const char *u1 = getenv("FN2600_U1");
     const char *out = getenv("FN2600_OUT") ? getenv("FN2600_OUT") : "fn2600";
     int frames = getenv("FN2600_FRAMES") ? atoi(getenv("FN2600_FRAMES")) : 120;
-    if (!image) { printf("FAIL: no FN2600_IMAGE\n"); return 1; }
+    if (!u1) { printf("FAIL: no FN2600_U1\n"); return 1; }
 
     char msg[256];
     block_t *vcs = atari2600_create(msg, sizeof msg);
     if (!vcs) { printf("FAIL: %s\n", msg); return 1; }
     block_t *fn = fujinet2600_create();
-    const char *why = block_set(fn, "image", image);
-    if (why) { printf("FAIL: %s: %s\n", image, why); return 1; }
-    const char *fwdata = getenv("FN2600_FWDATA");
-    if (fwdata && (why = block_set(fn, "fwdata", fwdata))) { printf("FAIL: %s: %s\n", fwdata, why); return 1; }
+    const char *why = block_set(fn, "u1", u1);
+    if (why) { printf("FAIL: %s: %s\n", u1, why); return 1; }
     block_t *tv = monitor_create(TV_STD_NTSC);
     graph_t g;
     graph_init(&g);
@@ -98,7 +97,7 @@ int main(void) {
     CHECK(s.launches >= 1 && s.replies >= 1 && e.packets >= 1 && e.bad == 0);
     CHECK(s.status[0x02] == 0 && (s.status[0x03] == 0x06 || s.status[0x03] == 0x15));
     CHECK(e.acks >= 1);
-    if (fwdata) {
+    {
         /* CONFIG draws with the 36-column kernel: it is on and some row holds text */
         int lit = 0;
         for (int row = 0; row < 14; row++) {
@@ -112,6 +111,12 @@ int main(void) {
         }
         printf("kernel: %s, %d rows of text\n", s.k36_on ? "on" : "off", lit);
         CHECK(s.k36_on && lit >= 1);
+    }
+    if (getenv("FN2600_EXPECT_TITLE")) {
+        /* the screen CONFIG settles on: its title in the kernel's first row */
+        const char *want = getenv("FN2600_EXPECT_TITLE");
+        size_t n = strlen(want);
+        CHECK(s.k36_on && n <= 36 && !memcmp(s.k36_text[0], want, n));
     }
     if (getenv("FN2600_EXPECT_SSID")) {
         printf("SET_SSID: %u taken, network \"%s\"\n", e.ssid_sets, e.ssid);

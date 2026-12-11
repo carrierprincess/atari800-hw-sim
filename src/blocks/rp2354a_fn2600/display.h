@@ -2,14 +2,14 @@
  * the 36-column kernel, the four path buffers and the blit port, as the FujiNet Programming Guide
  * for the Atari 2600 describes them. Part of the rp2354a_fn2600 block.
  *
- * The fonts and the 36-column kernel's code are the firmware's: the block reads them at run time
- * from the files tools/fn2600_firmware_data.sh makes from the owner's firmware checkout (never in
- * the repository). Without them a rendered row draws nothing new and the kernel's banks read as
- * open bus, as a cartridge with no font or kernel would. */
+ * The fonts and the 36-column kernel's template and tables come from the chip's flash (see
+ * rp2354a_fn2600.h for its layout), which tools/fn2600_firmware_data.sh fills from the owner's
+ * firmware checkout. */
 #ifndef BLOCKS_RP2354A_FN2600_DISPLAY_H
 #define BLOCKS_RP2354A_FN2600_DISPLAY_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define FND_PLANES_LEN  0x300           /* six 128-byte planes at $1800 */
@@ -47,11 +47,15 @@ typedef struct {
     uint8_t   *k36_code;                /* FND_K36_BANKS x 2048 */
     uint8_t    text[FND_K36_ROWS][FND_K36_COLS], text_col[FND_K36_ROWS], bg_col[FND_K36_ROWS];
     uint8_t    bar_col, band, band_zp, band_col;
-    uint32_t   not_modeled;             /* blits this model does not do */
+    uint8_t    board[100];              /* FN_BOARD_CELLS: each cell's glyph, for vcs_blit() */
+    uint32_t   not_modeled;             /* blits FujiNet's renderer does not do */
 } fn_display_t;
 
-/* Reads the files from `dir`; NULL when done, or why not. */
-const char *fn_display_load(fn_display_t *d, const char *dir);
+/* Takes the fonts and the kernel's template and tables from the flash's sections (copied);
+ * NULL when done, or why not. */
+const char *fn_display_load(fn_display_t *d, const uint8_t *banks, size_t banks_len, const uint8_t *font36,
+                            size_t font36_len, const char *slots, size_t slots_len, const uint8_t *font12,
+                            size_t font12_len);
 void fn_display_free(fn_display_t *d);
 /* Power-on: planes from the image's fixed half (its bytes at $1800), path buffers empty, the
  * kernel off. */
