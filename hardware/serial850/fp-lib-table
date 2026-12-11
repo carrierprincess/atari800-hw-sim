@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "serial850")(type "KiCad")(uri "${KIPRJMOD}/serial850.pretty")(options "")(descr "SIO socket footprint from the FujiNet board"))
+)
