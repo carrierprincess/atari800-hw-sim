@@ -25,6 +25,7 @@ run antic-vscroll tests/blocks/antic_vscroll_test.c src/chips/antic.c
 run gtia-pipe tests/blocks/gtia_pipe_test.c src/chips/gtia.c -lm
 run gtia-pm tests/blocks/gtia_pm_test.c src/chips/gtia.c -lm
 run tv-split tests/blocks/tv_split_test.c src/tv.c src/graph/state.c src/graph/graph.c -lm
+run multiserial-chips tests/blocks/multiserial_chips_test.c src/blocks/max3221/max3221.c src/blocks/tca9555/tca9555.c src/graph/state.c src/graph/graph.c
 run a5200-chips tests/blocks/a5200_chips_test.c src/blocks/sally/sally.c src/blocks/antic/antic.c src/blocks/gtia/gtia.c src/blocks/pokey/pokey.c src/chips/antic.c src/chips/gtia.c src/chips/pokey.c src/chips/chips_impl.c src/graph/state.c src/graph/graph.c -lm
 # The 5200 tests need the 5200 BIOS (A5200_BIOS) and skip without it; the cartridge test also uses the images from tools/a5200_cc65_carts.sh.
 [ -f "$HOME/.cache/fujibench/a5200/altirra_5200_os.rom" ] && export A5200_BIOS=${A5200_BIOS:-$HOME/.cache/fujibench/a5200/altirra_5200_os.rom}
