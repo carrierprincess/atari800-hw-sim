@@ -13,9 +13,9 @@ if [ -z "${A800HW_A2_DISK:-}" ] || [ ! -f "${A800HW_A2_DISK:-}" ]; then
     exit 1
 fi
 OUT=$(mktemp -d /tmp/fujibench-a2fn.XXXXXX)
-inc="-Isrc -Ichips -Itests/blocks"
-SRC="src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/chips_impl.c
-  src/graph/graph.c src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/analog.c
+inc="-Isrc -Isrc/chips -Itests/blocks"
+SRC="src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/chips/chips_impl.c
+  src/graph/graph.c src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/analog.c
   src/blocks/fujinet_a2/fujiapple.c src/blocks/fujinet_a2/iwm_fw.c src/blocks/fujinet_a2/board_data.c"
 if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/test.o" tests/blocks/fujinet_a2_test.c 2> "$OUT/build.log" &&
    gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/fa.o" src/blocks/fujinet_a2/fujiapple.c 2>> "$OUT/build.log" &&

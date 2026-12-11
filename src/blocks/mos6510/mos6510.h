@@ -5,7 +5,7 @@
  *   1 PHI0 in   2 RDY   3 /IRQ   4 /NMI   5 AEC   6 VCC   7-20 A0-A13   21 GND   22 A14
  *   23 A15   24-29 P5-P0   30-37 D7-D0   38 R/W   39 PHI2 out   40 /RES
  *
- * The processor's instruction sequencing is the cycle-stepped 6502 model in chips/m6502.h. The
+ * The processor's instruction sequencing is the cycle-stepped 6502 model in src/chips/m6502.h. The
  * rest is the 6510's own: the port registers at $0000 (direction) and $0001 (data) answer inside
  * the chip, so the bus sees the address and R/W but the processor neither drives the data lines
  * on a write there nor takes them on a read. A port pin set as input reads what its net carries

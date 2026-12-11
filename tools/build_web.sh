@@ -36,12 +36,12 @@ else echo "emcc not found (install the Emscripten SDK)" >&2; exit 1; fi
 # The simulator and the bench, without main.c, ui.c or anything that draws.
 SRC="
 src/web/web.c
-src/net_sim.c src/ic_models.c src/ic_models_xl.c src/flux.c src/paste.c src/analog.c
+src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/flux.c src/paste.c src/analog.c
 src/blocks/atari800/atari800.c src/blocks/atari800/atari800_board_data.c src/blocks/atari800/atari800xl_board_data.c src/blocks/atari800/atari130xe_board_data.c
 src/d810_board_data.c src/bench.c src/sio_cable.c
-src/antic.c src/gtia.c src/pokey.c src/pia6520.c
-src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c
-src/chips_impl.c src/logic.c
+src/chips/antic.c src/chips/gtia.c src/chips/pokey.c src/chips/pia6520.c
+src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/chips/fd1771.c src/chips/riot6532.c
+src/chips/chips_impl.c src/logic.c
 src/tv.c src/vidout.c src/graph/graph.c src/blocks/cart/cart.c firmware/cart/mapper.c
 src/bench_cart.c src/blocks/monitor/monitor.c src/blocks/joystick/joystick.c src/bench_joystick.c
 src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/blocks/disk2_drive/disk2_drive.c
@@ -52,7 +52,7 @@ ${WEB_EXTRA_SRC:-}
 threads=()
 if [ "${WEB_THREADS:-1}" != 0 ]; then threads=(-pthread); fi
 CFLAGS="${threads[*]} -O3 -DNDEBUG -msimd128 -flto -Wall -Wextra -Wno-unused-parameter -Wno-unused-but-set-variable -Wno-sign-compare -Wno-unused-variable"
-INC="-I$root/src -I$root/chips -I$root/roms -I$root/firmware/cart"
+INC="-I$root/src -I$root/src/chips -I$root/roms -I$root/firmware/cart"
 
 mkdir -p "$out" "$bld/obj" "$bld/head"
 

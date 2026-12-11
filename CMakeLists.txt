@@ -18,13 +18,13 @@ include(CheckIPOSupported)
 check_ipo_supported(RESULT HAVE_LTO OUTPUT LTO_ERR LANGUAGES C)
 
 set(SIM_SRC
-  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/blocks/disk2_drive/disk2_drive.c src/apple2_bench.c src/flux.c src/paste.c src/analog.c src/blocks/atari800/atari800.c
+  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/blocks/disk2_drive/disk2_drive.c src/apple2_bench.c src/flux.c src/paste.c src/analog.c src/blocks/atari800/atari800.c
   src/blocks/atari800/atari800_board_data.c src/blocks/atari800/atari800xl_board_data.c
     src/blocks/atari800/atari130xe_board_data.c src/d810_board_data.c src/blocks/fujinet/board_data.c
   src/bench.c src/sio_cable.c
-  src/antic.c src/gtia.c src/pokey.c src/pia6520.c
-  src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c
-  src/png_out.c src/chips_impl.c
+  src/chips/antic.c src/chips/gtia.c src/chips/pokey.c src/chips/pia6520.c
+  src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/chips/fd1771.c src/chips/riot6532.c
+  src/png_out.c src/chips/chips_impl.c
   src/blocks/fujinet/esp32.c src/blocks/fujinet/fujinet.c src/tnfs.c src/fn_netio.c src/logic.c
   roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c roms/fujinet_autorun.c)
 set(APP_SRC
@@ -32,7 +32,7 @@ set(APP_SRC
   src/blocks/joystick/joystick.c src/bench_joystick.c)
 
 add_executable(fujibench ${SIM_SRC} ${APP_SRC})
-target_include_directories(fujibench PRIVATE src chips roms firmware/cart)
+target_include_directories(fujibench PRIVATE src src/chips roms firmware/cart)
 target_compile_options(fujibench PRIVATE -g -Wall -Wextra -Wno-unused-parameter)
 if(HAVE_LTO)
   set_property(TARGET fujibench PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
