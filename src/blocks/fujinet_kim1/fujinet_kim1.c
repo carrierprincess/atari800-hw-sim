@@ -314,7 +314,7 @@ block_t *fujinet_kim1_create(void) {
     v->mcu = esp32s3_create();
     v->mcu->cls->set(v->mcu, "firmware", "fujinet-kim1");
     v->mcu_part = net_sim_find_part(s, "FNK_U1");
-    v->mcu_type = (ic_type_t){ v->mcu->name, ESP32S3_PIN_LIST, chip_eval, 0, 0, 0, TECH_CMOS };
+    v->mcu_type = (ic_type_t){ .name = v->mcu->name, .pins = ESP32S3_PIN_LIST, .eval = chip_eval, .tech = TECH_CMOS };
     ic_bind_type(s, v->mcu_part, &v->mcu_type);
     bridge_init(s, &s->parts[v->mcu_part], &v->mcu_bridge, v->mcu);
     s->parts[v->mcu_part].user = &v->mcu_bridge;
