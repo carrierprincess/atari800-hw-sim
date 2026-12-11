@@ -2733,7 +2733,10 @@ static bool load_xex_into_dram(atari800_t *a, const char *path, bool run, char *
             snprintf(msg, (size_t)msglen, "no valid segments in %s", path);
             return false;
         }
-        static const uint16_t homes[] = { 0x0100, 0x0400, 0x0500, 0x0600 };
+        /* The loader lives where a program is least likely to keep its own data while it loads:
+         * the cassette buffer and the free pages after it. The bottom of the stack page comes
+         * last: loaders of banked programs keep tables there between their INIT calls. */
+        static const uint16_t homes[] = { 0x0400, 0x0500, 0x0600, 0x0700, 0x0100 };
         uint16_t base = 0;
         for (size_t i = 0; i < sizeof(homes) / sizeof(homes[0]); i++)
             if (!used[homes[i] >> 8]) { base = homes[i]; break; }
@@ -2743,8 +2746,8 @@ static bool load_xex_into_dram(atari800_t *a, const char *path, bool run, char *
             return false;
         }
         const uint16_t trap = (uint16_t)(base + XEX_TRAP), thunk = (uint16_t)(base + 22);
-        const uint16_t chunk = (uint16_t)(base + 0x20);
-        const uint8_t stub[25] = {
+        const uint16_t chunk = (uint16_t)(base + 0x30);
+        const uint8_t stub[36] = {
             0xA0, 0x00,                                         /*  0 LDY #0        */
             0xB9, (uint8_t)chunk, (uint8_t)(chunk >> 8),        /*  2 LDA chunk,Y   */
             0x99, 0x00, 0x00,                                   /*  5 STA dest,Y    */
@@ -2755,6 +2758,12 @@ static bool load_xex_into_dram(atari800_t *a, const char *path, bool run, char *
             0x20, (uint8_t)thunk, (uint8_t)(thunk >> 8),        /* 16 JSR thunk     */
             0x4C, (uint8_t)trap, (uint8_t)(trap >> 8),          /* 19 JMP 13        */
             0x6C, 0xE2, 0x02,                                   /* 22 JMP ($02E2)   */
+            /* XL/XE entry: the loader first switches the BASIC and self-test ROMs out, as a
+             * binary loader on these machines does, so the file lands in RAM. */
+            0xAD, 0x01, 0xD3,                                   /* 25 LDA PORTB     */
+            0x09, 0x82,                                         /* 28 ORA #$82      */
+            0x8D, 0x01, 0xD3,                                   /* 30 STA PORTB     */
+            0x4C, (uint8_t)trap, (uint8_t)(trap >> 8),          /* 33 JMP 13        */
         };
         for (unsigned i = 0; i < sizeof(stub); i++)
             atari800_dram_poke(a, (uint16_t)(base + i), stub[i]);
@@ -2768,7 +2777,7 @@ static bool load_xex_into_dram(atari800_t *a, const char *path, bool run, char *
         a->xex_have_first = true;
         a->xex_active = true;
         a->pending_jump = true;
-        a->jump_addr = trap;
+        a->jump_addr = a->xl ? (uint16_t)(base + 25) : trap;
         snprintf(msg, (size_t)msglen, "Loading %d segment(s) through the CPU", segs);
         return true;
     }
@@ -2860,7 +2869,7 @@ static void xex_stage_next(atari800_t *a) {
         if (ad == 0x02E0u) { a->xex_run = (uint16_t)((a->xex_run & 0xFF00u) | v); a->xex_have_run = true; }
         if (ad == 0x02E1u) { a->xex_run = (uint16_t)((a->xex_run & 0x00FFu) | (v << 8)); a->xex_have_run = true; }
         if (ad == 0x02E2u || ad == 0x02E3u) a->xex_init = true;
-        atari800_dram_poke(a, (uint16_t)(base + 0x20 + i), v);
+        atari800_dram_poke(a, (uint16_t)(base + 0x30 + i), v);
     }
     atari800_dram_poke(a, (uint16_t)(base + 6), (uint8_t)a->xex_seg_at);
     atari800_dram_poke(a, (uint16_t)(base + 7), (uint8_t)(a->xex_seg_at >> 8));
