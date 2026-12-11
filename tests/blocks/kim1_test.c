@@ -266,10 +266,13 @@ int main(void) {
     int hold = env_int("KIM1_HOLD_MS", 60), gap = env_int("KIM1_GAP_MS", 60);
     double t0 = now_s();
     uint64_t ms = 0;
+    uint8_t cold_ram[24];                       /* 0200-0217 as the RAM came up */
+    for (int i = 0; i < 24; i++) cold_ram[i] = kim1_peek_ram(kim, (uint16_t)(0x200 + i));
     run_ms(kim, 100); ms += 100;
     press(kim, "RS", hold, 200); ms += (uint64_t)(hold + 200);
-    uint8_t seg[6];
+    uint8_t seg[6], first[6];
     show("after reset", kim, seg);
+    memcpy(first, seg, 6);
     bool dark_wanted = getenv("KIM1_EXPECT") && !strcmp(getenv("KIM1_EXPECT"), "dark");
     bool all_dark = !(seg[0] | seg[1] | seg[2] | seg[3] | seg[4] | seg[5]);
     if (dark_wanted) {
@@ -318,6 +321,24 @@ int main(void) {
         fclose(f);
     }
     if (getenv("KIM1_FACE")) face_png(kim, getenv("KIM1_FACE"));
+
+    /* KIM1_COLD=1: the supply off and on again. What was typed in is gone (the RAM holds what it
+     * came up with the first time), nothing runs the monitor until RS, and after RS the display
+     * is what it was after the first power-up's RS. */
+    if (getenv("KIM1_COLD") && !dark_wanted) {
+        kim1_power_on(kim);
+        int differ = 0;
+        for (int i = 0; i < 24; i++) differ += kim1_peek_ram(kim, (uint16_t)(0x200 + i)) != cold_ram[i];
+        printf("cold start: 0200-0217 differs from the first power-up's in %d bytes\n", differ);
+        CHECK(differ == 0);
+        run_ms(kim, 300);
+        show("cold start, before RS", kim, seg);
+        mos6502_regs(kim1_cpu(kim), &r);
+        printf("cold start, before RS: 6502 PC %04X, %llu cycles\n", r.pc, (unsigned long long)r.cycles);
+        press(kim, "RS", hold, 200);
+        show("cold start, after RS", kim, seg);
+        CHECK(!memcmp(seg, first, 6));
+    }
 
     printf(fails ? "FAIL: %d checks\n" : "PASS\n", fails);
     return fails != 0;

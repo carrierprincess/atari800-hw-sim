@@ -58,11 +58,17 @@ typedef struct {
     double tau_up, tau_down;
 } rc_t;
 
+/* What each seated chip is, so a cold start can bring a fresh one up in its place. */
+enum { MK_6502, MK_6530, MK_74145, MK_74125, MK_7400, MK_556, MK_6102 };
+
 typedef struct kim {
     block_t   blk;
     net_sim_t sim;
     int       nchips;
     block_t  *chip[MAX_CHIPS];
+    int       maker[MAX_CHIPS], maker_arg[MAX_CHIPS];
+    uint8_t   mask[2][1024];    /* U2's and U3's masks, as built */
+    int       mask_part[2];
     int       part[MAX_CHIPS];
     ic_type_t type[MAX_CHIPS];
     bridge_t  bridge[MAX_CHIPS];
@@ -198,18 +204,35 @@ static void conn_check(kim_t *v) {
     }
 }
 
-static bool seat(kim_t *v, const char *ref, block_t *chip, const char *pins) {
-    if (!chip || v->nchips >= MAX_CHIPS) return false;
+static block_t *make_chip(kim_t *v, int maker, int arg) {
+    switch (maker) {
+    case MK_6502:  return mos6502_create();
+    case MK_6530:  return mos6530_create(v->mask_part[arg], v->mask[arg]);
+    case MK_74145: return sn74145_create();
+    case MK_74125: return sn74125_create();
+    case MK_7400:  return ttl7400_create(arg);
+    case MK_556:   return ne556_create();
+    case MK_6102:  return sram6102_create();
+    }
+    return NULL;
+}
+
+/* Makes a chip and seats it on the pads of ref. */
+static block_t *seat(kim_t *v, const char *ref, int maker, int arg, const char *pins) {
+    block_t *chip = v->nchips < MAX_CHIPS ? make_chip(v, maker, arg) : NULL;
+    if (!chip) return NULL;
     int part = net_sim_find_part(&v->sim, ref);
-    if (part < 0) { fprintf(stderr, "kim1: no part %s on the board\n", ref); return false; }
+    if (part < 0) { fprintf(stderr, "kim1: no part %s on the board\n", ref); chip->cls->destroy(chip); return NULL; }
     int i = v->nchips++;
+    v->maker[i] = maker;
+    v->maker_arg[i] = arg;
     v->chip[i] = chip;
     v->part[i] = part;
     v->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
     ic_bind_type(&v->sim, part, &v->type[i]);
     bridge_init(&v->sim, &v->sim.parts[part], &v->bridge[i], chip);
     v->sim.parts[part].user = &v->bridge[i];
-    return true;
+    return chip;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -483,17 +506,14 @@ static const char *kim_set(block_t *b, const char *key, const char *value) {
     return NULL;
 }
 
-/* A 6530 for a soldered position, or NULL (with *bad set and the reason in msg) when the chip does
- * not fit; NULL with *bad clear for an empty position. */
-static block_t *rriot_for(const kim1_chip_t *c, const char *ref, bool *bad, char *msg, size_t msglen) {
-    *bad = false;
-    if (!c || !c->contents) return NULL;
+/* Whether a chip fits a soldered 6530 position: the mask's part (-1 for an empty position), or
+ * -2 with the reason in msg when the chip does not fit. */
+static int rriot_for(const kim1_chip_t *c, const char *ref, char *msg, size_t msglen) {
+    if (!c || !c->contents) return -1;
     int part = mos6530_part_of(c->part);
-    *bad = true;
-    if (part < 0) { snprintf(msg, msglen, "%s takes a 6530 (40 pins); a %s does not fit", ref, c->part ? c->part : "(unmarked part)"); return NULL; }
-    if (c->len != 1024) { snprintf(msg, msglen, "%s: a %s's mask holds 1024 bytes, not %zu", ref, c->part, c->len); return NULL; }
-    *bad = false;
-    return mos6530_create(part, c->contents);
+    if (part < 0) { snprintf(msg, msglen, "%s takes a 6530 (40 pins); a %s does not fit", ref, c->part ? c->part : "(unmarked part)"); return -2; }
+    if (c->len != 1024) { snprintf(msg, msglen, "%s: a %s's mask holds 1024 bytes, not %zu", ref, c->part, c->len); return -2; }
+    return part;
 }
 
 /* A position built with no chip: bare pads, nothing on them. */
@@ -507,11 +527,10 @@ static void empty_pads(kim_t *v, const char *ref) {
 }
 
 block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
-    bool bad2, bad3;
-    block_t *u2 = rriot_for(build ? &build->u2 : NULL, "U2", &bad2, msg, msglen);
-    if (bad2) return NULL;
-    block_t *u3 = rriot_for(build ? &build->u3 : NULL, "U3", &bad3, msg, msglen);
-    if (bad3) { if (u2) u2->cls->destroy(u2); return NULL; }
+    int p2 = rriot_for(build ? &build->u2 : NULL, "U2", msg, msglen);
+    if (p2 == -2) return NULL;
+    int p3 = rriot_for(build ? &build->u3 : NULL, "U3", msg, msglen);
+    if (p3 == -2) return NULL;
     kim_t *v = calloc(1, sizeof *v);
     if (!v) { snprintf(msg, msglen, "out of memory"); return NULL; }
     v->blk.cls = &KIM1_BLOCK;
@@ -519,28 +538,26 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
     snprintf(v->blk.name, sizeof v->blk.name, "KIM-1");
     net_sim_init(&v->sim, &bd_kim1, &(net_sim_desc_t){ rail_of, kind_of, 1.0 });
     setup_passives(v);
-    v->cpu = mos6502_create();
-    v->u2 = u2;
-    v->u3 = u3;
-    if (!u2) empty_pads(v, "KIM_U2");
-    if (!u3) empty_pads(v, "KIM_U3");
-    bool ok = seat(v, "KIM_U1", v->cpu, MOS6502_PIN_LIST) &&
-              (!u2 || seat(v, "KIM_U2", u2, MOS6530_PIN_LIST)) &&
-              (!u3 || seat(v, "KIM_U3", u3, MOS6530_PIN_LIST)) &&
-              seat(v, "KIM_U4", sn74145_create(), SN74145_PIN_LIST) &&
-              seat(v, "KIM_U24", sn74145_create(), SN74145_PIN_LIST) &&
-              seat(v, "KIM_U13", sn74125_create(), SN74125_PIN_LIST) &&
-              seat(v, "KIM_U14", sn74125_create(), SN74125_PIN_LIST) &&
-              seat(v, "KIM_U15", ttl7400_create(TTL_7400), TTL_7400_PIN_LIST) &&
-              seat(v, "KIM_U16", ttl7400_create(TTL_7404), TTL_7404_PIN_LIST) &&
-              seat(v, "KIM_U17", ttl7400_create(TTL_7406), TTL_7404_PIN_LIST) &&
-              seat(v, "KIM_U26", ttl7400_create(TTL_7438), TTL_7400_PIN_LIST) &&
-              seat(v, "KIM_U25", ne556_create(), NE556_PIN_LIST);
+    if (p2 >= 0) { v->mask_part[0] = p2; memcpy(v->mask[0], build->u2.contents, 1024); }
+    if (p3 >= 0) { v->mask_part[1] = p3; memcpy(v->mask[1], build->u3.contents, 1024); }
+    if (p2 < 0) empty_pads(v, "KIM_U2");
+    if (p3 < 0) empty_pads(v, "KIM_U3");
+    bool ok = (v->cpu = seat(v, "KIM_U1", MK_6502, 0, MOS6502_PIN_LIST)) &&
+              (p2 < 0 || (v->u2 = seat(v, "KIM_U2", MK_6530, 0, MOS6530_PIN_LIST))) &&
+              (p3 < 0 || (v->u3 = seat(v, "KIM_U3", MK_6530, 1, MOS6530_PIN_LIST))) &&
+              seat(v, "KIM_U4", MK_74145, 0, SN74145_PIN_LIST) &&
+              seat(v, "KIM_U24", MK_74145, 0, SN74145_PIN_LIST) &&
+              seat(v, "KIM_U13", MK_74125, 0, SN74125_PIN_LIST) &&
+              seat(v, "KIM_U14", MK_74125, 0, SN74125_PIN_LIST) &&
+              seat(v, "KIM_U15", MK_7400, TTL_7400, TTL_7400_PIN_LIST) &&
+              seat(v, "KIM_U16", MK_7400, TTL_7404, TTL_7404_PIN_LIST) &&
+              seat(v, "KIM_U17", MK_7400, TTL_7406, TTL_7404_PIN_LIST) &&
+              seat(v, "KIM_U26", MK_7400, TTL_7438, TTL_7400_PIN_LIST) &&
+              seat(v, "KIM_U25", MK_556, 0, NE556_PIN_LIST);
     for (int i = 0; ok && i < 8; i++) {
         char ref[16];
         snprintf(ref, sizeof ref, "KIM_U%d", 5 + i);
-        v->ram[i] = sram6102_create();
-        ok = seat(v, ref, v->ram[i], SRAM6102_PIN_LIST);
+        ok = (v->ram[i] = seat(v, ref, MK_6102, 0, SRAM6102_PIN_LIST)) != NULL;
     }
     if (!ok) { snprintf(msg, msglen, "a chip could not be seated"); return NULL; }
 
@@ -611,6 +628,30 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
     v->blk.nports = KIM_NPORTS;
     snprintf(msg, msglen, "KIM-1");
     return &v->blk;
+}
+
+void kim1_power_on(block_t *b) {
+    kim_t *v = self(b);
+    int nram = 0;
+    for (int i = 0; i < v->nchips; i++) {
+        block_t *fresh = make_chip(v, v->maker[i], v->maker_arg[i]);
+        if (!fresh) continue;
+        block_t *old = v->chip[i];
+        if (old == v->cpu) v->cpu = fresh;
+        if (old == v->u2) v->u2 = fresh;
+        if (old == v->u3) v->u3 = fresh;
+        if (v->maker[i] == MK_6102) v->ram[nram++] = fresh;
+        old->cls->destroy(old);
+        v->chip[i] = fresh;
+        v->type[i].name = fresh->name;
+        bridge_init(&v->sim, &v->sim.parts[v->part[i]], &v->bridge[i], fresh);
+    }
+    for (int i = 0; i < 2; i++) { v->rc[i].v = 0; v->rc[i].high = false; }
+    v->lit = 0;
+    for (int i = 0; i < 42; i++) { v->ema[i] = 0; v->ema_at[i] = b->now; }
+    for (int i = 0; i < v->sim.nparts; i++)
+        if (v->sim.parts[i].eval) net_sim_mark_dirty(&v->sim, i);
+    net_sim_settle(&v->sim);
 }
 
 static void kim_destroy(block_t *b) {

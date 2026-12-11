@@ -69,6 +69,12 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen);
 port_t  *kim1_application_port(block_t *b);
 port_t  *kim1_expansion_port(block_t *b);
 
+/* The supply switched on after being off: every chip comes up as it does from cold (the 6502 with
+ * no reset, the RAMs and the 6530s' RAM holding what their cells settle to, the timers and ports
+ * at their power-up state), the debounce capacitors empty. The board has no power-on reset: the
+ * monitor runs only after RS is pressed. */
+void     kim1_power_on(block_t *b);
+
 /* Runs the board for n processor cycles (microseconds). */
 void     kim1_run_cycles(block_t *b, uint64_t n);
 

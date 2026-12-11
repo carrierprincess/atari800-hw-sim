@@ -70,6 +70,11 @@ if [ -f "$U2" ] && KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_TTY=300 KIM1_TTY_LOO
 then echo "PASS  tty-loop-open   ($(grep 'printer' "$OUT/ttyopen.out"))"
 else echo "FAIL  tty-loop-open   (see $OUT/ttyopen.out)"; fail=$((fail + 1)); fi
 
+# power off and on: what was typed is gone and the monitor waits for RS
+if [ -f "$U2" ] && KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_COLD=1 KIM1_KEYS="AD 0 2 0 0 DA 5 5 + 6 6" "$OUT/kim1_test" > "$OUT/cold.out" 2>&1
+then echo "PASS  cold-start   ($(grep 'before RS: "' "$OUT/cold.out" | sed 's/  segments.*//'); $(grep 'after RS' "$OUT/cold.out" | sed 's/  segments.*//'); $(grep 'differs' "$OUT/cold.out"))"
+else echo "FAIL  cold-start   (see $OUT/cold.out)"; fail=$((fail + 1)); fi
+
 # an empty socket's worth: the -002 with no ROM image; the monitor never runs, the display stays dark
 if KIM1_U2_ROM="" KIM1_U3_ROM="$U3" KIM1_EXPECT=dark KIM1_KEYS="AD 0" "$OUT/kim1_test" > "$OUT/norom.out" 2>&1
 then echo "PASS  no-u2   (U2 empty pads, display dark: $(grep 'at the end' "$OUT/norom.out"))"
