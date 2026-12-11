@@ -25,6 +25,23 @@ static bool in_slot(const atari800_t *a) {
 
 const char *bench_cart_in(const atari800_t *a) { return in_slot(a) ? cart_name(cart) : NULL; }
 
+int bench_blocks(const atari800_t *a, block_t **out, int max) {
+    int n = 0;
+    if (!cart) return 0;                /* nothing has been put on the bench yet */
+    for (int i = 0; i < bench.nblocks && n < max; i++) {
+        block_t *b = bench.blocks[i];
+        for (int k = 0; k < b->nports; k++) {
+            const link_t *l = b->ports[k].link;
+            if (!l) continue;
+            const port_t *far = l->a == &b->ports[k] ? l->b : l->a;
+            if (far->owner->self == a) { out[n++] = b; break; }
+        }
+    }
+    return n;
+}
+
+const char *bench_block_detail(const block_t *b) { return b == cart ? cart_name(cart) : NULL; }
+
 static void unplug(void) {
     if (!cart || !cart->ports[0].link) return;
     link_t *l = cart->ports[0].link;

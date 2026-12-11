@@ -194,6 +194,30 @@ static int disp_docked(void) {
 static net_sim_t *S(void) { return &U.a->sim; }
 static const board_data_t *BD(void) { return U.a->sim.bd; }
 
+/* A view is one block's board on the bench: where it lies, its picture and, when the block has
+ * them, its board data and its simulation. View 0 is the computer together with the devices that
+ * are still merged into its board and its simulation (S() and BD() above are view 0's); every
+ * other view is a block of its own, listed each frame by views_update() from the blocks joined
+ * to the computer. Hovering, probing, faults, the inspector and the logic analyzer work on view 0
+ * only. */
+#define MAX_VIEWS 8
+typedef struct {
+    block_t *blk;               /* NULL for view 0 */
+    bool on;                    /* on the bench this frame */
+    float x, y;                 /* the view's origin on the bench (mm) */
+    float w, h;                 /* its board, measured from the origin (mm) */
+    const board_data_t *bd;     /* NULL for a block that has only a picture */
+    net_sim_t *sim;             /* NULL for a block with no simulation of its own */
+    pcb_art_t *art;             /* the board as drawn from its KiCad file, in the view's own mm */
+    pcb_gpu_t *gpu;
+    const board_data_t *art_bd; /* view 0: the bench the art was read for */
+    bool tried;
+    char title[160];
+} view_t;
+static view_t VIEW[MAX_VIEWS];
+static int nviews = 1;
+#define V0 (&VIEW[0])
+
 static bool pin_is_interactive(int pin) {
     const sim_part_t *p = &S()->parts[S()->pins[pin].part];
     return p->kind == PART_IC || p->kind == PART_CONNECTOR;
@@ -243,12 +267,15 @@ static void compute_part_boxes(void) {
     }
 }
 
-static struct nk_rect to_screen(struct nk_rect area, float x0, float y0, float x1, float y1) {
-    return nk_rect(area.x + U.ox + x0 * U.zoom, area.y + U.oy + y0 * U.zoom,
+/* A box in a view's own millimeters, in window pixels. */
+static struct nk_rect to_screen(const view_t *v, struct nk_rect area, float x0, float y0, float x1, float y1) {
+    return nk_rect(area.x + U.ox + (v->x + x0) * U.zoom, area.y + U.oy + (v->y + y0) * U.zoom,
                    (x1 - x0) * U.zoom, (y1 - y0) * U.zoom);
 }
 
 static bool zone_hidden(int z);
+
+#define VIEW_GAP 10.0f          /* around a view's board on the bench (mm), as between the bench's own boards */
 
 static void fit_view(struct nk_rect area) {
     /* frame the boards that are on the bench, with the margin the whole bench has around its own */
@@ -270,6 +297,12 @@ static void fit_view(struct nk_rect area) {
     if (any_hidden && v[2] > v[0]) {
         o[0] = v[0] - (a[0] - o[0]); o[1] = v[1] - (a[1] - o[1]);
         o[2] = v[2] + (o[2] - a[2]); o[3] = v[3] + (o[3] - a[3]);
+    }
+    for (int i = 1; i < nviews; i++) {
+        const view_t *vw = &VIEW[i];
+        if (!vw->on) continue;
+        o[0] = fminf(o[0], vw->x - VIEW_GAP); o[1] = fminf(o[1], vw->y - VIEW_GAP);
+        o[2] = fmaxf(o[2], vw->x + vw->w + VIEW_GAP); o[3] = fmaxf(o[3], vw->y + vw->h + VIEW_GAP);
     }
     float bw = o[2] - o[0];
     float bh = o[3] - o[1];
@@ -536,7 +569,7 @@ static void draw_part(struct nk_command_buffer *cv, struct nk_context *ctx,
                       struct nk_rect area, int i) {
     const sim_part_t *p = &S()->parts[i];
     const box_t *b = &U.box[i];
-    struct nk_rect r = to_screen(area, b->x0, b->y0, b->x1, b->y1);
+    struct nk_rect r = to_screen(V0, area, b->x0, b->y0, b->x1, b->y1);
     bool sim = atari800_part_simulated(U.a, i);
     if (!strcmp(p->ref, "NF")) return;      /* unfitted footprints: pads only */
 
@@ -764,13 +797,6 @@ static void draw_part(struct nk_command_buffer *cv, struct nk_context *ctx,
 /* ------------------------------------------------------------------------------------------ */
 /* Boards drawn from their KiCad files                                                        */
 /* ------------------------------------------------------------------------------------------ */
-static struct {
-    pcb_art_t *art;
-    pcb_gpu_t *gpu;
-    const board_data_t *bd;     /* the bench the art was read for */
-    bool tried;
-} ART;
-
 /* Board color themes. The first two are KiCad's own built-in themes; the rest are the bench's. */
 typedef struct {
     const char *name;
@@ -845,13 +871,14 @@ static void theme_save(void) {
     if (f) { fprintf(f, "%s\n", THEMES[board_theme].name); fclose(f); }
 }
 
+/* View 0's boards: the computer's and its merged devices', each where the bench has put it. */
 static void art_update(void) {
-    if (ART.bd == BD() && ART.tried && !art_stale) return;
+    if (V0->art_bd == BD() && V0->tried && !art_stale) return;
     art_stale = false;
-    pcb_gpu_destroy(ART.gpu);
-    pcb_art_free(ART.art);
-    ART.gpu = NULL; ART.art = NULL;
-    ART.bd = BD(); ART.tried = true;
+    pcb_gpu_destroy(V0->gpu);
+    pcb_art_free(V0->art);
+    V0->gpu = NULL; V0->art = NULL;
+    V0->art_bd = BD(); V0->tried = true;
     if (U.a->bench_bd != BD() || !U.a->n_art_src) return;
     pcb_art_src_t src[4];
     static char paths[4][1200];
@@ -862,18 +889,104 @@ static void art_update(void) {
         else fprintf(stderr, "board file %s not found; that board is drawn the plain way\n", U.a->art_src[i].path);
     }
     char err[512];
-    ART.art = n ? pcb_art_load(src, n, err, sizeof err) : NULL;
+    V0->art = n ? pcb_art_load(src, n, err, sizeof err) : NULL;
     if (n && err[0]) fprintf(stderr, "board files not read: %s\n", err);
-    if (ART.art) ART.gpu = pcb_gpu_create(ART.art);
+    if (V0->art) V0->gpu = pcb_gpu_create(V0->art);
+}
+
+/* A block's own board, read once from the KiCad file the block names, with the view's origin at
+ * its top left corner. A block with no board data yet has no nets to color. */
+static void view_art_load(view_t *v, const char *rel) {
+    static const board_data_t no_nets;
+    char path[1200], err[256];
+    v->tried = true;
+    if (!pcb_art_find(rel, path, sizeof path)) {
+        fprintf(stderr, "board file %s not found; that board is not drawn\n", rel);
+        return;
+    }
+    pcb_art_src_t src = { path, v->bd ? v->bd : &no_nets, 0, 0.0f, 0.0f, 0.0f, NULL };
+    v->art = pcb_art_load(&src, 1, err, sizeof err);
+    if (!v->art) { fprintf(stderr, "board file not read: %s\n", rel); return; }
+    v->gpu = pcb_gpu_create(v->art);
+    v->w = v->art->box[0][2] - v->art->box[0][0];
+    v->h = v->art->box[0][3] - v->art->box[0][1];
+}
+
+/* The blocks' boards stand in the column the bench keeps for devices, left of the computer and
+ * under the devices that are shown (the same walk as atari800_bench_arrange). */
+static void views_place(void) {
+    const board_data_t *m = BD();
+    float left = m->outline[0], top = m->nzones ? m->zones[0].box[1] : m->outline[1];
+    float first = top;
+    if (U.a->bench_bd == BD() && U.a->n_bench_part) {
+        m = U.a->bench_part[0].bd;
+        left = m->outline[0] + U.a->bench_part[0].dx;
+        first = top = m->zones[0].box[1] + U.a->bench_part[0].dy;
+        for (int i = 1; i < U.a->n_bench_part; i++) {
+            const board_data_t *b = U.a->bench_part[i].bd;
+            if (!zone_hidden(U.a->bench_part[i].zone0)) top += b->outline[3] - b->outline[1] + VIEW_GAP;
+        }
+    }
+    for (int i = 1; i < nviews; i++) {
+        view_t *v = &VIEW[i];
+        if (!v->on) continue;
+        if (top > first) top += VIEW_GAP;       /* room for its title under the board above */
+        v->x = left - VIEW_GAP - v->w;
+        v->y = top;
+        top += v->h + VIEW_GAP;
+    }
+}
+
+/* Lists the views: view 0, then one for each block joined to the computer that names a board to
+ * draw. A view keeps its picture while its block is off the bench. */
+static void views_update(void) {
+    static unsigned shown;
+    block_t *blk[MAX_VIEWS];
+    int nb = bench_blocks(U.a, blk, MAX_VIEWS);
+    V0->on = true; V0->bd = BD(); V0->sim = S();
+    for (int i = 1; i < nviews; i++) VIEW[i].on = false;
+    for (int k = 0; k < nb; k++) {
+        block_t *b = blk[k];
+        const char *file = b->cls->board_file ? b->cls->board_file(b) : NULL;
+        if (!file) continue;
+        view_t *v = NULL;
+        for (int i = 1; i < nviews && !v; i++)
+            if (VIEW[i].blk == b) v = &VIEW[i];
+        if (!v) {
+            if (nviews == MAX_VIEWS) continue;
+            v = &VIEW[nviews++];
+            v->blk = b;
+        }
+        v->bd = b->cls->board ? (const board_data_t *)b->cls->board(b) : NULL;
+        v->sim = b->cls->sim ? b->cls->sim(b) : NULL;
+        if (!v->tried) view_art_load(v, file);
+        if (!v->gpu) continue;
+        v->on = true;
+        const char *detail = bench_block_detail(b);
+        snprintf(v->title, sizeof v->title, "%s%s%s", b->cls->title, detail ? ": " : "", detail ? detail : "");
+        for (size_t q = 0, n = strlen(b->cls->title); q < n && v->title[q]; q++)   /* the kind in capitals, as on the other boards */
+            v->title[q] = (char)toupper((unsigned char)v->title[q]);
+    }
+    unsigned now = 0;
+    for (int i = 1; i < nviews; i++) now |= VIEW[i].on ? 1u << i : 0;
+    if (now != shown) { shown = now; U.fitted = false; }    /* a board came or went: frame the bench again */
+    views_place();
 }
 
 /* True when the point lies on a board that is drawn from its KiCad file. */
 static bool art_covers(float x, float y) {
-    if (!ART.gpu) return false;
-    for (int i = 0; i < ART.art->nboards; i++) {
-        const float *b = ART.art->box[i];
+    if (!V0->gpu) return false;
+    for (int i = 0; i < V0->art->nboards; i++) {
+        const float *b = V0->art->box[i];
         if (x >= b[0] - 0.01f && x <= b[2] + 0.01f && y >= b[1] - 0.01f && y <= b[3] + 0.01f) return true;
     }
+    return false;
+}
+
+/* True when any board on the bench is drawn from its KiCad file, so the color theme applies. */
+static bool art_any(void) {
+    for (int i = 0; i < nviews; i++)
+        if (VIEW[i].on && VIEW[i].gpu) return true;
     return false;
 }
 
@@ -881,18 +994,21 @@ static void art_put(uint8_t *c, const uint8_t rgb[3], int alpha) {
     c[0] = rgb[0]; c[1] = rgb[1]; c[2] = rgb[2]; c[3] = (uint8_t)alpha;
 }
 
-/* This frame's colors: KiCad's by layer, or the live state of each net when the bench shows that. */
-static void art_colors(void) {
-    const pcb_art_t *art = ART.art;
+/* This frame's colors: KiCad's by layer, or the live state of each net when the bench shows that.
+ * The hovered and scoped pins, the hidden boards and the net states are view 0's; a view with no
+ * simulation is drawn in the theme's colors. */
+static void art_colors(const view_t *v) {
+    const pcb_art_t *art = v->art;
     const board_theme_t *th = &THEMES[board_theme];
-    net_sim_t *s = S();
-    uint8_t *sc = pcb_gpu_shape_colors(ART.gpu), *rc = pcb_gpu_run_colors(ART.gpu);
+    net_sim_t *s = v == V0 ? v->sim : NULL;
+    int nnets = s ? s->nnets : 0;
+    uint8_t *sc = pcb_gpu_shape_colors(v->gpu), *rc = pcb_gpu_run_colors(v->gpu);
     int hp = U.hover_pin >= 0 ? U.hover_pin : U.hover_pad;
-    int hover_root = hp >= 0 ? s->pins[hp].root : -2;
-    int scope_root = (U.a->scope_pin >= 0 && U.a->scope_pin < s->npins) ? s->pins[U.a->scope_pin].root : -3;
+    int hover_root = (s && hp >= 0) ? s->pins[hp].root : -2;
+    int scope_root = (s && U.a->scope_pin >= 0 && U.a->scope_pin < s->npins) ? s->pins[U.a->scope_pin].root : -3;
     bool hidden[16];
     for (int i = 0; i < art->nboards; i++)
-        hidden[i] = hidden_xy((art->box[i][0] + art->box[i][2]) / 2, (art->box[i][1] + art->box[i][3]) / 2);
+        hidden[i] = v == V0 && hidden_xy((art->box[i][0] + art->box[i][2]) / 2, (art->box[i][1] + art->box[i][3]) / 2);
     for (int cls = 0; cls < PCB_C_COUNT; cls++) {
         for (int i = art->cls_first[cls]; i < art->cls_first[cls + 1]; i++) {
             uint8_t *c = &sc[4 * i];
@@ -900,7 +1016,7 @@ static void art_colors(void) {
             if (hidden[art->shape_board[i]]) { c[3] = 0; continue; }
             bool copper = cls >= PCB_C_COPPER_BACK && cls <= PCB_C_VIA;
             if (copper && (!U.show_traces && net >= 0 && cls != PCB_C_COPPER_FRONT)) { c[3] = 0; continue; }
-            if (copper && net >= 0 && net < s->nnets) {
+            if (copper && net >= 0 && net < nnets) {
                 int root = s->nets[net].root;
                 if (root >= 0 && (root == hover_root || root == scope_root)) {
                     struct nk_color h = root == hover_root ? COL_HOVER : COL_TRACE;
@@ -932,7 +1048,7 @@ static void art_colors(void) {
         else if (r->cls == PCB_C_SILK) art_put(c, th->silk[r->layer == 5], 255);
         else if (r->cls == PCB_C_EDGE) art_put(c, th->edge, 255);
         else if (!U.show_traces) c[3] = 0;
-        else if (U.live_traces && r->net >= 0 && r->net < s->nnets) {
+        else if (U.live_traces && r->net >= 0 && r->net < nnets) {
             struct nk_color l = state_color(U.net_state[r->net]);
             c[0] = l.r; c[1] = l.g; c[2] = l.b; c[3] = th->zone_alpha;
         } else art_put(c, th->copper[r->layer & 3], th->zone_alpha);
@@ -941,13 +1057,17 @@ static void art_colors(void) {
 
 /* Puts the KiCad-drawn boards into the bench window, under the parts. */
 static void draw_art(struct nk_command_buffer *cv, struct nk_rect area) {
-    if (!ART.gpu) return;
     float dpi = sapp_dpi_scale();
     if (dpi < 1.0f) dpi = 1.0f;
-    art_colors();
-    pcb_gpu_view(ART.gpu, (int)roundf(area.w * dpi), (int)roundf(area.h * dpi), -U.ox / U.zoom, -U.oy / U.zoom, U.zoom * dpi);
-    struct nk_image im = pcb_gpu_image(ART.gpu);
-    nk_draw_image(cv, area, &im, nk_rgb(255, 255, 255));
+    for (int i = 0; i < nviews; i++) {
+        const view_t *v = &VIEW[i];
+        if (!v->on || !v->gpu) continue;
+        art_colors(v);
+        pcb_gpu_view(v->gpu, (int)roundf(area.w * dpi), (int)roundf(area.h * dpi),
+                     -U.ox / U.zoom - v->x, -U.oy / U.zoom - v->y, U.zoom * dpi);
+        struct nk_image im = pcb_gpu_image(v->gpu);
+        nk_draw_image(cv, area, &im, nk_rgb(255, 255, 255));
+    }
 }
 
 static void draw_traces(struct nk_command_buffer *cv, struct nk_rect area) {
@@ -1100,7 +1220,7 @@ static void draw_pinned_cards(struct nk_command_buffer *cv, struct nk_context *c
         w += 16.0f;
         float h = lh * (float)(n + 1) + 8.0f;
         const box_t *b = &U.box[part];
-        struct nk_rect pr = to_screen(area, b->x0, b->y0, b->x1, b->y1);
+        struct nk_rect pr = to_screen(V0, area, b->x0, b->y0, b->x1, b->y1);
         float x = pr.x + pr.w + 6.0f, y = pr.y;
         if (x + w > area.x + area.w) x = pr.x - w - 6.0f;
         /* Stack below any card already placed that this one would cover. */
@@ -1544,6 +1664,35 @@ static void board_tooltip(struct nk_context *ctx) {
     nk_tooltip(ctx, tip);
 }
 
+/* A board's title sits above it, no wider than it: a long one on a narrow board is broken at
+ * spaces into lines stacked upward. The text is cut up in place. */
+static void board_title(struct nk_command_buffer *cv, struct nk_context *ctx, struct nk_rect zr, char *title,
+                        struct nk_color tc) {
+    float lh = ctx->style.font->height + 1, room = fmaxf(zr.w - 6, 20.0f);
+    char *line[6];
+    int nl = 0;
+    line[nl++] = title;
+    for (char *q = title, *sp = NULL; *q; q++) {
+        if (*q == ' ') sp = q;
+        char keep = q[1];
+        q[1] = 0;
+        bool over = text_width(ctx, line[nl - 1]) > room;
+        q[1] = keep;
+        if (over && sp && sp > line[nl - 1] && nl < 6) {
+            *sp = 0;
+            char *next = sp + 1;
+            while (*next == ' ' || *next == '-') next++;      /* a line does not start with the dash */
+            line[nl++] = next;
+            sp = NULL;
+        }
+    }
+    for (int k = 0; k < nl; k++) {
+        char *e = line[k] + strlen(line[k]);
+        while (e > line[k] && (e[-1] == ' ' || e[-1] == '-')) *--e = 0;
+        text_at(cv, ctx, zr.x + 4, zr.y - 9 - (nl - 1 - k) * lh, 0, line[k], tc);
+    }
+}
+
 static void board_window(struct nk_context *ctx, float w, float h) {
     nk_window_set_bounds(ctx, "Board", nk_rect(0, TOOLBAR_H, w, h - TOOLBAR_H));
     if (nk_begin(ctx, "Board", nk_rect(0, TOOLBAR_H, w, h - TOOLBAR_H), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
@@ -1551,6 +1700,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
         hidden_update();
         art_update();
+        views_update();
         if (!U.fitted) fit_view(area);
         if (U.view_set) {
             U.zoom *= U.view_zoom;
@@ -1567,7 +1717,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         for (int z = 0; z < BD()->nzones; z++) {
             const bd_zone_t *zn = &BD()->zones[z];
             if (zone_hidden(z)) continue;
-            struct nk_rect zr = to_screen(area, zn->box[0], zn->box[1], zn->box[2], zn->box[3]);
+            struct nk_rect zr = to_screen(V0, area, zn->box[0], zn->box[1], zn->box[2], zn->box[3]);
             int zk = zone_kind(z);
             bool is_lcart = zk == ZK_LCART;
             bool is_drive = zk == ZK_D810_SIDE || zk == ZK_D810_REAR;
@@ -1628,32 +1778,18 @@ static void board_window(struct nk_context *ctx, float w, float h) {
             } else {
                 snprintf(ztitle, sizeof(ztitle), "%s", zn->title);
             }
-            /* The title sits above the board, no wider than it: a long one on a narrow board is
-             * broken at spaces into lines stacked upward. */
             struct nk_color tc = card_out ? COL_SOCKET : ((is_lcart || is_drive) ? COL_GOLD : COL_SILK);
-            float lh = ctx->style.font->height + 1, room = fmaxf(zr.w - 6, 20.0f);
-            char *line[6];
-            int nl = 0;
-            line[nl++] = ztitle;
-            for (char *q = ztitle, *sp = NULL; *q; q++) {
-                if (*q == ' ') sp = q;
-                char keep = q[1];
-                q[1] = 0;
-                bool over = text_width(ctx, line[nl - 1]) > room;
-                q[1] = keep;
-                if (over && sp && sp > line[nl - 1] && nl < 6) {
-                    *sp = 0;
-                    char *next = sp + 1;
-                    while (*next == ' ' || *next == '-') next++;      /* a line does not start with the dash */
-                    line[nl++] = next;
-                    sp = NULL;
-                }
-            }
-            for (int k = 0; k < nl; k++) {
-                char *e = line[k] + strlen(line[k]);
-                while (e > line[k] && (e[-1] == ' ' || e[-1] == '-')) *--e = 0;
-                text_at(cv, ctx, zr.x + 4, zr.y - 9 - (nl - 1 - k) * lh, 0, line[k], tc);
-            }
+            board_title(cv, ctx, zr, ztitle, tc);
+        }
+        /* The other blocks' boards: each a shadow and a title here, its picture with the rest. */
+        for (int i = 1; i < nviews; i++) {
+            const view_t *v = &VIEW[i];
+            if (!v->on) continue;
+            struct nk_rect vr = to_screen(v, area, 0, 0, v->w, v->h);
+            nk_fill_rect(cv, nk_rect(vr.x + 3, vr.y + 4, vr.w, vr.h), 6, nk_rgba(0, 0, 0, 110));
+            char vtitle[160];
+            snprintf(vtitle, sizeof vtitle, "%s", v->title);
+            board_title(cv, ctx, vr, vtitle, COL_SILK);
         }
 
         draw_art(cv, area);
@@ -1666,8 +1802,8 @@ static void board_window(struct nk_context *ctx, float w, float h) {
             int p_j109 = net_sim_find_part(S(), "J109");
             if (p_lce >= 0 && p_j109 >= 0) {
                 const box_t *be = &U.box[p_lce], *bs = &U.box[p_j109];
-                struct nk_rect re = to_screen(area, be->x0, be->y0, be->x1, be->y1);
-                struct nk_rect rs = to_screen(area, bs->x0, bs->y0, bs->x1, bs->y1);
+                struct nk_rect re = to_screen(V0, area, be->x0, be->y0, be->x1, be->y1);
+                struct nk_rect rs = to_screen(V0, area, bs->x0, bs->y0, bs->x1, bs->y1);
                 float x0 = re.x + re.w * 0.5f, y0 = re.y + re.h + 2.0f;
                 float x1 = rs.x + rs.w * 0.5f, y1 = rs.y - 6.0f;
                 float mid_y = y0 + fmaxf(8.0f, 5.0f * U.zoom);
@@ -1689,7 +1825,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
         draw_pinned_cards(cv, ctx, area);
         if (U.hover_part >= 0) {
             const box_t *b = &U.box[U.hover_part];
-            nk_stroke_rect(cv, to_screen(area, b->x0, b->y0, b->x1, b->y1), 2, 2, COL_HOVER);
+            nk_stroke_rect(cv, to_screen(V0, area, b->x0, b->y0, b->x1, b->y1), 2, 2, COL_HOVER);
         }
         board_tooltip(ctx);
     }
@@ -3151,7 +3287,7 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
         nk_bool tr_live = U.live_traces;
         nk_checkbox_label(ctx, "Live Nets", &tr_live);
         U.live_traces = tr_live;
-        if (ART.gpu) {
+        if (art_any()) {
             static const char *names[NTHEMES];
             for (int i = 0; i < NTHEMES; i++) names[i] = THEMES[i].name;
             nk_layout_row_dynamic(ctx, 22, 2);
@@ -4026,7 +4162,8 @@ void ui_frame(void) {
     fault_menu(ctx);
     unlock_board();
 
-    pcb_gpu_render(ART.gpu);
+    for (int i = 0; i < nviews; i++)
+        if (VIEW[i].on) pcb_gpu_render(VIEW[i].gpu);
     sg_begin_pass(&(sg_pass){
         .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR,
                                    .clear_value = { 0.08f, 0.09f, 0.10f, 1.0f } } },

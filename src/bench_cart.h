@@ -18,4 +18,10 @@ void bench_cart_push_fuji(atari800_t *a);       /* Fuji BASIC, 16K */
 /* The cartridge follows the bench from one computer to the next, without a power cycle. */
 void bench_cart_move(atari800_t *from, atari800_t *to);
 
+/* The blocks on the bench that are joined to this computer, for the window to show beside it.
+ * Returns how many were written to out. */
+int bench_blocks(const atari800_t *a, block_t **out, int max);
+/* What a block's title on the bench says after its kind (a cartridge's ROM), or NULL. */
+const char *bench_block_detail(const block_t *b);
+
 #endif

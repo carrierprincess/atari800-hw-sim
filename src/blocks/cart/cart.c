@@ -105,10 +105,13 @@ static void cart_destroy(block_t *b) {
 
 static void cart_plugged(block_t *b, port_t *p) { (void)p; cart_settle(b); }
 
+static const char *cart_board_file(block_t *b) { (void)b; return "hardware/cart/cart.kicad_pcb"; }
+
 const block_class_t CART_BLOCK = {
     .type = "fuji-cart", .title = "Cartridge",
     .create = cart_create, .destroy = cart_destroy,
     .settle = cart_settle, .plugged = cart_plugged,
+    .board_file = cart_board_file,
 };
 
 bool cart_set_image(block_t *b, cart_map_type_t type, const uint8_t *data, size_t size, const char *name) {

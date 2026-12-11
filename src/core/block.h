@@ -89,6 +89,10 @@ typedef struct block_class {
     /* For the bench window and the instruments; NULL for a block with no board to show. */
     const struct board_data *(*board)(block_t *b);
     struct net_sim          *(*sim)(block_t *b);
+    /* The KiCad file of the block's board, as a path inside the project, for the window to draw
+     * the board from; NULL for a block with no such file. A block may have this picture before
+     * it has board data or a simulation of its own. */
+    const char              *(*board_file)(block_t *b);
 } block_class_t;
 
 struct block {
