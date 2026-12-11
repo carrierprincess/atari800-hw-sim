@@ -16,13 +16,9 @@ These are the owner's design rules. They are binding for every change, human or 
   connectors, as a GNU Radio hierarchical block is a graph of smaller blocks.
 - Interfaces between blocks are defined once and shared: a port family names the pins and
   signals of one kind of connection (a 6502 bus, SIO, a cartridge slot, an Apple II slot,
-  composite video). Interfaces describe a connection; they never forbid one.
-- Anything can be connected to anything, as with real wires: any pin to any pin, any port to any
-  port, matching or not. Nothing refuses a link because the families differ. A mismatched
-  connection behaves as the real one would (wrong levels, contention, nothing happening, damage
-  shown as damage), per the behavior rules below. A port is pins; a cable is wires; a jumper
-  wire from one pin to another is a link too.
-- To join two different interfaces properly, you build a board that does it: an adapter block
+  composite video). A cable joins two ports of the same interface only; a link between
+  different interfaces is refused.
+- To join two different interfaces, you build a board that does it: an adapter block
   with the proper interface on each side (a level shifter, a null modem, an SIO-to-RS-232
   box, a video converter). Adapters are ordinary blocks; users make their own from a circuit,
   a script or a board file, as docs/bench-interface.md describes.
