@@ -68,6 +68,28 @@ instrument panel attached to the window.
 - Figures about the program itself (frame rate, percent of real time) are a quiet status line
   along the bottom edge of the desk.
 
+## Recipes
+
+A recipe is a ready-made bench: a saved set of blocks, positions and cables that loads in one
+step, so a person can start from a working setup instead of an empty desk. Recipes are ordinary
+saved benches; anything built from one can be changed and saved as a new one.
+
+- The first screen of an empty bench offers the recipes as cards, each with a picture of the
+  bench and one line on what it is for. Choosing one replaces the desk.
+- A recipe is complete and wired: every block it needs, every cable plugged in, powered on.
+  Opening one shows a running machine within seconds.
+- Starting set:
+  - Atari 800XL with a TV
+  - Atari 800XL, 810 drive and a TV, booting a disk
+  - Atari 800XL with FujiNet and a TV
+  - Atari 130XE with FujiNet, 810 and a TV
+  - Atari 800 with a TV
+  - Apple II Plus with a Disk II and a monitor
+  - Apple II Plus with FujiNet
+  - Bench with instruments: 800XL, TV, oscilloscope, chip inspector and bench power supply
+  - Broken machine: an 800XL with a fault to find, for learning the opened box
+- People can save their own benches as recipes and share them as a file or a link.
+
 ## Look
 
 One theme, applied everywhere: one typeface family for interface text and one for readouts, a
