@@ -50,6 +50,16 @@
   --std-pal: #8a5cc0;
   --std-secam: #3f9a8c;
   --row-zebra: #1e2125;
+  /* the makers' own logos, in their own colors */
+  --logo-atari: #e4202e;
+  --logo-commodore-blue: #1d4ea3;
+  --logo-commodore-red: #e4202e;
+  --logo-apple-1: #61bb46;
+  --logo-apple-2: #fdb827;
+  --logo-apple-3: #f5821f;
+  --logo-apple-4: #e03a3e;
+  --logo-apple-5: #963d97;
+  --logo-apple-6: #009ddc;
 
   --radius: 6px;
   --radius-sm: 4px;

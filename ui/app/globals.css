@@ -13,7 +13,7 @@ body { background: var(--desk); color: var(--text); font-family: var(--font-sans
 button { font: inherit; color: inherit; cursor: pointer; }
 
 .fb-desk { position: fixed; inset: 0; }
-.fb-desk .react-flow { background: var(--desk); position: absolute; left: 40px; top: 40px; width: calc(100% - 40px); height: calc(100% - 64px); }
+.fb-desk .react-flow { background: var(--desk); position: absolute; left: 64px; top: 40px; width: calc(100% - 64px); height: calc(100% - 64px); }
 
 /* ---- cables ---- */
 .react-flow__edge-path { stroke: var(--cable); stroke-width: 3; stroke-linecap: round; }
@@ -118,14 +118,30 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .fb-tabs span { opacity: 0.5; }
 
 /* ---- palette ---- */
-.fb-palette { position: absolute; left: 0; top: 40px; bottom: 24px; width: 40px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0;
-  background: var(--surface-1); border-right: 1px solid var(--line); }
-.fb-palette-item { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-sm); cursor: grab; }
-.fb-palette-item:hover { background: var(--surface-3); }
-.fb-palette-item.is-off { opacity: 0.28; cursor: not-allowed; }
-.fb-palette-item.is-off:hover { background: none; }
-.fb-palette-item.has-rule { margin-top: 8px; position: relative; }
-.fb-palette-item.has-rule::before { content: ""; position: absolute; top: -6px; left: 4px; right: 4px; height: 1px; background: var(--line); }
+.fb-palette { position: absolute; left: 0; top: 40px; bottom: 24px; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0;
+  background: var(--surface-1); border-right: 1px solid var(--line); overflow-y: auto; z-index: 5; }
+.fb-rail-btn { width: 56px; padding: 5px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; border-radius: var(--radius-sm);
+  background: none; border: 1px solid transparent; color: var(--text-dim); font-size: 9.5px; cursor: pointer; }
+.fb-rail-btn:hover { background: var(--surface-3); color: var(--text); }
+.fb-rail-btn.is-on { background: var(--surface-3); color: var(--text); border-color: var(--accent); }
+.fb-rail-logo { width: 22px; height: 22px; }
+.fb-rail-art { width: 40px; height: 22px; }
+.fb-drawer { position: absolute; left: 64px; top: 40px; bottom: 24px; width: 260px; z-index: 5; padding: 8px; overflow-y: auto;
+  background: var(--surface-2); border-right: 1px solid var(--line); box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35); }
+.fb-drawer > header { display: flex; align-items: center; gap: 6px; padding: 2px 2px 8px; font-size: 12px; color: var(--text); }
+.fb-drawer > header i { width: 8px; height: 8px; border-radius: 2px; }
+.fb-drawer > header small { color: var(--text-faint); font-size: 10.5px; flex: 1; }
+.fb-drawer > header button { background: none; border: none; color: var(--text-dim); font-size: 16px; cursor: pointer; }
+.fb-drawer-logo { width: 16px; height: 16px; }
+.fb-drawer-item { display: flex; align-items: center; gap: 8px; padding: 6px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface-1); cursor: grab; }
+.fb-drawer-item:hover { border-color: var(--line-strong); }
+.fb-drawer-item.is-off { opacity: 0.42; cursor: not-allowed; }
+.fb-drawer-item.is-off:hover { border-color: var(--line); }
+.fb-drawer-item b { display: block; font-weight: 500; font-size: 12.5px; color: var(--text); }
+.fb-drawer-item small { display: block; color: var(--text-faint); font-size: 10.5px; }
+.fb-drawer-item b small { display: inline; }
+.fb-drawer-art { width: 84px; height: 42px; flex: none; }
 
 /* ---- toolbar ---- */
 .fb-toolbar { position: absolute; top: 0; left: 0; right: 0; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 12px;

@@ -4,6 +4,7 @@
 // to put down, one row of controls and a status line. Everything the objects show comes from
 // the simulator through lib/sim.ts.
 
+import { Palette } from "./Palette";
 import "@xyflow/react/dist/style.css";
 import {
   addEdge, Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider,
@@ -11,8 +12,7 @@ import {
   type Connection, type Edge, type Node, type OnSelectionChangeParams,
 } from "@xyflow/react";
 import {
-  Activity, BookOpen, CircleHelp, CircuitBoard, Cpu, Disc, Gamepad2, Gauge, HardDrive, Keyboard, Maximize, MemoryStick, Pause, Play, Power,
-  RotateCcw, Tv, Wifi,
+  BookOpen, CircleHelp, Gauge, Maximize, Pause, Play, Power, RotateCcw,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { getSim, type BenchSim, type StatusMsg } from "@/lib/sim";
@@ -79,18 +79,6 @@ function classify(a: End, b: End): CableData | null {
   return null;
 }
 
-const PALETTE = [
-  { kind: "computer", label: "Computer", icon: Keyboard, fam: "computer", live: true },
-  { kind: "tv", label: "TV set", icon: Tv, fam: "display", live: true },
-  { kind: "cart", label: "Cartridge", icon: MemoryStick, fam: "media", live: true },
-  { kind: "drive", label: "Atari 810 drive", icon: Disc, fam: "storage", live: true },
-  { kind: "fujinet", label: "FujiNet", icon: Wifi, fam: "network", live: false },
-  { kind: "joystick", label: "Joystick", icon: Gamepad2, fam: "control", live: true },
-  { kind: "disk2card", label: "Disk II card (Apple)", icon: CircuitBoard, fam: "storage", live: true },
-  { kind: "disk2", label: "Disk II drive (Apple)", icon: HardDrive, fam: "storage", live: true },
-  { kind: "scope", label: "Oscilloscope", icon: Activity, fam: "instrument", live: true },
-  { kind: "inspector", label: "Chip state", icon: Cpu, fam: "instrument", live: true },
-] as const;
 
 function Desk() {
   const [sim, setSim] = useState<BenchSim | null>(null);
@@ -264,12 +252,15 @@ function Desk() {
     } else if (kind === "cart") {
       if (flow.getNodes().some((n) => n.type === "cart")) { say("The bench has one cartridge."); return; }
       setNodes((ns) => [...ns, { id: `cart-${serial.current++}`, type: "cart", position, data: { extra: true, image: "basic", fujios: fujios.current }, deletable: false }]);
-    } else if (kind === "computer") {
-      const { name, why } = await sim.blockAdd(COMPUTER_TYPE["800XL"]);
+    } else if (kind === "computer" || kind.startsWith("computer:")) {
+      const model = kind.startsWith("computer:") ? kind.slice(9) : "800XL";
+      if (!COMPUTER_TYPE[model]) { say(`The ${model} is not in this build yet.`); return; }
+      const { name, why } = await sim.blockAdd(COMPUTER_TYPE[model]);
       if (!name) { say(`No computer put down: ${why}`); return; }
       sim.power(false);
       setPower(false);
-      setNodes((ns) => [...ns, { id: `computer-${serial.current++}`, type: "computer", position, data: { name, model: "800XL", standard: "NTSC" }, deletable: false }]);
+      if (model === "Apple II Plus") appleOnDesk.current = true;
+      setNodes((ns) => [...ns, { id: `computer-${serial.current++}`, type: "computer", position, data: { name, model, standard: "NTSC" }, deletable: false }]);
     } else if (kind === "disk2card" || kind === "disk2") {
       const { name, why } = await sim.blockAdd(kind === "disk2" ? "disk2-drive" : "disk2-card");
       if (!name) { say(`Nothing put down: ${why}`); return; }
@@ -557,16 +548,7 @@ function Desk() {
           <Background variant={BackgroundVariant.Cross} gap={64} size={4} lineWidth={1} color="var(--desk-dot)" bgColor="var(--desk)" />
         </ReactFlow>
 
-        <nav className="fb-palette" aria-label="Objects">
-          {PALETTE.map((p) => (
-            <div key={p.kind} className={`fb-palette-item ${p.live ? "" : "is-off"} ${p.kind === "scope" ? "has-rule" : ""}`}
-              style={{ color: `var(--fam-${p.fam})` }} draggable={p.live} data-kind={p.kind}
-              title={p.live ? `${p.label}: drag onto the desk` : `${p.label}: not in this build yet`}
-              onDragStart={(e) => { e.dataTransfer.setData("application/x-fujibench", p.kind); e.dataTransfer.effectAllowed = "copy"; }}>
-              <p.icon size={20} strokeWidth={1.75} />
-            </div>
-          ))}
-        </nav>
+        <Palette />
 
         <div className="fb-toolbar" role="toolbar">
           <span className="fb-mark">fujibench</span>
