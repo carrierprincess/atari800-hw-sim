@@ -1,0 +1,169 @@
+/* mos6510.c - the 6510 / 8500 processor as a block: see mos6510.h. */
+#include "mos6510.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "chips_common.h"
+#include "m6502.h"
+#include "links/chip_pins.h"
+
+enum {
+    P_PHI0 = 1, P_RDY = 2, P_IRQ = 3, P_NMI = 4, P_AEC = 5, P_VCC = 6, P_GND = 21,
+    P_RW = 38, P_PHI2 = 39, P_RES = 40,
+};
+static const int addr_pins[16] = { 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23 };
+static const int data_pins[8] = { 37, 36, 35, 34, 33, 32, 31, 30 };
+static const int port_pins[6] = { 29, 28, 27, 26, 25, 24 };       /* P0-P5 */
+
+const char MOS6510_PIN_LIST[] =
+    "PHI0:M RDY:M /IRQ:M /NMI:M AEC:M VCC:P A0:O A1:O A2:O A3:O A4:O A5:O A6:O A7:O A8:O A9:O "
+    "A10:O A11:O A12:O A13:O GND:P A14:O A15:O P5:X P4:X P3:X P2:X P1:X P0:X D7:X D6:X D5:X D4:X "
+    "D3:X D2:X D1:X D0:X R/W:O PHI2:O /RES:M";
+
+/* Cycles a 1 on an unbonded port bit survives once nobody drives it (VICE's measurements). */
+#define FALL_OFF_6510 350000u
+#define FALL_OFF_8500 1500000u
+
+typedef struct {
+    block_t  blk;
+    port_t   pins;
+    int      model;
+    m6502_t  cpu;
+    uint64_t bus;               /* the model's pin word: the cycle under way */
+    bool     phi0;              /* PHI0 as last seen */
+    bool     started;
+    uint8_t  ddr, data;         /* the port registers */
+    uint8_t  bit6, bit7;        /* charge on the unbonded P6, P7 */
+    uint64_t fall6, fall7;      /* cycle the charge is gone */
+    uint64_t cycles;
+} cpu_t;
+
+static cpu_t *self(const block_t *b) { return b->self; }
+
+static uint8_t port_read(cpu_t *c) {
+    uint8_t pins = (uint8_t)chip_in_bus(&c->pins, port_pins, 6);
+    uint8_t v = (uint8_t)((c->data & c->ddr) | (pins & ~c->ddr)) & 0x3F;
+    if (c->ddr & 0x40) v |= c->data & 0x40;
+    else if (c->bit6 && c->cycles < c->fall6) v |= 0x40;
+    if (c->ddr & 0x80) v |= c->data & 0x80;
+    else if (c->bit7 && c->cycles < c->fall7) v |= 0x80;
+    return v;
+}
+
+static void port_write(cpu_t *c, uint16_t addr, uint8_t v) {
+    uint32_t fall = c->model == MOS6510_8500 ? FALL_OFF_8500 : FALL_OFF_6510;
+    if (addr == 0) {
+        /* an output bit 6/7 turned to input keeps its charge for a while */
+        if ((c->ddr & 0x40) && !(v & 0x40)) { c->bit6 = c->data & 0x40; c->fall6 = c->cycles + fall; }
+        if ((c->ddr & 0x80) && !(v & 0x80)) { c->bit7 = c->data & 0x80; c->fall7 = c->cycles + fall; }
+        c->ddr = v;
+    } else {
+        c->data = v;
+    }
+    if (c->ddr & 0x40) { c->bit6 = c->data & 0x40; c->fall6 = c->cycles + fall; }
+    if (c->ddr & 0x80) { c->bit7 = c->data & 0x80; c->fall7 = c->cycles + fall; }
+}
+
+static void drive_port(cpu_t *c) {
+    for (int i = 0; i < 6; i++)
+        c->pins.out[port_pins[i]] = (c->ddr >> i) & 1 ? DRV_BIT((c->data >> i) & 1) : DRV_Z;
+}
+
+/* The address, R/W and (on a write in PHI2) the data lines, as AEC allows. */
+static void drive_bus(cpu_t *c) {
+    port_t *p = &c->pins;
+    bool aec = chip_in(p, P_AEC);
+    uint16_t addr = M6502_GET_ADDR(c->bus);
+    bool rw = (c->bus & M6502_RW) != 0;
+    chip_out_bus(p, addr_pins, 16, addr, aec && c->started);
+    p->out[P_RW] = aec && c->started ? DRV_BIT(rw) : DRV_Z;
+    bool write_data = c->started && aec && !rw && c->phi0 && addr > 1;
+    chip_out_bus(p, data_pins, 8, M6502_GET_DATA(c->bus), write_data);
+}
+
+static void cpu_settle(block_t *b) {
+    cpu_t *c = self(b);
+    port_t *p = &c->pins;
+    if (!chip_powered(p, P_VCC, P_GND)) {
+        chip_release(p);
+        c->started = false;
+        return;
+    }
+    bool phi0 = chip_in(p, P_PHI0);
+    if (phi0 != c->phi0) {
+        c->phi0 = phi0;
+        if (!phi0) {
+            /* the end of PHI2: the cycle's read completes, the next cycle begins */
+            uint16_t addr = M6502_GET_ADDR(c->bus);
+            if (c->started) {
+                if (c->bus & M6502_RW) {
+                    uint8_t v = addr <= 1 ? (addr ? port_read(c) : c->ddr)
+                                          : (uint8_t)chip_in_bus(p, data_pins, 8);
+                    M6502_SET_DATA(c->bus, v);
+                } else if (addr <= 1) {
+                    port_write(c, addr, M6502_GET_DATA(c->bus));
+                }
+            }
+            uint64_t in = c->bus & ~(M6502_RDY | M6502_IRQ | M6502_NMI | M6502_RES);
+            if (!chip_in(p, P_RDY)) in |= M6502_RDY;
+            if (!chip_in(p, P_IRQ)) in |= M6502_IRQ;
+            if (!chip_in(p, P_NMI)) in |= M6502_NMI;
+            if (!chip_in(p, P_RES)) {
+                in |= M6502_RES;
+                c->ddr = 0;
+            }
+            c->bus = m6502_tick(&c->cpu, in);
+            c->started = true;
+            c->cycles++;
+        }
+    }
+    p->out[P_PHI2] = DRV_BIT(phi0);
+    drive_port(c);
+    drive_bus(c);
+}
+
+static void cpu_power(block_t *b, bool on) {
+    cpu_t *c = self(b);
+    if (on) return;
+    c->started = false;
+}
+
+block_t *mos6510_create(int model) {
+    cpu_t *c = calloc(1, sizeof *c);
+    if (!c) return NULL;
+    c->model = model;
+    c->blk.cls = &MOS6510_BLOCK;
+    c->blk.self = c;
+    snprintf(c->blk.name, sizeof c->blk.name, "%s", model == MOS6510_8500 ? "8500" : "6510");
+    if (!port_init_wires(&c->pins, &c->blk, "PINS", "pins-mos6510", 40)) { free(c); return NULL; }
+    c->blk.ports = &c->pins;
+    c->blk.nports = 1;
+    c->bus = m6502_init(&c->cpu, &(m6502_desc_t){0});
+    return &c->blk;
+}
+
+static block_t *create_default(void) { return mos6510_create(MOS6510_8500); }
+
+static void cpu_destroy(block_t *b) {
+    cpu_t *c = self(b);
+    port_free(&c->pins);
+    free(c);
+}
+
+void mos6510_regs(const block_t *b, mos6510_regs_t *r) {
+    cpu_t *c = self(b);
+    r->pc = m6502_pc(&c->cpu);
+    r->a = m6502_a(&c->cpu); r->x = m6502_x(&c->cpu); r->y = m6502_y(&c->cpu);
+    r->s = m6502_s(&c->cpu); r->p = m6502_p(&c->cpu);
+    r->ddr = c->ddr; r->data = c->data;
+    r->cycles = c->cycles;
+    r->sync = (c->bus & M6502_SYNC) != 0;
+    r->addr = M6502_GET_ADDR(c->bus);
+    r->read = (c->bus & M6502_RW) != 0;
+}
+
+const block_class_t MOS6510_BLOCK = {
+    .type = "mos6510", .title = "6510 processor",
+    .create = create_default, .destroy = cpu_destroy, .power = cpu_power, .settle = cpu_settle,
+};

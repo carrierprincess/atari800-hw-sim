@@ -1,0 +1,453 @@
+/* mos656x.c - VIC-II block: see mos656x.h.
+ *
+ * Done: the dot and cycle timing, PHI0, RAS/CAS for both halves, AEC and BA, the raster counter
+ * and raster interrupt, the register file, bad lines with their character pointer fetches,
+ * the graphics fetches in display and idle state, the five display modes and the invalid ones,
+ * the border flip-flops, and each dot's color. Sprites: the pointer and data fetches with
+ * their BA timing; drawing them and their collisions are not done yet. The light pen is not
+ * done. */
+#include "mos656x.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "links/chip_pins.h"
+
+enum {
+    P_IRQ = 8, P_LP = 9, P_CS = 10, P_RW = 11, P_BA = 12, P_VDD = 13, P_COLOR = 14, P_LUM = 15,
+    P_AEC = 16, P_PHI0 = 17, P_RAS = 18, P_CAS = 19, P_GND = 20, P_CCLK = 21, P_DOT = 22, P_VCC = 40,
+};
+static const int d_pins[12] = { 7, 6, 5, 4, 3, 2, 1, 39, 38, 37, 36, 35 };     /* D0-D11 */
+static const int ma_pins[6] = { 24, 25, 26, 27, 28, 29 };
+static const int hi_pins[6] = { 30, 31, 32, 33, 34, 23 };                       /* A6-A11 */
+
+const char MOS656X_PIN_LIST[] =
+    "D6:X D5:X D4:X D3:X D2:X D1:X D0:X /IRQ:O /LP:T /CS:m R/W:m BA:O VDD:P COLOR:O S/LUM:O AEC:O "
+    "PHI0:O /RAS:O /CAS:O GND:P CCLK:m DOT:M A11:X A0:X A1:X A2:X A3:X A4:X A5:X A6:O A7:O A8:X "
+    "A9:X A10:X D11:m D10:m D9:m D8:m D7:X VCC:P";
+
+typedef struct {
+    block_t  blk;
+    port_t   pins;
+    int      model;
+    bool     pal;
+    int      ncyc, nlines;
+
+    uint8_t  reg[0x40];
+    uint16_t raster_cmp;
+    uint8_t  irq_latch;
+
+    bool     dot_clk;           /* DOT CLOCK as last seen */
+    int      dot;               /* 0-7 within the cycle */
+    int      cycle;             /* 1..ncyc */
+    int      line;
+    bool     started;
+
+    /* the cycle's plan */
+    uint16_t addr1, addr2;      /* this cycle's PHI1 and PHI2 addresses */
+    bool     own2;              /* the VIC-II takes PHI2 */
+    int      kind1, kind2;      /* what the fetch is for */
+    bool     ba;
+
+    /* the processor's access to the registers, as sampled in PHI2 */
+    bool     cs_sel, cs_rw;
+    uint8_t  cs_reg;
+
+    /* video logic */
+    bool     den30, badline, display;
+    uint16_t vc, vcbase;
+    uint8_t  rc, vmli;
+    uint16_t vm[40];            /* color nibble << 8 | character */
+    uint8_t  gdata[40];
+    uint8_t  idle_g;
+    uint8_t  refresh;
+    bool     main_border, vert_border;
+
+    /* sprites */
+    uint8_t  spr_dma, spr_disp, spr_yexp_ff;
+    uint8_t  mc[8], mcbase[8], spr_ptr[8];
+    uint8_t  spr_data[8][3];
+
+    uint8_t *frame, *shown;
+    uint32_t frames;
+    uint8_t *ring;
+    uint64_t wr;
+} vic_t;
+
+enum { F_IDLE = 0, F_REFRESH, F_G, F_C, F_SPTR, F_SDATA };
+
+static vic_t *self(const block_t *b) { return b->self; }
+
+int  mos656x_cycles_per_line(const block_t *b) { return self(b)->ncyc; }
+int  mos656x_lines(const block_t *b) { return self(b)->nlines; }
+bool mos656x_pal(const block_t *b) { return self(b)->pal; }
+const uint8_t *mos656x_video(const block_t *b, uint64_t *wr) { *wr = __atomic_load_n(&self(b)->wr, __ATOMIC_ACQUIRE); return self(b)->ring; }
+const uint8_t *mos656x_frame(const block_t *b, uint32_t *frames) { *frames = self(b)->frames; return self(b)->shown; }
+void mos656x_beam(const block_t *b, int *line, int *cycle) { *line = self(b)->line; *cycle = self(b)->cycle; }
+
+/* The cycle in which sprite s has its pointer fetch. */
+static int sprite_cycle(const vic_t *v, int s) {
+    if (v->ncyc == 63) return s < 3 ? 58 + 2 * s : 2 * s - 5;
+    return s < 3 ? 59 + 2 * s : (s == 3 ? 65 : 2 * s - 6);
+}
+
+static int x_of(const vic_t *v, int cycle, int dot) {
+    if (v->ncyc == 63) return (0x194 + (cycle - 1) * 8 + dot) % 0x1F8;
+    int c = cycle >= 63 ? cycle - 1 : cycle;
+    return (0x19C + (c - 1) * 8 + dot) & 0x1FF;
+}
+
+static void update_irq(vic_t *v) {
+    if (v->irq_latch & v->reg[0x1A] & 0x0F) v->irq_latch |= 0x80;
+    else v->irq_latch &= 0x7F;
+}
+
+static void raster_match(vic_t *v) {
+    if (v->line == v->raster_cmp) { v->irq_latch |= 1; update_irq(v); }
+}
+
+static uint8_t reg_read(vic_t *v, uint8_t r) {
+    switch (r) {
+    case 0x11: return (uint8_t)((v->reg[0x11] & 0x7F) | ((v->line >> 1) & 0x80));
+    case 0x12: return (uint8_t)v->line;
+    case 0x16: return v->reg[0x16] | 0xC0;
+    case 0x18: return v->reg[0x18] | 0x01;
+    case 0x19: return (uint8_t)(v->irq_latch | 0x70);
+    case 0x1A: return v->reg[0x1A] | 0xF0;
+    case 0x1E: case 0x1F: { uint8_t x = v->reg[r]; v->reg[r] = 0; return x; }
+    default:
+        if (r >= 0x20 && r <= 0x2E) return v->reg[r] | 0xF0;
+        if (r >= 0x2F) return 0xFF;
+        return v->reg[r];
+    }
+}
+
+static void reg_write(vic_t *v, uint8_t r, uint8_t x) {
+    switch (r) {
+    case 0x11:
+        v->reg[0x11] = x;
+        v->raster_cmp = (uint16_t)((v->raster_cmp & 0xFF) | ((x & 0x80) << 1));
+        raster_match(v);
+        break;
+    case 0x12:
+        v->raster_cmp = (uint16_t)((v->raster_cmp & 0x100) | x);
+        raster_match(v);
+        break;
+    case 0x19: v->irq_latch &= (uint8_t)~(x & 0x0F); update_irq(v); break;
+    case 0x1A: v->reg[0x1A] = x & 0x0F; update_irq(v); break;
+    case 0x1E: case 0x1F: break;
+    default: if (r < 0x2F) v->reg[r] = x; break;
+    }
+}
+
+/* Works out this cycle's fetches, BA, and the video logic's steps at the cycle's start. */
+static void plan_cycle(vic_t *v) {
+    int c = v->cycle, ln = v->line;
+    uint8_t d011 = v->reg[0x11], d018 = v->reg[0x18];
+    if (c == 1) {
+        if (ln == 0x30) v->den30 = false;
+        if (ln != 0) raster_match(v);
+        if (ln == 0) v->den30 = false;
+    }
+    if (c == 2 && ln == 0) raster_match(v);
+    if (ln == 0x30 && (d011 & 0x10)) v->den30 = true;
+    v->badline = ln >= 0x30 && ln <= 0xF7 && (ln & 7) == (d011 & 7) && v->den30;
+    if (v->badline) v->display = true;
+    if (c == 14) {
+        v->vc = v->vcbase;
+        v->vmli = 0;
+        if (v->badline) v->rc = 0;
+    }
+    if (c == 58) {
+        if (v->rc == 7) { v->display = v->badline; v->vcbase = v->vc; }
+        if (v->display) v->rc = (v->rc + 1) & 7;
+    }
+    /* sprites: DMA switched on at cycles 55/56, the counters loaded at 58, stepped at 15/16 */
+    uint8_t en = v->reg[0x15], yexp = v->reg[0x17];
+    if (c == 55) v->spr_yexp_ff ^= yexp;
+    if (c == 55 || c == 56) {
+        for (int s = 0; s < 8; s++)
+            if ((en >> s & 1) && !(v->spr_dma >> s & 1) && v->reg[1 + 2 * s] == (ln & 0xFF)) {
+                v->spr_dma |= (uint8_t)(1 << s);
+                v->mcbase[s] = 0;
+                if (yexp >> s & 1) v->spr_yexp_ff &= (uint8_t)~(1 << s);
+            }
+    }
+    if (c == 58)
+        for (int s = 0; s < 8; s++) {
+            v->mc[s] = v->mcbase[s];
+            if ((v->spr_dma >> s & 1) && v->reg[1 + 2 * s] == (ln & 0xFF)) v->spr_disp |= (uint8_t)(1 << s);
+        }
+    if (c == 15)
+        for (int s = 0; s < 8; s++) if (v->spr_yexp_ff >> s & 1) v->mcbase[s] = (uint8_t)((v->mcbase[s] + 2) & 0x3F);
+    if (c == 16)
+        for (int s = 0; s < 8; s++) {
+            if (v->spr_yexp_ff >> s & 1) v->mcbase[s] = (uint8_t)((v->mcbase[s] + 1) & 0x3F);
+            if (v->mcbase[s] == 63) { v->spr_dma &= (uint8_t)~(1 << s); v->spr_disp &= (uint8_t)~(1 << s); }
+        }
+    if (c == v->ncyc) {
+        int top = (d011 & 8) ? 51 : 55, bottom = (d011 & 8) ? 251 : 247;
+        if (ln == bottom) v->vert_border = true;
+        if (ln == top && (d011 & 0x10)) v->vert_border = false;
+    }
+
+    /* PHI1 */
+    uint16_t vm_base = (uint16_t)((d018 & 0xF0) << 6), cb = (uint16_t)((d018 & 0x0E) << 10);
+    v->kind1 = F_IDLE; v->addr1 = 0x3FFF;
+    v->own2 = false; v->kind2 = F_IDLE; v->addr2 = 0;
+    bool ba = false;
+    for (int s = 0; s < 8; s++) {
+        int pc = sprite_cycle(v, s), n = v->ncyc;
+        int d = (c - pc + n) % n;               /* cycles after the pointer fetch */
+        bool dma = v->spr_dma >> s & 1;
+        if (dma && (d >= n - 3 || d <= 1)) ba = true;
+        if (d == 0) {
+            v->kind1 = F_SPTR; v->addr1 = (uint16_t)(vm_base | 0x3F8 | s);
+            if (dma) { v->own2 = true; v->kind2 = F_SDATA + s * 8; }
+        } else if (d == 1 && dma) {
+            v->kind1 = F_SDATA + s * 8 + 1; v->own2 = true; v->kind2 = F_SDATA + s * 8 + 2;
+        }
+    }
+    if (c >= 11 && c <= 15) { v->kind1 = F_REFRESH; v->addr1 = (uint16_t)(0x3F00 | v->refresh--); }
+    if (c >= 16 && c <= 55) {
+        v->kind1 = F_G;
+        bool ecm = d011 & 0x40, bmm = d011 & 0x20;
+        uint16_t a;
+        if (!v->display) a = 0x3FFF;
+        else if (bmm) a = (uint16_t)((cb & 0x2000) | (v->vc << 3) | v->rc);
+        else a = (uint16_t)(cb | ((v->vm[v->vmli] & 0xFF) << 3) | v->rc);
+        if (ecm) a &= 0x39FF;
+        v->addr1 = a;
+    }
+    if (v->badline && c >= 12 && c <= 54) ba = true;
+    if (v->badline && c >= 15 && c <= 54) {
+        v->own2 = true; v->kind2 = F_C; v->addr2 = (uint16_t)(vm_base | v->vc);
+    }
+    for (int s = 0; s < 8; s++) {
+        if (v->kind2 == F_SDATA + s * 8 || v->kind2 == F_SDATA + s * 8 + 2)
+            v->addr2 = (uint16_t)((v->spr_ptr[s] << 6) | v->mc[s]);
+        if (v->kind1 == F_SDATA + s * 8 + 1) v->addr1 = (uint16_t)((v->spr_ptr[s] << 6) | v->mc[s]);
+    }
+    v->ba = ba;
+}
+
+static void take_data(vic_t *v, int kind, uint16_t d12) {
+    uint8_t d = (uint8_t)d12;
+    if (kind == F_G) {
+        int col = v->cycle - 16;
+        if (v->display) {
+            v->gdata[col] = d;
+            v->vc = (v->vc + 1) & 0x3FF;
+            v->vmli++;
+        } else {
+            v->gdata[col] = d;
+            v->idle_g = d;
+        }
+    } else if (kind == F_C) {
+        if (v->vmli < 40) v->vm[v->vmli] = d12 & 0xFFF;
+    } else if (kind == F_SPTR) {
+        int s = -1;
+        for (int k = 0; k < 8; k++) if (sprite_cycle(v, k) == v->cycle) s = k;
+        if (s >= 0) v->spr_ptr[s] = d;
+    } else if (kind >= F_SDATA) {
+        int s = (kind - F_SDATA) / 8, n = (kind - F_SDATA) % 8;
+        v->spr_data[s][n] = d;
+        v->mc[s] = (v->mc[s] + 1) & 0x3F;
+    }
+}
+
+/* The color of one dot at raster x on this line. */
+static uint8_t dot_color(vic_t *v, int x) {
+    uint8_t d011 = v->reg[0x11], d016 = v->reg[0x16];
+    int left = (d016 & 8) ? 0x18 : 0x1F, right = (d016 & 8) ? 0x158 : 0x14F;
+    int top = (d011 & 8) ? 51 : 55, bottom = (d011 & 8) ? 251 : 247;
+    if (x == right) v->main_border = true;
+    if (x == left) {
+        if (v->line == bottom) v->vert_border = true;
+        if (v->line == top && (d011 & 0x10)) v->vert_border = false;
+        if (!v->vert_border) v->main_border = false;
+    }
+    if (v->main_border) return v->reg[0x20] & 15;
+    int sx = x - 0x18 - (d016 & 7);
+    uint8_t g = 0, cc = 0;
+    uint16_t cv = 0;
+    if (sx >= 0 && sx < 320) {
+        int col = sx >> 3;
+        g = v->display ? v->gdata[col] : v->idle_g;
+        cv = v->display ? v->vm[col] : 0;
+    } else {
+        return v->reg[0x21] & 15;
+    }
+    int bit = sx & 7;
+    bool ecm = d011 & 0x40, bmm = d011 & 0x20, mcm = d016 & 0x10;
+    uint8_t ch = (uint8_t)cv, col = (uint8_t)((cv >> 8) & 15);
+    unsigned mode = (unsigned)ecm << 2 | (unsigned)bmm << 1 | mcm;
+    unsigned one = (g >> (7 - bit)) & 1, pair = (g >> (6 - (bit & 6))) & 3;
+    switch (mode) {
+    case 0: cc = one ? col : v->reg[0x21]; break;
+    case 1:
+        if (col & 8) cc = pair == 0 ? v->reg[0x21] : pair == 1 ? v->reg[0x22] : pair == 2 ? v->reg[0x23] : (col & 7);
+        else cc = one ? (col & 7) : v->reg[0x21];
+        break;
+    case 2: cc = one ? (ch >> 4) : (ch & 15); break;
+    case 3: cc = pair == 0 ? v->reg[0x21] : pair == 1 ? (ch >> 4) : pair == 2 ? (ch & 15) : col; break;
+    case 4: cc = one ? col : v->reg[0x21 + (ch >> 6)]; break;
+    default: cc = 0; break;
+    }
+    return cc & 15;
+}
+
+static uint8_t sync_flags(const vic_t *v, int hpos) {
+    int vis_end = v->pal ? 494 : 510;
+    int vb = v->pal ? 301 : 14;
+    uint8_t f = 0;
+    if (hpos == 0) f |= VIDEO_LINE_START;
+    int l = v->line - vb;
+    if (l >= 0 && l < 9) {
+        /* equalizing and serration pulses: two to the line */
+        int half = v->ncyc * 4;
+        int h = hpos % half;
+        bool sync = (l >= 3 && l < 6) ? (h < half - 38) : (h < 20);
+        return f | VIDEO_BLANK | (sync ? VIDEO_SYNC : 0);
+    }
+    if (hpos >= 10 && hpos < 48) return f | VIDEO_SYNC | VIDEO_BLANK;
+    if (hpos >= 52 && hpos < 70) return f | VIDEO_BURST | VIDEO_BLANK;
+    if (hpos < 90 || hpos >= vis_end) return f | VIDEO_BLANK;
+    return f;
+}
+
+static void put_dot(vic_t *v) {
+    int x = x_of(v, v->cycle, v->dot);
+    uint8_t c = dot_color(v, x);
+    int hpos = (v->cycle - 1) * 8 + v->dot;
+    v->frame[v->line * v->ncyc * 8 + hpos] = c;
+    v->ring[v->wr & (MOS656X_RING - 1)] = (uint8_t)(c | sync_flags(v, hpos));
+    __atomic_store_n(&v->wr, v->wr + 1, __ATOMIC_RELEASE);
+}
+
+static void drive_addr(vic_t *v, uint16_t a, bool column) {
+    port_t *p = &v->pins;
+    chip_out_bus(p, ma_pins, 6, column ? (a >> 8) & 0x3F : a & 0x3F, true);
+    chip_out_bus(p, hi_pins, 6, (a >> 6) & 0x3F, true);
+}
+
+static void release_addr(vic_t *v) {
+    chip_out_bus(&v->pins, ma_pins, 6, 0, false);
+    chip_out_bus(&v->pins, hi_pins + 2, 4, 0, false);      /* A6, A7 are outputs only and stay driven */
+}
+
+static void vic_settle(block_t *b) {
+    vic_t *v = self(b);
+    port_t *p = &v->pins;
+    if (!chip_powered(p, P_VCC, P_GND)) { chip_release(p); v->started = false; return; }
+    bool dot = chip_in(p, P_DOT);
+    if (dot == v->dot_clk && v->started) {
+        /* nothing but the bus moved: a register read keeps its data on the lines */
+        return;
+    }
+    v->dot_clk = dot;
+    if (!v->started) {
+        v->started = true;
+        v->cycle = 1; v->dot = 0; v->line = 0;
+        plan_cycle(v);
+    }
+    if (!dot) {
+        /* half a dot after PHI0 falls the processor has taken its data and let go: the VIC-II
+         * takes the bus for its own half */
+        if (v->dot == 0) {
+            chip_bit(p, P_AEC, false);
+            chip_bit(p, P_RAS, true);
+            chip_bit(p, P_CAS, true);
+            chip_out_bus(p, d_pins, 8, 0, false);
+            drive_addr(v, v->addr1, false);
+        }
+        return;
+    }
+
+    v->dot = (v->dot + 1) & 7;
+    if (v->dot == 0) {
+        /* the end of PHI2 */
+        if (v->own2) take_data(v, v->kind2, (uint16_t)chip_in_bus(p, d_pins, 12));
+        if (v->cs_sel && !v->cs_rw) reg_write(v, v->cs_reg, (uint8_t)chip_in_bus(p, d_pins, 8));
+        v->cs_sel = false;
+        if (++v->cycle > v->ncyc) {
+            v->cycle = 1;
+            if (++v->line >= v->nlines) {
+                v->line = 0;
+                uint8_t *t = v->shown; v->shown = v->frame; v->frame = t;
+                v->frames++;
+            }
+        }
+        plan_cycle(v);
+        chip_bit(p, P_PHI0, false);
+    } else if (v->dot == 1) {
+        chip_bit(p, P_RAS, false);
+        drive_addr(v, v->kind1 == F_REFRESH ? v->addr1 : v->addr1, true);
+    } else if (v->dot == 2) {
+        if (v->kind1 != F_REFRESH) chip_bit(p, P_CAS, false);
+    } else if (v->dot == 4) {
+        if (v->kind1 != F_IDLE && v->kind1 != F_REFRESH)
+            take_data(v, v->kind1, (uint16_t)chip_in_bus(p, d_pins, 12));
+        else if (v->kind1 == F_IDLE && v->cycle >= 16 && v->cycle <= 55)
+            take_data(v, F_G, (uint16_t)chip_in_bus(p, d_pins, 12));
+        chip_bit(p, P_RAS, true);
+        chip_bit(p, P_CAS, true);
+        chip_bit(p, P_PHI0, true);
+        chip_bit(p, P_AEC, !v->own2);
+        if (v->own2) drive_addr(v, v->addr2, false);
+        else release_addr(v);
+    } else if (v->dot == 5) {
+        if (!v->own2) {
+            v->cs_sel = !chip_in(p, P_CS);
+            v->cs_rw = chip_in(p, P_RW);
+            v->cs_reg = (uint8_t)chip_in_bus(p, ma_pins, 6);
+            if (v->cs_sel && v->cs_rw) chip_out_bus(p, d_pins, 8, reg_read(v, v->cs_reg), true);
+        }
+        chip_bit(p, P_RAS, false);
+        if (v->own2) drive_addr(v, v->addr2, true);
+    } else if (v->dot == 6) {
+        chip_bit(p, P_CAS, false);
+    }
+    chip_bit(p, P_BA, !v->ba);
+    chip_out(p, P_IRQ, (v->irq_latch & 0x80) ? DRV_LO : DRV_Z);
+    put_dot(v);
+}
+
+block_t *mos656x_create(int model) {
+    vic_t *v = calloc(1, sizeof *v);
+    if (!v) return NULL;
+    v->model = model;
+    v->pal = model == VIC_6569 || model == VIC_8565;
+    v->ncyc = v->pal ? 63 : 65;
+    v->nlines = v->pal ? 312 : 263;
+    v->frame = calloc((size_t)v->ncyc * 8 * v->nlines, 1);
+    v->shown = calloc((size_t)v->ncyc * 8 * v->nlines, 1);
+    v->ring = calloc(MOS656X_RING, 1);
+    v->blk.cls = &MOS656X_BLOCK;
+    v->blk.self = v;
+    static const char *const names[] = { "6569", "6567", "8565", "8562" };
+    snprintf(v->blk.name, sizeof v->blk.name, "%s", names[model & 3]);
+    if (!v->frame || !v->shown || !v->ring ||
+        !port_init_wires(&v->pins, &v->blk, "PINS", "pins-mos656x", 40)) {
+        free(v->frame); free(v->shown); free(v->ring); free(v);
+        return NULL;
+    }
+    v->blk.ports = &v->pins;
+    v->blk.nports = 1;
+    return &v->blk;
+}
+
+static block_t *create_default(void) { return mos656x_create(VIC_6569); }
+
+static void vic_destroy(block_t *b) {
+    vic_t *v = self(b);
+    port_free(&v->pins);
+    free(v->frame); free(v->shown); free(v->ring);
+    free(v);
+}
+
+const block_class_t MOS656X_BLOCK = {
+    .type = "mos656x", .title = "VIC-II",
+    .create = create_default, .destroy = vic_destroy, .settle = vic_settle,
+};

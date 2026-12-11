@@ -1,0 +1,287 @@
+/* c64.c - the Commodore 64 board: see c64.h. */
+#include "c64.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "board_data.h"
+#include "ic_models.h"
+#include "net_sim.h"
+#include "links/chip_pins.h"
+#include "blocks/mos6510/mos6510.h"
+#include "blocks/mos251715/mos251715.h"
+#include "blocks/mos656x/mos656x.h"
+#include "blocks/mos8701/mos8701.h"
+#include "blocks/rom/rom.h"
+#include "blocks/dram41464/dram41464.h"
+#include "blocks/sram2114/sram2114.h"
+#include "blocks/ttl/ttl.h"
+#include "blocks/mos6526/mos6526.h"
+
+extern const board_data_t bd_c64;
+
+#define MAX_CHIPS 20
+
+typedef struct {
+    block_t   blk;
+    net_sim_t sim;
+    bool      pal;
+    int       nchips;
+    block_t  *chip[MAX_CHIPS];
+    int       part[MAX_CHIPS];
+    ic_type_t type[MAX_CHIPS];      /* the chip's pin list, for the solver */
+    block_t  *cpu, *vic, *clk, *dram[2];
+    int       clk_part;
+    bool      last_phi2;
+    int       por_part;         /* C43, the power-on reset capacitor */
+    bool      por_done;
+    ps_t      por_ps;
+} c64_t;
+
+static c64_t *self(const block_t *b) { return b->self; }
+
+/* ------------------------------------------------------------------------ */
+/* Chips on their pads                                                       */
+/* ------------------------------------------------------------------------ */
+
+/* The solver asks a chip to work out its pins: the chip gets its nets' levels and its drives go
+ * back onto them. A pin that both reads and drives is given what the rest of its net drives,
+ * so a chip never reads back its own output as an input (a bus keeps its last level when no
+ * one drives it, as the charge on its wires does). */
+static void chip_eval(net_sim_t *s, sim_part_t *p) {
+    block_t *b = p->user;
+    port_t *pt = &b->ports[0];
+    for (int k = 1; k <= pt->npins; k++) {
+        int pin = part_pin(p, k);
+        if (pin < 0) { pt->in[k] = DRV_Z; continue; }
+        uint8_t fl = s->pins[pin].flags;
+        if ((fl & PIN_IN) && (fl & PIN_OUT)) {
+            drive_t d = net_sim_drive_except(s, pin, pin);
+            pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
+        } else if (fl & PIN_POWER) {
+            int root = s->pins[pin].root;
+            int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
+            pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? 1 : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
+        } else {
+            pt->in[k] = DRIVE(S_STRONG, net_sim_read(s, pin));
+        }
+    }
+    b->cls->settle(b);
+    for (int k = 1; k <= pt->npins; k++) {
+        int pin = part_pin(p, k);
+        if (pin >= 0 && !(s->pins[pin].flags & PIN_POWER)) net_sim_drive(s, pin, pt->out[k]);
+    }
+}
+
+static bool seat(c64_t *c, const char *ref, block_t *chip, const char *pins) {
+    if (!chip || c->nchips >= MAX_CHIPS) return false;
+    int part = net_sim_find_part(&c->sim, ref);
+    if (part < 0) { fprintf(stderr, "c64: no part %s on the board\n", ref); return false; }
+    int i = c->nchips++;
+    c->chip[i] = chip;
+    c->part[i] = part;
+    c->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
+    ic_bind_type(&c->sim, part, &c->type[i]);
+    c->sim.parts[part].user = chip;
+    return true;
+}
+
+/* A resistor network: pin 1 is common, every other pin a resistor to it. On +5 V each is a
+ * pull-up. */
+static void network_eval(net_sim_t *s, sim_part_t *p) {
+    int common = part_pin(p, 1);
+    bool vcc = common >= 0 && s->pins[common].root >= 0 && s->nets[s->pins[common].root].rail == RAIL_VCC;
+    for (int k = 2; k < SIM_PINMAP; k++) {
+        int pin = part_pin(p, k);
+        if (pin >= 0) net_sim_drive(s, pin, vcc ? DRV_PULLUP : DRV_Z);
+    }
+}
+
+/* C43 on the reset line charges through RP3 (3.3K, 220 uF) after power comes on; the 74LS14
+ * reading it lets go of reset when it passes the input's upper threshold, 1.6 V of 5 V. Until then
+ * it holds the line down harder than the pull-up. */
+#define POR_PS ((ps_t)(3300.0 * 220e-6 * 0.3857 * 1e12))
+static void por_eval(net_sim_t *s, sim_part_t *p) {
+    c64_t *c = ((block_t *)p->user)->self;
+    net_sim_drive(s, part_pin(p, 1), c->por_done ? DRV_Z : DRIVE(S_RES, 0));
+}
+
+static int rail_of(const char *net) {
+    const char *n = strchr(net, '$') ? strchr(net, '$') + 1 : net;
+    if (!strcmp(n, "+5V")) return RAIL_VCC;
+    if (!strcmp(n, "GND")) return RAIL_GND;
+    return RAIL_NONE;
+}
+
+static int kind_of(const char *ref) {
+    const char *r = !strncmp(ref, "C64_", 4) ? ref + 4 : ref;
+    if (r[0] == 'U') return PART_IC;
+    if (!strncmp(r, "RP", 2)) return PART_OTHER;
+    if (!strncmp(r, "CN", 2)) return PART_CONNECTOR;
+    if (r[0] == 'R') return PART_RESISTOR;
+    if (!strncmp(r, "FB", 2) || !strncmp(r, "JP", 2)) return PART_LINK;
+    return PART_OTHER;
+}
+
+/* Two-pin parts that join their nets: ferrite beads, the closed solder jumper, and the 100 ohm
+ * damping resistor in the DRAMs' CAS line. */
+static void join_links(c64_t *c) {
+    net_sim_t *s = &c->sim;
+    net_sim_join_begin(s);
+    for (int i = 0; i < s->nparts; i++) {
+        sim_part_t *p = &s->parts[i];
+        const char *r = p->ref + 4;
+        bool link = p->kind == PART_LINK || !strcmp(r, "R101");
+        if (!link || p->npins != 2) continue;
+        net_sim_join(s, s->pins[p->first_pin].net, s->pins[p->first_pin + 1].net);
+    }
+    net_sim_rebuild(s);
+}
+
+static void setup_passives(c64_t *c) {
+    net_sim_t *s = &c->sim;
+    for (int i = 0; i < s->nparts; i++) {
+        sim_part_t *p = &s->parts[i];
+        const char *r = p->ref + 4;
+        if (!strncmp(r, "RP", 2)) { p->eval = network_eval; continue; }
+        if (p->kind != PART_RESISTOR || p->npins != 2 || !strcmp(r, "R101")) continue;
+        int p1 = p->first_pin, p2 = p1 + 1;
+        int r1 = s->pins[p1].root, r2 = s->pins[p2].root;
+        bool v1 = r1 >= 0 && s->nets[r1].rail == RAIL_VCC, v2 = r2 >= 0 && s->nets[r2].rail == RAIL_VCC;
+        bool g1 = r1 >= 0 && s->nets[r1].rail == RAIL_GND, g2 = r2 >= 0 && s->nets[r2].rail == RAIL_GND;
+        if (v1 && !v2) passive_configure(s, i, PASSIVE_PULLUP, p2, p1);
+        else if (v2 && !v1) passive_configure(s, i, PASSIVE_PULLUP, p1, p2);
+        else if (g1 && !g2) passive_configure(s, i, PASSIVE_PULLDOWN, p2, p1);
+        else if (g2 && !g1) passive_configure(s, i, PASSIVE_PULLDOWN, p1, p2);
+    }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Running                                                                   */
+/* ------------------------------------------------------------------------ */
+
+/* One edge of the 8701's clocks, and everything that follows from it. */
+static ps_t c64_step(block_t *b) {
+    c64_t *c = self(b);
+    ps_t t = c->clk->cls->step(c->clk);
+    if (!c->por_done && t >= c->por_ps) {
+        c->por_done = true;
+        if (c->por_part >= 0) net_sim_mark_dirty(&c->sim, c->por_part);
+    }
+    chip_eval(&c->sim, &c->sim.parts[c->clk_part]);
+    net_sim_settle(&c->sim);
+    return t;
+}
+
+void c64_run_cycles(block_t *b, uint64_t n) {
+    c64_t *c = self(b);
+    int phi2 = net_sim_find_net(&c->sim, "C64$PHI2");
+    int pin = phi2 >= 0 && c->sim.nets[phi2].npins ? c->sim.nets[phi2].pins[0] : -1;
+    uint64_t falls = 0;
+    while (falls < n) {
+        b->now = c64_step(b);
+        bool lvl = pin >= 0 && net_sim_read(&c->sim, pin);
+        if (c->last_phi2 && !lvl) falls++;
+        c->last_phi2 = lvl;
+    }
+}
+
+block_t *c64_cpu(block_t *b) { return self(b)->cpu; }
+block_t *c64_vic(block_t *b) { return self(b)->vic; }
+
+/* How the board wires each DRAM's address pins: chip address bit i is on MA m[i], and MA0-MA7
+ * carry A0-A7 for the row and A8-A15 for the column. */
+uint8_t c64_peek_ram(block_t *b, uint16_t addr) {
+    c64_t *c = self(b);
+    static const int m[8] = { 6, 1, 2, 3, 4, 5, 0, 7 };
+    uint8_t row = 0, col = 0;
+    for (int i = 0; i < 8; i++) {
+        row |= (uint8_t)(((addr >> m[i]) & 1) << i);
+        col |= (uint8_t)(((addr >> (8 + m[i])) & 1) << i);
+    }
+    return (uint8_t)(dram41464_peek(c->dram[0], row, col) | dram41464_peek(c->dram[1], row, col) << 4);
+}
+
+/* ------------------------------------------------------------------------ */
+/* The block                                                                 */
+/* ------------------------------------------------------------------------ */
+
+block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
+    c64_t *c = calloc(1, sizeof *c);
+    if (!c) { snprintf(msg, msglen, "out of memory"); return NULL; }
+    c->pal = prm->pal;
+    c->blk.cls = &C64_BLOCK;
+    c->blk.self = c;
+    snprintf(c->blk.name, sizeof c->blk.name, "C64");
+    net_sim_init(&c->sim, &bd_c64, &(net_sim_desc_t){ rail_of, kind_of, 1.0 });
+    join_links(c);
+    setup_passives(c);
+
+    block_t *kernal_basic = rom_create(ROM_27128), *chargen = rom_create(ROM_2332);
+    const char *kb[2] = { prm->basic, prm->kernal };
+    if (!rom_load(kernal_basic, kb, 2, msg, msglen) || !rom_load(chargen, &prm->chargen, 1, msg, msglen)) {
+        /* an empty socket stays empty: the machine is built anyway and shows it */
+        fprintf(stderr, "c64: %s\n", msg);
+    }
+    c->cpu = mos6510_create(MOS6510_8500);
+    c->vic = mos656x_create(prm->pal ? VIC_8565 : VIC_8562);
+    c->clk = mos8701_create(prm->pal);
+    c->dram[0] = dram41464_create();
+    c->dram[1] = dram41464_create();
+    bool ok = seat(c, "C64_U6", c->cpu, MOS6510_PIN_LIST) &&
+              seat(c, "C64_U7", c->vic, MOS656X_PIN_LIST) &&
+              seat(c, "C64_U8", mos251715_create(), MOS251715_PIN_LIST) &&
+              seat(c, "C64_U4", kernal_basic, ROM_27128_PIN_LIST) &&
+              seat(c, "C64_U5", chargen, ROM_2332_PIN_LIST) &&
+              seat(c, "C64_U10", c->dram[0], DRAM41464_PIN_LIST) &&
+              seat(c, "C64_U11", c->dram[1], DRAM41464_PIN_LIST) &&
+              seat(c, "C64_U19", sram2114_create(), SRAM2114_PIN_LIST) &&
+              seat(c, "C64_U20", c->clk, MOS8701_PIN_LIST) &&
+              seat(c, "C64_U3", ttl_create(TTL_74LS08), TTL_74LS08_PIN_LIST) &&
+              seat(c, "C64_U22", ttl_create(TTL_74LS06), TTL_74LS06_PIN_LIST) &&
+              seat(c, "C64_U23", ttl_create(TTL_74LS14), TTL_74LS14_PIN_LIST) &&
+              seat(c, "C64_U18", ttl_create(TTL_CD4066), TTL_CD4066_PIN_LIST) &&
+              seat(c, "C64_U21", ttl_create(TTL_CD4066), TTL_CD4066_PIN_LIST) &&
+              seat(c, "C64_U1", mos6526_create(), MOS6526_PIN_LIST) &&
+              seat(c, "C64_U2", mos6526_create(), MOS6526_PIN_LIST);
+    if (!ok) { snprintf(msg, msglen, "a chip could not be seated"); return NULL; }
+    c->clk_part = c->part[8];
+    c->por_ps = POR_PS;
+    c->por_part = net_sim_find_part(&c->sim, "C64_C43");
+    if (c->por_part >= 0) {
+        c->sim.parts[c->por_part].eval = por_eval;
+        c->sim.parts[c->por_part].user = &c->blk;
+        int pin = part_pin(&c->sim.parts[c->por_part], 1);
+        if (pin >= 0) c->sim.pins[pin].flags = PIN_OUT;
+    }
+    net_sim_rebuild(&c->sim);
+    for (int i = 0; i < c->sim.nparts; i++) net_sim_update_part_power(&c->sim, i);
+    for (int i = 0; i < c->sim.nparts; i++)
+        if (c->sim.parts[i].eval) net_sim_mark_dirty(&c->sim, i);
+    net_sim_settle(&c->sim);
+    snprintf(msg, msglen, "C64 (%s) on board 250469", prm->pal ? "PAL" : "NTSC");
+    return &c->blk;
+}
+
+static void c64_destroy(block_t *b) {
+    c64_t *c = self(b);
+    for (int i = 0; i < c->nchips; i++) c->chip[i]->cls->destroy(c->chip[i]);
+    net_sim_free(&c->sim);
+    free(c);
+}
+
+const block_class_t C64_BLOCK = {
+    .type = "c64", .title = "Commodore 64",
+    .destroy = c64_destroy, .step = c64_step,
+};
+
+/* For probes: the level on a net by its name on the board ("/A15", "PHI2"); -1 if there is none. */
+int c64_probe(block_t *b, const char *net) {
+    c64_t *c = self(b);
+    char full[64];
+    snprintf(full, sizeof full, "C64$%s", net);
+    int n = net_sim_find_net(&c->sim, full);
+    if (n < 0 || !c->sim.nets[n].npins) return -1;
+    return net_sim_read(&c->sim, c->sim.nets[n].pins[0]);
+}
