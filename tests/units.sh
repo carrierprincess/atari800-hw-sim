@@ -38,6 +38,7 @@ run_machine sio-port tests/core/sio_port_test.c "$MACHINE_SRC"
 run_machine fujinet tests/core/fujinet_test.c "$FUJINET_SRC"
 run_machine paths tests/core/paths_test.c "$MACHINE_SRC"
 run_machine monitor tests/core/monitor_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
+run_machine tv-rows tests/core/tv_rows_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
 # The bench's own face does not name the board tool: no string literal in the window's source or
 # the command line's, and nothing in --help. Limits: it reads string literals in src/ui.c and
 # src/main.c only (comments are stripped first; text built at run time or kept in other files, and
