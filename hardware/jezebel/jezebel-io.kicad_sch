@@ -5,7 +5,7 @@
   (uuid "7029cf0b-2829-5f95-8ccf-1aa276b6170e")
   (paper "User" 1530 1077.34)
   (title_block
-    (title "Jezebel: ATX main board")
+    (title "Jezebel: E-ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Headers, lights, sensors and receiver")
@@ -35919,14 +35919,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "d738b0d7-aaef-59af-9eaa-8d493473d615")
-    (property "Reference" "#FLG51" (at 919.48 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "211e8329-de1f-5af3-9191-db12a3a57e39")
+    (property "Reference" "#FLG57" (at 919.48 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 919.48 981.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 916.94 980.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/7029cf0b-2829-5f95-8ccf-1aa276b6170e"
-          (reference "#FLG51")
+          (reference "#FLG57")
           (unit 1)
         )
       )
@@ -35950,14 +35950,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "1e855584-cdcb-5ffb-ab17-900d21ea5db1")
-    (property "Reference" "#FLG52" (at 934.72 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "d44ba7b8-61dd-5487-8eee-2ab9a860d830")
+    (property "Reference" "#FLG58" (at 934.72 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 934.72 981.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 932.18 980.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/7029cf0b-2829-5f95-8ccf-1aa276b6170e"
-          (reference "#FLG52")
+          (reference "#FLG58")
           (unit 1)
         )
       )
@@ -35981,14 +35981,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "8ae8abb6-4691-5d89-802a-a9f2c1931a66")
-    (property "Reference" "#FLG53" (at 952.5 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "77b745cc-3de2-508a-8743-dbe021c9b34e")
+    (property "Reference" "#FLG59" (at 952.5 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 952.5 981.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 949.96 980.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/7029cf0b-2829-5f95-8ccf-1aa276b6170e"
-          (reference "#FLG53")
+          (reference "#FLG59")
           (unit 1)
         )
       )
@@ -36012,14 +36012,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "c8bd3cf9-c2ad-58f8-be23-6afee5586207")
-    (property "Reference" "#FLG54" (at 967.74 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "a488e190-5a51-5453-8fb4-7616d5fbf93f")
+    (property "Reference" "#FLG60" (at 967.74 979.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 967.74 981.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 965.2 980.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/7029cf0b-2829-5f95-8ccf-1aa276b6170e"
-          (reference "#FLG54")
+          (reference "#FLG60")
           (unit 1)
         )
       )

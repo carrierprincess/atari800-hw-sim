@@ -5,7 +5,7 @@
   (uuid "09d18f31-065f-58bd-bb79-68846af99a79")
   (paper "User" 1230 849.6)
   (title_block
-    (title "Jezebel: ATX main board")
+    (title "Jezebel: E-ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Sound sockets and audio")

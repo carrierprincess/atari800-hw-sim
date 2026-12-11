@@ -5,7 +5,7 @@
   (uuid "324b2dd7-8a43-5c22-b614-2a4e4706bdf6")
   (paper "User" 930 893.9)
   (title_block
-    (title "Jezebel: ATX main board")
+    (title "Jezebel: E-ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Atari core")

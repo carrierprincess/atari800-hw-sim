@@ -5,7 +5,7 @@
   (uuid "7f04a5e6-3795-585b-adf0-83a25da2ae5b")
   (paper "A3")
   (title_block
-    (title "Jezebel: ATX main board")
+    (title "Jezebel: E-ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Sheets")
@@ -66,235 +66,248 @@
     (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "5"))))
   )
   (sheet
-    (at 125 40)
+    (at 40 160)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
     (uuid "580f6eca-940a-563b-bfe2-3e20b6bc6cfa")
     (property "Sheetname" "Second FPGA (Cleo) and reference clock"
-      (at 125 39.3 0)
+      (at 40 159.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
     (property "Sheetfile" "jezebel-cleo.kicad_sch"
-      (at 125 60.6 0)
+      (at 40 180.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
     (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "6"))))
+  )
+  (sheet
+    (at 40 190)
+    (size 70 20)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 0 0 0 0.0000))
+    (uuid "0d564697-d113-5dc8-a8d0-6b8d8c8bcd99")
+    (property "Sheetname" "Third FPGA" (at 40 189.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Sheetfile" "jezebel-f3.kicad_sch"
+      (at 40 210.6 0)
+      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
+    )
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "7"))))
+  )
+  (sheet
+    (at 125 40)
+    (size 70 20)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 0 0 0 0.0000))
+    (uuid "1ad749be-0168-5444-b95c-5bd040ecdbec")
+    (property "Sheetname" "Power (PC supply)"
+      (at 125 39.3 0)
+      (effects (font (size 1.27 1.27)) (justify left bottom))
+    )
+    (property "Sheetfile" "jezebel-power.kicad_sch"
+      (at 125 60.6 0)
+      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
+    )
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "8"))))
   )
   (sheet
     (at 125 70)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "1ad749be-0168-5444-b95c-5bd040ecdbec")
-    (property "Sheetname" "Power (PC supply)"
+    (uuid "a8dc1b20-4656-50dd-9087-89ad1683307d")
+    (property "Sheetname" "Service controller"
       (at 125 69.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-power.kicad_sch"
+    (property "Sheetfile" "jezebel-svc.kicad_sch"
       (at 125 90.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "7"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "9"))))
   )
   (sheet
     (at 125 100)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "a8dc1b20-4656-50dd-9087-89ad1683307d")
-    (property "Sheetname" "Service controller"
+    (uuid "09d18f31-065f-58bd-bb79-68846af99a79")
+    (property "Sheetname" "Sound sockets and audio"
       (at 125 99.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-svc.kicad_sch"
+    (property "Sheetfile" "jezebel-audio.kicad_sch"
       (at 125 120.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "8"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "10"))))
   )
   (sheet
     (at 125 130)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "09d18f31-065f-58bd-bb79-68846af99a79")
-    (property "Sheetname" "Sound sockets and audio"
-      (at 125 129.3 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom))
-    )
-    (property "Sheetfile" "jezebel-audio.kicad_sch"
+    (uuid "77805ede-254d-5af5-adef-57b67865a970")
+    (property "Sheetname" "Cellular" (at 125 129.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Sheetfile" "jezebel-cell.kicad_sch"
       (at 125 150.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "9"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "11"))))
+  )
+  (sheet
+    (at 125 160)
+    (size 70 20)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 0 0 0 0.0000))
+    (uuid "f677063a-4c03-5a58-b6ed-ca558f3ffac7")
+    (property "Sheetname" "Serial, network and level bank"
+      (at 125 159.3 0)
+      (effects (font (size 1.27 1.27)) (justify left bottom))
+    )
+    (property "Sheetfile" "jezebel-comms.kicad_sch"
+      (at 125 180.6 0)
+      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
+    )
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "12"))))
+  )
+  (sheet
+    (at 125 190)
+    (size 70 20)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 0 0 0 0.0000))
+    (uuid "1995b523-e09c-5e9e-8cc7-f7f6a53512a4")
+    (property "Sheetname" "Compute module sockets"
+      (at 125 189.3 0)
+      (effects (font (size 1.27 1.27)) (justify left bottom))
+    )
+    (property "Sheetfile" "jezebel-compute.kicad_sch"
+      (at 125 210.6 0)
+      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
+    )
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "13"))))
   )
   (sheet
     (at 210 40)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "77805ede-254d-5af5-adef-57b67865a970")
-    (property "Sheetname" "Cellular" (at 210 39.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
-    (property "Sheetfile" "jezebel-cell.kicad_sch"
+    (uuid "7029cf0b-2829-5f95-8ccf-1aa276b6170e")
+    (property "Sheetname" "Headers, lights, sensors and receiver"
+      (at 210 39.3 0)
+      (effects (font (size 1.27 1.27)) (justify left bottom))
+    )
+    (property "Sheetfile" "jezebel-io.kicad_sch"
       (at 210 60.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "10"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "14"))))
   )
   (sheet
     (at 210 70)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "f677063a-4c03-5a58-b6ed-ca558f3ffac7")
-    (property "Sheetname" "Serial, network and level bank"
+    (uuid "4d76f215-895b-5928-8c99-c18d37922578")
+    (property "Sheetname" "Telephone line and modem"
       (at 210 69.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-comms.kicad_sch"
+    (property "Sheetfile" "jezebel-modem.kicad_sch"
       (at 210 90.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "11"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "15"))))
   )
   (sheet
     (at 210 100)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "1995b523-e09c-5e9e-8cc7-f7f6a53512a4")
-    (property "Sheetname" "Compute module sockets"
+    (uuid "d960ccdf-771b-5b1c-bcb2-a7f4cc2244e7")
+    (property "Sheetname" "Case headers and fans"
       (at 210 99.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-compute.kicad_sch"
+    (property "Sheetfile" "jezebel-panel.kicad_sch"
       (at 210 120.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "12"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "16"))))
   )
   (sheet
     (at 210 130)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "7029cf0b-2829-5f95-8ccf-1aa276b6170e")
-    (property "Sheetname" "Headers, lights, sensors and receiver"
+    (uuid "04e1695b-9bd4-58c2-a8df-dc58f44b4805")
+    (property "Sheetname" "Glue and prototype area"
       (at 210 129.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-io.kicad_sch"
+    (property "Sheetfile" "jezebel-proto.kicad_sch"
       (at 210 150.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "13"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "17"))))
+  )
+  (sheet
+    (at 210 160)
+    (size 70 20)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 0 0 0 0.0000))
+    (uuid "7c0a16ae-6d36-5298-bd6b-1a0fabce2e1b")
+    (property "Sheetname" "Card slots" (at 210 159.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Sheetfile" "jezebel-slots.kicad_sch"
+      (at 210 180.6 0)
+      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
+    )
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "18"))))
+  )
+  (sheet
+    (at 210 190)
+    (size 70 20)
+    (stroke (width 0.1524) (type solid))
+    (fill (color 0 0 0 0.0000))
+    (uuid "45467546-ff12-5e24-a918-af4abc6eea4e")
+    (property "Sheetname" "Storage" (at 210 189.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+    (property "Sheetfile" "jezebel-store.kicad_sch"
+      (at 210 210.6 0)
+      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
+    )
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "19"))))
   )
   (sheet
     (at 295 40)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "4d76f215-895b-5928-8c99-c18d37922578")
-    (property "Sheetname" "Telephone line and modem"
+    (uuid "88d6d55a-1de0-5e2c-a80f-6d5b65c4af12")
+    (property "Sheetname" "USB and radios"
       (at 295 39.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-modem.kicad_sch"
+    (property "Sheetfile" "jezebel-usb.kicad_sch"
       (at 295 60.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "14"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "20"))))
   )
   (sheet
     (at 295 70)
     (size 70 20)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
-    (uuid "d960ccdf-771b-5b1c-bcb2-a7f4cc2244e7")
-    (property "Sheetname" "Case headers and fans"
+    (uuid "63f71403-57a8-5513-b4ba-4585f0456444")
+    (property "Sheetname" "Video in and out"
       (at 295 69.3 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "jezebel-panel.kicad_sch"
+    (property "Sheetfile" "jezebel-video.kicad_sch"
       (at 295 90.6 0)
       (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
     )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "15"))))
-  )
-  (sheet
-    (at 295 100)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "04e1695b-9bd4-58c2-a8df-dc58f44b4805")
-    (property "Sheetname" "Glue and prototype area"
-      (at 295 99.3 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom))
-    )
-    (property "Sheetfile" "jezebel-proto.kicad_sch"
-      (at 295 120.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "16"))))
-  )
-  (sheet
-    (at 295 130)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "7c0a16ae-6d36-5298-bd6b-1a0fabce2e1b")
-    (property "Sheetname" "Card slots" (at 295 129.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
-    (property "Sheetfile" "jezebel-slots.kicad_sch"
-      (at 295 150.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "17"))))
-  )
-  (sheet
-    (at 380 40)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "45467546-ff12-5e24-a918-af4abc6eea4e")
-    (property "Sheetname" "Storage" (at 380 39.3 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
-    (property "Sheetfile" "jezebel-store.kicad_sch"
-      (at 380 60.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "18"))))
-  )
-  (sheet
-    (at 380 70)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "88d6d55a-1de0-5e2c-a80f-6d5b65c4af12")
-    (property "Sheetname" "USB and radios"
-      (at 380 69.3 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom))
-    )
-    (property "Sheetfile" "jezebel-usb.kicad_sch"
-      (at 380 90.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "19"))))
-  )
-  (sheet
-    (at 380 100)
-    (size 70 20)
-    (stroke (width 0.1524) (type solid))
-    (fill (color 0 0 0 0.0000))
-    (uuid "63f71403-57a8-5513-b4ba-4585f0456444")
-    (property "Sheetname" "Video in and out"
-      (at 380 99.3 0)
-      (effects (font (size 1.27 1.27)) (justify left bottom))
-    )
-    (property "Sheetfile" "jezebel-video.kicad_sch"
-      (at 380 120.6 0)
-      (effects (font (size 1.27 1.27)) (justify left top) (hide yes))
-    )
-    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "20"))))
+    (instances (project "jezebel" (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b" (page "21"))))
   )
   (sheet_instances (path "/" (page "1")))
 )

@@ -1842,6 +1842,13 @@ def assign_som(nets):
             if name not in nets: continue
             if name.startswith("USB_HOST_") and name[9:] in ulpi and ulpi[name[9:]] in mio:
                 ref, n, e = mio[ulpi[name[9:]]]
+            elif name == "USB_HOST_RESET_N":
+                # a free processor pin of bank 501 (1.8 V, the transceiver's own I/O supply). MIO53, else MIO52: kept
+                # clear of MIO46 to MIO51, which the radio socket's SDIO would need. The module's own use of the pin
+                # is NOT checked (its schematic was not read): to be confirmed against ALINX's AC7Z020 documents.
+                pick = next((k for k in (53, 52, 47, 46) if k in mio and SOMP[mio[k][0]][0][str(mio[k][1])] is None), None)
+                if pick is None: sys.exit("module: no free bank 501 processor pin for USB_HOST_RESET_N")
+                ref, n, e = mio[pick]
             elif kind.startswith("3V3"):
                 if not free: sys.exit("module: no 3.3 V FPGA pin left for %s: banks 34 and 13 are overcommitted" % name)
                 _, ref, n, e = free.pop(0)
@@ -2107,6 +2114,52 @@ def make_sheet(out, key, page_title, root, sheet_uuid, resolved, WIDTH=900.0):
     open(out, "w").write(dump(sch) + "\n")
     return n, pos["y"] + pos["shelf"] + 40.0
 
+# Checks the build fails on (added 2026-12-11 after faults were found in the exported netlist).
+# WAIVED: net -> reason. A waived net is printed with its reason on every build and listed in the README.
+OPEN = "OPEN, not a pass: "
+WAIVED = {"-5V": "the -5 V rail has no load on this board; its fuse's far end is the rail's only pin",
+          "AUD_FP_SENSE1": "front audio header jack-sense contact, unused: no jack detection is drawn",
+          "AUD_FP_SENSE2": "front audio header jack-sense contact, unused", "AUD_FP_SENSE_SEND": "front audio header jack-sense contact, unused"}
+for _n in (1, 2):
+    for _k in range(4):
+        for _l in ("CLK", "D0", "D1"):
+            for _q in "PN": WAIVED["CM%d_CSI%d_%s_%s" % (_n, _k, _l, _q)] = OPEN + "camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched)"
+    for _q in ("DP", "DM"): WAIVED["CM%d_USB2_%s" % (_n, _q)] = OPEN + "the socket's second USB 2.0 host port has no hub or device yet"
+for _q in ("DP", "DM"):
+    WAIVED["CELL_USB_" + _q] = OPEN + "the cellular socket's USB pair has no hub port yet"
+    WAIVED["CARD_M2E_USB_" + _q] = OPEN + "the radio socket's USB pair has no hub port yet"
+for _x in ("SDIO_CLK", "SDIO_CMD", "SDIO_D0", "SDIO_D1", "SDIO_D2", "SDIO_D3", "SDIO_RSTn", "UART_TXD", "UART_RXD", "UART_RTS", "UART_CTS"):
+    WAIVED["CARD_M2E_" + _x] = OPEN + "the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet"
+for _q in "PN":
+    WAIVED["CARD_M2M_REFCLK_" + _q] = OPEN + "no lane reference clock generator is drawn: the M.2 drive socket has no 100 MHz clock"
+    for _n in range(1, 7): WAIVED["SL%d_REFCLK_%s" % (_n, _q)] = OPEN + "no lane reference clock generator is drawn: the slot's reference clock pair is not driven"
+CONTROLLERS = ("fpga", "cleo", "f3", "venus", "svc")
+def check_nets(nets):
+    """(1) every signal a sheet asks of an FPGA, the module or the service controller reaches a controller sheet;
+    (2) no net has a single endpoint. Both stop the build unless the net is in WAIVED."""
+    sheet_of = {p[1]: p[0] for p in PARTS}
+    asked, unreached = 0, []
+    for m in MODULES:
+        for attr in ("FPGA_SIGNALS", "SOM_SIGNALS", "SVC_SIGNALS"):
+            for sig in getattr(m, attr, []):
+                name = sig[0]
+                if name not in nets: continue                     # the part that carries it is not on this board
+                asked += 1
+                if not any(sheet_of[ref] in CONTROLLERS for ref, _ in nets[name]): unreached.append((m.KEY, attr, name))
+    single = sorted(n for n, pins in nets.items() if len(pins) == 1)
+    bad1 = [u for u in unreached if u[2] not in WAIVED]; bad2 = [n for n in single if n not in WAIVED]
+    NOTES["checks"] = (asked, len(unreached), len(bad1), len(single), len(bad2))
+    print("net checks: %d requested signals, %d not on a controller sheet (%d waived); %d single-endpoint nets (%d waived)"
+          % (asked, len(unreached), len(unreached) - len(bad1), len(single), len(single) - len(bad2)))
+    for n in sorted(WAIVED):
+        if n in nets: print("  waived: %s: %s" % (n, WAIVED[n]))
+    if os.environ.get("JEZEBEL_CHECK_REPORT"):
+        for u in bad1: print("  UNREACHED %s %s %s" % u)
+        for n in bad2: print("  SINGLE %s %s" % (n, sorted(nets[n])))
+        return
+    if bad1: sys.exit("requested signals that reach no controller sheet: " + ", ".join("%s (%s)" % (u[2], u[0]) for u in bad1))
+    if bad2: sys.exit("nets with a single endpoint: " + ", ".join(bad2))
+
 def make_schematic(out):
     core(); venus(); bridge(); fpga(); power()
     if MAIN: fpga("cleo"); fpga("f3")
@@ -2120,6 +2173,7 @@ def make_schematic(out):
     if MAIN:
         assign_pins(nets); assign_som(nets)
         nets, resolved = netlist()
+        check_nets(nets)
         open(os.path.join(os.path.dirname(os.path.abspath(out)), "SLOTS.md"), "w").write(
             next(m for m in MODULES if m.KEY == "slots").slots_md())
     POWER_FLAGS[:] = [(sh, n) for sh, n in POWER_FLAGS if n in nets and sh in dict(SHEETS)]
@@ -2135,7 +2189,7 @@ def make_schematic(out):
             if height <= width + 30.0: break
         used = {net for net, pins in nets.items() if any(ref in {p[1] for p in PARTS if p[0] == key} for ref, _ in pins)}
         counts.append((page_title, fname, n, len(used)))
-        x, y = 40.0 + 85.0 * (i // 4), 40.0 + 30.0 * (i % 4)          # four to a column, clear of the title block
+        x, y = 40.0 + 85.0 * (i // 6), 40.0 + 30.0 * (i % 6)          # six to a column, clear of the title block and inside the page
         sheets.append(["sheet", ["at", num(x), num(y)], ["size", "70", "20"],
                        ["stroke", ["width", "0.1524"], ["type", "solid"]], ["fill", ["color", "0", "0", "0", "0.0000"]],
                        ["uuid", Q(su)],
@@ -2381,6 +2435,14 @@ def write_readme(path, counts, nets):
     for title, lines in MODULE_README:
         w.append("\n## Sheet: %s\n" % title)
         w += lines
+    if MAIN:
+        w.append("\n## Before layout\n\nStill open after the pass of 2026-12-11. None of these is a pass.\n")
+        for line in BEFORE_LAYOUT: w.append("- " + line)
+        if NOTES.get("checks"):
+            w.append("\n### Net checks\n\nThe build stops on a requested signal that reaches no controller sheet (the FPGAs, the module, the service\n"
+                     "controller) and on a net with a single endpoint, unless the net is waived here with a reason. This build: %d requested\n"
+                     "signals, %d on no controller sheet (%d not waived); %d single-endpoint nets (%d not waived).\n\n| Waived net | Reason |\n| --- | --- |" % NOTES["checks"])
+            for n in sorted(WAIVED): w.append("| `%s` | %s |" % (n, WAIVED[n]))
     w.append("\n## Open points\n")
     old_input = ("USB-C: when the source", "VIN_IMON", "barrel jack", "A source between 5 V and 6.4 V", "USB-C receptacle's supplier", "Surge diode figures")
     for line in OPEN_POINTS:
@@ -2395,6 +2457,20 @@ def write_readme(path, counts, nets):
         for k, a, b, title in LCSC_CLASH: w.append("- %s: %s is used; the %s sheet named %s." % (k, a, title, b))
     open(path, "w").write("\n".join(w) + "\n")
 
+BEFORE_LAYOUT = [
+    "FPGA pin assignment is not verified in Vivado: bank rules, clock-capable pins, differential standards and simultaneous switching are the generator's own checks only.",
+    "No placement study: the area figure is a sum of courtyards, and the rear panel list is wider than the window.",
+    "No audit of each custom symbol and footprint against its data sheet; 17 parts had no footprint at the last ERC before this pass and FOOTPRINTS.md's corrections are not applied.",
+    "Clocks: no lane reference clock generator or fan-out. Cleo's and the third FPGA's MGTREFCLK inputs are unconnected, as are the slots' REFCLK pairs and the M.2 drive socket's; the first FPGA's quads have only the compute sockets' clocks. No transceiver lane other than the compute sockets' can run.",
+    "USB: the cellular socket, the radio socket and each compute socket's second USB port are on no hub port. The host transceiver's reset is now on a module processor pin whose use on the module itself is unchecked.",
+    "PWR_OK reaches the expander through a 10k/20k divider: a valid 2.4 V high reads as 1.6 V, under the expander's 2.31 V threshold. Not changed in this pass.",
+    "Supplies: the +3V3 converter (2 A) is asked for about 4 A before the three FPGAs; +1V0, +1V8, +1V2 and +2V5 are not re-sized for three FPGAs and no per-FPGA estimate is made; the transceiver supplies are fed through beads from those rails.",
+    "Slot power: the switch limits are as before; -12 V is asked for 3.6 A against about 0.3 A and no converter is added; three rail fuses have no supplier number.",
+    "The PC card slot's connector drawing, the 75 W figures and the contact table are from memory; its 3.3Vaux is on the switched 3.3 V.",
+    "PAL clock sources and the PAL/NTSC switch, the ECI ribbon header, the Jetson socket's pin-by-pin check, its network jack pads and its larger supply, and the front-panel audio driver are not drawn.",
+    "The camera inputs have reserved pins and no circuit; the service panel has a connector and no display or encoder chosen.",
+    "E-ATX mounting holes and slot positions are not taken from the SSI EEB specification (not fetched).",
+]
 OPEN_POINTS = [
     "Third FPGA (U67, a third XC7A100T-2FGG676I): it has slots 4 to 6, the modem, the prototype area, the compute modules' dedicated "
     "lines and the reserved camera pins. Every request on the board now has a pin and nothing overflows onto the Zynq module. The FPGA "

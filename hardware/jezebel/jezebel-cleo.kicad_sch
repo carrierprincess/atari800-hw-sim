@@ -5,7 +5,7 @@
   (uuid "580f6eca-940a-563b-bfe2-3e20b6bc6cfa")
   (paper "User" 930 703.38)
   (title_block
-    (title "Jezebel: ATX main board")
+    (title "Jezebel: E-ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Second FPGA (Cleo) and reference clock")
@@ -5113,7 +5113,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_DIR_SCK"
+  (global_label "VID_RGBI_DG"
     (shape passive)
     (at 147.32 152.4 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5123,7 +5123,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_DIR_SER"
+  (global_label "VID_RGBI_DR"
     (shape passive)
     (at 147.32 147.32 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5263,7 +5263,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_DIR_LATCH"
+  (global_label "VID_RGBI_DB"
     (shape passive)
     (at 147.32 157.48 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5283,7 +5283,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR7"
+  (global_label "VID_RGBI_VS"
     (shape passive)
     (at 147.32 142.24 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5352,7 +5352,7 @@
       )
     )
   )
-  (global_label "PRO_PATCH_A13"
+  (global_label "VID_PIX_B4"
     (shape passive)
     (at 304.8 187.96 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5362,7 +5362,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A15"
+  (global_label "VID_PIX_B6"
     (shape passive)
     (at 304.8 193.04 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5372,7 +5372,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A7"
+  (global_label "VID_PIX_G6"
     (shape passive)
     (at 304.8 172.72 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5382,7 +5382,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A14"
+  (global_label "VID_PIX_B5"
     (shape passive)
     (at 304.8 185.42 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5392,7 +5392,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR0"
+  (global_label "VID_PIX_B7"
     (shape passive)
     (at 304.8 190.5 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5402,7 +5402,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A3"
+  (global_label "VID_PIX_G2"
     (shape passive)
     (at 304.8 162.56 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5412,7 +5412,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A8"
+  (global_label "VID_PIX_G7"
     (shape passive)
     (at 304.8 170.18 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5422,7 +5422,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A11"
+  (global_label "VID_PIX_B2"
     (shape passive)
     (at 304.8 182.88 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5432,7 +5432,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR3"
+  (global_label "VID_DAC_CLK"
     (shape passive)
     (at 304.8 203.2 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5452,27 +5452,9 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_G4"
-    (shape passive)
-    (at 304.8 139.7 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "830c8d99-0735-5007-b887-b09bfbfcfde0")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 139.7 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 304.8 139.7) (uuid "830c8d99-0735-5007-b887-b09bfbfcfde0"))
+  (no_connect (at 304.8 142.24) (uuid "7c10c658-f2fb-591a-b10e-1158b2d6fb38"))
   (global_label "VID_PIX_G3"
-    (shape passive)
-    (at 304.8 142.24 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "7c10c658-f2fb-591a-b10e-1158b2d6fb38")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 142.24 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "PRO_PATCH_A4"
     (shape passive)
     (at 304.8 160.02 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5492,7 +5474,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A12"
+  (global_label "VID_PIX_B3"
     (shape passive)
     (at 304.8 180.34 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5502,7 +5484,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR4"
+  (global_label "VID_DAC_BLANK_N"
     (shape passive)
     (at 304.8 200.66 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5512,7 +5494,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR1"
+  (global_label "VID_PIX_HS"
     (shape passive)
     (at 304.8 198.12 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5522,7 +5504,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A1"
+  (global_label "VID_PIX_G0"
     (shape passive)
     (at 304.8 137.16 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5532,7 +5514,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_I2S_MCLK"
+  (global_label "VID_PIX_R2"
     (shape passive)
     (at 304.8 121.92 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5552,37 +5534,10 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_B0"
-    (shape passive)
-    (at 304.8 149.86 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "b904af11-d633-5b54-870e-accf5bed10ab")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 149.86 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "VID_PIX_G7"
-    (shape passive)
-    (at 304.8 152.4 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "40c9a128-7de1-57b2-8891-0460cb2c40c7")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 152.4 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "VID_PIX_B1"
-    (shape passive)
-    (at 304.8 157.48 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "e25727fd-53cf-5fa2-b353-f91c27341d09")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 157.48 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "PRO_PATCH_A5"
+  (no_connect (at 304.8 149.86) (uuid "b904af11-d633-5b54-870e-accf5bed10ab"))
+  (no_connect (at 304.8 152.4) (uuid "40c9a128-7de1-57b2-8891-0460cb2c40c7"))
+  (no_connect (at 304.8 157.48) (uuid "e25727fd-53cf-5fa2-b353-f91c27341d09"))
+  (global_label "VID_PIX_G4"
     (shape passive)
     (at 304.8 167.64 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5592,7 +5547,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR2"
+  (global_label "VID_PIX_VS"
     (shape passive)
     (at 304.8 195.58 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5602,7 +5557,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_UART_DTR_N"
+  (global_label "VID_TVP_Y4"
     (shape passive)
     (at 304.8 93.98 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5612,7 +5567,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_UART_CTS_N"
+  (global_label "VID_TVP_Y3"
     (shape passive)
     (at 304.8 96.52 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5622,7 +5577,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_UART_RXD"
+  (global_label "VID_TVP_Y1"
     (shape passive)
     (at 304.8 91.44 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5642,7 +5597,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A2"
+  (global_label "VID_PIX_G1"
     (shape passive)
     (at 304.8 134.62 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5652,7 +5607,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_I2S_BCLK"
+  (global_label "VID_PIX_R3"
     (shape passive)
     (at 304.8 119.38 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5662,7 +5617,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_I2S_SDOUT"
+  (global_label "VID_PIX_R6"
     (shape passive)
     (at 304.8 132.08 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5672,27 +5627,9 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
+  (no_connect (at 304.8 147.32) (uuid "b3212396-34f8-5a78-a772-563a9d47e1f5"))
+  (no_connect (at 304.8 154.94) (uuid "46ff4dd7-b108-5193-b1e0-e8394bc45ca6"))
   (global_label "VID_PIX_G5"
-    (shape passive)
-    (at 304.8 147.32 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "b3212396-34f8-5a78-a772-563a9d47e1f5")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 147.32 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "VID_PIX_B2"
-    (shape passive)
-    (at 304.8 154.94 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "46ff4dd7-b108-5193-b1e0-e8394bc45ca6")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 154.94 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "PRO_PATCH_A6"
     (shape passive)
     (at 304.8 165.1 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5702,7 +5639,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR6"
+  (global_label "VID_RGBI_HS"
     (shape passive)
     (at 304.8 205.74 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5712,7 +5649,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_DIR5"
+  (global_label "VID_RGBO_I"
     (shape passive)
     (at 304.8 208.28 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5732,7 +5669,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_UART_RTS_N"
+  (global_label "VID_TVP_Y2"
     (shape passive)
     (at 304.8 88.9 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5742,7 +5679,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_UART_RI_N"
+  (global_label "VID_TVP_Y6"
     (shape passive)
     (at 304.8 99.06 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5752,7 +5689,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_UART_DCD_N"
+  (global_label "VID_TVP_Y5"
     (shape passive)
     (at 304.8 101.6 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5772,7 +5709,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A0"
+  (global_label "VID_PIX_R7"
     (shape passive)
     (at 304.8 129.54 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5782,17 +5719,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_G6"
-    (shape passive)
-    (at 304.8 144.78 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "627a7629-016e-5422-a97b-b58a08298159")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 304.8 144.78 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "PRO_PATCH_A10"
+  (no_connect (at 304.8 144.78) (uuid "627a7629-016e-5422-a97b-b58a08298159"))
+  (global_label "VID_PIX_B1"
     (shape passive)
     (at 304.8 175.26 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5802,7 +5730,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_PATCH_A9"
+  (global_label "VID_PIX_B0"
     (shape passive)
     (at 304.8 177.8 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5842,7 +5770,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_MODEM_RESET_N"
+  (global_label "VID_TVP_Y7"
     (shape passive)
     (at 304.8 106.68 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5852,7 +5780,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_OFFHOOK"
+  (global_label "VID_SDA"
     (shape passive)
     (at 304.8 111.76 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5862,7 +5790,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_I2S_SDIN"
+  (global_label "VID_PIX_R5"
     (shape passive)
     (at 304.8 124.46 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5872,7 +5800,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_I2S_LRCK"
+  (global_label "VID_PIX_R4"
     (shape passive)
     (at 304.8 127 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5882,7 +5810,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_UART_TXD"
+  (global_label "VID_TVP_Y0"
     (shape passive)
     (at 304.8 210.82 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5912,7 +5840,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y0"
+  (global_label "VID_RGBI_CS"
     (shape passive)
     (at 203.2 139.7 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5922,7 +5850,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "PRO_DIR_OEn"
+  (global_label "VID_RGBI_DI"
     (shape passive)
     (at 203.2 142.24 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -5952,7 +5880,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_PATH_SEL"
+  (global_label "VID_SCL"
     (shape passive)
     (at 304.8 104.14 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5962,7 +5890,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_RING_DET_N"
+  (global_label "VID_RST_N"
     (shape passive)
     (at 304.8 109.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5972,7 +5900,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_CID_PDWN"
+  (global_label "VID_PIX_R1"
     (shape passive)
     (at 304.8 114.3 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5982,7 +5910,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "MDM_CID_DATA"
+  (global_label "VID_PIX_R0"
     (shape passive)
     (at 304.8 116.84 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -6032,7 +5960,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y1"
+  (global_label "VID_RGBI_VSEP"
     (shape passive)
     (at 203.2 147.32 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6132,7 +6060,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y3"
+  (global_label "VID_LCD_DE"
     (shape passive)
     (at 203.2 149.86 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6142,7 +6070,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y2"
+  (global_label "VID_LCD_CLK"
     (shape passive)
     (at 203.2 152.4 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6242,7 +6170,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y5"
+  (global_label "VID_LCD_TINT"
     (shape passive)
     (at 203.2 154.94 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6252,7 +6180,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y4"
+  (global_label "VID_LCD_BL"
     (shape passive)
     (at 203.2 157.48 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6501,7 +6429,7 @@
       )
     )
   )
-  (global_label "COM_BK_D8"
+  (global_label "COM_BK_D7"
     (shape passive)
     (at 360.68 129.54 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6511,7 +6439,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D7"
+  (global_label "COM_BK_D6"
     (shape passive)
     (at 360.68 132.08 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6521,7 +6449,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D9"
+  (global_label "COM_BK_D8"
     (shape passive)
     (at 360.68 137.16 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6531,7 +6459,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D11"
+  (global_label "COM_BK_D10"
     (shape passive)
     (at 360.68 162.56 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6551,7 +6479,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR0"
+  (global_label "COM_BK_D14"
     (shape passive)
     (at 360.68 172.72 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6561,7 +6489,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR9"
+  (global_label "COM_BK_DIR8"
     (shape passive)
     (at 360.68 190.5 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6571,7 +6499,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR8"
+  (global_label "COM_BK_DIR7"
     (shape passive)
     (at 360.68 193.04 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6581,7 +6509,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR6"
+  (global_label "COM_BK_DIR5"
     (shape passive)
     (at 360.68 187.96 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6621,7 +6549,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D3"
+  (global_label "COM_BK_D2"
     (shape passive)
     (at 360.68 121.92 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6641,7 +6569,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D10"
+  (global_label "COM_BK_D9"
     (shape passive)
     (at 360.68 134.62 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6651,7 +6579,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D12"
+  (global_label "COM_BK_D11"
     (shape passive)
     (at 360.68 160.02 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6661,7 +6589,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D13"
+  (global_label "COM_BK_D12"
     (shape passive)
     (at 360.68 167.64 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6671,7 +6599,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR1"
+  (global_label "COM_BK_DIR0"
     (shape passive)
     (at 360.68 170.18 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6681,7 +6609,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR12"
+  (global_label "COM_BK_DIR11"
     (shape passive)
     (at 360.68 203.2 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6691,7 +6619,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR7"
+  (global_label "COM_BK_DIR6"
     (shape passive)
     (at 360.68 185.42 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6701,7 +6629,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR10"
+  (global_label "COM_BK_DIR9"
     (shape passive)
     (at 360.68 198.12 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6711,7 +6639,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D4"
+  (global_label "COM_BK_D3"
     (shape passive)
     (at 360.68 119.38 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6721,7 +6649,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D0_LP_N"
+  (global_label "VID_DSI_D0_LP_P"
     (shape passive)
     (at 360.68 147.32 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6731,7 +6659,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D1_LP_N"
+  (global_label "XL_A2C_CK_N"
     (shape passive)
     (at 360.68 152.4 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6741,7 +6669,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D14"
+  (global_label "COM_BK_D13"
     (shape passive)
     (at 360.68 165.1 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6751,7 +6679,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR5"
+  (global_label "COM_BK_DIR4"
     (shape passive)
     (at 360.68 180.34 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6761,7 +6689,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR4"
+  (global_label "COM_BK_DIR3"
     (shape passive)
     (at 360.68 182.88 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6771,7 +6699,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR13"
+  (global_label "COM_BK_DIR12"
     (shape passive)
     (at 360.68 200.66 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6791,7 +6719,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR11"
+  (global_label "COM_BK_DIR10"
     (shape passive)
     (at 360.68 195.58 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6801,7 +6729,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D5"
+  (global_label "COM_BK_D4"
     (shape passive)
     (at 360.68 127 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6811,7 +6739,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D1_LP_P"
+  (global_label "VID_DSI_D0_LP_N"
     (shape passive)
     (at 360.68 144.78 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6821,7 +6749,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "XL_A2C_STB"
+  (global_label "XL_A2C_CK_P"
     (shape passive)
     (at 360.68 149.86 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6831,8 +6759,17 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 360.68 157.48) (uuid "1ddf8701-9ea4-5c13-a9f6-a369680d412f"))
-  (global_label "COM_BK_DIR2"
+  (global_label "VID_DSI_D1_LP_P"
+    (shape passive)
+    (at 360.68 157.48 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "1ddf8701-9ea4-5c13-a9f6-a369680d412f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 360.68 157.48 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "COM_BK_DIR1"
     (shape passive)
     (at 360.68 177.8 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6852,7 +6789,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_CK_LP_P"
+  (global_label "COM_BK_DIR14"
     (shape passive)
     (at 360.68 205.74 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6862,7 +6799,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_DIR14"
+  (global_label "COM_BK_DIR13"
     (shape passive)
     (at 360.68 208.28 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6872,7 +6809,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D6"
+  (global_label "COM_BK_D5"
     (shape passive)
     (at 360.68 124.46 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6882,7 +6819,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D0_LP_P"
+  (global_label "VID_DSI_CK_LP_N"
     (shape passive)
     (at 360.68 139.7 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6892,7 +6829,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_CK_LP_N"
+  (global_label "VID_DSI_CK_LP_P"
     (shape passive)
     (at 360.68 142.24 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6912,8 +6849,17 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 360.68 154.94) (uuid "dcbf3eed-5aed-5e06-854f-2734cedd3755"))
-  (global_label "COM_BK_DIR3"
+  (global_label "VID_DSI_D1_LP_N"
+    (shape passive)
+    (at 360.68 154.94 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "dcbf3eed-5aed-5e06-854f-2734cedd3755")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 360.68 154.94 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "COM_BK_DIR2"
     (shape passive)
     (at 360.68 175.26 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6923,7 +6869,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "XL_A2C_D1"
+  (global_label "COM_BK_D1"
     (shape passive)
     (at 360.68 210.82 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6933,7 +6879,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D0_HS_N"
+  (global_label "VID_DSI_CK_HS_N"
     (shape passive)
     (at 360.68 106.68 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6953,7 +6899,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "XL_C2A_D1"
+  (global_label "XL_C2A_CK_N"
     (shape passive)
     (at 360.68 96.52 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6963,7 +6909,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_CK_HS_P"
+  (global_label "XL_C2A_D_P"
     (shape passive)
     (at 360.68 99.06 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6973,7 +6919,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_CK_HS_N"
+  (global_label "XL_C2A_D_N"
     (shape passive)
     (at 360.68 101.6 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6983,7 +6929,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D1_HS_N"
+  (global_label "VID_DSI_D0_HS_N"
     (shape passive)
     (at 360.68 111.76 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -6993,7 +6939,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D0_HS_P"
+  (global_label "VID_DSI_CK_HS_P"
     (shape passive)
     (at 360.68 104.14 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7003,7 +6949,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D1"
+  (global_label "VID_DSI_D1_HS_N"
     (shape passive)
     (at 360.68 116.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7013,7 +6959,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D0"
+  (global_label "XL_C2A_CK_P"
     (shape passive)
     (at 360.68 93.98 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7023,7 +6969,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_DSI_D1_HS_P"
+  (global_label "VID_DSI_D0_HS_P"
     (shape passive)
     (at 360.68 109.22 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7033,7 +6979,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "XL_C2A_D0"
+  (global_label "XL_A2C_D_P"
     (shape passive)
     (at 360.68 88.9 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7043,7 +6989,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "XL_C2A_STB"
+  (global_label "XL_A2C_D_N"
     (shape passive)
     (at 360.68 91.44 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7053,7 +6999,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "COM_BK_D2"
+  (global_label "VID_DSI_D1_HS_P"
     (shape passive)
     (at 360.68 114.3 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7063,7 +7009,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "XL_A2C_D0"
+  (global_label "COM_BK_D0"
     (shape passive)
     (at 360.68 86.36 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7252,16 +7198,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_G1"
-    (shape passive)
-    (at 609.6 157.48 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "86e48706-e587-5187-864e-59240fed1b97")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 157.48 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 609.6 157.48) (uuid "86e48706-e587-5187-864e-59240fed1b97"))
   (global_label "+3V3"
     (shape passive)
     (at 589.28 66.04 90)
@@ -7302,26 +7239,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_G2"
-    (shape passive)
-    (at 609.6 154.94 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "60bfd3f1-42c0-5ae7-bad0-dd0772708a8e")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 154.94 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "VID_PIX_R7"
-    (shape passive)
-    (at 609.6 152.4 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "e4195d2e-cedf-5df5-b986-39f669314299")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 152.4 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 609.6 154.94) (uuid "60bfd3f1-42c0-5ae7-bad0-dd0772708a8e"))
+  (no_connect (at 609.6 152.4) (uuid "e4195d2e-cedf-5df5-b986-39f669314299"))
   (global_label "IO_PI_GPIO16"
     (shape passive)
     (at 609.6 91.44 0)
@@ -7362,16 +7281,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_G0"
-    (shape passive)
-    (at 609.6 149.86 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "99b5fd97-b09c-5389-99eb-0b8d504726cd")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 149.86 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 609.6 149.86) (uuid "99b5fd97-b09c-5389-99eb-0b8d504726cd"))
   (global_label "IO_PI_GPIO17"
     (shape passive)
     (at 609.6 88.9 0)
@@ -7402,26 +7312,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_R3"
-    (shape passive)
-    (at 609.6 142.24 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "dfa0f670-688d-5cdc-8bc7-cc124b8d1eba")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 142.24 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "VID_PIX_R5"
-    (shape passive)
-    (at 609.6 147.32 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "1d10a3f7-978d-59f4-a8b5-a34221a9f6bf")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 147.32 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 609.6 142.24) (uuid "dfa0f670-688d-5cdc-8bc7-cc124b8d1eba"))
+  (no_connect (at 609.6 147.32) (uuid "1d10a3f7-978d-59f4-a8b5-a34221a9f6bf"))
   (global_label "+3V3"
     (shape passive)
     (at 594.36 66.04 90)
@@ -7482,26 +7374,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_R4"
-    (shape passive)
-    (at 609.6 139.7 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "35a4b24a-9dca-5d5b-8abc-13bba5b39806")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 139.7 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "VID_PIX_R6"
-    (shape passive)
-    (at 609.6 144.78 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "e6d9cd4f-5413-5efc-8c8a-eec73f0be714")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 609.6 144.78 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 609.6 139.7) (uuid "35a4b24a-9dca-5d5b-8abc-13bba5b39806"))
+  (no_connect (at 609.6 144.78) (uuid "e6d9cd4f-5413-5efc-8c8a-eec73f0be714"))
   (global_label "IO_PI_GPIO24"
     (shape passive)
     (at 609.6 111.76 0)
@@ -7776,7 +7650,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y6"
+  (global_label "VID_SPI_SCK"
     (shape passive)
     (at 508 142.24 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7846,7 +7720,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_TVP_Y7"
+  (global_label "VID_SPI_MOSI"
     (shape passive)
     (at 508 139.7 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7916,7 +7790,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_SCL"
+  (global_label "VID_SPI_CS"
     (shape passive)
     (at 508 147.32 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7926,7 +7800,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_SDA"
+  (global_label "VID_SPI_DC"
     (shape passive)
     (at 508 144.78 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -7936,16 +7810,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_R1"
-    (shape passive)
-    (at 508 157.48 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "9ad8c208-f7e6-5a58-afa7-f5fe43ef0248")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 508 157.48 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 508 157.48) (uuid "9ad8c208-f7e6-5a58-afa7-f5fe43ef0248"))
   (global_label "+3V3"
     (shape passive)
     (at 525.78 66.04 90)
@@ -8006,26 +7871,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_RST_N"
-    (shape passive)
-    (at 508 152.4 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "48cf7002-4096-5cda-a6c6-2e1fdcb7db52")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 508 152.4 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "VID_PIX_R2"
-    (shape passive)
-    (at 508 154.94 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "824d991f-eaae-54e2-96cd-f53f50bac92a")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 508 154.94 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 508 152.4) (uuid "48cf7002-4096-5cda-a6c6-2e1fdcb7db52"))
+  (no_connect (at 508 154.94) (uuid "824d991f-eaae-54e2-96cd-f53f50bac92a"))
   (global_label "IO_PI_GPIO2"
     (shape passive)
     (at 508 182.88 180)
@@ -8076,16 +7923,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "VID_PIX_R0"
-    (shape passive)
-    (at 508 149.86 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "af04d295-2a2e-50d0-96d8-da4e549e90ca")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 508 149.86 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 508 149.86) (uuid "af04d295-2a2e-50d0-96d8-da4e549e90ca"))
   (global_label "IO_PI_GPIO4"
     (shape passive)
     (at 508 187.96 180)
@@ -8275,42 +8113,15 @@
       )
     )
   )
-  (global_label "SL7_TX_N"
-    (shape passive)
-    (at 741.68 50.8 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "4ee1fca7-7fde-579c-b41c-5b7c83a2de6e")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 741.68 50.8 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 741.68 50.8) (uuid "4ee1fca7-7fde-579c-b41c-5b7c83a2de6e"))
   (no_connect (at 741.68 60.96) (uuid "b60bb927-48e1-5e32-80df-c8e11bf88ef3"))
-  (global_label "SL7_RX_N"
-    (shape passive)
-    (at 741.68 73.66 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "7a2980c2-83ec-5d02-beb4-2533f4b451aa")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 741.68 73.66 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 741.68 73.66) (uuid "7a2980c2-83ec-5d02-beb4-2533f4b451aa"))
   (no_connect (at 741.68 83.82) (uuid "b9a9d3f3-7c9b-5fd8-b625-7729c7111514"))
   (no_connect (at 665.48 99.06) (uuid "9faa9890-2a2f-5c8e-9552-6a1089e55972"))
   (no_connect (at 665.48 93.98) (uuid "61e16eb8-e968-523b-92c4-64c27af7c766"))
   (no_connect (at 665.48 101.6) (uuid "f01ffeca-356d-5216-a41d-1a458c044c32"))
   (no_connect (at 665.48 96.52) (uuid "b1bcc8a9-bee7-5a73-97a3-7e026ef48dea"))
-  (global_label "SL5_TX_P"
-    (shape passive)
-    (at 665.48 58.42 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "7601356c-e4ff-5b8b-9301-2fbdd2e89bfd")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 58.42 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 665.48 58.42) (uuid "7601356c-e4ff-5b8b-9301-2fbdd2e89bfd"))
   (global_label "XL_C2A_LANE_P"
     (shape passive)
     (at 665.48 48.26 180)
@@ -8331,26 +8142,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL5_RX_P"
-    (shape passive)
-    (at 665.48 81.28 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "48a08888-ab70-5f20-baa5-4ae6c67e9093")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 81.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL5_TX_N"
-    (shape passive)
-    (at 665.48 60.96 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "d8be22c3-ec6c-5ae2-969c-ae1a41e458ef")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 60.96 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 665.48 81.28) (uuid "48a08888-ab70-5f20-baa5-4ae6c67e9093"))
+  (no_connect (at 665.48 60.96) (uuid "d8be22c3-ec6c-5ae2-969c-ae1a41e458ef"))
   (global_label "XL_C2A_LANE_N"
     (shape passive)
     (at 665.48 50.8 180)
@@ -8371,27 +8164,9 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL5_RX_N"
-    (shape passive)
-    (at 665.48 83.82 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "77e1697d-c1cf-5321-9745-4ac2fd4b3e53")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 83.82 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL6_TX_P"
-    (shape passive)
-    (at 665.48 63.5 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "d873285d-f63a-5fa3-b65b-b222cd8655e1")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 63.5 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL4_TX_P"
+  (no_connect (at 665.48 83.82) (uuid "77e1697d-c1cf-5321-9745-4ac2fd4b3e53"))
+  (no_connect (at 665.48 63.5) (uuid "d873285d-f63a-5fa3-b65b-b222cd8655e1"))
+  (global_label "XL_C2T_LANE_P"
     (shape passive)
     (at 665.48 53.34 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -8401,17 +8176,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL6_RX_P"
-    (shape passive)
-    (at 665.48 86.36 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "52c27d2e-8e22-50ba-bf5e-78ef1a1f441e")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 86.36 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL4_RX_P"
+  (no_connect (at 665.48 86.36) (uuid "52c27d2e-8e22-50ba-bf5e-78ef1a1f441e"))
+  (global_label "XL_T2C_LANE_P"
     (shape passive)
     (at 665.48 76.2 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -8421,17 +8187,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL6_TX_N"
-    (shape passive)
-    (at 665.48 66.04 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "37ef40de-d266-5664-bd7e-6220c51e07a0")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 66.04 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL4_TX_N"
+  (no_connect (at 665.48 66.04) (uuid "37ef40de-d266-5664-bd7e-6220c51e07a0"))
+  (global_label "XL_C2T_LANE_N"
     (shape passive)
     (at 665.48 55.88 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -8441,17 +8198,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL6_RX_N"
-    (shape passive)
-    (at 665.48 88.9 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "91bf6ebc-7fff-5370-b374-f44e2597f965")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 88.9 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL4_RX_N"
+  (no_connect (at 665.48 88.9) (uuid "91bf6ebc-7fff-5370-b374-f44e2597f965"))
+  (global_label "XL_T2C_LANE_N"
     (shape passive)
     (at 665.48 78.74 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -8461,27 +8209,9 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL7_TX_P"
-    (shape passive)
-    (at 741.68 48.26 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "96a7955e-68ef-500d-a7a3-f60e3625c6c1")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 741.68 48.26 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 741.68 48.26) (uuid "96a7955e-68ef-500d-a7a3-f60e3625c6c1"))
   (no_connect (at 741.68 58.42) (uuid "16c75d22-6ef5-5d40-bf14-48211b790cc7"))
-  (global_label "SL7_RX_P"
-    (shape passive)
-    (at 741.68 71.12 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "6804dbbe-9d86-53e7-8e79-a704fbd85042")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 741.68 71.12 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 741.68 71.12) (uuid "6804dbbe-9d86-53e7-8e79-a704fbd85042"))
   (no_connect (at 741.68 81.28) (uuid "bd1cb5ee-9a77-54f9-8b96-619eefacac9d"))
   (no_connect (at 741.68 55.88) (uuid "d4cfe2fc-c493-5fa2-805b-b26c59e1d3a9"))
   (no_connect (at 741.68 66.04) (uuid "1245b565-cb14-529c-8d82-1a36c3ec6284"))
@@ -8863,7 +8593,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "JTAG_TDO"
+  (global_label "JTAG_MID2"
     (shape passive)
     (at 200.66 292.1 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -15471,8 +15201,26 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 614.68 530.86) (uuid "7d04c3c9-f721-51f5-9a43-3a5ac4d82793"))
-  (no_connect (at 614.68 533.4) (uuid "b41cd6a6-0956-562b-aae8-2d8efe63988d"))
+  (global_label "REF10_F3_P"
+    (shape passive)
+    (at 614.68 530.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "7d04c3c9-f721-51f5-9a43-3a5ac4d82793")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 614.68 530.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "REF10_F3_N"
+    (shape passive)
+    (at 614.68 533.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "b41cd6a6-0956-562b-aae8-2d8efe63988d")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 614.68 533.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "GND"
     (shape passive)
     (at 614.68 535.94 180)
@@ -15604,26 +15352,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL7_REF10_N"
-    (shape passive)
-    (at 645.16 533.4 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "dca91bc2-732d-5177-bd79-594bcd75ced3")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 645.16 533.4 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL7_REF10_P"
-    (shape passive)
-    (at 645.16 535.94 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "b7adefb3-01f3-5067-9791-d55f0ec466c3")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 645.16 535.94 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 645.16 533.4) (uuid "dca91bc2-732d-5177-bd79-594bcd75ced3"))
+  (no_connect (at 645.16 535.94) (uuid "b7adefb3-01f3-5067-9791-d55f0ec466c3"))
   (global_label "SL6_REF10_N"
     (shape passive)
     (at 645.16 538.48 0)
@@ -16307,26 +16037,8 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SL7_SYNC_N"
-    (shape passive)
-    (at 86.36 617.22 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "10d10ee8-26f6-55a6-b217-6859ff9b1e6e")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 86.36 617.22 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "SL7_SYNC_P"
-    (shape passive)
-    (at 86.36 619.76 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "b2b4d64e-4ffb-5ab1-8f85-de5120c10cb0")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 86.36 619.76 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
+  (no_connect (at 86.36 617.22) (uuid "10d10ee8-26f6-55a6-b217-6859ff9b1e6e"))
+  (no_connect (at 86.36 619.76) (uuid "b2b4d64e-4ffb-5ab1-8f85-de5120c10cb0"))
   (global_label "SL6_SYNC_N"
     (shape passive)
     (at 86.36 622.3 0)

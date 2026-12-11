@@ -153,7 +153,7 @@ NEEDS = [
 # Worst case both sockets at 40 W: 89 W, 7.4 A at 12 V. The VIN figure below is that case.
 RAILS = {"VIN": 7.4, "+5V": 3.1, "+3V3": 0.1, "+1V8": 0.01, "+3V3_AON": 0.005}
 
-POWER_FLAGS = ["CM1_VREG", "CM2_VREG", "CM1_VDD", "CM2_VDD", "CM1_USB3_VBUS", "CM2_USB3_VBUS",
+POWER_FLAGS = ["CM1_M2_3V3", "CM1_VREG", "CM2_VREG", "CM1_VDD", "CM2_VDD", "CM1_USB3_VBUS", "CM2_USB3_VBUS",
                "CM1_USB0_VBUS", "CM2_USB0_VBUS", "CM_HDMI_5V"]
 
 ADDRESSES = {"0x44": "U11002 INA226 (service bus): socket 1 supply voltage and current",

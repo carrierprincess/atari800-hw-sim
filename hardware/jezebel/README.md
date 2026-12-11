@@ -6,11 +6,11 @@ and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it
 
 Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.
 
-**This is the ATX main board** (305 x 244 mm, a PC case and a PC power supply), complete on its own: the Atari
-core, two FPGAs, the Zynq module, the service controller, storage, USB with the on-board FujiNet and the
+**This is the E-ATX main board** (305 x 330 mm, a PC case and a PC power supply), complete on its own: the Atari
+core, three FPGAs, the Zynq module, the service controller, storage, USB with the on-board FujiNet and the
 ESP32-C6 radio, video in and out, sound, serial ports and the level bank, the cellular socket, the telephone
 line and modem, the headers, lights, sensors and receiver, the prototype area, two compute sockets and the
-headers a PC case plugs into. The seven card slots (`SLOTS.md`) are for expansion only. The first FPGA (U60)
+headers a PC case plugs into. The six card slots (`SLOTS.md`) and the PC card slot are for expansion only. The first FPGA (U60)
 has the Atari side, the module link, the slots, storage and the compute sockets; the second, Cleo (U62), has
 the outside world. They are joined by six 2.5 V lines and one transceiver lane, and share one JTAG chain and
 the 10 MHz reference. Not on this board: the instrument network ports and SFP cage (cut from the Serial
@@ -26,21 +26,22 @@ Sheet modules cut down for the main board (parts left out): comms 76, io 49, sto
 | Sheet | File | Parts | Nets |
 | --- | --- | --- | --- |
 | Atari core | `jezebel-core.kicad_sch` | 325 | 271 |
-| Venus module | `jezebel-venus.kicad_sch` | 8 | 112 |
+| Venus module | `jezebel-venus.kicad_sch` | 8 | 93 |
 | Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
-| Board FPGA | `jezebel-fpga.kicad_sch` | 102 | 356 |
-| Second FPGA (Cleo) and reference clock | `jezebel-cleo.kicad_sch` | 127 | 384 |
+| Board FPGA | `jezebel-fpga.kicad_sch` | 102 | 345 |
+| Second FPGA (Cleo) and reference clock | `jezebel-cleo.kicad_sch` | 127 | 352 |
+| Third FPGA | `jezebel-f3.kicad_sch` | 103 | 337 |
 | Power (PC supply) | `jezebel-power.kicad_sch` | 127 | 71 |
-| Service controller | `jezebel-svc.kicad_sch` | 226 | 205 |
+| Service controller | `jezebel-svc.kicad_sch` | 237 | 223 |
 | Sound sockets and audio | `jezebel-audio.kicad_sch` | 343 | 365 |
 | Cellular | `jezebel-cell.kicad_sch` | 57 | 47 |
 | Serial, network and level bank | `jezebel-comms.kicad_sch` | 336 | 308 |
-| Compute module sockets | `jezebel-compute.kicad_sch` | 246 | 307 |
+| Compute module sockets | `jezebel-compute.kicad_sch` | 291 | 473 |
 | Headers, lights, sensors and receiver | `jezebel-io.kicad_sch` | 516 | 403 |
 | Telephone line and modem | `jezebel-modem.kicad_sch` | 136 | 108 |
 | Case headers and fans | `jezebel-panel.kicad_sch` | 132 | 102 |
 | Glue and prototype area | `jezebel-proto.kicad_sch` | 160 | 291 |
-| Card slots | `jezebel-slots.kicad_sch` | 564 | 665 |
+| Card slots | `jezebel-slots.kicad_sch` | 524 | 686 |
 | Storage | `jezebel-store.kicad_sch` | 66 | 55 |
 | USB and radios | `jezebel-usb.kicad_sch` | 237 | 233 |
 | Video in and out | `jezebel-video.kicad_sch` | 204 | 232 |
@@ -158,11 +159,11 @@ XC7A100T-2FGG676I, from KiCad's symbol for this device and package: 300 I/O pins
 | --- | --- | --- | --- | --- | --- |
 | 13 | +3V3 | 50 | 50 | 0 | bus bridge overflow, service controller; then single-ended lines |
 | 14 | +3V3 | 50 | 50 | 0 | configuration flash, 50 MHz clock; then single-ended lines and HDMI out |
-| 15 | +3V3 | 50 | 50 | 0 | bus bridge; then single-ended lines |
-| 16 | +2V5 | 50 | 50 | 0 | link to the module; slot links and direct pairs (2.5 V) |
-| 34 | +2V5 | 50 | 50 | 0 | slot links and direct pairs (2.5 V) |
-| 35 | +2V5 | 50 | 48 | 2 | slot links and direct pairs (2.5 V) |
-| all | | 300 | 298 | 2 | |
+| 15 | +3V3 | 50 | 47 | 3 | bus bridge; then single-ended lines |
+| 16 | +2V5 | 50 | 48 | 2 | link to the module; slot links and direct pairs (2.5 V) |
+| 34 | +2V5 | 50 | 48 | 2 | slot links and direct pairs (2.5 V) |
+| 35 | +2V5 | 50 | 44 | 6 | slot links and direct pairs (2.5 V) |
+| all | | 300 | 287 | 13 | |
 
 The link to the module is eight differential pairs (LVDS_25): a clock and three data pairs each way, the
 clock received on a clock-capable pair at both ends. That is the fewest pairs that give each direction its
@@ -353,6 +354,9 @@ Service bus (I2C, 3.3 V, always on):
 | 0x60 | U111 ATECC608A | secure store (its factory address, as remembered) |
 | 0x68 | U95 DS3231M | clock, coin cell |
 | 0x74 | U99 PCA9539 | bus stretch switches, buttons, board FPGA DONE, service network interrupt and reset |
+| 0x3A | U130 PCF8574A | Cleo's and the third FPGA's DONE, INIT_B and PROGRAM_B |
+| 0x3B | U131 PCF8574A | service panel: encoder, two buttons, display reset |
+| 0x3C | service panel display | an SSD1309 OLED module on the panel cable (address as such modules are usually set; not read) |
 
 Second expander U99 (PCA9539, 0x74):
 
@@ -462,11 +466,11 @@ Every request of a sheet on this board has a ball. The build stops if a bank gro
 | --- | --- | --- | --- | --- | --- |
 | 13 | +3V3 | 50 | 50 | 0 | bus bridge overflow, service controller; then single-ended lines |
 | 14 | +3V3 | 50 | 50 | 0 | configuration flash, 50 MHz clock; then single-ended lines and HDMI out |
-| 15 | +3V3 | 50 | 50 | 0 | bus bridge; then single-ended lines |
-| 16 | +2V5 | 50 | 50 | 0 | link to the module; slot links and direct pairs (2.5 V) |
-| 34 | +2V5 | 50 | 50 | 0 | slot links and direct pairs (2.5 V) |
-| 35 | +2V5 | 50 | 48 | 2 | slot links and direct pairs (2.5 V) |
-| all | | 300 | 298 | 2 | |
+| 15 | +3V3 | 50 | 47 | 3 | bus bridge; then single-ended lines |
+| 16 | +2V5 | 50 | 48 | 2 | link to the module; slot links and direct pairs (2.5 V) |
+| 34 | +2V5 | 50 | 48 | 2 | slot links and direct pairs (2.5 V) |
+| 35 | +2V5 | 50 | 44 | 6 | slot links and direct pairs (2.5 V) |
+| all | | 300 | 287 | 13 | |
 
 ### Cleo (second FPGA) pins, by bank
 
@@ -474,36 +478,154 @@ Every request of a sheet on this board has a ball. The build stops if a bank gro
 | --- | --- | --- | --- | --- | --- |
 | 13 | +3V3 | 50 | 50 | 0 | outside world, 3.3 V |
 | 14 | +3V3 | 50 | 50 | 0 | configuration flash, clocks; outside world, 3.3 V |
-| 15 | +3V3 | 50 | 50 | 0 | outside world, 3.3 V |
-| 16 | +2V5 | 50 | 48 | 2 | link to the first FPGA, display pairs, level-bank lines 0 to 14 (2.5 V) |
-| 34 | +3V3 | 50 | 50 | 0 | outside world, 3.3 V |
-| 35 | +3V3 | 50 | 50 | 0 | outside world, 3.3 V |
-| all | | 300 | 298 | 2 | |
+| 15 | +3V3 | 50 | 42 | 8 | outside world, 3.3 V |
+| 16 | +2V5 | 50 | 50 | 0 | link to the first FPGA, display pairs, level-bank lines 0 to 14 (2.5 V) |
+| 34 | +3V3 | 50 | 46 | 4 | outside world, 3.3 V |
+| 35 | +3V3 | 50 | 42 | 8 | outside world, 3.3 V |
+| all | | 300 | 280 | 20 | |
 
-26 plain 3.3 V requests did not fit Cleo's 3.3 V banks and are on the module's free 3.3 V FPGA pins: `VID_PIX_B3`, `VID_PIX_B4`, `VID_PIX_B5`, `VID_PIX_B6`, `VID_PIX_B7`, `VID_PIX_HS`, `VID_PIX_VS`, `VID_DAC_CLK`, `VID_DAC_BLANK_N`, `VID_RGBO_I`, `VID_RGBI_HS`, `VID_RGBI_VS`, `VID_RGBI_DR`, `VID_RGBI_DG`, `VID_RGBI_DB`, `VID_RGBI_DI`, `VID_RGBI_CS`, `VID_RGBI_VSEP`, `VID_LCD_CLK`, `VID_LCD_DE`, `VID_LCD_BL`, `VID_LCD_TINT`, `VID_SPI_SCK`, `VID_SPI_MOSI`, `VID_SPI_CS`, `VID_SPI_DC`.
+0 plain 3.3 V requests did not fit Cleo's 3.3 V banks and are on the module's free 3.3 V FPGA pins.
 
-**NOT ASSIGNED: 7 requests have no pin.** Cleo's 3.3 V banks and the module's free 3.3 V pins are both full. These nets are labels only and the board is over its pin budget by this many until something is decided: `VID_LCD_DE`, `VID_LCD_BL`, `VID_LCD_TINT`, `VID_SPI_SCK`, `VID_SPI_MOSI`, `VID_SPI_CS`, `VID_SPI_DC`.
+
+### Third FPGA pins, by bank
+
+| Bank | Supply | Pins | Used | Free | Use |
+| --- | --- | --- | --- | --- | --- |
+| 13 | +3V3 | 50 | 50 | 0 | modem, prototype area, compute modules' dedicated lines (3.3 V) |
+| 14 | +3V3 | 50 | 50 | 0 | configuration flash, 50 MHz clock; then as bank 13 |
+| 15 | +2V5 | 50 | 50 | 0 | slots 4 to 7: packet links and direct pairs (2.5 V) |
+| 16 | +2V5 | 50 | 50 | 0 | 10 MHz reference, link to the first FPGA; then slot pairs and camera lanes (2.5 V) |
+| 34 | +2V5 | 50 | 50 | 0 | slot pairs (2.5 V) |
+| 35 | +2V5 | 50 | 50 | 0 | slot pairs (2.5 V) |
+| all | | 300 | 300 | 0 | |
 
 
 ### FPGA pins, by sheet
 
 | Sheet | FPGA | 2.5 V pins | 3.3 V pair pins | 3.3 V single | All |
 | --- | --- | --- | --- | --- | --- |
-| Card slots | first FPGA (U60) | 126 | 0 | 9 | 135 |
+| Card slots | first FPGA (U60) | 108 | 0 | 5 | 113 |
+| Card slots | third FPGA (U67) | 108 | 0 | 3 | 111 |
 | Video in and out | first FPGA (U60) | 0 | 8 | 4 | 12 |
-| Video in and out | Cleo (U62) | 12 | 0 | 31 | 43 |
+| Video in and out | Cleo (U62) | 12 | 0 | 57 | 69 |
 | Sound sockets and audio | Cleo (U62) | 0 | 0 | 53 | 53 |
 | Headers, lights, sensors and receiver | Cleo (U62) | 0 | 0 | 59 | 59 |
 | USB and radios | first FPGA (U60) | 0 | 0 | 18 | 18 |
 | Serial, network and level bank | Cleo (U62) | 30 | 0 | 54 | 84 |
 | Compute module sockets | first FPGA (U60) | 0 | 0 | 22 | 22 |
-| Telephone line and modem | Cleo (U62) | 0 | 0 | 18 | 18 |
-| Glue and prototype area | Cleo (U62) | 0 | 0 | 28 | 28 |
+| Compute module sockets | third FPGA (U67) | 0 | 0 | 28 | 28 |
+| Telephone line and modem | third FPGA (U67) | 0 | 0 | 18 | 18 |
+| Glue and prototype area | third FPGA (U67) | 0 | 0 | 28 | 28 |
 | Storage | first FPGA (U60) | 0 | 0 | 17 | 17 |
-| all sheets | | | | | 489 |
+| all sheets | | | | | 632 |
 
-Before these, on the first FPGA the bus bridge, configuration, service, reference, module link and FPGA link pins take 94;
-on Cleo, configuration, the 50 MHz clock and the FPGA link take 13.
+Before these, on the first FPGA the bus bridge, configuration, service, reference, module link and FPGA link pins take 105;
+on Cleo, configuration, the 50 MHz clock and the FPGA link take 15.
+
+### Third FPGA spare lines
+
+98 pins no request took, each a named line on a header of the Third FPGA sheet (pin 1 the bank supply; 2, 39 and 40 ground).
+
+| Header | Pin | Net | Ball | Bank | Supply |
+| --- | --- | --- | --- | --- | --- |
+| J15900 | 3 | `F3_SPA0` | K18 | 15 | +2V5 |
+| J15900 | 4 | `F3_SPA1` | L19 | 15 | +2V5 |
+| J15900 | 5 | `F3_SPA2` | J16 | 15 | +2V5 |
+| J15900 | 6 | `F3_SPA3` | K15 | 15 | +2V5 |
+| J15900 | 7 | `F3_SPA4` | J15 | 15 | +2V5 |
+| J15900 | 8 | `F3_SPA5` | J14 | 15 | +2V5 |
+| J15900 | 9 | `F3_SPA6` | K17 | 15 | +2V5 |
+| J15900 | 10 | `F3_SPA7` | K16 | 15 | +2V5 |
+| J15900 | 11 | `F3_SPA8` | L14 | 15 | +2V5 |
+| J15900 | 12 | `F3_SPA9` | M14 | 15 | +2V5 |
+| J15900 | 13 | `F3_SPA10` | L15 | 15 | +2V5 |
+| J15900 | 14 | `F3_SPA11` | M15 | 15 | +2V5 |
+| J15900 | 15 | `F3_SPA12` | M17 | 15 | +2V5 |
+| J15900 | 16 | `F3_SPA13` | M16 | 15 | +2V5 |
+| J15900 | 17 | `F3_SPA14` | H19 | 15 | +2V5 |
+| J15900 | 18 | `F3_SPA15` | J19 | 15 | +2V5 |
+| J15900 | 19 | `F3_SPA16` | L18 | 15 | +2V5 |
+| J15900 | 20 | `F3_SPA17` | L17 | 15 | +2V5 |
+| J15900 | 21 | `F3_SPA18` | J20 | 15 | +2V5 |
+| J15900 | 22 | `F3_SPA19` | K20 | 15 | +2V5 |
+| J15900 | 23 | `F3_SPA20` | H18 | 15 | +2V5 |
+| J15900 | 24 | `F3_SPA21` | J18 | 15 | +2V5 |
+| J15900 | 25 | `F3_SPA22` | G21 | 15 | +2V5 |
+| J15900 | 26 | `F3_SPA23` | G20 | 15 | +2V5 |
+| J15900 | 27 | `F3_SPA24` | J21 | 15 | +2V5 |
+| J15900 | 28 | `F3_SPA25` | K21 | 15 | +2V5 |
+| J15900 | 29 | `F3_SPA26` | H22 | 15 | +2V5 |
+| J15900 | 30 | `F3_SPA27` | H21 | 15 | +2V5 |
+| J15900 | 31 | `F3_SPA28` | H23 | 15 | +2V5 |
+| J15900 | 32 | `F3_SPA29` | J23 | 15 | +2V5 |
+| J15900 | 33 | `F3_SPA30` | F22 | 15 | +2V5 |
+| J15900 | 34 | `F3_SPA31` | G22 | 15 | +2V5 |
+| J15900 | 35 | `F3_SPA32` | H24 | 15 | +2V5 |
+| J15900 | 36 | `F3_SPA33` | J24 | 15 | +2V5 |
+| J15900 | 37 | `F3_SPA34` | E23 | 15 | +2V5 |
+| J15900 | 38 | `F3_SPA35` | F23 | 15 | +2V5 |
+| J15901 | 3 | `F3_SPA36` | K23 | 15 | +2V5 |
+| J15901 | 4 | `F3_SPA37` | K22 | 15 | +2V5 |
+| J15901 | 5 | `F3_SPA38` | F24 | 15 | +2V5 |
+| J15901 | 6 | `F3_SPA39` | G24 | 15 | +2V5 |
+| J15901 | 7 | `F3_SPA40` | D25 | 15 | +2V5 |
+| J15901 | 8 | `F3_SPA41` | E25 | 15 | +2V5 |
+| J15901 | 9 | `F3_SPA42` | D26 | 15 | +2V5 |
+| J15901 | 10 | `F3_SPA43` | E26 | 15 | +2V5 |
+| J15901 | 11 | `F3_SPA44` | G26 | 15 | +2V5 |
+| J15901 | 12 | `F3_SPA45` | H26 | 15 | +2V5 |
+| J15901 | 13 | `F3_SPA46` | F25 | 15 | +2V5 |
+| J15901 | 14 | `F3_SPA47` | G25 | 15 | +2V5 |
+| J15901 | 15 | `F3_SPA48` | J26 | 15 | +2V5 |
+| J15901 | 16 | `F3_SPA49` | J25 | 15 | +2V5 |
+| J15901 | 17 | `F3_SPA50` | H17 | 16 | +2V5 |
+| J15901 | 18 | `F3_SPA51` | E22 | 16 | +2V5 |
+| J15901 | 19 | `F3_SPA52` | E18 | 16 | +2V5 |
+| J15901 | 20 | `F3_SPA53` | E17 | 16 | +2V5 |
+| J15901 | 21 | `F3_SPA54` | D20 | 16 | +2V5 |
+| J15901 | 22 | `F3_SPA55` | E20 | 16 | +2V5 |
+| J15901 | 23 | `F3_SPA56` | N8 | 34 | +2V5 |
+| J15901 | 24 | `F3_SPA57` | U4 | 34 | +2V5 |
+| J15901 | 25 | `F3_SPA58` | N4 | 34 | +2V5 |
+| J15901 | 26 | `F3_SPA59` | P4 | 34 | +2V5 |
+| J15901 | 27 | `F3_SPA60` | J8 | 35 | +2V5 |
+| J15901 | 28 | `F3_SPA61` | H3 | 35 | +2V5 |
+| J15901 | 29 | `F3_SPA62` | F4 | 35 | +2V5 |
+| J15901 | 30 | `F3_SPA63` | G4 | 35 | +2V5 |
+| J15901 | 31 | `F3_SPA64` | F5 | 35 | +2V5 |
+| J15901 | 32 | `F3_SPA65` | G5 | 35 | +2V5 |
+| J15901 | 33 | `F3_SPA66` | D5 | 35 | +2V5 |
+| J15901 | 34 | `F3_SPA67` | E5 | 35 | +2V5 |
+| J15901 | 35 | `F3_SPA68` | C4 | 35 | +2V5 |
+| J15901 | 36 | `F3_SPA69` | D4 | 35 | +2V5 |
+| J15901 | 37 | `F3_SPA70` | B2 | 35 | +2V5 |
+| J15901 | 38 | `F3_SPA71` | C2 | 35 | +2V5 |
+| J15902 | 3 | `F3_SPA72` | A2 | 35 | +2V5 |
+| J15902 | 4 | `F3_SPA73` | A3 | 35 | +2V5 |
+| J15902 | 5 | `F3_SPA74` | B1 | 35 | +2V5 |
+| J15902 | 6 | `F3_SPA75` | C1 | 35 | +2V5 |
+| J15902 | 7 | `F3_SPA76` | E2 | 35 | +2V5 |
+| J15902 | 8 | `F3_SPA77` | F2 | 35 | +2V5 |
+| J15902 | 9 | `F3_SPA78` | D1 | 35 | +2V5 |
+| J15902 | 10 | `F3_SPA79` | E1 | 35 | +2V5 |
+| J15902 | 11 | `F3_SPA80` | G1 | 35 | +2V5 |
+| J15902 | 12 | `F3_SPA81` | G2 | 35 | +2V5 |
+| J15903 | 3 | `F3_SPB0` | Y23 | 13 | +3V3 |
+| J15903 | 4 | `F3_SPB1` | Y22 | 13 | +3V3 |
+| J15903 | 5 | `F3_SPB2` | V22 | 13 | +3V3 |
+| J15903 | 6 | `F3_SPB3` | U22 | 13 | +3V3 |
+| J15903 | 7 | `F3_SPB4` | V21 | 13 | +3V3 |
+| J15903 | 8 | `F3_SPB5` | U21 | 13 | +3V3 |
+| J15903 | 9 | `F3_SPB6` | Y21 | 13 | +3V3 |
+| J15903 | 10 | `F3_SPB7` | W21 | 13 | +3V3 |
+| J15903 | 11 | `F3_SPB8` | L23 | 14 | +3V3 |
+| J15903 | 12 | `F3_SPB9` | L22 | 14 | +3V3 |
+| J15903 | 13 | `F3_SPB10` | M22 | 14 | +3V3 |
+| J15903 | 14 | `F3_SPB11` | N22 | 14 | +3V3 |
+| J15903 | 15 | `F3_SPB12` | N21 | 14 | +3V3 |
+| J15903 | 16 | `F3_SPB13` | P21 | 14 | +3V3 |
+| J15903 | 17 | `F3_SPB14` | P20 | 14 | +3V3 |
+| J15903 | 18 | `F3_SPB15` | T23 | 14 | +3V3 |
 
 ### Transceiver lanes
 
@@ -518,15 +640,23 @@ on Cleo, configuration, the 50 MHz clock and the FPGA link take 13.
 | first FPGA (U60) | 216 | 2 | slot 3 |
 | first FPGA (U60) | 216 | 3 | link to Cleo |
 | Cleo (U62) | 213 | 0 | link to the first FPGA |
-| Cleo (U62) | 213 | 1 | slot 4 |
-| Cleo (U62) | 213 | 2 | slot 5 |
-| Cleo (U62) | 213 | 3 | slot 6 |
-| Cleo (U62) | 216 | 0 | slot 7 |
+| Cleo (U62) | 213 | 1 | link to the third FPGA |
+| Cleo (U62) | 213 | 2 | free |
+| Cleo (U62) | 213 | 3 | free |
+| Cleo (U62) | 216 | 0 | free |
 | Cleo (U62) | 216 | 1 | free |
 | Cleo (U62) | 216 | 2 | free |
 | Cleo (U62) | 216 | 3 | free |
+| third FPGA (U67) | 213 | 0 | link to Cleo |
+| third FPGA (U67) | 213 | 1 | slot 4 |
+| third FPGA (U67) | 213 | 2 | slot 5 |
+| third FPGA (U67) | 213 | 3 | slot 6 |
+| third FPGA (U67) | 216 | 0 | free |
+| third FPGA (U67) | 216 | 1 | free |
+| third FPGA (U67) | 216 | 2 | free |
+| third FPGA (U67) | 216 | 3 | free |
 
-Every slot has a lane. Reference clocks: each compute socket's own PCI Express clock goes to input 0 of the first FPGA's
+Every one of our six slots has a lane; the PC card slot's four lanes are compute socket 2's. Reference clocks: each compute socket's PCIE1 clock goes to input 0 of the first FPGA's
 quad its lane is in. **No lane reference clock generator is drawn** for the drive, SATA, the slots or the FPGA link: the
 10 MHz reference and the sync pulse are distributed (Cleo sheet), the lanes' own reference is not.
 
@@ -535,28 +665,27 @@ quad its lane is in. **No lane reference clock generator is drawn** for the driv
 | Sheet | Pins given | Of which processor (MIO) |
 | --- | --- | --- |
 | Headers, lights, sensors and receiver | 16 | 0 |
-| USB and radios | 21 | 12 |
+| USB and radios | 22 | 13 |
 | Video in and out | 24 | 0 |
-| Second FPGA (Cleo) and reference clock | 2 | 0 |
-| Video in and out (overflow from Cleo) | 19 | 0 |
+| Second FPGA (Cleo) and reference clock | 1 | 0 |
 
-0 of the module's bank 34 and bank 13 FPGA pins are left free. Bank 13's supply is fixed on the module and is taken
+20 of the module's bank 34 and bank 13 FPGA pins are left free. Bank 13's supply is fixed on the module and is taken
 to be 3.3 V (from memory of the maker's manual, not checked).
 
-Not assigned (a 1.8 V request, or one that needs a fixed processor pin not chosen yet): `CARD_M2E_SDIO_CLK`, `CARD_M2E_SDIO_CMD`, `CARD_M2E_SDIO_D0`, `CARD_M2E_SDIO_D1`, `CARD_M2E_SDIO_D2`, `CARD_M2E_SDIO_D3`, `CARD_M2E_SDIO_RSTn`, `CARD_M2E_UART_TXD`, `CARD_M2E_UART_RXD`, `CARD_M2E_UART_RTS`, `CARD_M2E_UART_CTS`, `USB_HOST_RESET_N`.
+Not assigned (a 1.8 V request, or one that needs a fixed processor pin not chosen yet): `CARD_M2E_SDIO_CLK`, `CARD_M2E_SDIO_CMD`, `CARD_M2E_SDIO_D0`, `CARD_M2E_SDIO_D1`, `CARD_M2E_SDIO_D2`, `CARD_M2E_SDIO_D3`, `CARD_M2E_SDIO_RSTn`, `CARD_M2E_UART_TXD`, `CARD_M2E_UART_RXD`, `CARD_M2E_UART_RTS`, `CARD_M2E_UART_CTS`.
 
 ### Amps asked of each rail
 
 Each sheet's own estimate at the limits it sets, not a measurement, and not the expected load: the slot figures are
-all seven slots at their switch limits at once. The first seven sheets' own load (both FPGAs among them) is not in the sum.
+all six slots and the PC card slot at their switch limits at once. The first sheets' own load (the three FPGAs among them) is not in the sum.
 
 | Rail | Sound sockets and audio | Cellular | Serial, network and level bank | Compute module sockets | Headers, lights, sensors and receiver | Telephone line and modem | Case headers and fans | Glue and prototype area | Card slots | Storage | USB and radios | Video in and out | Asked | Rating | From | |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | +12V | 0.15 |  | 0.45 |  | 2.00 |  | 3.20 | 0.50 |  |  |  |  | 6.30 | 10.0 A | fuse F51, 10 A; two 24-pin contacts at 6 A (assumed) | within |
-| +12V_SL |  |  |  | 7.40 |  |  |  |  | 35.00 |  |  |  | 42.40 | 40.0 A | fuses F54 and F56, 20 A each, one per 8-pin connector; eight contacts at 6 A (assumed) | over |
-| +5V | 1.20 | 1.90 | 0.85 | 3.10 | 5.00 | 0.30 | 2.30 | 0.50 | 21.00 |  | 4.60 | 1.15 | 41.90 | 25.0 A | fuse F52, 25 A; five 24-pin contacts at 6 A (assumed) are 30 A | over |
+| +12V_SL |  |  |  | 7.40 |  |  |  |  | 35.50 |  |  |  | 42.90 | 40.0 A | fuses F54 and F56, 20 A each, one per 8-pin connector; eight contacts at 6 A (assumed) | over |
+| +5V | 1.20 | 1.90 | 0.85 | 3.10 | 5.00 | 0.30 | 2.30 | 0.50 | 18.00 |  | 4.60 | 1.15 | 38.90 | 25.0 A | fuse F52, 25 A; five 24-pin contacts at 6 A (assumed) are 30 A | over |
 | +3V3_PC |  |  |  |  |  |  |  |  | 24.00 |  |  |  | 24.00 | 20.0 A | fuse F53, 20 A; four 24-pin contacts are 24 A | over |
-| -12V | 0.08 |  |  |  |  |  |  | 0.50 | 3.50 |  |  |  | 4.08 | 0.3 A | a PC supply's -12 V is usually 0.3 to 0.8 A (from memory); fuse F55 is 0.5 A | over |
+| -12V | 0.08 |  |  |  |  |  |  | 0.50 | 3.00 |  |  |  | 3.58 | 0.3 A | a PC supply's -12 V is usually 0.3 to 0.8 A (from memory); fuse F55 is 0.5 A | over |
 | +3V3 | 0.15 | 0.00 | 0.20 | 0.10 | 0.80 |  | 0.25 | 0.50 | 0.10 | 0.45 | 0.75 | 0.65 | 3.95 | 2.0 A | U77 SY8089A1 from +5V | over |
 | +1V8 |  |  |  | 0.01 |  |  |  |  |  |  | 0.06 | 0.45 | 0.52 | 2.0 A | U76 SY8089A1 | within |
 | +2V5 |  |  | 0.05 |  |  |  |  |  |  |  |  |  | 0.05 | 2.0 A | U78 SY8089A1 | within |
@@ -576,25 +705,26 @@ routing room around them, usually taken as two to three times their own area on 
 | Bus bridge | 35 | 35 | 598 |
 | Board FPGA | 102 | 102 | 1599 |
 | Second FPGA (Cleo) and reference clock | 127 | 127 | 1739 |
+| Third FPGA | 103 | 103 | 2767 |
 | Power (PC supply) | 127 | 127 | 2312 |
-| Service controller | 226 | 226 | 3560 |
+| Service controller | 237 | 237 | 4112 |
 | Sound sockets and audio | 343 | 335 | 10221 |
 | Cellular | 57 | 57 | 905 |
 | Serial, network and level bank | 336 | 334 | 5362 |
-| Compute module sockets | 246 | 246 | 5826 |
+| Compute module sockets | 291 | 291 | 6435 |
 | Headers, lights, sensors and receiver | 516 | 516 | 8975 |
 | Telephone line and modem | 136 | 132 | 2012 |
 | Case headers and fans | 132 | 132 | 1956 |
 | Glue and prototype area | 160 | 159 | 5234 |
-| Card slots | 564 | 564 | 10537 |
+| Card slots | 524 | 524 | 10192 |
 | Storage | 66 | 66 | 940 |
 | USB and radios | 237 | 236 | 5121 |
 | Video in and out | 204 | 203 | 4343 |
-| all | 3947 | 3930 | 82068 |
+| all | 4066 | 4049 | 85652 |
 
-The ATX board is 74322 mm2 a side, 148645 mm2 on two sides. Less the slot strips, the modules and the mounting holes on the top side
-(23330 mm2, estimated) that leaves 125315 mm2. The parts' own area is 82068 mm2: **65 % of the two-sided area** before any routing room;
-at two and a half times its own area a part would need 205170 mm2, which is 164 % of it. 17 parts have no footprint file and are not in the sum.
+The E-ATX board is 100645 mm2 a side, 201290 mm2 on two sides. Less the slot strips, the modules and the mounting holes on the top side
+(23570 mm2, estimated) that leaves 177720 mm2. The parts' own area is 85652 mm2: **48 % of the two-sided area** before any routing room;
+at two and a half times its own area a part would need 214129 mm2, which is 120 % of it. 17 parts have no footprint file and are not in the sum.
 Through-hole sockets and connectors occupy both sides, which this does not count twice.
 
 
@@ -648,6 +778,9 @@ On the bus itself, always answering:
 | 0x60 | U111 ATECC608A | secure store (its factory address, as remembered) |
 | 0x68 | U95 DS3231M | clock, coin cell |
 | 0x74 | U99 PCA9539 | bus stretch switches, buttons, board FPGA DONE, service network interrupt and reset |
+| 0x3A | U130 PCF8574A | Cleo's and the third FPGA's DONE, INIT_B and PROGRAM_B |
+| 0x3B | U131 PCF8574A | service panel: encoder, two buttons, display reset |
+| 0x3C | service panel display | an SSD1309 OLED module on the panel cable (address as such modules are usually set; not read) |
 
 Each sheet's parts are on that sheet's own stretch of the bus, joined by a 74LVC2G66 on the Service controller
 sheet when U99 raises its enable. Every enable has 100k to ground. The controller joins one stretch at a time,
@@ -905,11 +1038,12 @@ Open: the dual-width 28-pin footprint (`jezebel:DIP-28_W7.62mm_W15.24mm_Socket`)
 
 ## Sheet: Card slots
 
-**Card slots.** Seven upright 164-contact card-edge slots of one type, defined in `SLOTS.md` beside this file. Each slot has its own manager (a 16-bit port expander), a presence line that every enable is ANDed with, switches with limits on +12 V (5 A), +5 V and +3.3 V (3 A each), a 20 milliohm shunt and an INA3221 on each, a switched and fused -12 V, the card's ID chip on its own switched piece of the service bus, a reset line and a light. Everything is off until the service controller turns it on.
+**Card slots.** Six upright 164-contact card-edge slots of one type (FUJI SLOT 1 to 6) and, in position 7 at the board edge, one standard PC card slot (below), defined in `SLOTS.md` beside this file. Each slot has its own manager (a 16-bit port expander), a presence line that every enable is ANDed with, switches with limits on +12 V (5 A), +5 V and +3.3 V (3 A each), a 20 milliohm shunt and an INA3221 on each, a switched and fused -12 V, the card's ID chip on its own switched piece of the service bus, a reset line and a light. Everything is off until the service controller turns it on.
 **Service bus.** Two stretches. SLOTS: managers at 0x21, 0x22, 0x23 (slots 1 to 3, TCA9535), 0x75, 0x76 (slots 4 and 5, PCA9539), the M.2 expander at 0x77 and the M.2 monitors (INA226) at 0x44 and 0x45. SLOTB: managers at 0x21 and 0x22 (slots 6 and 7). Each slot's INA3221 answers at 0x42 behind that slot's monitor switch, and each card's own bus sits behind that slot's ID switch; the firmware closes one such switch at a time.
-**Board FPGA.** Per slot: four LVDS pairs (the packet link), five direct pairs and the interrupt, 19 pins; slots 1 to 4 also have one transceiver lane. Reset comes from the slot manager, not the FPGA.
+**PC CARD SLOT (position 7).** A standard PCI Express slot, x16 mechanical with four lanes wired, from compute socket 2's 4-lane port; that socket has no M.2 drive slot of its own. A different connector from our six (X1613WS-164D-9TV01, C21263088, with a latch; **its drawing is not read and it is drawn on the 3113-113T footprint**) and the value text PC CARD SLOT. +12 V limited to 5.5 A and +3.3 V to 3 A (a 75 W slot's figures, from memory); a card that needs more takes it from the supply's own cables. PERST#, CLKREQ#, WAKE# and the reference clock come from the module; presence is read by an expander at 0x22 on the SLOTB stretch. Contact assignments are from memory of the PCI Express specification, not re-read. Any PC card works electrically; a graphics card depends on the module's driver support, which is unverified.
+**FPGAs.** Per slot: four LVDS pairs (the packet link), fourteen direct pairs and the interrupt, 37 pins, and one transceiver lane; slots 1 to 3 on the first FPGA, 4 to 6 on the third. Reset comes from the slot manager, not the FPGA.
 **M.2.** The key M drive socket (one transceiver lane) and the key E radio socket, as drawn before, now fed from the PC supply's 3.3 V. The key E socket's USB pair and the drive's reference clock are still not joined to anything.
-**Not drawn or not checked.** No reference clock generator or fan-out, no 10 MHz reference, no sync pulse driver: each slot's REFCLK, REF10 and SYNC pairs are labels. No card JTAG. The neighbour pairs and the bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. -12 V current is not read per slot. The connector's drawing is not read. The 665 ohm and 1k1 limit resistors are scaled from two table rows, not read from the table.
+**Not drawn or not checked.** No reference clock generator or fan-out, no 10 MHz reference, no sync pulse driver: each slot's REFCLK, REF10 and SYNC pairs are labels. No card JTAG. The bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. -12 V current is not read per slot. The connector's drawing is not read. The 665 ohm and 1k1 limit resistors are scaled from two table rows, not read from the table.
 
 ## Sheet: Storage
 
@@ -996,13 +1130,127 @@ Open points:
 - The analog RGB lines carry an 85 pF discharge diode each, which rolls off above about 50 MHz with 37.5 ohms.
 - Pin budget: 81 board FPGA pins (12 of them the unproven DSI) and 24 module pins.
 
+## Before layout
+
+Still open after the pass of 2026-12-11. None of these is a pass.
+
+- FPGA pin assignment is not verified in Vivado: bank rules, clock-capable pins, differential standards and simultaneous switching are the generator's own checks only.
+- No placement study: the area figure is a sum of courtyards, and the rear panel list is wider than the window.
+- No audit of each custom symbol and footprint against its data sheet; 17 parts had no footprint at the last ERC before this pass and FOOTPRINTS.md's corrections are not applied.
+- Clocks: no lane reference clock generator or fan-out. Cleo's and the third FPGA's MGTREFCLK inputs are unconnected, as are the slots' REFCLK pairs and the M.2 drive socket's; the first FPGA's quads have only the compute sockets' clocks. No transceiver lane other than the compute sockets' can run.
+- USB: the cellular socket, the radio socket and each compute socket's second USB port are on no hub port. The host transceiver's reset is now on a module processor pin whose use on the module itself is unchecked.
+- PWR_OK reaches the expander through a 10k/20k divider: a valid 2.4 V high reads as 1.6 V, under the expander's 2.31 V threshold. Not changed in this pass.
+- Supplies: the +3V3 converter (2 A) is asked for about 4 A before the three FPGAs; +1V0, +1V8, +1V2 and +2V5 are not re-sized for three FPGAs and no per-FPGA estimate is made; the transceiver supplies are fed through beads from those rails.
+- Slot power: the switch limits are as before; -12 V is asked for 3.6 A against about 0.3 A and no converter is added; three rail fuses have no supplier number.
+- The PC card slot's connector drawing, the 75 W figures and the contact table are from memory; its 3.3Vaux is on the switched 3.3 V.
+- PAL clock sources and the PAL/NTSC switch, the ECI ribbon header, the Jetson socket's pin-by-pin check, its network jack pads and its larger supply, and the front-panel audio driver are not drawn.
+- The camera inputs have reserved pins and no circuit; the service panel has a connector and no display or encoder chosen.
+- E-ATX mounting holes and slot positions are not taken from the SSI EEB specification (not fetched).
+
+### Net checks
+
+The build stops on a requested signal that reaches no controller sheet (the FPGAs, the module, the service
+controller) and on a net with a single endpoint, unless the net is waived here with a reason. This build: 796 requested
+signals, 11 on no controller sheet (0 not waived); 85 single-endpoint nets (0 not waived).
+
+| Waived net | Reason |
+| --- | --- |
+| `-5V` | the -5 V rail has no load on this board; its fuse's far end is the rail's only pin |
+| `AUD_FP_SENSE1` | front audio header jack-sense contact, unused: no jack detection is drawn |
+| `AUD_FP_SENSE2` | front audio header jack-sense contact, unused |
+| `AUD_FP_SENSE_SEND` | front audio header jack-sense contact, unused |
+| `CARD_M2E_SDIO_CLK` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_SDIO_CMD` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_SDIO_D0` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_SDIO_D1` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_SDIO_D2` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_SDIO_D3` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_SDIO_RSTn` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_UART_CTS` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_UART_RTS` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_UART_RXD` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_UART_TXD` | OPEN, not a pass: the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet |
+| `CARD_M2E_USB_DM` | OPEN, not a pass: the radio socket's USB pair has no hub port yet |
+| `CARD_M2E_USB_DP` | OPEN, not a pass: the radio socket's USB pair has no hub port yet |
+| `CARD_M2M_REFCLK_N` | OPEN, not a pass: no lane reference clock generator is drawn: the M.2 drive socket has no 100 MHz clock |
+| `CARD_M2M_REFCLK_P` | OPEN, not a pass: no lane reference clock generator is drawn: the M.2 drive socket has no 100 MHz clock |
+| `CELL_USB_DM` | OPEN, not a pass: the cellular socket's USB pair has no hub port yet |
+| `CELL_USB_DP` | OPEN, not a pass: the cellular socket's USB pair has no hub port yet |
+| `CM1_CSI0_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI0_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI0_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI0_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI0_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI0_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI1_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI1_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI1_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI1_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI1_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI1_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI2_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI2_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI2_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI2_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI2_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI2_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI3_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI3_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI3_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI3_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI3_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_CSI3_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM1_USB2_DM` | OPEN, not a pass: the socket's second USB 2.0 host port has no hub or device yet |
+| `CM1_USB2_DP` | OPEN, not a pass: the socket's second USB 2.0 host port has no hub or device yet |
+| `CM2_CSI0_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI0_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI0_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI0_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI0_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI0_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI1_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI1_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI1_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI1_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI1_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI1_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI2_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI2_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI2_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI2_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI2_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI2_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI3_CLK_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI3_CLK_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI3_D0_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI3_D0_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI3_D1_N` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_CSI3_D1_P` | OPEN, not a pass: camera input named and left open; no D-PHY circuit is drawn (XAPP894 could not be fetched) |
+| `CM2_USB2_DM` | OPEN, not a pass: the socket's second USB 2.0 host port has no hub or device yet |
+| `CM2_USB2_DP` | OPEN, not a pass: the socket's second USB 2.0 host port has no hub or device yet |
+| `SL1_REFCLK_N` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL1_REFCLK_P` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL2_REFCLK_N` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL2_REFCLK_P` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL3_REFCLK_N` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL3_REFCLK_P` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL4_REFCLK_N` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL4_REFCLK_P` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL5_REFCLK_N` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL5_REFCLK_P` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL6_REFCLK_N` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+| `SL6_REFCLK_P` | OPEN, not a pass: no lane reference clock generator is drawn: the slot's reference clock pair is not driven |
+
 ## Open points
 
-- Pin budget: with every standard function on the board, the second FPGA's 3.3 V banks and the module's free 3.3 V pins are full and seven requests of the Video sheet have no pin (listed in the budget). To be decided, not chosen here.
-- The link between the two FPGAs is three single-ended 2.5 V lines each way and one transceiver lane, not LVDS pairs: the first FPGA has no pairs left after the module link and the seven slots.
-- The sync pulse to the slots is made by the module (SYNC_SRC), because neither FPGA has a pin left for it; the first FPGA has the 10 MHz reference only.
-- No reference clock is drawn for the transceiver lanes (M.2 drive, SATA, slots, the FPGA link); the two compute sockets supply their own.
-- The second FPGA's DONE and PROGRAM lines are not read or driven by the service controller (its expanders are full); it has its own button and light.
+- Third FPGA (U67, a third XC7A100T-2FGG676I): it has slots 4 to 6, the modem, the prototype area, the compute modules' dedicated lines and the reserved camera pins. Every request on the board now has a pin and nothing overflows onto the Zynq module. The FPGA links are LVDS pairs again and the sync pulse comes from the first FPGA. Every pin of the third FPGA that no request took is a named spare line (F3_SPA: 2.5 V banks, F3_SPB: 3.3 V banks) on 2 x 20 headers on its sheet; the list is in the budget.
+- Camera inputs: Xilinx XAPP894 could not be fetched (the address returned a web page, not the note), and no stocked bridge was looked for. So no camera circuit is drawn: each socket's 24 CSI pins are named nets left open, and 24 pins a socket are reserved in the third FPGA's 2.5 V banks (CM<n>_CSIF*). A D-PHY transmitter needs more than the pins.
+- Compute sockets' PCI Express: the 4-lane port (PCIE0) goes to an M.2 key M 2280 slot on socket 1 and to the PC card slot on socket 2, so each socket's FPGA lane moved to the module's one-lane port PCIE1 (pins 167 to 175, 182, 183, as Antmicro's key E socket uses it). PERST#, CLKREQ# and WAKE# go straight through; Antmicro has two parts in those lines that are not copied.
+- Dedicated module lines: two SN74LVC8T245 a socket (C27643; 1 to 7.4 ns from 1.8 V to 3.3 V, 0.7 to 23.4 ns from 3.3 V to 1.8 V, TI's sheet section 5.7): SPI1, two interrupts each way, the time-base pulse and four more GPIO, fixed direction. Which way each GPIO runs and the module being the SPI1 master are choices, not read from NVIDIA.
+- Service panel: header J130 (2 x 7, always-on supply) carries the service bus for an I2C OLED module, its reset, an encoder with push, two buttons and the beeper line; the controls are read by a PCF8574A at 0x3B. **Only the connector is drawn.** No display module, panel drive circuit or encoder is chosen: the mirror lists 2.42 inch SSD1309 panels HS242L03B2C01 (C7466000, 93) and HS242L01WZ01 (C5139769, 11), whose data sheets were not read. A 256 x 64 SSD1322 panel on SPI was not looked into. What the controller can already show there: every rail's voltage and current, per-socket and per-slot current, temperatures, fan speeds, power-good and fault lines, FPGA configuration state (now all three: the PCF8574A at 0x3A reads Cleo's and the third FPGA's DONE and INIT_B and drives PROGRAM_B), slot presence and card IDs, and the event log in FRAM. The seven-segment displays and the beeper stay.
+- Radio antennas: a rear-panel antenna is an option, not fitted. The ESP32-WROVER-IE (C701352) has a U.FL socket and no board antenna, so it always needs an antenna plugged in: at least a small 2.4 GHz U.FL antenna inside the case (the mirror lists 2118309-1, C589712, 13 in stock, 2.4 and 5 GHz; its data sheet and connector were not read), or, for the rear panel, a U.FL to SMA bulkhead cable such as HJ-IPEX1-SMA-RG1.13-110mm (C1509145, 105 in stock; not read) in a bracket hole. No jack is drawn on the board. The ESP32-C6-WROOM-1 keeps its board antenna, which needs a copper keep-out at layout and works on an open bench. There is no RF switch and no detection.
+- No reference clock is drawn for the transceiver lanes (M.2 drive, SATA, slots, the FPGA links); the two compute sockets supply their own.
+- Not done in this pass: PAL clock sources and the PAL/NTSC switch; the ECI ribbon header and rear antenna jacks; the Jetson socket's pin-by-pin check, network jack pads and larger supply; the footprint corrections of FOOTPRINTS.md; -12 V, +3V3, +1V0 and +1V8 re-sizing (the third FPGA adds to +1V0, +1V8, +2V5 and +3V3 and is not in the rail sums); the front-panel audio driver.
 - Supplies at the sheets' limits exceed their ratings on +5V, +3V3 (the 2 A converter against about 4 A asked, before the two FPGAs' own pins), the PC supply's 3.3 V, the slot 12 V rail and -12 V; see the budget. The +3V3 rail should probably come from the PC supply's 3.3 V through a switch; not drawn.
 - The 20 A, 25 A and 10 A fuses on the PC supply's rails have no supplier number.
 - PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).

@@ -5,7 +5,7 @@
   (uuid "4d76f215-895b-5928-8c99-c18d37922578")
   (paper "User" 930 541.38)
   (title_block
-    (title "Jezebel: ATX main board")
+    (title "Jezebel: E-ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Telephone line and modem")

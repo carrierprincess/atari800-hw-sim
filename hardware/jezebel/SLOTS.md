@@ -3,7 +3,7 @@
 The slot every Jezebel card plugs into. Written by `tools/make_jezebel.py` from the tables in
 `tools/jezebel_sheets/slots.py`, which also draw the Card slots sheet; do not edit it by hand.
 
-The main board is a standard ATX board with seven slots, **all of one type** (the owner's decision of
+The main board is an E-ATX board with seven card positions: six slots of our own, **all of one type**, and in position 7, at the board edge, one standard PC card slot (described in the board README; it is not this slot and takes PC cards only). Of our six, all are one type (the owner's decision of
 2026-12-11). There are no riser slots and no 5 V parallel bus on the main board: a card that hosts old chips
 (the chip carrier, a card of Amiga chips) carries its own level shifting and its own small FPGA, and talks to
 the main board over the packet link and the direct lines like any other card.
@@ -21,9 +21,9 @@ SO-DIMM socket stays for the compute modules only). Stock on 2026-12-11:
 | 10018784-10202TLF (98 contacts) | C4879333 | 1,258 | through-hole | too small, see below |
 
 **Why 164 and not 98.** With PCI Express's grounds kept, the 98-contact size has 14 signal pairs past the lane.
-This slot needs 15 (four link pairs, five direct pairs, the 10 MHz reference, the sync pulse, four analog
-pairs) plus four pairs' worth of contacts for +5 V and -12 V, and the 164-contact size also gives eight more
-+12 V contacts, eight pairs to the neighbouring slots and twelve bused spare lines. The three 164-contact parts are taken to share one footprint pattern
+This slot has 24 (four link pairs, fourteen direct pairs, the 10 MHz reference, the sync pulse, four analog
+pairs) plus four pairs' worth of contacts for +5 V and -12 V, eight more +12 V contacts and ten bused spare
+lines. The owner's rule is the largest connector, with every contact used. The three 164-contact parts are taken to share one footprint pattern
 except for mounting; **none of their drawings has been read** (contact rating, footprint, height: 11.25 mm by
 one listing).
 
@@ -114,26 +114,26 @@ table and the symbol only.
 | B59 | SYNC_N | PETn10 | A59 | GND | GND |
 | B60 | GND | GND | A60 | +12VH | PERp10 |
 | B61 | GND | GND | A61 | +12VH | PERn10 |
-| B62 | NU0_P | PETp11 | A62 | GND | GND |
-| B63 | NU0_N | PETn11 | A63 | GND | GND |
+| B62 | DL5_P | PETp11 | A62 | GND | GND |
+| B63 | DL5_N | PETn11 | A63 | GND | GND |
 | B64 | GND | GND | A64 | +12VH | PERp11 |
 | B65 | GND | GND | A65 | +12VH | PERn11 |
-| B66 | NU1_P | PETp12 | A66 | GND | GND |
-| B67 | NU1_N | PETn12 | A67 | GND | GND |
-| B68 | GND | GND | A68 | ND0_P | PERp12 |
-| B69 | GND | GND | A69 | ND0_N | PERn12 |
-| B70 | NU2_P | PETp13 | A70 | GND | GND |
-| B71 | NU2_N | PETn13 | A71 | GND | GND |
-| B72 | GND | GND | A72 | ND1_P | PERp13 |
-| B73 | GND | GND | A73 | ND1_N | PERn13 |
-| B74 | NU3_P | PETp14 | A74 | GND | GND |
-| B75 | NU3_N | PETn14 | A75 | GND | GND |
-| B76 | GND | GND | A76 | ND2_P | PERp14 |
-| B77 | GND | GND | A77 | ND2_N | PERn14 |
-| B78 | BLP_P | PETp15 | A78 | GND | GND |
-| B79 | BLP_N | PETn15 | A79 | GND | GND |
-| B80 | GND | GND | A80 | ND3_P | PERp15 |
-| B81 | PRSNT2 | PRSNT2# | A81 | ND3_N | PERn15 |
+| B66 | DL6_P | PETp12 | A66 | GND | GND |
+| B67 | DL6_N | PETn12 | A67 | GND | GND |
+| B68 | GND | GND | A68 | DL9_P | PERp12 |
+| B69 | GND | GND | A69 | DL9_N | PERn12 |
+| B70 | DL7_P | PETp13 | A70 | GND | GND |
+| B71 | DL7_N | PETn13 | A71 | GND | GND |
+| B72 | GND | GND | A72 | DL10_P | PERp13 |
+| B73 | GND | GND | A73 | DL10_N | PERn13 |
+| B74 | DL8_P | PETp14 | A74 | GND | GND |
+| B75 | DL8_N | PETn14 | A75 | GND | GND |
+| B76 | GND | GND | A76 | DL11_P | PERp14 |
+| B77 | GND | GND | A77 | DL11_N | PERn14 |
+| B78 | DL13_P | PETp15 | A78 | GND | GND |
+| B79 | DL13_N | PETn15 | A79 | GND | GND |
+| B80 | GND | GND | A80 | DL12_P | PERp15 |
+| B81 | PRSNT2 | PRSNT2# | A81 | DL12_N | PERn15 |
 | B82 | BL3 | reserved | A82 | GND | GND |
 
 ## Signals
@@ -151,18 +151,16 @@ table and the symbol only.
 | PRSNT1, PRSNT2 | 5 | presence |
 | RSTn | 1 | reset, low at power-on, from the slot manager |
 | INTn | 1 | interrupt to the board FPGA, open drain |
-| TX, RX | 4 | one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board). **Wired on slots 1, 2, 3, 4, 5, 6, 7 only**: the board FPGA has eight lanes, and the M.2 drive, SATA and the two compute sockets take four |
+| TX, RX | 4 | one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board), on every slot: slots 1 to 3 on the first FPGA, 4 to 6 on the third |
 | REFCLK | 2 | the lane's reference clock from the main board; **no clock generator is drawn yet** |
 | LNK_M2C_CK, LNK_M2C_D, LNK_C2M_CK, LNK_C2M_D | 8 | the Wishbone packet link: a clock and a data pair each way, LVDS, in 2.5 V banks of the board FPGA; the card's clock comes in on a clock-capable pair |
-| DL0 to DL4 | 10 | 5 direct pairs straight to the board FPGA, with no packet framing in the way: each is one LVDS pair or two single lines |
+| DL0 to DL13 | 28 | 14 direct pairs straight to the slot's FPGA (the first FPGA for slots 1 to 3, the third for 4 to 6), with no packet framing in the way: each is one LVDS pair or two single lines. DL9 to DL12 are on contacts where a PCI Express card has its own transmitters |
 | REF10 | 2 | the 10 MHz reference, LVDS, to every slot; **not driven yet: no oscillator or fan-out is drawn** |
 | SYNC | 2 | the time-base sync pulse, LVDS, to every slot; **not driven yet** |
-| AN0, AN1 | 4 | two analog pairs bused across all seven slots, for one card to hand a signal to another |
+| AN0, AN1 | 4 | two analog pairs bused across all six slots, for one card to hand a signal to another |
 | AN2 | 2 | the case's front headphone jack, left on P and right on N (the front audio header), on all slots |
 | AN3 | 2 | the case's front microphone jack, left on P and right on N, on all slots |
-| NU0 to NU3 | 8 | four pairs to the next slot up (slot n's NU pairs are slot n+1's ND pairs), for two neighbouring cards to talk with nothing in between. Not connected on slot 7, which has no slot above it |
-| ND0 to ND3 | 8 | four pairs to the next slot down. Not connected on slot 1 |
-| BL0 to BL9, BLP | 12 | twelve spare lines bused across all seven slots (ten single lines and one pair), for triggers and whatever cards agree between themselves. Nothing on the main board drives, terminates or protects them. BL0 to BL4 are on contacts PCI Express reserves and BL5 to BL9 on its JTAG contacts |
+| BL0 to BL9 | 10 | ten spare single lines bused across all six slots, for triggers and whatever cards agree between themselves. Nothing on the main board drives, terminates or protects them. BL0 to BL4 are on contacts PCI Express reserves and BL5 to BL9 on its JTAG contacts |
 
 ## Contacts of each kind, per slot
 
@@ -171,30 +169,28 @@ table and the symbol only.
 | Supplies | 22 | +12 V 5, +12VH 8, +5 V 4, +3.3 V 3, -12 V 2 |
 | Ground | 68 |  |
 | Packet link | 8 | four pairs |
-| Transceiver lane and its reference clock | 6 | three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 7 to the second); **no lane reference clock source is drawn, so each REFCLK pair is a label only** |
+| Transceiver lane and its reference clock | 6 | three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 6 to the third) |
 | 10 MHz reference and sync pulse | 4 | two pairs |
 | Service: bus, presence, reset, interrupt, ID supply | 10 |  |
 | Analog pairs | 8 | four pairs |
-| Direct lines to the board FPGA | 10 | 5 pairs |
-| Lines to the neighbouring slots | 16 | four pairs up, four pairs down; the outer eight are not connected on slots 1 and 7 |
-| Bused spare lines | 12 | ten single lines and one pair |
+| Direct lines to the board FPGA | 28 | 14 pairs |
+| Bused spare lines | 10 | ten single lines |
 | all | 164 | none reserved |
 
 Every contact has a use. The contacts left after supplies, grounds, the link, the lane, the clocks, service
-and the analog pairs number 38. The board FPGA has pins for 10 of them a slot (see below), so the other 28 are
-16 lines to the neighbouring slots and 12 bused spare lines.
+and the analog pairs number 38: 28 are direct lines to an FPGA and 10 are bused spare lines. There are no
+lines between neighbouring slots any more: with three FPGAs every one of those contacts reaches an FPGA,
+and two cards that want a private line use a direct pair each and logic in the FPGA.
 
 
-**The direct lines run at 2.5 V.** A supply chosen by each card is not practical: the board FPGA's banks are
-shared (three 2.5 V banks carry all seven slots' links and direct lines), so one card's choice would be every
-card's. A card uses them as LVDS_25 pairs or as LVCMOS25 lines from a 2.5 V bank of its own FPGA; a 3.3 V
-part may listen to them but must not drive them.
+**The direct lines run at 2.5 V.** A supply chosen by each card is not practical: an FPGA's banks are
+shared between slots, so one card's choice would be every card's. A card uses them as LVDS_25 pairs or as
+LVCMOS25 lines from a 2.5 V bank of its own FPGA; a 3.3 V part may listen to them but must not drive them.
 
-**Why 5 pairs.** The board FPGA has 300 I/O pins. The bus bridge, configuration, the service lines and the
-link to the module take 87; storage, HDMI out, USB, the compute sockets and the M.2 drive take 71. Each slot
-takes 8 for the packet link, 1 for the interrupt and 10 for the direct pairs: 19 a slot, 133 for seven. That
-leaves 9 pins: eight in 2.5 V banks and one in a 3.3 V bank. Six pairs a slot would need 14 more than there are. Five of the eight are held for the main-board audio codec, which is not drawn yet; without that, one more single line a slot would fit. The pins that the two 5 V parallel buses would have
-used were the Zynq module's, not the board FPGA's, so dropping them frees 68 module pins, which are still free.
+**Why 14 pairs.** Each slot takes 8 pins for the packet link, 1 for the interrupt and 28 for the direct pairs:
+37 a slot. Slots 1 to 3 are on the first FPGA's three 2.5 V banks beside the module link and the two FPGA links;
+slots 4 to 6 are on the third FPGA's four 2.5 V banks. The ten bused lines are single contacts on PCI Express's
+reserved and JTAG positions and stay bused. The pin tables are in the board README and `budget.md`.
 
 ## Current per slot
 
@@ -211,8 +207,8 @@ drawing**). The limit is what the main board's switch is set to.
 | +3V3_AON | 1 | 1.1 A | 0.03 A | an expander pin through 100 ohm: the ID chip only |
 | GND | 68 | | | |
 
-The slots' +12 V comes from the PC supply's 8-pin 12 V connector through one 15 A fuse, so the seven slots
-share 15 A: three slots can run at the full 5 A at once, not seven. +5 V and +3.3 V come from the 24-pin
+The slots' +12 V comes from the PC supply's 8-pin 12 V connector through one 15 A fuse, so the six slots and the PC card slot
+share 15 A: three slots can run at the full 5 A at once, not all. +5 V and +3.3 V come from the 24-pin
 connector through 15 A fuses that the rest of the board shares. The service controller adds up what the ID
 records ask for and must refuse a set of cards that asks for more.
 
@@ -267,7 +263,7 @@ against them before any card outline is drawn.**
 | Item | Value |
 | --- | --- |
 | Main board | ATX, 305 x 244 mm |
-| Slot pitch | 20.32 mm (0.8 inch), seven positions |
+| Slot pitch | 20.32 mm (0.8 inch), seven positions: six of ours and the PC card slot in position 7 |
 | Bracket | the standard PC full-height bracket, 120 mm long, 18.4 mm wide; the card's component side faces the next lower slot number |
 | Card height | at most 111 mm from the bottom of the edge fingers (full height); 68.9 mm for a low-profile card |
 | Card length | at most 312 mm (full length); cards should stay under 167 mm (half length) unless they need more |

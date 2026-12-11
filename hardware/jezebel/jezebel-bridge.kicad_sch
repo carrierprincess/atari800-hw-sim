@@ -5,7 +5,7 @@
   (uuid "ad47afbf-f4dc-5be2-994a-2fc6f179bfc0")
   (paper "User" 930 271.28)
   (title_block
-    (title "Jezebel: ATX main board")
+    (title "Jezebel: E-ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Bus bridge")
