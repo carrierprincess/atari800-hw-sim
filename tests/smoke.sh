@@ -94,18 +94,28 @@ else
     echo "FAIL  disk boots not run: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
 fi
 
-# Apple II Plus, from the machine catalog. The disk is a real DOS 3.3 System Master, never made up.
-start "Apple II Plus boots to Applesoft" "APPLE \]\[" "" -- $BIN --apple2 --headless 300 --text
-start "Apple II Plus runs BASIC" "^  HI 3" "" -- \
-    env A800HW_TYPE=$'10 FOR I=1 TO 3:PRINT "HI ";I:NEXT\nRUN\n' $BIN --apple2 --headless 600 --text
-if [ -n "${A800HW_A2_DISK:-}" ] && [ -f "${A800HW_A2_DISK:-}" ]; then
+# Apple II Plus, from the machine catalog. The ROMs load from the owner's files, never from the
+# repository. The disk is a real DOS 3.3 System Master, never made up.
+A2_ROMS=/home/user/dev/research/references/apple2/roms
+export A800HW_A2_ROM=${A800HW_A2_ROM:-$A2_ROMS/apple2plus_system.rom} A800HW_A2_CHARGEN=${A800HW_A2_CHARGEN:-$A2_ROMS/apple2plus_chargen.rom}
+export A800HW_A2_P5=${A800HW_A2_P5:-$A2_ROMS/disk2_p5.rom} A800HW_A2_P6=${A800HW_A2_P6:-$A2_ROMS/disk2_p6.rom}
+if [ -f "$A800HW_A2_ROM" ] && [ -f "$A800HW_A2_CHARGEN" ]; then
+    start "Apple II Plus boots to Applesoft" "APPLE \]\[" "" -- $BIN --apple2 --headless 300 --text
+    start "Apple II Plus runs BASIC" "^  HI 3" "" -- \
+        env A800HW_TYPE=$'10 FOR I=1 TO 3:PRINT "HI ";I:NEXT\nRUN\n' $BIN --apple2 --headless 600 --text
+else
+    echo "FAIL  Apple II tests not run: set A800HW_A2_ROM and A800HW_A2_CHARGEN to the II Plus ROM files"
+    fail=$((fail + 1))
+fi
+if [ -n "${A800HW_A2_DISK:-}" ] && [ -f "${A800HW_A2_DISK:-}" ] && [ -f "$A800HW_A2_ROM" ] && [ -f "$A800HW_A2_CHARGEN" ] \
+        && [ -f "$A800HW_A2_P5" ] && [ -f "$A800HW_A2_P6" ]; then
     start "Disk II boots DOS 3.3 through the P6 PROM" "DOS VERSION 3.3" "" -- \
         $BIN --apple2 --headless 900 --text "$A800HW_A2_DISK"
     start "Disk II saves a program and runs it back off the disk" "^  ABCD" "I/O ERROR" -- \
         env A800HW_TYPE=$'NEW\n10 PRINT "AB";"CD"\nSAVE T\n~~~~~~~~~~NEW\nRUN T\n' A800HW_TYPE_AT=700 \
         $BIN --apple2 --headless 2400 --text "$A800HW_A2_DISK"
 else
-    echo "FAIL  Disk II tests not run: set A800HW_A2_DISK to a real DOS 3.3 System Master image"
+    echo "FAIL  Disk II tests not run: set A800HW_A2_DISK to a real DOS 3.3 System Master image (and the ROM files, with A800HW_A2_P5 and A800HW_A2_P6)"
     fail=$((fail + 1))
 fi
 finish

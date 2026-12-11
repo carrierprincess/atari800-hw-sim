@@ -79,6 +79,7 @@ static struct {
     const char *rom810;
     int simple_drive;
     const char *machine;        /* the Apple II Plus bench (apple2_bench.h) instead of an Atari */
+    const char *a2_rom, *a2_chargen, *a2_p5, *a2_p6;
     int no_flux;
     int drive;              /* -1 default, 0 removed, 1 attached */
     bool fujinet;           /* plug the FujiNet into the SIO port */
@@ -452,6 +453,10 @@ static void usage(const char *prog) {
            "  --at N:SPEC           inject fault or 'repair' at frame N\n"
            "  --fast / --no-fast    run chips directly while nothing is faulted (default on)\n"
            "  --810-rom FILE        run the 810 drive on this 2K firmware instead of the built-in one\n"
+           "  --a2-rom FILE         Apple II Plus system ROM, 12K (or A800HW_A2_ROM)\n"
+           "  --a2-chargen FILE     Apple II Plus character generator, 2K (or A800HW_A2_CHARGEN)\n"
+           "  --disk2-p5 FILE       Disk II card boot PROM, 256 bytes (or A800HW_A2_P5)\n"
+           "  --disk2-p6 FILE       Disk II card sequencer PROM, 256 bytes (or A800HW_A2_P6)\n"
            "  --simple-drive        answer the disk protocol directly instead of running the 810's chips\n"
            "  --no-flux             hand the 810's controller whole bytes instead of reading magnetic flux\n"
            "  --drive / --no-drive  plug an empty 810 into the SIO cable / leave it off (a disk image plugs it in)\n"
@@ -477,6 +482,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--fast"))    args.fast = 1;
         else if (!strcmp(a, "--no-fast")) args.fast = 0;
         else if (!strcmp(a, "--810-rom") && i + 1 < argc) { args.rom810 = argv[i + 1]; i++; }
+        else if (!strcmp(a, "--a2-rom") && i + 1 < argc) args.a2_rom = argv[++i];
+        else if (!strcmp(a, "--a2-chargen") && i + 1 < argc) args.a2_chargen = argv[++i];
+        else if (!strcmp(a, "--disk2-p5") && i + 1 < argc) args.a2_p5 = argv[++i];
+        else if (!strcmp(a, "--disk2-p6") && i + 1 < argc) args.a2_p6 = argv[++i];
         else if (!strcmp(a, "--apple2")) args.machine = "apple2plus";
         else if (!strcmp(a, "--machine") && i + 1 < argc) args.machine = argv[++i];
         else if (!strcmp(a, "--simple-drive")) args.simple_drive = 1;
@@ -523,7 +532,8 @@ int main(int argc, char **argv) {
     if (args.machine) {
         if (strcmp(args.machine, "apple2plus")) { fprintf(stderr, "no machine called %s; there is apple2plus\n", args.machine); return 1; }
         return apple2_bench_headless(&(apple2_bench_opts_t){ .file = args.file, .frames = args.headless_frames,
-                                                             .text = args.text, .regs = args.regs, .shot = args.shot });
+                                                             .text = args.text, .regs = args.regs, .shot = args.shot,
+                                                             .rom = args.a2_rom, .chargen = args.a2_chargen, .p5 = args.a2_p5, .p6 = args.a2_p6 });
     }
     board = args.xe ? atari800_create_xe(with_basic) :
             args.m800 && !args.xl ? atari800_create(with_basic) : atari800_create_xl(with_basic);

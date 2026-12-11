@@ -26,7 +26,7 @@ set(SIM_SRC
   src/cartridge.c src/sio_disk.c src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c
   src/png_out.c src/chips_impl.c
   src/blocks/fujinet/esp32.c src/blocks/fujinet/fujinet.c src/tnfs.c src/fn_netio.c src/logic.c
-  roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c roms/fujinet_autorun.c roms/apple2_roms.c)
+  roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c roms/fujinet_autorun.c)
 set(APP_SRC
   src/main.c src/tv.c src/vidout.c src/graph/graph.c src/blocks/cart/cart.c firmware/cart/mapper.c src/bench_cart.c src/bench_fujinet.c src/blocks/monitor/monitor.c src/bench_monitor.c
   src/blocks/joystick/joystick.c src/bench_joystick.c)

@@ -22,7 +22,7 @@ MACHINE_SRC="src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c
   src/bench.c src/sio_cable.c src/antic.c src/gtia.c src/pokey.c src/pia6520.c src/cartridge.c src/sio_disk.c
   src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c src/png_out.c src/chips_impl.c
   src/logic.c roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c
-  roms/fuji_basic.c roms/drive810_fw.c roms/apple2_roms.c src/graph/graph.c
+  roms/fuji_basic.c roms/drive810_fw.c src/graph/graph.c
   src/bench_cart.c src/blocks/cart/cart.c firmware/cart/mapper.c src/vidout.c"
 FUJINET_SRC="src/blocks/fujinet/fujinet.c src/blocks/fujinet/esp32.c src/blocks/fujinet/board_data.c src/net_sim.c
   src/ic_models.c src/tnfs.c src/fn_netio.c src/graph/graph.c roms/fujinet_autorun.c"
@@ -40,7 +40,7 @@ run_machine paths tests/blocks/paths_test.c "$MACHINE_SRC"
 run_machine monitor tests/blocks/monitor_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
 run_machine joystick tests/blocks/joystick_test.c "$MACHINE_SRC src/blocks/joystick/joystick.c src/bench_joystick.c"
 run_machine tv-rows tests/blocks/tv_rows_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
-A2_SRC="src/blocks/apple2/apple2.c src/chips_impl.c roms/apple2_roms.c src/graph/graph.c src/tv.c src/blocks/monitor/monitor.c"
+A2_SRC="src/blocks/apple2/apple2.c src/chips_impl.c src/graph/graph.c src/tv.c src/blocks/monitor/monitor.c"
 run_machine apple2-video tests/blocks/apple2_video_test.c "$A2_SRC"
 # The command line does not name the board tool: no string literal in its source and nothing in
 # --help. Limits: it reads string literals in src/main.c only (comments are stripped first; text
