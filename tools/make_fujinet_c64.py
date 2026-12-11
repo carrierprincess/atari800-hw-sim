@@ -199,7 +199,7 @@ def base_design():
         ref = next(str(t[2]) for t in find(fp, "fp_text") if t[1] == "reference")
         for p in find(fp, "pad"):
             net = first(p, "net")
-            if str(p[1]): pads[(ref, str(p[1]))] = str(net[2]) if net else None
+            if str(p[1]): pads[(ref, str(p[1]))] = str(net[2]).replace("{slash}", "/") if net else None
     return parts, pads, carried
 
 def design():
@@ -334,7 +334,7 @@ def make_board(out):
     base_pads = {}
     for fp in board.GetFootprints():
         for p in fp.Pads():
-            if p.GetNumber(): base_pads.setdefault(p.GetNetname(), []).append((fp.GetReference(), p.GetNumber()))
+            if p.GetNumber(): base_pads.setdefault(p.GetNetname().replace("{slash}", "/"), []).append((fp.GetReference(), p.GetNumber()))
     for name, pads in base_pads.items():
         new = RENAME.get(name)
         if new and all(want.get(rp) == new for rp in pads if rp[0] not in DROP): keep_copper[name] = new
@@ -354,7 +354,7 @@ def make_board(out):
         netinfo[name] = n
     kept = removed = 0
     for t in list(board.GetTracks()):
-        new = keep_copper.get(t.GetNetname())
+        new = keep_copper.get(t.GetNetname().replace("{slash}", "/"))
         if new: t.SetNet(netinfo[new]); kept += 1
         else: board.Remove(t); removed += 1
 

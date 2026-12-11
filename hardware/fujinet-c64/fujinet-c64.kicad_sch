@@ -1550,7 +1550,11 @@
     (effects (font (size 1.27 1.27)) (justify right bottom))
     (uuid "75c5a0a9-189a-5f12-a246-701e06e0c60c")
   )
-  (no_connect (at 158.75 48.26) (uuid "c673784f-2d8f-5f57-9bbf-a5e31681633b"))
+  (label "BUS_LED"
+    (at 158.75 48.26 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "c673784f-2d8f-5f57-9bbf-a5e31681633b")
+  )
   (symbol
     (lib_id "Diode:B140-E3")
     (at 226.06 48.26 0)
@@ -1635,26 +1639,46 @@
     (effects (font (size 1.27 1.27)) (justify right bottom))
     (uuid "d8a15c25-7d78-5c07-96a9-decdcd89622d")
   )
-  (no_connect (at 335.28 71.12) (uuid "26c6dfc7-a69f-5cae-bc53-93fe7c4bf793"))
-  (no_connect (at 335.28 60.96) (uuid "4106aba8-8c25-54cf-a816-260a9dfb9a0e"))
+  (label "SD_CS"
+    (at 335.28 71.12 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "26c6dfc7-a69f-5cae-bc53-93fe7c4bf793")
+  )
+  (label "SD_MOSI"
+    (at 335.28 60.96 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "4106aba8-8c25-54cf-a816-260a9dfb9a0e")
+  )
   (label "+3V3"
     (at 335.28 48.26 180)
     (effects (font (size 1.27 1.27)) (justify right bottom))
     (uuid "843c3fb3-3ebf-5391-8b49-d0a11555a54d")
   )
-  (no_connect (at 335.28 55.88) (uuid "27da6281-bfff-5621-ae61-5bb545af5867"))
+  (label "SD_SCK"
+    (at 335.28 55.88 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "27da6281-bfff-5621-ae61-5bb545af5867")
+  )
   (label "GND"
     (at 335.28 76.2 180)
     (effects (font (size 1.27 1.27)) (justify right bottom))
     (uuid "28c75f4a-63cb-54b6-9801-c6cb99af9fec")
   )
-  (no_connect (at 335.28 63.5) (uuid "40ed8c2a-9b2e-5cbc-b535-5d20e928e37a"))
+  (label "SD_MISO"
+    (at 335.28 63.5 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "40ed8c2a-9b2e-5cbc-b535-5d20e928e37a")
+  )
   (label "SD_DAT1"
     (at 335.28 66.04 180)
     (effects (font (size 1.27 1.27)) (justify right bottom))
     (uuid "e11291a5-d9d9-5f17-ade7-2d03655b88b0")
   )
-  (no_connect (at 335.28 53.34) (uuid "842752e9-0df9-5dd4-be82-3ca9702051d1"))
+  (label "SD_CD"
+    (at 335.28 53.34 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "842752e9-0df9-5dd4-be82-3ca9702051d1")
+  )
   (label "GND"
     (at 335.28 78.74 180)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -1684,7 +1708,11 @@
     (effects (font (size 1.27 1.27)) (justify left bottom))
     (uuid "f964b6f1-d78f-5bc7-9678-33422144955a")
   )
-  (no_connect (at 375.92 76.2) (uuid "a380a751-22c0-54c8-89a1-ae15fff1e7dc"))
+  (label "WIFI_LED"
+    (at 375.92 76.2 270)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "a380a751-22c0-54c8-89a1-ae15fff1e7dc")
+  )
   (symbol
     (lib_id "Device:R_Small_US")
     (at 396.24 73.66 0)
@@ -1733,7 +1761,11 @@
     (property "LCSC status" "not looked up" (at 416.56 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R3") (unit 1))))
   )
-  (no_connect (at 416.56 71.12) (uuid "b52951cf-145e-50e0-8143-46cd0f032ba3"))
+  (label "SD_CD"
+    (at 416.56 71.12 90)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "b52951cf-145e-50e0-8143-46cd0f032ba3")
+  )
   (label "+3V3"
     (at 416.56 76.2 270)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -1758,7 +1790,11 @@
     (property "LCSC status" "not looked up" (at 436.88 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R4") (unit 1))))
   )
-  (no_connect (at 436.88 71.12) (uuid "14d08e04-5382-596f-8c71-346b27955bf3"))
+  (label "SD_MOSI"
+    (at 436.88 71.12 90)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "14d08e04-5382-596f-8c71-346b27955bf3")
+  )
   (label "+3V3"
     (at 436.88 76.2 270)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -1783,7 +1819,11 @@
     (property "LCSC status" "not looked up" (at 457.2 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R5") (unit 1))))
   )
-  (no_connect (at 457.2 71.12) (uuid "d0f39d30-46b5-5332-bb15-d781d273af67"))
+  (label "SD_MISO"
+    (at 457.2 71.12 90)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "d0f39d30-46b5-5332-bb15-d781d273af67")
+  )
   (label "+3V3"
     (at 457.2 76.2 270)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -1866,7 +1906,11 @@
     (property "LCSC status" "not looked up" (at 515.62 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R8") (unit 1))))
   )
-  (no_connect (at 515.62 71.12) (uuid "f9feaf11-bea7-5040-ad83-f9d3fa49db07"))
+  (label "SD_CS"
+    (at 515.62 71.12 90)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "f9feaf11-bea7-5040-ad83-f9d3fa49db07")
+  )
   (label "+3V3"
     (at 515.62 76.2 270)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -1920,7 +1964,11 @@
     (property "LCSC status" "not looked up" (at 556.26 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R10") (unit 1))))
   )
-  (no_connect (at 556.26 71.12) (uuid "cf635843-f03f-502f-ad80-71d617eaace9"))
+  (label "SAFE_RESET"
+    (at 556.26 71.12 90)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "cf635843-f03f-502f-ad80-71d617eaace9")
+  )
   (label "+3V3"
     (at 556.26 76.2 270)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -1974,7 +2022,11 @@
     (property "LCSC status" "not looked up" (at 596.9 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "R12") (unit 1))))
   )
-  (no_connect (at 596.9 71.12) (uuid "4a691e75-aa16-5ef7-9109-3101f2615542"))
+  (label "RESET_3V3"
+    (at 596.9 71.12 90)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "4a691e75-aa16-5ef7-9109-3101f2615542")
+  )
   (label "+3V3"
     (at 596.9 76.2 270)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -2144,7 +2196,11 @@
     (property "LCSC status" "not looked up" (at 66.04 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances (project "fujinet-c64" (path "/7b675801-dba2-5d75-8add-2d43e125d7b7" (reference "SW2") (unit 1))))
   )
-  (no_connect (at 60.96 119.38) (uuid "71ce5514-2983-5f76-ac7d-0447f46e4207"))
+  (label "SAFE_RESET"
+    (at 60.96 119.38 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "71ce5514-2983-5f76-ac7d-0447f46e4207")
+  )
   (label "GND"
     (at 71.12 119.38 0)
     (effects (font (size 1.27 1.27)) (justify left bottom))
@@ -2199,8 +2255,16 @@
     (effects (font (size 1.27 1.27)) (justify left bottom))
     (uuid "ac756aaf-00d5-5081-a1b0-1d59bf6ba7c2")
   )
-  (no_connect (at 134.62 124.46) (uuid "7731a6fe-c02c-546d-947e-5c517d48a843"))
-  (no_connect (at 134.62 127) (uuid "6be6379a-c66b-5e4f-b190-5442d7bc9f4f"))
+  (label "DATA_3V3"
+    (at 134.62 124.46 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "7731a6fe-c02c-546d-947e-5c517d48a843")
+  )
+  (label "CLK_3V3"
+    (at 134.62 127 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "6be6379a-c66b-5e4f-b190-5442d7bc9f4f")
+  )
   (label "ATN_3V3"
     (at 134.62 129.54 180)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -2261,7 +2325,11 @@
     (uuid "89eb3530-9b0e-55aa-8218-1636075f82bf")
   )
   (no_connect (at 223.52 124.46) (uuid "5eb12adb-a460-58fe-9ded-d2ab798fc12d"))
-  (no_connect (at 223.52 127) (uuid "efea7bad-fe75-5aac-98fa-662841b25f8a"))
+  (label "SRQ_3V3"
+    (at 223.52 127 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "efea7bad-fe75-5aac-98fa-662841b25f8a")
+  )
   (no_connect (at 223.52 129.54) (uuid "5f5f608f-dab8-5c9f-8499-ca08085b1625"))
   (no_connect (at 223.52 132.08) (uuid "950ef22d-88ba-5214-a795-ca8f730d1b57"))
   (label "GND"
@@ -2300,14 +2368,22 @@
     (effects (font (size 1.27 1.27)) (justify right bottom))
     (uuid "67948a4e-a750-5ca1-9795-0c84ed540ea2")
   )
-  (no_connect (at 312.42 142.24) (uuid "aa7e7d93-4456-5fc2-9952-9926b0621a85"))
+  (label "SRQ_3V3"
+    (at 312.42 142.24 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "aa7e7d93-4456-5fc2-9952-9926b0621a85")
+  )
   (no_connect (at 312.42 144.78) (uuid "156d48d2-5ee7-552b-8774-92b640631af7"))
   (label "SAFE_RESET"
     (at 312.42 147.32 180)
     (effects (font (size 1.27 1.27)) (justify right bottom))
     (uuid "3a479f52-26b0-578a-9917-623715f111c2")
   )
-  (no_connect (at 312.42 149.86) (uuid "4f4740f6-bb4d-5d6a-9155-d02800b3401d"))
+  (label "BUS_LED"
+    (at 312.42 149.86 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "4f4740f6-bb4d-5d6a-9155-d02800b3401d")
+  )
   (label "GND"
     (at 312.42 152.4 180)
     (effects (font (size 1.27 1.27)) (justify right bottom))
@@ -2326,8 +2402,16 @@
   (no_connect (at 353.06 165.1) (uuid "e506cf15-7083-5210-9024-9413f42b06f3"))
   (no_connect (at 353.06 162.56) (uuid "80c5885b-e1ce-5f9e-8ae4-1295da22002c"))
   (no_connect (at 353.06 160.02) (uuid "6c9fed69-b1c6-5241-8f4e-33865aa3a2e2"))
-  (no_connect (at 353.06 157.48) (uuid "6ad92fda-9ea1-5731-9b55-0e584556ca78"))
-  (no_connect (at 353.06 154.94) (uuid "33f4ef56-3a68-54d5-b11e-3b0f03898f66"))
+  (label "SD_CD"
+    (at 353.06 157.48 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "6ad92fda-9ea1-5731-9b55-0e584556ca78")
+  )
+  (label "WIFI_LED"
+    (at 353.06 154.94 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "33f4ef56-3a68-54d5-b11e-3b0f03898f66")
+  )
   (label "BUTTON_A"
     (at 353.06 152.4 0)
     (effects (font (size 1.27 1.27)) (justify left bottom))
@@ -2336,20 +2420,44 @@
   (no_connect (at 353.06 149.86) (uuid "cad7746e-6ac0-5992-9d79-07d2d9a7dbdc"))
   (no_connect (at 353.06 147.32) (uuid "48052d19-4036-5683-89b9-5ebdd99e4d2c"))
   (no_connect (at 353.06 144.78) (uuid "beba8ed5-5777-5719-8a84-197a04cca33d"))
-  (no_connect (at 353.06 142.24) (uuid "44adf4e7-bbf4-5a06-8892-daf07b3bd6c3"))
+  (label "SD_CS"
+    (at 353.06 142.24 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "44adf4e7-bbf4-5a06-8892-daf07b3bd6c3")
+  )
   (no_connect (at 312.42 124.46) (uuid "cceb9157-3e4f-50b4-9373-edd55b219fba"))
-  (no_connect (at 353.06 139.7) (uuid "a5e96731-f435-5d93-a835-e2e6a05ceb4a"))
-  (no_connect (at 353.06 137.16) (uuid "509a0c33-c85b-525c-8974-552a9ed126c0"))
+  (label "SD_SCK"
+    (at 353.06 139.7 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "a5e96731-f435-5d93-a835-e2e6a05ceb4a")
+  )
+  (label "SD_MISO"
+    (at 353.06 137.16 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "509a0c33-c85b-525c-8974-552a9ed126c0")
+  )
   (label "GND"
     (at 353.06 134.62 0)
     (effects (font (size 1.27 1.27)) (justify left bottom))
     (uuid "43b84e6b-4d73-50bd-9d33-0143725520e2")
   )
-  (no_connect (at 353.06 132.08) (uuid "6bd95c19-018f-50ac-9c8b-c0870b5d6abd"))
+  (label "RESET_3V3"
+    (at 353.06 132.08 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "6bd95c19-018f-50ac-9c8b-c0870b5d6abd")
+  )
   (no_connect (at 353.06 129.54) (uuid "315bffe8-51f3-57a0-85af-68dbe5feaaed"))
   (no_connect (at 353.06 127) (uuid "6e65a499-0e58-5d26-a60e-645c5cd573b2"))
-  (no_connect (at 353.06 124.46) (uuid "aa6afe57-d4ca-5af4-8995-35b5207a8ac5"))
-  (no_connect (at 353.06 121.92) (uuid "27fd9dd1-81fa-549e-83e2-f0bb5fb8c7c9"))
+  (label "ATN_3V3"
+    (at 353.06 124.46 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "aa6afe57-d4ca-5af4-8995-35b5207a8ac5")
+  )
+  (label "SD_MOSI"
+    (at 353.06 121.92 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom))
+    (uuid "27fd9dd1-81fa-549e-83e2-f0bb5fb8c7c9")
+  )
   (label "GND"
     (at 353.06 119.38 0)
     (effects (font (size 1.27 1.27)) (justify left bottom))
@@ -2358,8 +2466,16 @@
   (no_connect (at 312.42 127) (uuid "d26fb19a-89b5-51c1-9116-1acdc783ef37"))
   (no_connect (at 312.42 129.54) (uuid "304a20d4-9940-5db0-957b-2ef616ec0da7"))
   (no_connect (at 312.42 132.08) (uuid "a3be6d9c-c054-5969-b70d-5fcdfcf04471"))
-  (no_connect (at 312.42 134.62) (uuid "37ec59dc-00a8-546e-ae79-990237487c57"))
-  (no_connect (at 312.42 137.16) (uuid "9823ac7e-d6fa-59e5-88e9-df436ca1dbca"))
+  (label "DATA_3V3"
+    (at 312.42 134.62 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "37ec59dc-00a8-546e-ae79-990237487c57")
+  )
+  (label "CLK_3V3"
+    (at 312.42 137.16 180)
+    (effects (font (size 1.27 1.27)) (justify right bottom))
+    (uuid "9823ac7e-d6fa-59e5-88e9-df436ca1dbca")
+  )
   (no_connect (at 312.42 139.7) (uuid "911b366a-a868-5728-beb5-0b5c130a7806"))
   (symbol
     (lib_id "Connector:DIN-6")
