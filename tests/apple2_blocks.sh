@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 OUT=$(mktemp -d /tmp/fujibench-a2.XXXXXX)
 inc="-Isrc -Isrc/chips -Itests/blocks"
 A2_SRC="src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/blocks/disk2_drive/disk2_drive.c
-  src/flux.c src/chips/chips_impl.c src/graph/graph.c src/tv.c src/blocks/monitor/monitor.c"
+  src/flux.c src/chips/chips_impl.c src/graph/graph.c src/graph/state.c src/tv.c src/blocks/monitor/monitor.c"
 fail=0
 run() { # name, test source, arguments...
     local name=$1 src=$2; shift 2

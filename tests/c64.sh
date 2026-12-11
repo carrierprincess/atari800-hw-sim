@@ -6,7 +6,8 @@ fail=0
 C64_SRC="src/blocks/c64/c64.c src/blocks/c64/board_data.c src/blocks/mos6510/mos6510.c
   src/blocks/mos251715/mos251715.c src/blocks/mos656x/mos656x.c src/blocks/mos8701/mos8701.c
   src/blocks/rom/rom.c src/blocks/dram41464/dram41464.c src/blocks/sram2114/sram2114.c src/blocks/ttl/ttl.c src/blocks/mos6526/mos6526.c
-  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c"
+  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c
+  src/graph/state.c src/net_sim_state.c src/chips/chip_record.c"
 run() { # name, test source, sources
     local name=$1 inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
     if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/$name.o" "$2" 2> "$OUT/$name.log" &&
@@ -15,7 +16,7 @@ run() { # name, test source, sources
     then echo "PASS  $name   ($(tail -1 "$OUT/$name.out"))"
     else echo "FAIL  $name   (see $OUT/$name.log and $OUT/$name.out)"; fail=$((fail + 1)); fi
 }
-run c64-pla tests/blocks/c64_pla_test.c "src/blocks/mos251715/mos251715.c src/graph/graph.c"
+run c64-pla tests/blocks/c64_pla_test.c "src/blocks/mos251715/mos251715.c src/graph/graph.c src/graph/state.c"
 run c64-boot tests/blocks/c64_boot_test.c "$C64_SRC"
 # VICE's picture of the same boot, as color numbers: its colodore palette exactly (no video
 # filter, neutral color controls), about three seconds after power-on

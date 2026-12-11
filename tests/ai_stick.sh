@@ -21,7 +21,7 @@ VCS_SRC="src/blocks/atari2600/atari2600.c src/blocks/atari2600/board_data.c src/
   src/blocks/mos6532/mos6532.c src/blocks/atari_tia/atari_tia.c src/blocks/cd4050/cd4050.c
   src/blocks/atari2600_cart/atari2600_cart.c src/chips/tia.c src/chips/riot6532.c
   src/blocks/joystick/joystick.c src/blocks/monitor/monitor.c src/tv.c src/png_out.c
-  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c"
+  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c src/graph/state.c src/net_sim_state.c"
 inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
 if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/stick.o" src/blocks/ai_stick/ai_stick.c &&
        gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/split.o" src/blocks/rf_splitter/rf_splitter.c &&
