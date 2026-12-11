@@ -17,6 +17,11 @@ typedef struct {
     bool    boot;                   /* the jumper */
     uint8_t ram[256];               /* $DF00-$DFFF */
     bool    phi2;
+    /* a write to the registers or the RAM, as seen while PHI2 is high; it takes effect as PHI2
+     * ends (the lines are only valid while PHI2 is high: the processor puts out its next
+     * address as soon as it falls) */
+    bool    wr_pending, wr_io1;
+    uint8_t wr_addr, wr_data;
 } ef_t;
 
 static ef_t *self(const block_t *b) { return b->self; }
@@ -40,12 +45,19 @@ static void drive_data(ef_t *e, int v) {
 }
 
 /* The flash part's registers and memory. Returns the byte it puts on the bus, or -1. */
-static int flash_part(ef_t *e, unsigned a, bool read, bool roml, bool romh, bool io1, bool io2, bool phi2_fell) {
-    if (phi2_fell && !read) {
-        unsigned d = data_of(e);
-        if (io1 && (a & 0xFF) == 0x00) e->bank = (uint8_t)(d & 0x3F);
-        if (io1 && (a & 0xFF) == 0x02) e->control = (uint8_t)(d & 0x87);
-        if (io2) e->ram[a & 0xFF] = (uint8_t)d;
+static int flash_part(ef_t *e, unsigned a, bool read, bool roml, bool romh, bool io1, bool io2, bool phi2, bool phi2_fell) {
+    if (phi2_fell && e->wr_pending) {
+        uint8_t d = e->wr_data;
+        if (e->wr_io1 && e->wr_addr == 0x00) e->bank = (uint8_t)(d & 0x3F);
+        if (e->wr_io1 && e->wr_addr == 0x02) e->control = (uint8_t)(d & 0x87);
+        if (!e->wr_io1) e->ram[e->wr_addr] = d;
+        e->wr_pending = false;
+    }
+    if (phi2 && !read && (io1 || io2)) {
+        e->wr_pending = true;
+        e->wr_io1 = io1;
+        e->wr_addr = (uint8_t)a;
+        e->wr_data = (uint8_t)data_of(e);
     }
     if (!read) return -1;
     if (roml || romh) return e->flash[romh && !roml ? 1 : 0][(size_t)e->bank * BANK_SIZE + (a & 0x1FFF)];
@@ -61,16 +73,17 @@ static void ef_settle(block_t *b) {
     if (!powered) {
         for (int k = 1; k <= C64EXP_PINS; k++) p->out[k] = DRV_Z;
         e->bank = e->control = 0;
+        e->wr_pending = false;
         return;
     }
-    if (!in_lvl(e, C64EXP_RESET)) e->bank = e->control = 0;
+    if (!in_lvl(e, C64EXP_RESET)) { e->bank = e->control = 0; e->wr_pending = false; }
     bool phi2 = in_lvl(e, C64EXP_PHI2), fell = e->phi2 && !phi2;
     e->phi2 = phi2;
     unsigned a = addr_of(e);
     bool read = in_lvl(e, C64EXP_RW);
     bool roml = !in_lvl(e, C64EXP_ROML), romh = !in_lvl(e, C64EXP_ROMH);
     bool io1 = !in_lvl(e, C64EXP_IO1), io2 = !in_lvl(e, C64EXP_IO2);
-    int v = flash_part(e, a, read, roml, romh, io1, io2, fell);
+    int v = flash_part(e, a, read, roml, romh, io1, io2, phi2, fell);
     drive_data(e, v);
     bool mode = e->control & 4;
     bool game_low = mode ? (e->control & 1) : e->boot;

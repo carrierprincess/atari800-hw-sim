@@ -7,8 +7,16 @@
  *    Ultimax mode and reads its reset vector from the erased ROMH chip: $FFFF, which is where
  *    the processor goes. Nothing else answers there, so it never reaches READY: a blank
  *    cartridge on "boot" hangs the machine, as a real one does.
- * 3. With C64_CRT naming an EasyFlash .crt, the computer boots it; the screen is printed after
- *    five seconds. (VICE comparison of that boot is added with the image it is checked against.) */
+ * 3. FujiOS (build/fujios-c64.crt of the fuji-basic project, read from there or from the path in
+ *    C64_FUJIOS_CRT; never copied here) boots from the cartridge with a keyboard block on the
+ *    keyboard header. Compared with VICE x64sc booting the same image: the cycle at which the
+ *    console first waits for a key (KEY_GET, $0B3D), counted from the reset entry at $FF70, the
+ *    registers there, and the screen ($8000-$83E7) at that moment. Then PRINT 6*7 and RETURN are
+ *    typed through the keyboard block (the key matrix, through CIA 1) and the screen at the next
+ *    wait for a key must hold 42 and match VICE's. VICE's screen was taken with the keys put into
+ *    the console's key queue by its own paste path (fuji-basic tests/c64.py), so it shows the
+ *    same text without saying how the keys arrived. Screen cells are compared without bit 7,
+ *    the blinking cursor's inverse. Without the image this part is reported as not run. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +24,7 @@
 #include "blocks/c64/c64.h"
 #include "blocks/easyflash/easyflash.h"
 #include "blocks/mos6510/mos6510.h"
+#include "blocks/c64_keyboard/c64_keyboard.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -26,6 +35,45 @@ static const point_t vice[] = {
     { 0xFF5E, 0xD8, 0x01, 0x84, 0xFD, 0xA5, 2044603 },
     { 0xE5CD, 0x00, 0x00, 0x0A, 0xF3, 0x32, 2141782 },
 };
+
+/* VICE x64sc with fujios-c64.crt (fujios commit b04f2df): the screen rows that are not blank,
+ * in the console's screen codes, at the first wait for a key and after PRINT 6*7 */
+typedef struct { int row, n; const char *s; } row_t;
+#define ROW(r, str) { r, (int)sizeof(str) - 1, str }
+static const row_t vice_boot[] = {
+    ROW(0, "\x26\x35\x2A\x29\x2F\x33\x00\x26\x2F\x32\x00\x34\x28\x25\x00\x23\x2F\x2D\x2D\x2F\x24\x2F\x32\x25\x00\x16\x14"),
+    ROW(1, "\x26\x35\x2A\x29\x00\x22\x21\x33\x29\x23\x0C\x00\x25\x21\x32\x2C\x39\x00\x23\x2F\x32\x25"),
+    ROW(3, "\x32\x25\x21\x24\x39"),
+    { -1, 0, NULL },
+};
+static const row_t vice_42[] = {
+    ROW(0, "\x26\x35\x2A\x29\x2F\x33\x00\x26\x2F\x32\x00\x34\x28\x25\x00\x23\x2F\x2D\x2D\x2F\x24\x2F\x32\x25\x00\x16\x14"),
+    ROW(1, "\x26\x35\x2A\x29\x00\x22\x21\x33\x29\x23\x0C\x00\x25\x21\x32\x2C\x39\x00\x23\x2F\x32\x25"),
+    ROW(3, "\x32\x25\x21\x24\x39"),
+    ROW(4, "\x30\x32\x29\x2E\x34\x00\x16\x0A\x17"),
+    ROW(5, "\x14\x12"),
+    ROW(7, "\x32\x25\x21\x24\x39"),
+    { -1, 0, NULL },
+};
+#define FUJIOS_KEY_GET 0x0B3D
+#define FUJIOS_RESET   0xFF70
+#define VICE_KEY_GET_CYCLES 1804138     /* from the fetch at $FF70 (VICE stopwatch 6) to $0B3D (1804144) */
+
+/* Cells of $8000-$83E7 that differ from VICE's screen (bit 7 left out); the first is printed. */
+static int screen_diffs(block_t *c, const row_t *rows) {
+    uint8_t want[1000] = { 0 };
+    for (const row_t *r = rows; r->row >= 0; r++)
+        for (int i = 0; i < r->n; i++) want[r->row * 40 + i] = (uint8_t)r->s[i];
+    int n = 0;
+    for (int i = 0; i < 1000; i++) {
+        uint8_t got = c64_peek_ram(c, (uint16_t)(0x8000 + i)) & 0x7F;
+        if (got != (want[i] & 0x7F)) {
+            if (!n) printf("    first difference at $%04X: %02X, VICE %02X\n", 0x8000 + i, got, want[i]);
+            n++;
+        }
+    }
+    return n;
+}
 
 static char basic[512], kernal[512], chargen[512];
 
@@ -107,17 +155,62 @@ int main(void) {
     CHECK(first == 0xFFFF && !ready_on_screen(c2));
 
     /* 3 */
-    const char *crt = getenv("C64_CRT");
-    if (crt && *crt) {
+    const char *crt = getenv("C64_FUJIOS_CRT");
+    if (!crt || !*crt) crt = "/home/user/dev/projects/fuji-basic/build/fujios-c64.crt";
+    FILE *probe = fopen(crt, "rb");
+    if (!probe) {
+        printf("NOT RUN  FujiOS: no image at %s (set C64_FUJIOS_CRT)\n", crt);
+    } else {
+        fclose(probe);
         char msg[256];
         block_t *c3 = machine(&g, &cart);
+        block_t *kb = C64_KEYBOARD_BLOCK.create();
+        graph_add(&g, kb);
+        CHECK(graph_link(&g, c64_keyboard_port(c3), block_port(kb, "KEYBOARD")) != NULL);
         bool loaded = easyflash_load_crt(cart, crt, msg, sizeof msg);
         printf("%s\n", msg);
         CHECK(loaded);
-        c64_run_cycles(c3, 5 * 985248);
-        mos6510_regs(c64_cpu(c3), &r);
-        printf("after five seconds: PC %04X\n", r.pc);
-        print_screen(c3);
+        uint64_t at_reset = 0;
+        bool waiting = false, left_reset = false;
+        for (uint64_t n = 0; n < 3000000 && !waiting; n++) {
+            c64_run_cycles(c3, 1);
+            mos6510_regs(c64_cpu(c3), &r);
+            if (!r.sync) continue;
+            /* the reset entry: the last fetch at $FF70 before the processor moves on (while the
+             * power-on reset holds it, it fetches there again and again) */
+            if (r.pc == FUJIOS_RESET && !left_reset) at_reset = r.cycles;
+            if (r.pc != FUJIOS_RESET && at_reset) left_reset = true;
+            waiting = r.pc == FUJIOS_KEY_GET;
+        }
+        uint64_t took = r.cycles - at_reset;
+        bool regs = r.a == 0x00 && r.x == 0x00 && r.y == 0x07 && r.s == 0xF9 && (r.p | 0x30) == 0x33;
+        int d1 = waiting ? screen_diffs(c3, vice_boot) : -1;
+        bool ok = waiting && took == VICE_KEY_GET_CYCLES && regs && d1 == 0;
+        printf("%s  FujiOS boot: first wait for a key after %llu cycles (VICE %u), registers %s, screen %d cells differ\n",
+               ok ? "PASS" : "FAIL", (unsigned long long)took, VICE_KEY_GET_CYCLES, regs ? "as VICE" : "differ", d1);
+        fails += !ok;
+
+        /* the keyboard block catches up to the computer, then the keys go in */
+        graph_run(&g, c3->now);
+        c64_keyboard_type(kb, "PRINT 6*7\n");
+        bool done = false;
+        for (int ms = 0; ms < 5000 && !done; ms++) {
+            graph_run(&g, g.now + 1000000000ull);
+            mos6510_regs(c64_cpu(c3), &r);
+            done = !c64_keyboard_type_left(kb) && (c64_peek_ram(c3, 0x8000 + 7 * 40) & 0x7F) == 0x32;
+        }
+        /* to the console's next wait for a key, where VICE's screen was taken */
+        for (int n = 0; n < 200000 && done; n++) {
+            c64_run_cycles(c3, 1);
+            mos6510_regs(c64_cpu(c3), &r);
+            if (r.sync && r.pc == FUJIOS_KEY_GET) break;
+        }
+        int d2 = done ? screen_diffs(c3, vice_42) : -1;
+        bool answered = (c64_peek_ram(c3, 0x8000 + 5 * 40) & 0x7F) == 0x14 && (c64_peek_ram(c3, 0x8000 + 5 * 40 + 1) & 0x7F) == 0x12;
+        ok = done && answered && d2 == 0;
+        printf("%s  FujiOS: PRINT 6*7 typed through the keyboard block %s 42; screen %d cells differ from VICE's\n",
+               ok ? "PASS" : "FAIL", answered ? "prints" : "does not print", d2);
+        fails += !ok;
     }
     printf("%s: EasyFlash on the expansion port\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;
