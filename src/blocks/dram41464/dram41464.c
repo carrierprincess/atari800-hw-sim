@@ -58,6 +58,10 @@ block_t *dram41464_create(void) {
     return &d->blk;
 }
 
+void dram41464_power_up_contents(block_t *b, const uint8_t cells[65536]) {
+    for (int i = 0; i < 65536; i++) self(b)->cells[i] = cells[i] & 15;
+}
+
 uint8_t dram41464_peek(const block_t *b, uint8_t row, uint8_t col) { return self(b)->cells[(unsigned)row << 8 | col]; }
 
 static void dram_destroy(block_t *b) {

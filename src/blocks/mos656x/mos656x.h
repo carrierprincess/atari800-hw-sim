@@ -38,11 +38,23 @@ bool mos656x_pal(const block_t *b);
 enum { VIDEO_SYNC = 0x10, VIDEO_BLANK = 0x20, VIDEO_BURST = 0x40, VIDEO_LINE_START = 0x80 };
 const uint8_t *mos656x_video(const block_t *b, uint64_t *wr);
 
+/* The S/LUM and COLOR pins' signals, sampled at four times the color subcarrier (the 8701's
+ * crystal): luma with sync in IRE, and chroma in IRE, for the dots from *rd on. Writes up to
+ * max samples to each and moves the reader past the dots used; returns the samples written. A
+ * reader starts zeroed and keeps its place. */
+typedef struct { uint64_t rd, n; bool ready; int line; } mos656x_reader_t;
+size_t mos656x_lum_color(const block_t *b, mos656x_reader_t *r, float *lum, float *color, size_t max);
+/* The sample rate of mos656x_lum_color: four times the color subcarrier. */
+double mos656x_sample_hz(const block_t *b);
+
 /* The last whole frame as color numbers, one byte per dot, lines() rows of cycles*8 dots, the
  * first dot of a row being the first of cycle 1. */
 const uint8_t *mos656x_frame(const block_t *b, uint32_t *frames);
 
 /* For instruments: the raster position. */
 void mos656x_beam(const block_t *b, int *line, int *cycle);
+/* A parameter: where the raster and cycle counters stand when power comes on (a real chip's
+ * come up anywhere). The cycle is the first that will run, 1 to cycles per line. */
+void mos656x_power_up_beam(block_t *b, int line, int cycle);
 
 #endif

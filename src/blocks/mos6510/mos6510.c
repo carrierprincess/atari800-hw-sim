@@ -32,6 +32,7 @@ typedef struct {
     m6502_t  cpu;
     uint64_t bus;               /* the model's pin word: the cycle under way */
     bool     phi0;              /* PHI0 as last seen */
+    bool     rdy_low;           /* RDY as sampled at the end of this cycle's PHI1 */
     bool     started;
     uint8_t  ddr, data;         /* the port registers */
     uint8_t  bit6, bit7;        /* charge on the unbonded P6, P7 */
@@ -93,6 +94,9 @@ static void cpu_settle(block_t *b) {
     bool phi0 = chip_in(p, P_PHI0);
     if (phi0 != c->phi0) {
         c->phi0 = phi0;
+        /* RDY counts in the first half of a cycle: low then, the cycle's read is not taken and
+         * the cycle is done again. Whatever RDY does during PHI2 belongs to the next cycle. */
+        if (phi0) c->rdy_low = !chip_in(p, P_RDY);
         if (!phi0) {
             /* the end of PHI2: the cycle's read completes, the next cycle begins */
             uint16_t addr = M6502_GET_ADDR(c->bus);
@@ -106,7 +110,7 @@ static void cpu_settle(block_t *b) {
                 }
             }
             uint64_t in = c->bus & ~(M6502_RDY | M6502_IRQ | M6502_NMI | M6502_RES);
-            if (!chip_in(p, P_RDY)) in |= M6502_RDY;
+            if (c->rdy_low) in |= M6502_RDY;
             if (!chip_in(p, P_IRQ)) in |= M6502_IRQ;
             if (!chip_in(p, P_NMI)) in |= M6502_NMI;
             if (!chip_in(p, P_RES)) {

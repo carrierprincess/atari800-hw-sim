@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "links/chip_pins.h"
 
@@ -42,6 +43,7 @@ typedef struct {
     int      dot;               /* 0-7 within the cycle */
     int      cycle;             /* 1..ncyc */
     int      line;
+    int      pu_line, pu_cycle;   /* where the counters come up (parameter); cycle 0 means 1 */
     bool     started;
 
     /* the cycle's plan */
@@ -85,6 +87,11 @@ bool mos656x_pal(const block_t *b) { return self(b)->pal; }
 const uint8_t *mos656x_video(const block_t *b, uint64_t *wr) { *wr = __atomic_load_n(&self(b)->wr, __ATOMIC_ACQUIRE); return self(b)->ring; }
 const uint8_t *mos656x_frame(const block_t *b, uint32_t *frames) { *frames = self(b)->frames; return self(b)->shown; }
 void mos656x_beam(const block_t *b, int *line, int *cycle) { *line = self(b)->line; *cycle = self(b)->cycle; }
+void mos656x_power_up_beam(block_t *b, int line, int cycle) {
+    vic_t *v = self(b);
+    v->pu_line = line % v->nlines;
+    v->pu_cycle = (cycle - 1) % v->ncyc + 1;
+}
 
 /* The cycle in which sprite s has its pointer fetch. */
 static int sprite_cycle(const vic_t *v, int s) {
@@ -349,7 +356,7 @@ static void vic_settle(block_t *b) {
     v->dot_clk = dot;
     if (!v->started) {
         v->started = true;
-        v->cycle = 1; v->dot = 0; v->line = 0;
+        v->cycle = v->pu_cycle ? v->pu_cycle : 1; v->dot = 0; v->line = v->pu_line;
         plan_cycle(v);
     }
     if (!dot) {
@@ -451,3 +458,71 @@ const block_class_t MOS656X_BLOCK = {
     .type = "mos656x", .title = "VIC-II",
     .create = create_default, .destroy = vic_destroy, .settle = vic_settle,
 };
+
+/* ------------------------------------------------------------------------ */
+/* The analog outputs                                                        */
+/* ------------------------------------------------------------------------ */
+
+/* Luma: the nine levels measured on the S/LUM pin of a 6569R3 and a 6567R8 (Marko Makela's
+ * measurements, as listed in VICE's vicii-color.c), in millivolts, and which level each of the
+ * sixteen colors uses. Black is the blanking level. */
+static const float lum_mv_pal[9] = { 700, 1020, 1090, 1180, 1300, 1340, 1480, 1620, 1850 };
+static const float lum_mv_ntsc[9] = { 590, 860, 950, 1030, 1160, 1210, 1380, 1560, 1825 };
+static const uint8_t lum_level[16] = { 0, 8, 2, 6, 3, 5, 1, 7, 3, 1, 5, 2, 4, 7, 4, 6 };
+/* Chroma: the angle in the U/V plane and whether the color has chroma (Philip Timmermann's
+ * analysis as VICE uses it: red 112.5, green -112.5, blue 0, orange -45, brown 157.5 degrees,
+ * the second color of each pair 180 degrees round). Saturation is VICE's: 48 of 256 of the
+ * black-to-white range. */
+static const float chroma_deg[16] = { 0, 0, 112.5f, 112.5f + 180, -112.5f + 180, -112.5f, 0, 180,
+                                      -45 + 180, 157.5f, 112.5f, 0, 0, -112.5f, 0, 0 };
+static const uint8_t has_chroma[16] = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0 };
+#define SAT_IRE (48.0f / 256.0f * 100.0f)
+
+double mos656x_sample_hz(const block_t *b) { return self(b)->pal ? 17734475.0 : 14318180.0; }
+
+size_t mos656x_lum_color(const block_t *b, mos656x_reader_t *r, float *lum, float *color, size_t max) {
+    const vic_t *v = self(b);
+    uint64_t wr = __atomic_load_n(&v->wr, __ATOMIC_ACQUIRE);
+    if (!r->ready || wr - r->rd > MOS656X_RING / 2) { r->rd = wr; r->ready = true; }
+    const float *mv = v->pal ? lum_mv_pal : lum_mv_ntsc;
+    const float span = mv[8] - mv[0];
+    /* dots per sample: 4/9 (PAL, 2.25 samples a dot) or 4/7 (NTSC, 1.75) */
+    const unsigned num = 4, den = v->pal ? 9 : 7;
+    static const float SIN4[4] = { 0, 1, 0, -1 }, COS4[4] = { 1, 0, -1, 0 };
+    size_t out = 0;
+    /* walk the dots in order, putting out each one's samples */
+    while (out < max && r->rd < wr) {
+        uint8_t rec = v->ring[r->rd & (MOS656X_RING - 1)];
+        if (rec & VIDEO_LINE_START) r->line++;
+        /* samples whose position (in dots) lies in this dot */
+        uint64_t dot_index = r->rd;     /* absolute dot number */
+        uint64_t first = (dot_index * den + num - 1) / num, last = ((dot_index + 1) * den + num - 1) / num;
+        if (r->n < first) r->n = first;
+        if (out + (last - r->n) > max) break;
+        int c = rec & 15;
+        float sw = (v->pal && (r->line & 1)) ? -1.0f : 1.0f;
+        for (; r->n < last; r->n++) {
+            int k = (int)(r->n & 3);
+            float y, ch = 0;
+            if (rec & VIDEO_SYNC) y = -40.0f;
+            else if (rec & VIDEO_BLANK) {
+                y = 0;
+                if (rec & VIDEO_BURST) {
+                    if (v->pal) ch = 20.0f * 0.70710678f * (-SIN4[k] + sw * COS4[k]);
+                    else ch = -20.0f * SIN4[k];
+                }
+            } else {
+                y = (mv[lum_level[c]] - mv[0]) / span * 100.0f;
+                if (has_chroma[c]) {
+                    float a = chroma_deg[c] * 0.017453293f;
+                    ch = SAT_IRE * (cosf(a) * SIN4[k] + sw * sinf(a) * COS4[k]);
+                }
+            }
+            lum[out] = y;
+            color[out] = ch;
+            out++;
+        }
+        r->rd++;
+    }
+    return out;
+}

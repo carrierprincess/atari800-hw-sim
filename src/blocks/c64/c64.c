@@ -9,6 +9,7 @@
 #include "ic_models.h"
 #include "net_sim.h"
 #include "links/chip_pins.h"
+#include "links/video.h"
 #include "blocks/mos6510/mos6510.h"
 #include "blocks/mos251715/mos251715.h"
 #include "blocks/mos656x/mos656x.h"
@@ -34,6 +35,12 @@ typedef struct {
     block_t  *cpu, *vic, *clk, *dram[2];
     int       clk_part;
     bool      last_phi2;
+    /* the A/V socket's composite video: the board's video stage sums the VIC-II's S/LUM and
+     * COLOR pins; each set cabled to it reads from its own place */
+    port_t    ports[1];
+    video_jack_t av;
+    struct { const video_reader_t *who; mos656x_reader_t at; } readers[4];
+    float     lum[2048], col[2048];
     int       por_part;         /* C43, the power-on reset capacitor */
     bool      por_done;
     ps_t      por_ps;
@@ -187,6 +194,28 @@ void c64_run_cycles(block_t *b, uint64_t n) {
     }
 }
 
+static uint32_t av_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn sink, void *to, uint32_t max_backlog) {
+    c64_t *c = j->ctx;
+    (void)max_backlog;
+    int k = -1;
+    for (int i = 0; i < 4; i++) if (c->readers[i].who == rd) k = i;
+    if (k < 0) for (int i = 0; i < 4 && k < 0; i++) if (!c->readers[i].who) { k = i; c->readers[i].who = rd; }
+    if (k < 0) return 0;
+    mos656x_reader_t *at = &c->readers[k].at;
+    if (!rd->ready) { at->ready = false; rd->ready = true; }
+    size_t total = 0;
+    for (;;) {
+        size_t n = mos656x_lum_color(c->vic, at, c->lum, c->col, 2048);
+        if (!n) break;
+        for (size_t i = 0; i < n; i++) c->lum[i] += c->col[i];
+        sink(to, c->lum, NULL, n, mos656x_sample_hz(c->vic), 0);
+        total += n;
+    }
+    return (uint32_t)(total / 4);
+}
+
+port_t *c64_av_port(block_t *b) { return &self(b)->ports[0]; }
+
 block_t *c64_cpu(block_t *b) { return self(b)->cpu; }
 block_t *c64_vic(block_t *b) { return self(b)->vic; }
 
@@ -226,6 +255,10 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
     }
     c->cpu = mos6510_create(MOS6510_8500);
     c->vic = mos656x_create(prm->pal ? VIC_8565 : VIC_8562);
+    /* where the VIC-II's counters come up: chosen so that when the power-on reset lets go, the
+     * beam stands where VICE x64sc's does at the same moment (line 0, cycle 7 at $FCE2), so a
+     * boot can be compared with it cycle by cycle */
+    if (c->vic && prm->pal) mos656x_power_up_beam(c->vic, 300, 56);
     c->clk = mos8701_create(prm->pal);
     c->dram[0] = dram41464_create();
     c->dram[1] = dram41464_create();
@@ -247,6 +280,21 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
               seat(c, "C64_U2", mos6526_create(), MOS6526_PIN_LIST);
     if (!ok) { snprintf(msg, msglen, "a chip could not be seated"); return NULL; }
     c->clk_part = c->part[8];
+    /* The DRAMs' power-up contents: the pattern VICE x64sc starts with (by the processor's
+     * address, $FF where bit 2 of address+2 differs from A14, else $00), so a boot can be
+     * compared with it byte for byte. Through this board's wiring that is a pattern of rows and
+     * columns, as real parts come up in. */
+    {
+        static uint8_t cells[65536];
+        static const int m[8] = { 6, 1, 2, 3, 4, 5, 0, 7 };
+        for (unsigned a = 0; a < 65536; a++) {
+            unsigned row = 0, col = 0;
+            for (int i = 0; i < 8; i++) { row |= ((a >> m[i]) & 1u) << i; col |= ((a >> (8 + m[i])) & 1u) << i; }
+            cells[row << 8 | col] = ((((a + 2) >> 2) ^ (a >> 14)) & 1) ? 0xF : 0x0;
+        }
+        dram41464_power_up_contents(c->dram[0], cells);
+        dram41464_power_up_contents(c->dram[1], cells);
+    }
     c->por_ps = POR_PS;
     c->por_part = net_sim_find_part(&c->sim, "C64_C43");
     if (c->por_part >= 0) {
@@ -260,6 +308,10 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
     for (int i = 0; i < c->sim.nparts; i++)
         if (c->sim.parts[i].eval) net_sim_mark_dirty(&c->sim, i);
     net_sim_settle(&c->sim);
+    c->av = (video_jack_t){ .ctx = c, .read = av_read };
+    port_init_source(&c->ports[0], &c->blk, "A/V", VIDEO_COMPOSITE_FAMILY, &c->av);
+    c->blk.ports = c->ports;
+    c->blk.nports = 1;
     snprintf(msg, msglen, "C64 (%s) on board 250469", prm->pal ? "PAL" : "NTSC");
     return &c->blk;
 }

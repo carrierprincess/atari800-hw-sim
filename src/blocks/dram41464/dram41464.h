@@ -16,6 +16,9 @@
 extern const block_class_t DRAM41464_BLOCK;
 extern const char DRAM41464_PIN_LIST[];
 block_t *dram41464_create(void);
+/* A parameter: what the cells hold when power comes on, row << 8 | column, one nibble each
+ * (a real part comes up in some pattern of its own; the board chooses one). */
+void dram41464_power_up_contents(block_t *b, const uint8_t cells[65536]);
 /* For instruments: the nibble at a row and column. */
 uint8_t dram41464_peek(const block_t *b, uint8_t row, uint8_t col);
 
