@@ -15,7 +15,7 @@
  * BUS_WIDTH [183], HS_TIMING [185], PARTITION_CONFIG [179], ERASE_GROUP_DEF [175]), CMD12
  * STOP_TRANSMISSION, CMD13 SEND_STATUS, CMD16 SET_BLOCKLEN (512 only), CMD17/CMD18 read one or
  * more blocks, CMD23 SET_BLOCK_COUNT, CMD24/CMD25 write one or more blocks, CMD35/CMD36/CMD38
- * erase (by write block, as with ERASE_GROUP_DEF set, HC_ERASE_GROUP_SIZE 512 KB otherwise).
+ * erase (in 512 KB groups, HC_ERASE_GRP_SIZE, with ERASE_GROUP_DEF set; by write block otherwise).
  * A command whose CRC7 or end bit is wrong gets no answer and sets COM_CRC_ERROR in the status;
  * a command the device does not take in its state is ILLEGAL_COMMAND, with no answer. A data
  * block with a bad CRC16 is not written: the device answers it with the negative CRC status
