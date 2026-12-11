@@ -10,8 +10,8 @@
  * +5 V is on pin 7. A button is a switch from its line to ground.
  *
  * A person moves it: atarist_mouse_move(dx, dy) adds that many quadrature steps to what the
- * mouse still has to roll, and it rolls one step on each axis every 100 us (a pace fujibench
- * chose, not a measured one). atarist_mouse_button presses or lets go. The same as
+ * mouse still has to roll, and it rolls one step on each axis every millisecond (a pace
+ * fujibench chose, not a measured one). atarist_mouse_button presses or lets go. The same as
  * parameters: "move" "dx,dy", "left"/"right" "down"/"up". */
 #ifndef BLOCKS_ATARIST_MOUSE_H
 #define BLOCKS_ATARIST_MOUSE_H

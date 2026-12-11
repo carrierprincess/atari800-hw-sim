@@ -7,7 +7,7 @@
 
 #include "links/atari_controller.h"
 
-#define STEP_PS 100000000ull            /* 100 us */
+#define STEP_PS 1000000000ull           /* 1 ms */
 
 typedef struct {
     block_t blk;

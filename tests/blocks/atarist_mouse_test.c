@@ -35,7 +35,7 @@ int main(void) {
         check(level(p, 2) == xa[i] && level(p, 1) == xb[i], what);
         check(level(p, 3) == 0 && level(p, 4) == 0, "right: Y lines still");
     }
-    check(t == 4 * 100000000ull, "one step every 100 us");
+    check(t == 4 * 1000000000ull, "one step every millisecond");
     /* up: YB (pin 4) leads YA (pin 3) */
     atarist_mouse_move(m, 0, -2);
     m->now = t; t = m->cls->step(m);
