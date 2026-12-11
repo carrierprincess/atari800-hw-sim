@@ -1,19 +1,13 @@
-/* fujinet_kim1_test.c - the FujiNet for the KIM-1 on the bench: the KIM-1's teletype, and the
- * expansion card.
+/* fujinet_kim1_test.c - the FujiNet for the KIM-1 as the KIM-1's teletype, on the bench.
  *
- * A KIM-1 block and a fujinet-kim1 block, cabled at both connectors (application and expansion)
- * to the board's two edge sockets, run by the graph (graph_run); nothing else touches either
- * block but their parameters (the KIM-1's RS key, the FujiNet's jumpers, SD card, console and
- * the card's flash, as hands and a debug probe would) and the inspection calls.
+ * A KIM-1 block and a fujinet-kim1 block, cabled application connector to edge socket, run by
+ * the graph (graph_run); nothing else touches either block but their parameters (the KIM-1's RS
+ * key, the FujiNet's jumpers, SD card and console, as hands would) and the inspection calls.
  *
  * Environment:
  *   KIM1_U2_ROM, KIM1_U3_ROM   dumps of the two 6530s (never in the repository)
  *   FNK_SD        the FujiNet's SD card folder
  *   FNK_LOAD      "file [go address]" to load once the console is up (e.g. "sum.prg 0200")
- *   FNK_TYPE      text typed on the console once the console is up (and the load done), e.g.
- *                 "C000 G" to start the card's loader
- *   FNK_CARD      a flash file for the card's RP2354B (tools/kim1card_flash.py), written over SWD
- *                 before power-on; without it the card is blank
  *   FNK_BAUD      the line rate (default 2400)
  *   FNK_EXPECT    what must be on the printout at the end, else the run fails; "none" for a
  *                 fault run: then no "KIM" may ever be printed
@@ -30,8 +24,6 @@
 
 #include "blocks/kim1/kim1.h"
 #include "blocks/fujinet_kim1/fujinet_kim1.h"
-#include "blocks/rp2350/rp2350.h"
-#include "blocks/rp2350/kim1card/fw_kim1card.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("check failed: %s (line %d)\n", #c, __LINE__); fails++; } } while (0)
@@ -105,15 +97,12 @@ int main(void) {
     if (getenv("FNK_SD")) set(fn, "sd", getenv("FNK_SD"));
     if (getenv("FNK_BAUD")) set(fn, "baud", getenv("FNK_BAUD"));
     if (!strcmp(fault, "tty-off")) set(fn, "tty", "off");
-    if (getenv("FNK_CARD")) set(fn, "card flash", getenv("FNK_CARD"));
 
     graph_init(&g);
     graph_add(&g, kim);
     graph_add(&g, fn);
-    if (strcmp(fault, "unplugged")) {
+    if (strcmp(fault, "unplugged"))
         CHECK(graph_link(&g, kim1_application_port(kim), block_port(fn, "APPLICATION")) != NULL);
-        CHECK(graph_link(&g, kim1_expansion_port(kim), block_port(fn, "EXPANSION")) != NULL);
-    }
     char why[256] = "";
     CHECK(graph_audit(&g, why, sizeof why) == 0);
     if (why[0]) printf("audit: %s\n", why);
@@ -133,17 +122,14 @@ int main(void) {
            (unsigned long long)t, fujinet_kim1_status(fn));
 
     size_t load_from = 0;
-    const char *load = getenv("FNK_LOAD"), *type = getenv("FNK_TYPE");
-    if ((load || type) && count_kim(fn, 0)) {
+    const char *load = getenv("FNK_LOAD");
+    if (load && count_kim(fn, 0)) {
         fujinet_kim1_printout(fn, &load_from);
-        if (load) {
-            set(fn, "load", load);
-            while (t < limit && strcmp(fujinet_kim1_status(fn), "loaded") && strcmp(fujinet_kim1_status(fn), "no answer") &&
-                   strcmp(fujinet_kim1_status(fn), "checksum error")) { run_ms(20); t += 20; }
-            printf("load: \"%s\" at %llu ms\n", fujinet_kim1_status(fn), (unsigned long long)t);
-            CHECK(!strcmp(fujinet_kim1_status(fn), "loaded"));
-        }
-        if (type) { set(fn, "type", type); printf("typed: \"%s\" at %llu ms\n", type, (unsigned long long)t); }
+        set(fn, "load", load);
+        while (t < limit && strcmp(fujinet_kim1_status(fn), "loaded") && strcmp(fujinet_kim1_status(fn), "no answer") &&
+               strcmp(fujinet_kim1_status(fn), "checksum error")) { run_ms(20); t += 20; }
+        printf("load: \"%s\" at %llu ms\n", fujinet_kim1_status(fn), (unsigned long long)t);
+        CHECK(!strcmp(fujinet_kim1_status(fn), "loaded"));
         /* the program runs, prints, and returns to the monitor, which prints KIM once more */
         for (;;) {
             size_t n;
@@ -159,13 +145,6 @@ int main(void) {
         while (t < limit) { run_ms(20); t += 20; }
     }
     double wall = (double)(clock() - c0) / CLOCKS_PER_SEC;
-    {
-        kim1card_state_t cs;
-        kim1card_state(fujinet_kim1_card(fn), &cs);
-        if (!rp2350_running(fujinet_kim1_card(fn))) printf("card blank: its RP2354B not running, off the bus\n");
-        else printf("card running: %u reads and %u writes served, storage %s (%u sectors), %u commands, %u bank loads\n",
-                    cs.reads, cs.writes, cs.storage ? "up" : "none", cs.sectors, cs.commands, cs.bank_loads);
-    }
     show_printout(fn);
     printf("ran %.3f s of a KIM-1 in %.2f s: %.1f%% of a real 1 MHz KIM-1\n", t / 1000.0, wall, 100.0 * t / 1000.0 / wall);
 

@@ -18,11 +18,7 @@
 #include <time.h>
 #include <pthread.h>
 
-#define FN_CPU_HZ    1789773 /* the model counts in Atari (NTSC) machine cycles */
-#define SIO_STANDARD_BAUD 19200
-#define SIO_PAL_HZ   1773447 /* sio.h SIO_ATARI_PAL_FREQUENCY, which the HSIO rates come from */
-#define SIO_HISPEED_LOWEST_INDEX 10
-#define T_HSIO_DATA  1790    /* 1000 us: COMPLETE -> data frame at high speed (DELAY_HSIO_DATA) */
+#define BIT_CYCLES   94      /* 19,200 baud at 1.79 MHz */
 #define T_ACK        1000    /* command frame end -> 'A' (the ESP answers as soon as CMD rises) */
 #define T4           1521    /* 850 us: data frame -> 'A' */
 #define T5           447     /* 250 us: before 'C' / 'E' */
@@ -70,29 +66,6 @@ static void note(fujinet_t *f, const char *fmt, ...) {
     fprintf(stderr, "fujinet: %s\n", f->status);
 }
 
-/* ---- SIO speed (sio.cpp setHighSpeedIndex, toggleBaudrate; the ESP32 build) ---- */
-
-static void uart_baud(fujinet_t *f, int baud) { f->bit_cycles = (FN_CPU_HZ + baud / 2) / baud; }
-
-static void hsio_set_index(fujinet_t *f, int index) {
-    f->hsio_index = index;
-    f->baud_high = index < 0 ? SIO_STANDARD_BAUD : SIO_PAL_HZ * 10 / (10 * (2 * (index + 7)) + 3);
-}
-
-static void toggle_baud(fujinet_t *f) {
-    f->high_speed = !f->high_speed;
-    uart_baud(f, f->high_speed ? f->baud_high : SIO_STANDARD_BAUD);
-    note(f, "SIO at %d baud", f->high_speed ? f->baud_high : SIO_STANDARD_BAUD);
-}
-
-static uint8_t hsio_answer(const fujinet_t *f) { return f->hsio_index < 0 ? 40 : (uint8_t)f->hsio_index; }
-
-bool fujinet_set_hsio_config(fujinet_t *f, int index) {
-    if (index < -1 || index > SIO_HISPEED_LOWEST_INDEX) return false;
-    f->hsio_config = index;
-    return true;
-}
-
 /* Transmit queue */
 static void q_clear(fujinet_t *f) { f->tx_len = 0; }
 static void q_byte(fujinet_t *f, int pre, uint8_t b) {
@@ -117,12 +90,7 @@ static void reply(fujinet_t *f, bool ok, const uint8_t *data, int n) {
     q_clear(f);
     q_byte(f, T_ACK, 'A');
     q_byte(f, T5, ok ? 'C' : 'E');
-    if (data && n > 0) {
-        int first = f->tx_len;
-        q_data(f, data, n);
-        /* at high speed the data frame waits a millisecond after COMPLETE (transaction_send) */
-        if (f->high_speed && first < f->tx_len) f->tx_pre[first] = T_HSIO_DATA;
-    }
+    if (data && n > 0) q_data(f, data, n);
     q_start(f, FN_IDLE);
 }
 /* Accept a data frame from the computer: 'A', then receive n bytes + checksum. */
@@ -633,10 +601,9 @@ static void disk_command(fujinet_t *f, int dev, uint8_t cmd, int aux) {
     case 'O':
         accept_get(f, 12);
         return;
-    case '?': {                                      /* answer the index, then switch */
-        uint8_t idx = hsio_answer(f);
+    case '?': {
+        uint8_t idx = 40;                            /* high speed off (hsioindex -1) */
         reply(f, true, &idx, 1);
-        f->toggle_after_tx = true;
         return;
     }
     default:
@@ -1096,7 +1063,7 @@ static void net_command(fujinet_t *f, int dev, uint8_t cmd, uint8_t a1, uint8_t 
     memset(buf, 0, sizeof(buf));
     switch (cmd) {
     case 0xFF: buf[0] = net_dstats(a1); reply(f, true, buf, 1); return;
-    case '?':  buf[0] = hsio_answer(f); reply(f, true, buf, 1); f->toggle_after_tx = true; return;
+    case '?':  buf[0] = 40; reply(f, true, buf, 1); return;
     case 'O': case ',': case 'Q': case 0xFD: case 0xFE:
     case ' ': case '!': case '#': case '$': case '*': case '+':
         accept_get(f, 256);
@@ -1597,10 +1564,8 @@ static void fuji_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         reply(f, true, NULL, 0);
         return;
     case 0xF0: accept_get(f, 64); return;            /* ENABLE_UDPSTREAM (NetStream) */
-    case 0xE3:                                       /* SET_HSIO_INDEX; AUX2 bit 0 saves it */
-        if (a1 > SIO_HISPEED_LOWEST_INDEX) { reply_nak(f); return; }
-        hsio_set_index(f, a1);                       /* the UART changes at the next switch */
-        if (a2 & 1) f->hsio_config = a1;
+    case 0xE3:                                       /* SET_HSIO_INDEX: accepted, speed stays */
+        if (a1 > 10) { reply_nak(f); return; }
         reply(f, true, NULL, 0);
         return;
     case 0xE2: accept_get(f, 256); return;           /* SET_DEVICE_FULLPATH */
@@ -1681,7 +1646,7 @@ static void fuji_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         accept_get(f, 64);
         return;
     case 0x53: reply(f, true, buf, 4); return;       /* STATUS */
-    case 0x3F: buf[0] = hsio_answer(f); reply(f, true, buf, 1); return;   /* no switch here */
+    case 0x3F: buf[0] = 40; reply(f, true, buf, 1); return;
     default:
         note(f, "$70 command $%02X is not modeled", cmd);
         reply_nak(f);
@@ -1830,130 +1795,6 @@ static void fuji_data(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2, uint8_t
 }
 
 /* ------------------------------------------------------------------------ */
-/* The clock, device $45 (lib/device/fujiClock/fujiClock.cpp, sioClock)      */
-/* ------------------------------------------------------------------------ */
-
-/* The firmware sets TZ for each reading and puts it back (ScopedTimezone); the lock keeps two
- * modules (or a worker) from reading under each other's zone. */
-static pthread_mutex_t tz_mx = PTHREAD_MUTEX_INITIALIZER;
-
-static struct tm clock_now(const char *tz, int *hundredths) {
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    if (hundredths) *hundredths = (int)(ts.tv_nsec / 10000000);
-    struct tm tm;
-    pthread_mutex_lock(&tz_mx);
-    const char *old = getenv("TZ");
-    char keep[128] = "";
-    if (old) str_copy(keep, sizeof keep, old);
-    setenv("TZ", tz, 1);
-    tzset();
-    localtime_r(&ts.tv_sec, &tm);
-    if (old) setenv("TZ", keep, 1); else unsetenv("TZ");
-    tzset();
-    pthread_mutex_unlock(&tz_mx);
-    return tm;
-}
-
-static bool tz_valid(const char *tz) {
-    if (!tz[0]) return false;
-    for (const char *c = tz; *c; c++) if (*c < 0x20 || *c > 0x7E) return false;
-    return true;
-}
-static const char *system_tz(const fujinet_t *f) { return tz_valid(f->timezone) ? f->timezone : "UTC"; }
-static const char *tz_for(const fujinet_t *f, bool alt) {
-    return alt && f->alt_timezone[0] ? f->alt_timezone : system_tz(f);
-}
-
-/* A string goes out with its NUL (string_needs_null). */
-static void clock_string(fujinet_t *f, const char *str) {
-    reply(f, true, (const uint8_t *)str, (int)strlen(str) + 1);
-}
-
-static void clock_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
-    f->last_dev = 0x45;
-    f->last_cmd = cmd;
-    /* the commands that take AUX1 = 1 as "use the alternate zone" (command_takes_alt) */
-    bool alt = a1 == 1 && (cmd == 0x9A || cmd == 0x93 || cmd == 0x54 || cmd == 0x4D || cmd == 0x50 ||
-                           cmd == 0x53 || cmd == 0x49 || cmd == 0x5A);
-    uint8_t b[8];
-    char str[64];
-    int hs = 0;
-    struct tm t;
-    switch (cmd) {
-    case 0x9A: alt = true; /* GETTZTIME: always the alternate zone */ /* fall through */
-    case 0x93:                                       /* GETTIME: APE time */
-        t = clock_now(tz_for(f, alt), NULL);
-        b[0] = (uint8_t)t.tm_mday; b[1] = (uint8_t)(t.tm_mon + 1); b[2] = (uint8_t)(t.tm_year - 100);
-        b[3] = (uint8_t)t.tm_hour; b[4] = (uint8_t)t.tm_min; b[5] = (uint8_t)t.tm_sec;
-        reply(f, true, b, 6);
-        return;
-    case 0x54:                                       /* 'T': simple (the read table claims it) */
-    case 0x4D:                                       /* 'M': simple with hundredths */
-        t = clock_now(tz_for(f, alt), &hs);
-        b[0] = (uint8_t)(t.tm_year / 100 + 19); b[1] = (uint8_t)(t.tm_year % 100);
-        b[2] = (uint8_t)(t.tm_mon + 1); b[3] = (uint8_t)t.tm_mday;
-        b[4] = (uint8_t)t.tm_hour; b[5] = (uint8_t)t.tm_min; b[6] = (uint8_t)t.tm_sec; b[7] = (uint8_t)hs;
-        reply(f, true, b, cmd == 0x4D ? 8 : 7);
-        return;
-    case 0x50:                                       /* 'P': ProDOS */
-        t = clock_now(tz_for(f, alt), NULL);
-        b[0] = (uint8_t)(t.tm_mday + ((t.tm_mon + 1) << 5));
-        b[1] = (uint8_t)(((t.tm_year % 100) << 1) + ((t.tm_mon + 1) >> 3));
-        b[2] = (uint8_t)t.tm_min; b[3] = (uint8_t)t.tm_hour;
-        reply(f, true, b, 4);
-        return;
-    case 0x53:                                       /* 'S': SOS, YYYYMMDD0HHMMSS000 */
-        t = clock_now(tz_for(f, alt), NULL);
-        strftime(str, sizeof str, "%Y%m%d0%H%M%S000", &t);
-        clock_string(f, str);
-        return;
-    case 0x49:                                       /* 'I': ISO 8601, local */
-        t = clock_now(tz_for(f, alt), NULL);
-        strftime(str, sizeof str, "%Y-%m-%dT%H:%M:%S%z", &t);
-        clock_string(f, str);
-        return;
-    case 0x5A:                                       /* 'Z': ISO 8601, UTC as +0000 */
-        t = clock_now("UTC+0", NULL);
-        strftime(str, sizeof str, "%Y-%m-%dT%H:%M:%S%z", &t);
-        clock_string(f, str);
-        return;
-    case 0x47: clock_string(f, system_tz(f)); return;            /* 'G': the zone */
-    case 0x4C: b[0] = (uint8_t)(strlen(system_tz(f)) + 1); reply(f, true, b, 1); return;  /* 'L' */
-    case 0x99: case 0x74: {                          /* SETTZ (alternate), 't' (the setting) */
-        int len = a1 | a2 << 8;
-        if (len == 0) {                              /* accepted, then refused */
-            q_clear(f);
-            q_byte(f, T_ACK, 'A');
-            q_byte(f, T5, 'E');
-            q_start(f, FN_IDLE);
-            return;
-        }
-        if (len > (int)sizeof(f->rx_buf) - 1) len = (int)sizeof(f->rx_buf) - 1;
-        accept_get(f, len);
-        return;
-    }
-    default:
-        reply_nak(f);                                /* not in the table: NAK */
-        return;
-    }
-}
-
-static void clock_data(fujinet_t *f, uint8_t cmd, const uint8_t *d, int n, bool ok) {
-    if (ok) {
-        char tz[64];
-        int l = 0;
-        while (l < n && l < (int)sizeof tz - 1 && d[l]) { tz[l] = (char)d[l]; l++; }  /* to the first NUL */
-        tz[l] = 0;
-        if (tz_valid(tz)) {
-            if (cmd == 0x99) str_copy(f->alt_timezone, sizeof f->alt_timezone, tz);
-            else str_copy(f->timezone, sizeof f->timezone, tz);
-        }
-    }
-    finish_get(f, ok);
-}
-
-/* ------------------------------------------------------------------------ */
 /* Bus                                                                      */
 /* ------------------------------------------------------------------------ */
 
@@ -1962,7 +1803,6 @@ static void command_body(fujinet_t *f) {
     if (dev >= 0x31 && dev <= 0x38) disk_command(f, dev, cmd, a1 | a2 << 8);
     else if (dev == 0x70) fuji_command(f, cmd, a1, a2);
     else if (dev >= 0x71 && dev <= 0x78) net_command(f, dev, cmd, a1, a2);
-    else if (dev == 0x45 && f->apetime) clock_command(f, cmd, a1, a2);
     else f->state = FN_IDLE;
 }
 
@@ -1972,7 +1812,6 @@ static void data_body(fujinet_t *f) {
     bool ok = sio_checksum(f->rx_buf, n) == f->rx_buf[n];
     if (dev == 0x70) fuji_data(f, cmd, a1, a2, f->rx_buf, n, ok);
     else if (dev >= 0x71 && dev <= 0x78) net_data(f, dev, cmd, a1, a2, f->rx_buf, n, ok);
-    else if (dev == 0x45) clock_data(f, cmd, f->rx_buf, n, ok);
     else disk_data(f, dev, cmd, a1 | a2 << 8, f->rx_buf, n, ok);
 }
 
@@ -2080,12 +1919,6 @@ static bool data_slow(const fujinet_t *f) {
     return false;
 }
 
-/* The last stop bit is out: a speed switch the reply asked for happens now. */
-static void tx_done(fujinet_t *f) {
-    f->state = f->after_tx;
-    if (f->toggle_after_tx) { f->toggle_after_tx = false; toggle_baud(f); }
-}
-
 static void command_frame(fujinet_t *f) {
     uint8_t dev = f->cmd_buf[0], cmd = f->cmd_buf[1], a1 = f->cmd_buf[2], a2 = f->cmd_buf[3];
     static int trace = -1;
@@ -2093,13 +1926,7 @@ static void command_frame(fujinet_t *f) {
     if (trace)
         fprintf(stderr, "fujinet: frame %02X %02X %02X %02X %02X%s\n", dev, cmd, a1, a2, f->cmd_buf[4],
                 sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4] ? " (bad checksum)" : "");
-    if (sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4]) {           /* no reply */
-        /* COMMAND_FRAME_SPEED_CHANGE_THRESHOLD: every second bad frame switches speed. The
-         * ESP32 build never clears the count on a good frame (FujiNet-PC does). */
-        if (++f->bad_frames == 2) { f->bad_frames = 0; toggle_baud(f); }
-        f->state = FN_IDLE;
-        return;
-    }
+    if (sio_checksum(f->cmd_buf, 4) != f->cmd_buf[4]) { f->state = FN_IDLE; return; }  /* no reply */
     if (command_slow(f)) job_start(f, 1, T_ACK);
     else command_body(f);
 }
@@ -2132,7 +1959,7 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pi
         /* The worker has the firmware state. Keep the bus: ACK on time, ignore new frames. */
         if (f->ack_bits > 0) {
             if (--f->ack_timer <= 0) {
-                f->ack_timer = f->bit_cycles;
+                f->ack_timer = BIT_CYCLES;
                 f->tx_level = (uint8_t)(f->ack_shift & 1u);
                 f->ack_shift >>= 1;
                 if (--f->ack_bits == 0) f->tx_level = 1;
@@ -2143,7 +1970,7 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pi
             f->tx_level = 0;
             f->ack_shift = (uint16_t)('A' | 0x100);
             f->ack_bits = 10;
-            f->ack_timer = f->bit_cycles;
+            f->ack_timer = BIT_CYCLES;
         }
         f->cmd_prev = (uint8_t)(cmd_pin ? 1 : 0);
         f->rx_prev = (uint8_t)(data_out_pin ? 1 : 0);
@@ -2169,15 +1996,15 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pi
     bool got = false;
     uint8_t byte = 0;
     if (f->rx_bits == 0) {
-        if (f->rx_prev && !rx) { f->rx_bits = 10; f->rx_timer = f->bit_cycles / 2; f->rx_shift = 0; }
+        if (f->rx_prev && !rx) { f->rx_bits = 10; f->rx_timer = BIT_CYCLES / 2; f->rx_shift = 0; }
     } else if (--f->rx_timer <= 0) {
         if (f->rx_bits == 10) {
             if (rx) f->rx_bits = 0;
-            else { f->rx_bits = 9; f->rx_timer = f->bit_cycles; }
+            else { f->rx_bits = 9; f->rx_timer = BIT_CYCLES; }
         } else if (f->rx_bits > 1) {
             if (rx) f->rx_shift |= (uint16_t)(1u << (9 - f->rx_bits));
             f->rx_bits--;
-            f->rx_timer = f->bit_cycles;
+            f->rx_timer = BIT_CYCLES;
         } else {
             /* Stop bit sampled. A low stop bit is a framing error; the ESP32's UART still puts
              * the byte in its FIFO (with UART_FRM_ERR), and the firmware reads it, so a rate
@@ -2203,12 +2030,12 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pi
     if (f->state == FN_TX) {
         if (f->tx_bits > 0) {
             if (--f->tx_timer <= 0) {
-                f->tx_timer = f->bit_cycles;
+                f->tx_timer = BIT_CYCLES;
                 f->tx_level = (uint8_t)(f->tx_shift & 1u);
                 f->tx_shift >>= 1;
                 if (--f->tx_bits == 0) {
                     f->tx_level = 1;
-                    if (f->tx_pos >= f->tx_len) tx_done(f);
+                    if (f->tx_pos >= f->tx_len) f->state = f->after_tx;
                 }
             }
         } else if (f->tx_pos < f->tx_len) {
@@ -2220,10 +2047,10 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pi
                 f->tx_level = 0;
                 f->tx_shift = (uint16_t)(b | 0x100);
                 f->tx_bits = 10;
-                f->tx_timer = f->bit_cycles;
+                f->tx_timer = BIT_CYCLES;
             }
         } else {
-            tx_done(f);
+            f->state = f->after_tx;
         }
     }
     return f->tx_level != prev;
@@ -2244,10 +2071,6 @@ void fujinet_init(fujinet_t *f) {
     for (int i = 0; i < 8; i++) { f->net[i].sock = f->net[i].listen_sock = -1; f->net[i].timer_rate = 100; }
     f->ns.sock = -1;
     f->proceed_level = 1;
-    f->hsio_config = -1;                             /* the flash default: HSIO off */
-    f->apetime = true;                               /* enable_apetime defaults on */
-    uart_baud(f, SIO_STANDARD_BAUD);
-    hsio_set_index(f, -1);
     const char *sd = getenv("A800HW_FUJINET_SD");
     if (sd) snprintf(f->sd_root, sizeof(f->sd_root), "%s", sd);
 }
@@ -2304,13 +2127,6 @@ static void power_on_now(fujinet_t *f) {
     f->state = FN_IDLE;
     f->tx_level = 1;
     f->tx_bits = f->rx_bits = 0;
-    /* the bus starts at standard speed with the saved index (systemBus::setup) */
-    hsio_set_index(f, f->hsio_config);
-    f->high_speed = false;
-    f->toggle_after_tx = false;
-    f->bad_frames = 0;
-    uart_baud(f, SIO_STANDARD_BAUD);
-    f->alt_timezone[0] = 0;
     snprintf(f->status, sizeof(f->status), "CONFIG on D1");
 }
 

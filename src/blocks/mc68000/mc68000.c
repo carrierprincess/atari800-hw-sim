@@ -176,9 +176,7 @@ static void rising(cpu_t *c) {
         break;
     default: break;
     }
-    /* only a high phase of E with /VMA already out counts: the transfer is at the end of the first
-     * whole E high after /VMA */
-    if (c->vpa && c->vma && c->ecount >= 6) c->e_seen_high = true;
+    if (c->vpa && c->ecount >= 6) c->e_seen_high = true;
 }
 
 static void falling(cpu_t *c) {

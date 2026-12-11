@@ -10,7 +10,7 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-static double bit_cycles = 1789773.0 / 19200.0;   /* the computer's rate; HSIO changes it */
+#define BIT_CYCLES (1789773.0 / 19200.0)
 
 static const block_class_t JACK = { .type = "sio-jack", .title = "SIO jack" };
 static graph_t g;
@@ -41,7 +41,7 @@ static void send_byte(uint8_t v) {
     double t = 0;
     for (int bit = 0; bit < 10; bit++) {
         jp.out[SIO_DATA_OUT] = DRV_BIT((frame >> bit) & 1);
-        for (t += bit_cycles; t >= 1.0; t -= 1.0) cycle();
+        for (t += BIT_CYCLES; t >= 1.0; t -= 1.0) cycle();
     }
 }
 
@@ -50,13 +50,13 @@ static int recv_byte(int wait) {
     while (wait-- > 0 && cycle()) {}
     if (wait <= 0) return -1;
     int v = 0;
-    double due = 1.5 * bit_cycles, t = 1;
-    for (int bit = 0; bit < 8; bit++, due += bit_cycles) {
+    double due = 1.5 * BIT_CYCLES, t = 1;
+    for (int bit = 0; bit < 8; bit++, due += BIT_CYCLES) {
         int level = 0;
         for (; t < due; t += 1.0) level = cycle();
         v |= level << bit;
     }
-    for (; t < 9.5 * bit_cycles; t += 1.0) cycle();
+    for (; t < 9.5 * BIT_CYCLES; t += 1.0) cycle();
     return v;
 }
 
@@ -126,35 +126,7 @@ int main(void) {
     CHECK(command(0x70, 0x53, 0, 0) == 'A');
     run(400000);
     /* a device that is not there stays silent */
-    CHECK(command(0x29, 0x53, 0, 0) == -1);
-    run(20000);
-
-    /* the clock (APETime, on by default) answers $45: day, month, year, hour, minute, second */
-    CHECK(command(0x45, 0x93, 0, 0) == 'A');
-    {
-        uint8_t t[6];
-        CHECK(recv_byte(400000) == 'C');
-        for (int i = 0; i < 6; i++) t[i] = (uint8_t)recv_byte(4000);
-        CHECK(recv_byte(4000) == sio_sum(t, 6));
-        CHECK(t[0] >= 1 && t[0] <= 31 && t[1] >= 1 && t[1] <= 12 && t[2] >= 24 && t[3] < 24 && t[4] < 60);
-        printf("APETime: %02d/%02d/%02d %02d:%02d:%02d\n", t[1], t[0], t[2], t[3], t[4], t[5]);
-    }
-    run(20000);
-    /* an unknown clock command is refused */
-    CHECK(command(0x45, 0x01, 0, 0) == 'N');
-    run(20000);
-    /* with apetime=0 in its settings, $45 is not there */
-    CHECK(FUJINET_BLOCK.set(fn, "apetime", "0") == NULL);
-    CHECK(command(0x45, 0x93, 0, 0) == -1);
-    CHECK(FUJINET_BLOCK.set(fn, "apetime", "1") == NULL);
-    CHECK(FUJINET_BLOCK.set(fn, "hsioindex", "11") != NULL);
-    run(20000);
-
-    /* HSIO off (the flash default): $3F answers 40 and the speed stays at 19,200 */
-    CHECK(command(0x31, 0x3F, 0, 0) == 'A');
-    CHECK(recv_byte(400000) == 'C' && recv_byte(4000) == 40 && recv_byte(4000) == 40);
-    run(20000);
-    CHECK(status_d1(st) == 1);
+    CHECK(command(0x45, 0x53, 0, 0) == -1);
 
     /* the computer goes off: the module loses supply; back on, it has started over */
     jack_rest(false);
@@ -165,32 +137,6 @@ int main(void) {
     CHECK(fujinet_blk_running(fn));
     int again = status_d1(st);
     CHECK(again == tries);
-
-    /* hsioindex=8 saved: after the next boot $3F answers 8, and the drive then talks at
-     * 58,529 baud (SIO_ATARI_PAL_FREQUENCY * 10 / 303), with a millisecond before a data frame */
-    CHECK(FUJINET_BLOCK.set(fn, "hsioindex", "8") == NULL);
-    jack_rest(false);
-    run(2000);
-    jack_rest(true);
-    run(2000);
-    CHECK(status_d1(st) == tries);
-    run(20000);
-    CHECK(command(0x31, 0x3F, 0, 0) == 'A');
-    CHECK(recv_byte(400000) == 'C' && recv_byte(4000) == 8 && recv_byte(4000) == 8);
-    run(20000);
-    bit_cycles = 1789773.0 / 58529.0;
-    CHECK(status_d1(st) == 1);
-    /* the computer goes back to 19,200 without saying so: the module misses two frames, then
-     * switches back and answers the third (COMMAND_FRAME_SPEED_CHANGE_THRESHOLD) */
-    bit_cycles = 1789773.0 / 19200.0;
-    run(20000);
-    CHECK(command(0x31, 0x53, 0, 0) == -1);
-    run(20000);
-    CHECK(command(0x31, 0x53, 0, 0) == -1);
-    run(20000);
-    CHECK(status_d1(st) == 1);
-    CHECK(FUJINET_BLOCK.set(fn, "hsioindex", "-1") == NULL);
-    run(20000);
 
     /* with the USB lead in, the computer going off does not touch it */
     fn->cls->power(fn, true);
@@ -210,6 +156,6 @@ int main(void) {
     CHECK(!fujinet_blk_running(fn));
 
     FUJINET_BLOCK.destroy(fn);
-    if (!fails) printf("fujinet: runs from SIO or USB power, answers through its plug, keeps APETime and HSIO\n");
+    if (!fails) printf("fujinet: runs from SIO or USB power and answers through its plug\n");
     return fails ? 1 : 0;
 }

@@ -17,15 +17,11 @@ def load(stem):
     cmd_low = False
     edges = {"M": 0, "P": 0, "I": 0}
     framing = 0
-    rates = {}
     for line in open(stem + ".trace"):
         f = line.split()
         cyc, kind, val = int(f[0]), f[1], f[2]
-        if "FRAMING" in f[3:]:
+        if len(f) > 3 and f[3] == "FRAMING":
             framing += 1
-        for tok in f[3:]:
-            if tok.startswith("@"):
-                rates[tok[1:]] = rates.get(tok[1:], 0) + 1
         if kind == "C":
             if val == "0":
                 cur = {"at": cyc, "cmd": [], "runs": [], "low": True}
@@ -49,7 +45,7 @@ def load(stem):
         if not cur["runs"] or cur["runs"][-1][0] != kind:
             cur["runs"].append([kind, cyc, []])
         cur["runs"][-1][2].append(val)
-    return tx, edges, framing, rates
+    return tx, edges, framing
 
 
 def summarize(run):
@@ -95,11 +91,11 @@ def ack_latency(tx):
 
 def main():
     a, b = sys.argv[1], sys.argv[2]
-    ta, ea, fa, ra = load(a)
-    tb, eb, fb, rb = load(b)
+    ta, ea, fa = load(a)
+    tb, eb, fb = load(b)
     la, lb = lines(ta), lines(tb)
-    print("A %s: %d transactions, %d framing errors, edges %s, bytes above 19200 baud %s" % (a, len(ta), fa, ea, ra or "none"))
-    print("B %s: %d transactions, %d framing errors, edges %s, bytes above 19200 baud %s" % (b, len(tb), fb, eb, rb or "none"))
+    print("A %s: %d transactions, %d framing errors, edges %s" % (a, len(ta), fa, ea))
+    print("B %s: %d transactions, %d framing errors, edges %s" % (b, len(tb), fb, eb))
     print("A ACK latency: " + ack_latency(ta))
     print("B ACK latency: " + ack_latency(tb))
     same = full(ta) == full(tb)

@@ -9,6 +9,7 @@
 #include "board_data.h"
 #include "ic_models.h"
 #include "net_sim.h"
+#include "net_sim_state.h"
 #include "links/chip_pins.h"
 #include "links/kim1_edge.h"
 #include "blocks/mos6502/mos6502.h"
@@ -21,6 +22,8 @@
 #include "blocks/lm565/lm565.h"
 #include "blocks/lm311/lm311.h"
 #include "analog.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 extern const board_data_t bd_kim1;
 
@@ -1058,8 +1061,80 @@ static block_t *create_default(void) {
     return kim1_create(NULL, msg, sizeof msg);
 }
 
+/* ---- save states ----
+ *
+ * The board's own record: its solver, what its connectors last saw, the crystal, the keys and
+ * their debounce networks, the display's glow, and the cassette stages: each circuit's solution,
+ * its capacitors' history and the runs the board puts on its pads. Its chips are blocks seated
+ * on its parts, saved by the graph in their own records. Each circuit's factored matrix is a cache
+ * of this run: it is worked out again after a load. */
+#define TAPE_CKT_KEEPS (AN_MAX_ELEMS + AN_MAX_NODES + 5)
+static state_keep_t save_keep[KIM_NPORTS + 2 + 4 * TAPE_CKT_KEEPS];
+static int save_nkeep;
+
+static void keep_ckt(size_t at) {
+    for (int j = 0; j < AN_MAX_ELEMS; j++)
+        save_keep[save_nkeep++] = (state_keep_t){ at + offsetof(an_ckt_t, e) + (size_t)j * sizeof(an_elem_t) +
+                                                  offsetof(an_elem_t, ref), sizeof(const char *) };
+    for (int j = 0; j < AN_MAX_NODES; j++)
+        save_keep[save_nkeep++] = (state_keep_t){ at + offsetof(an_ckt_t, node_name) + (size_t)j * sizeof(char *),
+                                                  sizeof(char *) };
+    save_keep[save_nkeep++] = (state_keep_t){ at + offsetof(an_ckt_t, lu), sizeof(double *) };
+    save_keep[save_nkeep++] = (state_keep_t){ at + offsetof(an_ckt_t, piv), sizeof(int *) };
+    save_keep[save_nkeep++] = (state_keep_t){ at + offsetof(an_ckt_t, lu_n), sizeof(int) };
+    save_keep[save_nkeep++] = (state_keep_t){ at + offsetof(an_ckt_t, lu_be), sizeof(int) };
+    save_keep[save_nkeep++] = (state_keep_t){ at + offsetof(an_ckt_t, lu_valid), sizeof(bool) };
+}
+
+static void make_keeps(void) {
+    if (save_nkeep) return;
+    for (int i = 0; i < KIM_NPORTS; i++)
+        save_keep[save_nkeep++] = (state_keep_t){ offsetof(kim_t, conn) + (size_t)i * sizeof(conn_t) + offsetof(conn_t, port),
+                                                  sizeof(port_t *) };
+    save_keep[save_nkeep++] = (state_keep_t)STATE_KEEP(kim_t, u27);
+    save_keep[save_nkeep++] = (state_keep_t)STATE_KEEP(kim_t, u28);
+    keep_ckt(offsetof(kim_t, tape.in.ckt));
+    keep_ckt(offsetof(kim_t, tape.pll.ckt));
+    keep_ckt(offsetof(kim_t, tape.out.ckt));
+    keep_ckt(offsetof(kim_t, tape.sup.ckt));
+}
+
+static void kim_save(block_t *b, state_out_t *o) {
+    kim_t *v = self(b);
+    make_keeps();
+    net_sim_save(&v->sim, o);
+    state_put_struct(o, "KIM-1 board", v, offsetof(kim_t, conn), sizeof *v, save_keep, save_nkeep);
+}
+
+static const char *kim_load(block_t *b, state_in_t *in) {
+    kim_t *v = self(b);
+    make_keeps();
+    if (!net_sim_load(&v->sim, in)) return NULL;
+    state_get_struct(in, "KIM-1 board", v, offsetof(kim_t, conn), sizeof *v, save_keep, save_nkeep);
+    an_ckt_t *ckts[] = { &v->tape.in.ckt, &v->tape.pll.ckt, &v->tape.out.ckt, &v->tape.sup.ckt };
+    for (int i = 0; i < 4; i++) {
+        an_free(ckts[i]);               /* the file's size of it is no guide to this run's */
+        an_changed(ckts[i]);
+    }
+    return NULL;
+}
+
+static block_t *kim_child(block_t *b, int i, const char **where) {
+    kim_t *v = self(b);
+    if (i < 0 || i >= v->nchips) return NULL;
+    if (where) *where = v->sim.parts[v->part[i]].ref;
+    return v->chip[i];
+}
+
+static void kim_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    char ohms[32];
+    snprintf(ohms, sizeof ohms, "%.17g", self(b)->tape.vr1);
+    put(ctx, "vr1", ohms);
+}
+
 const block_class_t KIM1_BLOCK = {
     .type = "kim1", .title = "KIM-1",
     .create = create_default, .destroy = kim_destroy, .step = kim_step, .settle = kim_settle, .plugged = kim_plugged,
     .set = kim_set, .board = kim_board, .sim = kim_sim,
+    .state_version = 1, .save = kim_save, .load = kim_load, .child = kim_child, .params = kim_params,
 };

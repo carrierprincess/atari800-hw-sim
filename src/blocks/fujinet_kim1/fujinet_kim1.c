@@ -11,20 +11,15 @@
 #include "links/kim1_edge.h"
 #include "blocks/esp32s3/esp32s3.h"
 #include "blocks/esp32s3/fw_fujinet_kim1.h"
-#include "blocks/emmc/emmc.h"
-#include "blocks/rp2350/rp2350.h"
-#include "links/emmc.h"
 
 extern const board_data_t bd_fujinet_kim1;
 
 enum { BP_OPEN, BP_IN, BP_OUT, BP_BOTH };
 
-#define CARD_STEP_PS 10000000ull        /* the card's chips run in turns of 10 us */
-
 typedef struct {
     block_t *chip;
     int      n;
-    struct { uint8_t k, kind; int pin; } pins[96];
+    struct { uint8_t k, kind; int pin; } pins[64];
 } bridge_t;
 
 typedef struct {
@@ -33,8 +28,7 @@ typedef struct {
     drive_t  seen[KIM1_EDGE_PINS + 1];
 } conn_t;
 
-enum { JP_TTY, NJP };
-enum { PORT_APP, PORT_EXP, NPORTS };
+enum { JP_DECODE, JP_TTY, NJP };
 
 typedef struct {
     block_t   blk;
@@ -43,15 +37,8 @@ typedef struct {
     int       mcu_part;
     ic_type_t mcu_type;
     bridge_t  mcu_bridge;
-    ps_t      mcu_next;
-    /* the expansion card: the RP2354B on its pads, the eMMC, and the eMMC bus between them */
-    graph_t   card;
-    block_t  *rp, *mmc;
-    int       rp_part, mmc_part, mmc_pins[3];
-    ic_type_t rp_type;
-    bridge_t  rp_bridge;
-    port_t    ports[NPORTS];
-    conn_t    conn[NPORTS];
+    port_t    app;
+    conn_t    app_conn;
     int       jp_part[NJP];
     bool      jp_closed[NJP];
     int       opto_ptr, opto_kbd, ldo, r_en, r_io0, d_kim, d_usb;
@@ -84,7 +71,7 @@ static void bridge_init(net_sim_t *s, sim_part_t *p, bridge_t *br, block_t *chip
     br->chip = chip;
     br->n = 0;
     port_t *pt = &chip->ports[0];
-    for (int k = 1; k <= pt->npins && br->n < 96; k++) {
+    for (int k = 1; k <= pt->npins && br->n < 64; k++) {
         int pin = part_pin(p, k);
         uint8_t fl = pin >= 0 ? s->pins[pin].flags : 0, kind;
         if (pin < 0) kind = BP_OPEN;
@@ -152,10 +139,8 @@ static void conn_seat(fnk_t *v, conn_t *cn, const char *ref, port_t *pt) {
 }
 
 static void conn_check(fnk_t *v) {
-    for (int i = 0; i < NPORTS; i++) {
-        conn_t *cn = &v->conn[i];
-        if (memcmp(&cn->seen[1], &cn->port->in[1], KIM1_EDGE_PINS * sizeof cn->seen[1])) net_sim_mark_dirty(&v->sim, cn->part);
-    }
+    conn_t *cn = &v->app_conn;
+    if (memcmp(&cn->seen[1], &cn->port->in[1], KIM1_EDGE_PINS)) net_sim_mark_dirty(&v->sim, cn->part);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -175,36 +160,9 @@ static void pass(net_sim_t *s, sim_part_t *p, int a, int b, bool closed) {
 static void jp_eval(net_sim_t *s, sim_part_t *p) {
     fnk_t *v = p->user;
     int part = (int)(p - s->parts);
-    pass(s, p, 1, 2, part == v->jp_part[JP_TTY] && v->jp_closed[JP_TTY]);
-}
-
-/* U7, the eMMC: its supplies from its VCC (E6), VCCQ (C6) and VSS (A6) balls' nets. Its bus is
- * the eMMC link to the RP2354B's PIO host (the card's own small bench). */
-static const char *const mmc_balls[3] = { "E6", "C6", "A6" };
-static const int mmc_to[3] = { EMMC_PIN_VCC, EMMC_PIN_VCCQ, EMMC_PIN_VSS };
-
-static void mmc_eval(net_sim_t *s, sim_part_t *p) {
-    fnk_t *v = p->user;
-    port_t *e = block_port(v->mmc, "PINS");
-    for (int i = 0; i < 3; i++) e->in[mmc_to[i]] = v->mmc_pins[i] >= 0 ? net_rest(s, v->mmc_pins[i]) : DRV_Z;
-    v->mmc->cls->settle(v->mmc);
-}
-
-static void mmc_seat(fnk_t *v) {
-    net_sim_t *s = &v->sim;
-    v->mmc_part = net_sim_find_part(s, "FNK_U7");
-    sim_part_t *p = &s->parts[v->mmc_part];
-    for (int i = 0; i < 3; i++) {
-        v->mmc_pins[i] = -1;
-        for (int k = 0; k < p->npins; k++)
-            if (!strcmp(s->bd->pads[p->first_pin + k].name, mmc_balls[i])) v->mmc_pins[i] = p->first_pin + k;
-    }
-    for (int k = 0; k < p->npins; k++) s->pins[p->first_pin + k].flags = 0;
-    for (int i = 0; i < 3; i++)
-        if (v->mmc_pins[i] >= 0 && rail_of_pin(s, v->mmc_pins[i]) == RAIL_NONE) s->pins[v->mmc_pins[i]].flags = PIN_SENSE | PIN_IN;
-    p->eval = mmc_eval;
-    p->user = v;
-    p->kind = PART_OTHER;
+    bool closed = (part == v->jp_part[JP_DECODE] && v->jp_closed[JP_DECODE]) ||
+                  (part == v->jp_part[JP_TTY] && v->jp_closed[JP_TTY]);
+    pass(s, p, 1, 2, closed);
 }
 
 /* An optocoupler's LED: lit while its anode's net is held high (a pull or more) and its
@@ -274,13 +232,10 @@ static int rail_of(const char *net) {
 static int kind_of(const char *ref) {
     const char *r = !strncmp(ref, "FNK_", 4) ? ref + 4 : ref;
     if (!strcmp(r, "R2")) return PART_LINK;
-    if (!strcmp(r, "R1") || !strcmp(r, "R7")) return PART_RESISTOR;
-    if (r[0] == 'U' && ((r[1] >= '1' && r[1] <= '4') || r[1] == '6') && !r[2]) return PART_IC;
-    if (!strcmp(r, "J1") || !strcmp(r, "J3")) return PART_CONNECTOR;
-    /* parts with nothing to do here: J2 (no USB plugged in), U5, SW1/2 (not pressed), R5/6, C; the
-     * card's crystal, inductor and their parts (the RP2354B's clock and core supply are its own),
-     * the eMMC lines' pull-ups (the eMMC bus is a link), J4 (no probe on SWD) */
-    return PART_OTHER;
+    if (!strcmp(r, "R1")) return PART_RESISTOR;
+    if (r[0] == 'U' && r[1] >= '1' && r[1] <= '4' && !r[2]) return PART_IC;
+    if (!strcmp(r, "J1")) return PART_CONNECTOR;
+    return PART_OTHER;       /* parts with nothing to do here: J2 (no USB plugged in), U5, SW1/2 (not pressed), R5/6, C */
 }
 
 /* ------------------------------------------------------------------------ */
@@ -290,19 +245,13 @@ static int kind_of(const char *ref) {
 static ps_t fnk_step(block_t *b) {
     fnk_t *v = self(b);
     block_t *m = v->mcu;
-    if (v->mcu_next <= b->now) {
-        m->now = b->now;
-        v->mcu_next = m->cls->step(m);
-        m->now = v->mcu_next;
-        net_sim_mark_dirty(&v->sim, v->mcu_part);
-    }
-    ps_t card = b->now + CARD_STEP_PS;
-    graph_run(&v->card, card);
-    net_sim_mark_dirty(&v->sim, v->rp_part);
-    net_sim_mark_dirty(&v->sim, v->mmc_part);
+    m->now = b->now;
+    ps_t t = m->cls->step(m);
+    m->now = t;
     conn_check(v);
+    net_sim_mark_dirty(&v->sim, v->mcu_part);
     net_sim_settle(&v->sim);
-    return v->mcu_next < card ? v->mcu_next : card;
+    return t;
 }
 
 static void fnk_settle(block_t *b) {
@@ -314,30 +263,13 @@ static void fnk_settle(block_t *b) {
 static void fnk_plugged(block_t *b, port_t *p) {
     fnk_t *v = self(b);
     (void)p;
-    for (int i = 0; i < NPORTS; i++) net_sim_mark_dirty(&v->sim, v->conn[i].part);
+    net_sim_mark_dirty(&v->sim, v->app_conn.part);
     net_sim_settle(&v->sim);
-}
-
-/* The card's flash written over SWD (J4), as a debug probe does: a file of bytes from address 0. */
-static const char *program_card(fnk_t *v, const char *path) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return "cannot open the flash file";
-    static uint8_t buf[RP2350_FLASH_SIZE];
-    size_t n = fread(buf, 1, sizeof buf, f);
-    bool more = fgetc(f) != EOF;
-    fclose(f);
-    if (more) return "more than the RP2354B's 2 MB of flash";
-    const char *why = rp2350_program(v->rp, buf, n);
-    net_sim_mark_dirty(&v->sim, v->rp_part);
-    net_sim_settle(&v->sim);
-    return why;
 }
 
 static const char *fnk_set(block_t *b, const char *key, const char *value) {
     fnk_t *v = self(b);
-    if (!strcmp(key, "card flash")) return program_card(v, value);
-    if (!strcmp(key, "emmc image")) return block_set(v->mmc, "image", value);
-    int j = !strcmp(key, "tty") ? JP_TTY : -1;
+    int j = !strcmp(key, "decode strap") ? JP_DECODE : !strcmp(key, "tty") ? JP_TTY : -1;
     if (j >= 0) {
         if (!strcmp(value, "on")) v->jp_closed[j] = true;
         else if (!strcmp(value, "off")) v->jp_closed[j] = false;
@@ -365,9 +297,6 @@ const uint8_t *fujinet_kim1_typed(block_t *b, size_t *len) {
     return fnkim_typed(fw, len);
 }
 
-block_t *fujinet_kim1_card(block_t *b) { return self(b)->rp; }
-block_t *fujinet_kim1_emmc(block_t *b) { return self(b)->mmc; }
-
 static const board_data_t *fnk_board(block_t *b) { (void)b; return &bd_fujinet_kim1; }
 static struct net_sim *fnk_sim(block_t *b) { return &self(b)->sim; }
 
@@ -388,8 +317,6 @@ block_t *fujinet_kim1_create(void) {
     net_sim_rebuild(s);
     int r1 = net_sim_find_part(s, "FNK_R1");
     passive_configure(s, r1, PASSIVE_PULLDOWN, s->parts[r1].first_pin, s->parts[r1].first_pin + 1);
-    int r7 = net_sim_find_part(s, "FNK_R7");                    /* DECODE ENABLE held low, 1K */
-    passive_configure(s, r7, PASSIVE_PULLDOWN, s->parts[r7].first_pin, s->parts[r7].first_pin + 1);
 
     /* the module, flashed with the FujiNet firmware */
     v->mcu = esp32s3_create();
@@ -406,8 +333,9 @@ block_t *fujinet_kim1_create(void) {
                                             PIN_SWITCH | PIN_SENSE | PIN_IN | PIN_OUT };
     static const uint8_t ldo_fl[3] = { 0, PIN_OUT, PIN_SENSE | PIN_IN };
     static const uint8_t pull_fl[2] = { PIN_SENSE | PIN_IN, PIN_OUT };
+    v->jp_part[JP_DECODE] = own_part(v, "FNK_JP1", jp_eval, jp_fl, 2);
     v->jp_part[JP_TTY] = own_part(v, "FNK_JP2", jp_eval, jp_fl, 2);
-    v->jp_closed[JP_TTY] = true;
+    v->jp_closed[JP_DECODE] = v->jp_closed[JP_TTY] = true;
     v->opto_ptr = own_part(v, "FNK_U3", opto_ptr_eval, opto_ptr_fl, 4);
     v->opto_kbd = own_part(v, "FNK_U4", opto_kbd_eval, opto_kbd_fl, 4);
     v->ldo = own_part(v, "FNK_U2", ldo_eval, ldo_fl, 3);
@@ -417,55 +345,29 @@ block_t *fujinet_kim1_create(void) {
     v->d_kim = own_part(v, "FNK_D1", diode_eval, diode_fl, 2);
     v->d_usb = own_part(v, "FNK_D2", diode_eval, diode_fl, 2);
 
-    /* the expansion card: the RP2354B (unprogrammed until its flash is written over SWD) on its
-     * pads, the eMMC on its supplies, the eMMC bus between them */
-    v->rp = rp2354b_create();
-    v->mmc = emmc_create();
-    graph_init(&v->card);
-    link_t *bus = NULL;
-    if (!v->rp || !v->mmc || !graph_add(&v->card, v->rp) || !graph_add(&v->card, v->mmc) ||
-        !(bus = graph_link(&v->card, block_port(v->rp, "EMMC"), block_port(v->mmc, "BUS"))) || !emmc_link_attach(bus)) {
-        fprintf(stderr, "fujinet-kim1: the card's chips could not be made\n");
-        return NULL;
-    }
-    v->rp_part = net_sim_find_part(s, "FNK_U6");
-    v->rp_type = (ic_type_t){ .name = v->rp->name, .pins = RP2350_QFN80_PIN_LIST, .eval = chip_eval, .tech = TECH_CMOS };
-    ic_bind_type(s, v->rp_part, &v->rp_type);
-    bridge_init(s, &s->parts[v->rp_part], &v->rp_bridge, v->rp);
-    s->parts[v->rp_part].user = &v->rp_bridge;
-    mmc_seat(v);
-
-    static const char *const port_names[NPORTS] = { "APPLICATION", "EXPANSION" };
-    static const char *const port_families[NPORTS] = { KIM1_APP_FAMILY, KIM1_EXP_FAMILY };
-    static const char *const slots[NPORTS] = { "FNK_J1", "FNK_J3" };
-    for (int i = 0; i < NPORTS; i++) {
-        if (!port_init_wires(&v->ports[i], &v->blk, port_names[i], port_families[i], KIM1_EDGE_PINS)) { free(v); return NULL; }
-        v->ports[i].tight = true;
-        conn_seat(v, &v->conn[i], slots[i], &v->ports[i]);
-    }
+    if (!port_init_wires(&v->app, &v->blk, "APPLICATION", KIM1_APP_FAMILY, KIM1_EDGE_PINS)) { free(v); return NULL; }
+    v->app.tight = true;
+    conn_seat(v, &v->app_conn, "FNK_J1", &v->app);
 
     net_sim_rebuild(s);
     for (int i = 0; i < s->nparts; i++) net_sim_update_part_power(s, i);
     /* The parts above check their own supplies (the module its 3V3 and EN, the regulator its
      * input), so the solver never counts them dead. */
-    int own[] = { v->mcu_part, v->rp_part, v->mmc_part, v->jp_part[JP_TTY], v->opto_ptr, v->opto_kbd, v->ldo, v->r_en, v->r_io0,
-                  v->d_kim, v->d_usb, v->conn[PORT_APP].part, v->conn[PORT_EXP].part };
+    int own[] = { v->mcu_part, v->jp_part[0], v->jp_part[1], v->opto_ptr, v->opto_kbd, v->ldo, v->r_en, v->r_io0, v->d_kim, v->d_usb,
+                  v->app_conn.part };
     for (size_t i = 0; i < sizeof own / sizeof own[0]; i++) { s->parts[own[i]].power = PWR_OK; s->parts[own[i]].dead = false; }
     for (int i = 0; i < s->nparts; i++) if (s->parts[i].eval) net_sim_mark_dirty(s, i);
     net_sim_settle(s);
-    v->blk.ports = v->ports;
-    v->blk.nports = NPORTS;
+    v->blk.ports = &v->app;
+    v->blk.nports = 1;
     return &v->blk;
 }
 
 static void fnk_destroy(block_t *b) {
     fnk_t *v = self(b);
     v->mcu->cls->destroy(v->mcu);
-    for (int i = 0; i < v->card.nlinks; i++) free(v->card.links[i].model);
-    if (v->rp) v->rp->cls->destroy(v->rp);
-    if (v->mmc) v->mmc->cls->destroy(v->mmc);
     net_sim_free(&v->sim);
-    for (int i = 0; i < NPORTS; i++) port_free(&v->ports[i]);
+    port_free(&v->app);
     free(v);
 }
 

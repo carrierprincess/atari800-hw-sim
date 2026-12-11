@@ -10,9 +10,9 @@ usage: make_fujinet_kim1.py sch     hardware/fujinet-kim1/fujinet-kim1.kicad_sch
        make_fujinet_kim1.py compare <netlist exported from the schematic> hardware/fujinet-kim1/fujinet-kim1.kicad_pcb
        make_fujinet_kim1.py render  <output folder>
 
-This revision is the teletype and the expansion card. The FujiNet is the KIM-1 monitor's
-teletype on the application connector, in the monitor's 20 mA current loops (KIM-1 User Manual,
-figure 3.5 and appendix A), run by an ESP32-S3 module (8 MB flash, 8 MB PSRAM):
+This revision is the teletype half: the FujiNet is the KIM-1 monitor's teletype on the
+application connector, in the monitor's 20 mA current loops (KIM-1 User Manual, figure 3.5 and
+appendix A). An ESP32-S3 module (8 MB flash, 8 MB PSRAM) runs it:
 
   - keyboard loop (A-R KBD_R, +5 V through the KIM's R49 150 ohm, to A-T TTY KBD, the base of the
     KIM's Q7): the photo-transistor of U4 closes the loop for a mark. Its LED is driven from IO17
@@ -20,32 +20,22 @@ figure 3.5 and appendix A), run by an ESP32-S3 module (8 MB flash, 8 MB PSRAM):
   - printer loop (A-S PTR_R, +5 V through the KIM's R48 150 ohm, to A-U PTR, the KIM's open-collector
     7438 U26C): the loop current lights U3's LED; U3's photo-transistor pulls IO18 (RXD) up to
     3.3 V against R1, so a mark reads high.
-  - the KB/TTY strap (A-21 to A-V) is JP2, a solder jumper made closed. DECODE ENABLE (A-K) is
-    pulled to ground by R7 (1K), the User Manual's strap, and driven by the card's RP2354B
-    (GPIO27) from AB13-AB15 while its firmware runs (docs/fujinet-kim1-card.md).
+  - the KB/TTY strap (A-21 to A-V) is JP2 and the DECODE ENABLE strap (A-K to ground) JP1, both
+    solder jumpers made closed; cut JP1 when a card on the expansion connector decodes instead.
   - power: the KIM's +5 V (A-A) or the USB-C port, each through a Schottky diode, to an
     AMS1117-3.3. The USB-C port is the ESP32-S3's own USB (programming and a console), with
     BOOT (IO0) and RESET (EN) buttons.
-
-The expansion card, on the expansion connector (J3): an RP2354B (2 MB of flash in its package)
-on the 6502's buses serves 32 KB of RAM, the loader ROM, the mailbox registers and an 8 KB bank
-window onto an 8 GB eMMC (FORESEE FEMDRW008G-88A39), which it runs as a 4-bit eMMC host in PIO.
-Its address map is docs/fujinet-kim1-card.md. Its core supply is its own switching regulator
-(L1), its clock a 12 MHz crystal (Y1), and it is programmed over SWD (J4). Its UART goes to the
-ESP32-S3 (IO4, IO5).
 
 The board stands at the KIM-1's application edge: J1 is a straight 44-contact 3.96 mm edge slot
 along its bottom edge, and the KIM-1's fingers go into it with its component side (contacts
 1-22) toward the board's top. Seen from the front, contact 1 is on the right, so the expansion
 connector, 159.0 mm along the same KIM edge (Eduardo Casino's KIM-1 replica board, P1 and P2),
-is to the right, and J3 takes it there: one board spans both connectors. The left part of this
-board is kept free for the cassette stage.
+is to the right: the later full board of this family reaches that far for the expansion card.
+The left part of this board is kept free for the cassette stage.
 
-Symbols and footprints are KiCad's, except the edge slot's footprint, kept in
+Symbols and footprints are KiCad's, except J1's edge slot, kept in
 hardware/fujinet-kim1/fujinet-kim1.pretty and drawn from the maker's drawing (Wingtat KSD xxx ME,
-LCSC C5242040), and the eMMC's symbol, kept in hardware/fujinet-kim1/fujinet-kim1.kicad_sym with
-its balls from the part's data sheet (FORESEE FEMDRW008G-88A39, table 2). Every output is the
-same bytes on every run."""
+LCSC C5242040). Every output is the same bytes on every run."""
 import csv, io, json, math, os, re, subprocess, sys, uuid
 
 SYMS = "/usr/share/kicad/symbols"
@@ -54,8 +44,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 NS = uuid.UUID("5e7a1850-0000-4000-8000-6b696d316e74")
 NAME = "fujinet-kim1"
-TITLE = "fujinet-kim1: FujiNet for the KIM-1, teletype and expansion card"
-REV = "0.2"
+TITLE = "fujinet-kim1: FujiNet for the KIM-1, teletype half"
+REV = "0.1"
 NC = None
 
 # ------------------------------------------------------------------------------------------
@@ -77,23 +67,10 @@ LCSC = {
     "1u":                ("C52923",  "basic",    12895267),
     "10u":               ("C15850",  "basic",    8564694),   # 0805 25 V
     "22u":               ("C45783",  "basic",    4256282),   # 0805 25 V
-    "RP2354B":           ("C39843328", "extended", 7495),
-    "FEMDRW008G-88A39":  ("C3249966", "extended", 878),
-    "X322512MSB4SI":     ("C9002",   "basic",    307559),    # 12 MHz, 20 pF load
-    "CKCS201610-3.3uH/M": ("C5120855", "extended", 1829),    # 3.3 uH 0.88 A, 2.0 x 1.6 mm
-    "33p":               ("C1562",   "basic",    1629050),
-    "4u7":               ("C23733",  "basic",    3637651),   # 0402 10 V
-    "1k":                ("C11702",  "basic",    24024622),
-    "2u2":               ("C12530",  "basic",    3064254),   # 0402 6.3 V
-    "33":                ("C25105",  "basic",    4978034),
 }
 FIT_UNCHECKED = {   # the number is confirmed; the KiCad footprint has not been checked against the maker's drawing
     "EL817S1(C)(TU)-F": "KiCad's SMDIP-4_W9.53mm; LCSC links another maker's PC817 data sheet for this part",
     "TS-1187A": "",
-    "CKCS201610-3.3uH/M": "the RP2350 hardware design guide names Abracon's AOTA-B201610S3R3-101-T for the core "
-                          "regulator; this Cenker part (KiCad's L_Cenker_CKCS201610) has its size and value, not its "
-                          "guide-checked layout",
-    "FEMDRW008G-88A39": "KiCad's LFBGA-153_11.5x13mm_Layout14x14_P0.5mm; escaping its inner balls on two layers is not checked",
 }
 UNCONFIRMED = {}
 
@@ -115,10 +92,9 @@ OPTO_FP = "Package_DIP:SMDIP-4_W9.53mm"
 JUMPER_FP = "Jumper:SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm"
 BUTTON_FP = "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A"
 
-BOARD_W, BOARD_H = 280.0, 72.0
+BOARD_W, BOARD_H = 120.0, 72.0
 ORIGIN = (100.0, 50.0)
-EDGE_X, EDGE_Y = 60.0, BOARD_H - 7.5                # J1's center: between its two rows
-EXP_DX = 159.0                                      # J3 from J1 along the KIM-1's edge (Casino's replica, P1 to P2)
+EDGE_X, EDGE_Y = BOARD_W / 2, BOARD_H - 7.5        # J1's center: between its two rows
 EDGE_PITCH = 3.96
 # the cassette stage's place (rev 2): kept clear of parts here
 CASSETTE = (3.0, 3.0, 50.0, 34.0)
@@ -127,10 +103,10 @@ LETTERS = "ABCDEFHJKLMNPRSTUVWXYZ"                    # the KIM's lettered conta
 def edge_pin(c):
     """The socket's pad for a KIM contact: 1-22, then A-Z as 23-44 (the kim1-application port's order)."""
     return str(c) if isinstance(c, int) else str(23 + LETTERS.index(c))
-def edge_x(c, dx=0.0):
-    """Where a contact sits along J1 (J3 with dx=EXP_DX) on the board: contact 1 (and A) on the right."""
+def edge_x(c):
+    """Where a contact sits along J1 on the board: contact 1 (and A) on the right."""
     i = c - 1 if isinstance(c, int) else LETTERS.index(c)
-    return EDGE_X + dx + 41.58 - i * EDGE_PITCH
+    return EDGE_X + 41.58 - i * EDGE_PITCH
 
 # --- J1: the KIM-1's application connector (User Manual, appendix A / figure 3.5) ---
 APP = {1: "GND", 21: "KBTTY_A21", "A": "VKIM", "K": "DECEN", "R": "KBD_R", "S": "PTR_R", "T": "TTY_KBD",
@@ -140,8 +116,9 @@ for c, net in APP.items(): edge[edge_pin(c)] = net
 part("J1", "Connector_Generic:Conn_02x22_Top_Bottom", "KIM-1 APPLICATION", EDGE_FP, edge, bom="KSD44MEP03BK",
      slot=(EDGE_X, EDGE_Y))
 
-# --- the straps the KIM-1 needs on this connector: DECODE ENABLE held low by R7 (the card drives it) ---
-part("R7", "Device:R", "1k", R0402, {"1": "DECEN", "2": "GND"}, at=(edge_x("K"), 55.0, 0))
+# --- the straps the KIM-1 needs on this connector ---
+part("JP1", "Jumper:SolderJumper_2_Bridged", "DECODE ENABLE", JUMPER_FP, {"1": "DECEN", "2": "GND"}, bom="",
+     at=(edge_x("K"), 55.0, 0))
 part("JP2", "Jumper:SolderJumper_2_Bridged", "KB/TTY", JUMPER_FP, {"1": "KBTTY_A21", "2": "KBTTY_V"}, bom="",
      at=((edge_x(21) + edge_x("V")) / 2, 55.0, 0))
 
@@ -150,7 +127,7 @@ esp = {n: NC for n in ["IO4", "IO5", "IO6", "IO7", "IO15", "IO16", "IO8", "IO3",
                        "IO12", "IO13", "IO14", "IO21", "IO47", "IO48", "IO45", "IO35", "IO36", "IO37", "IO38",
                        "IO39", "IO40", "IO41", "IO42", "RXD0", "TXD0", "IO2", "IO1"]}
 esp.update({"GND": "GND", "3V3": "+3V3", "EN": "EN", "IO17": "TTY_TXD", "IO18": "TTY_RXD", "IO0": "IO0",
-            "USB_D-": "USB_CDM", "USB_D+": "USB_CDP", "IO4": "RP_TX", "IO5": "RP_RX"})
+            "USB_D-": "USB_CDM", "USB_D+": "USB_CDP"})
 part("U1", "RF_Module:ESP32-S3-WROOM-1", "ESP32-S3-WROOM-1-N8R8", ESP_FP, esp, edge=("top", 90.0))
 part("R3", "Device:R", "10k", R0402, {"1": "+3V3", "2": "EN"}, near=("U1", "3", 3.0))
 part("C3", "Device:C", "1u", C0402, {"1": "EN", "2": "GND"}, near=("U1", "3", 4.5))
@@ -183,66 +160,8 @@ part("C2", "Device:C", "22u", C0805, {"1": "+3V3", "2": "GND"}, near=("U2", "2",
 part("R5", "Device:R", "5k1", R0402, {"1": "CC1", "2": "GND"}, near=("J2", "A5", 3.0))
 part("R6", "Device:R", "5k1", R0402, {"1": "CC2", "2": "GND"}, near=("J2", "B5", 3.0))
 
-# --- the expansion card: J3 on the KIM-1's expansion connector (User Manual, figure 3.10) ---
-EXP = {7: "/RES", 21: "VKIM", 22: "GND", "U": "PHI2", "V": "R/W"}
-for i in range(8): EXP[8 + i] = "D%d" % (7 - i)
-for i in range(16): EXP[LETTERS[i]] = "A%d" % i
-exp = {str(k): NC for k in range(1, 45)}
-for c, net in EXP.items(): exp[edge_pin(c)] = net
-part("J3", "Connector_Generic:Conn_02x22_Top_Bottom", "KIM-1 EXPANSION", EDGE_FP, exp, bom="KSD44MEP03BK",
-     slot=(EDGE_X + EXP_DX, EDGE_Y))
-
-# the RP2354B: pins by pad number (rp2350.h, the RP2350 datasheet's QFN-80 pinout)
-RP_GPIO_PAD = [77, 78, 79, 80, 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28,
-               36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 47, 48, 49, 52, 53, 54, 55, 56, 57, 58]
-rp = {str(n): NC for n in range(1, 82)}
-for n in (5, 15, 24, 29, 41, 50, 60, 76, 59, 64, 68, 69): rp[str(n)] = "+3V3"      # IOVDD, ADC_AVDD, VREG_VIN, USB_OTP_VDD, QSPI_IOVDD
-for n in (10, 32, 51, 65): rp[str(n)] = "+1V1"                                    # DVDD, VREG_FB
-rp.update({"81": "GND", "62": "GND", "61": "VREG_AVDD", "63": "VREG_LX", "30": "XIN", "31": "XOUT_R",
-           "33": "SWCLK", "34": "SWDIO"})
-GP = {**{i: "D%d" % i for i in range(8)}, **{8 + i: "A%d" % i for i in range(16)}, 24: "PHI2", 25: "R/W",
-      26: "/RES", 27: "DECEN", 30: "EMMC_CLK", 31: "EMMC_CMD", 32: "EMMC_DAT0", 33: "EMMC_DAT1", 34: "EMMC_DAT2",
-      35: "EMMC_DAT3", 36: "EMMC_RST", 44: "RP_TX", 45: "RP_RX"}
-for g, net in GP.items(): rp[str(RP_GPIO_PAD[g])] = net
-CARD_X, CARD_Y = 200.0, 30.0
-part("U6", "MCU_RaspberryPi:RP2354B", "RP2354B", "Package_DFN_QFN:QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm_ThermalVias", rp,
-     at=(CARD_X, CARD_Y, 0))
-for i, pad in enumerate((5, 15, 24, 29, 41, 50, 60, 76)):
-    part("C%d" % (10 + i), "Device:C", "100n", C0402, {"1": "+3V3", "2": "GND"}, near=("U6", str(pad), 1.6))
-for i, pad in enumerate((10, 32, 51)):
-    part("C%d" % (18 + i), "Device:C", "100n", C0402, {"1": "+1V1", "2": "GND"}, near=("U6", str(pad), 1.6))
-part("L1", "Device:L", "3.3uH", "Inductor_SMD:L_Cenker_CKCS201610", {"1": "VREG_LX", "2": "+1V1"}, bom="CKCS201610-3.3uH/M",
-     near=("U6", "63", 2.5))
-part("C21", "Device:C", "4u7", C0402, {"1": "+3V3", "2": "GND"}, near=("U6", "64", 2.0))
-part("C22", "Device:C", "4u7", C0402, {"1": "+1V1", "2": "GND"}, near=("U6", "65", 3.0))
-part("R8", "Device:R", "33", R0402, {"1": "+3V3", "2": "VREG_AVDD"}, near=("U6", "61", 2.5))
-part("C23", "Device:C", "4u7", C0402, {"1": "VREG_AVDD", "2": "GND"}, near=("U6", "61", 4.0))
-part("Y1", "Device:Crystal_GND24", "12MHz", "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm",
-     {"1": "XIN", "3": "XOUT", "2": "GND", "4": "GND"}, bom="X322512MSB4SI", near=("U6", "30", 4.0))
-part("R9", "Device:R", "1k", R0402, {"1": "XOUT_R", "2": "XOUT"}, near=("U6", "31", 2.0))
-part("C24", "Device:C", "33p", C0402, {"1": "XIN", "2": "GND"}, near=("Y1", "1", 2.0))
-part("C25", "Device:C", "33p", C0402, {"1": "XOUT", "2": "GND"}, near=("Y1", "3", 2.0))
-part("J4", "Connector_Generic:Conn_01x03", "SWD", "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
-     {"1": "SWCLK", "2": "GND", "3": "SWDIO"}, bom="", at=(CARD_X - 22.0, 12.0, 0))
-
-# the eMMC: its balls (FORESEE FEMDRW008G-88A39 data sheet, table 2) on the project's own symbol
-emmc = {"CLK": "EMMC_CLK", "CMD": "EMMC_CMD", "DAT0": "EMMC_DAT0", "DAT1": "EMMC_DAT1", "DAT2": "EMMC_DAT2",
-        "DAT3": "EMMC_DAT3", "DAT4": NC, "DAT5": NC, "DAT6": NC, "DAT7": NC, "RSTN": "EMMC_RST", "DS": NC,
-        "VCC": "+3V3", "VCCQ": "+3V3", "VDDI": "EMMC_VDDI", "VSS": "GND"}
-part("U7", NAME + ":eMMC_FBGA153", "FEMDRW008G-88A39", "Package_BGA:LFBGA-153_11.5x13mm_Layout14x14_P0.5mm", emmc,
-     at=(CARD_X + 32.0, CARD_Y, 0))
-part("C26", "Device:C", "1u", C0402, {"1": "EMMC_VDDI", "2": "GND"}, near=("U7", "C2", 2.0))
-part("C27", "Device:C", "10u", C0805, {"1": "+3V3", "2": "GND"}, near=("U7", "J10", 3.0))
-part("C28", "Device:C", "100n", C0402, {"1": "+3V3", "2": "GND"}, near=("U7", "K9", 2.0))
-part("C29", "Device:C", "2u2", C0402, {"1": "+3V3", "2": "GND"}, near=("U7", "P5", 2.0))
-part("C30", "Device:C", "100n", C0402, {"1": "+3V3", "2": "GND"}, near=("U7", "M4", 2.0))
-for i, net in enumerate(("EMMC_CMD", "EMMC_DAT0", "EMMC_DAT1", "EMMC_DAT2", "EMMC_DAT3", "EMMC_RST")):
-    part("R%d" % (10 + i), "Device:R", "10k", R0402, {"1": "+3V3", "2": net},
-         near=("U7", {"EMMC_CMD": "M5", "EMMC_DAT0": "A3", "EMMC_DAT1": "A4", "EMMC_DAT2": "A5", "EMMC_DAT3": "B2",
-                      "EMMC_RST": "K5"}[net], 2.5))
-
-POWER_FLAGS = ["GND", "VKIM", "VBUS", "V5", "+1V1", "VREG_AVDD"]
-POWER_NETS = ["+3V3", "V5", "VKIM", "VBUS", "GND", "+1V1"]
+POWER_FLAGS = ["GND", "VKIM", "VBUS", "V5"]
+POWER_NETS = ["+3V3", "V5", "VKIM", "VBUS", "GND"]
 
 # --- routing: net classes (width, clearance, via diameter, via drill) ---
 CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.4, 0.15, 0.6, 0.3)}
@@ -575,14 +494,9 @@ def silk(board, pcbnew, placed, P, mm):
         text(str(c), edge_x(c), top, 1.0)
     text("A", edge_x("A"), EDGE_Y + SLOT["body"][1] / 2 + 1.2, 1.0)
     text("Z", edge_x("Z"), EDGE_Y + SLOT["body"][1] / 2 + 1.2, 1.0)
-    text("KIM-1 EXPANSION: component side up", EDGE_X + EXP_DX, top, 1.0)
-    for c in (1, 22):
-        text(str(c), edge_x(c, EXP_DX), top, 1.0)
-    text("A", edge_x("A", EXP_DX), EDGE_Y + SLOT["body"][1] / 2 + 1.2, 1.0)
-    text("Z", edge_x("Z", EXP_DX), EDGE_Y + SLOT["body"][1] / 2 + 1.2, 1.0)
-    for ref, name in (("JP2", "KB/TTY"), ("SW1", "BOOT"), ("SW2", "RESET"), ("J4", "SWCLK GND SWDIO")):
+    for ref, name in (("JP1", "DECODE EN"), ("JP2", "KB/TTY"), ("SW1", "BOOT"), ("SW2", "RESET")):
         q = placed[ref].GetPosition()
-        text(name, pcbnew.ToMM(q.x) - ORIGIN[0], pcbnew.ToMM(q.y) - ORIGIN[1] - (4.4 if ref[0] in "SJ" else 3.2), 0.8)
+        text(name, pcbnew.ToMM(q.x) - ORIGIN[0], pcbnew.ToMM(q.y) - ORIGIN[1] - (4.4 if ref.startswith("SW") else 3.2), 0.8)
     text("%s rev %s" % (NAME, REV), BOARD_W / 2, 30.0, 1.5, pcbnew.B_SilkS)
 
 # ------------------------------------------------------------------------------------------
@@ -618,55 +532,10 @@ def first(x, key):
     f = find(x, key)
     return f[0] if f else None
 
-# ------------------------------------------------------------------------------------------
-# The project's own symbol: the eMMC, its balls from the data sheet (FORESEE FEMDRW008G-88A39,
-# table 2; JEDEC JESD84's 153-ball layout). Balls the data sheet leaves NC are not on it.
-# ------------------------------------------------------------------------------------------
-EMMC_BALLS = [  # (name, balls, type, side)
-    ("CLK", ["M6"], "input", "L"), ("CMD", ["M5"], "bidirectional", "L"), ("RSTN", ["K5"], "input", "L"),
-    ("DS", ["H5"], "output", "L"),
-    ("DAT0", ["A3"], "bidirectional", "R"), ("DAT1", ["A4"], "bidirectional", "R"), ("DAT2", ["A5"], "bidirectional", "R"),
-    ("DAT3", ["B2"], "bidirectional", "R"), ("DAT4", ["B3"], "bidirectional", "R"), ("DAT5", ["B4"], "bidirectional", "R"),
-    ("DAT6", ["B5"], "bidirectional", "R"), ("DAT7", ["B6"], "bidirectional", "R"),
-    ("VCC", ["E6", "F5", "J10", "K9"], "power_in", "T"), ("VCCQ", ["C6", "M4", "N4", "P3", "P5"], "power_in", "T"),
-    ("VDDI", ["C2"], "passive", "T"),
-    ("VSS", ["A6", "C4", "E7", "G5", "H10", "J5", "K8", "N2", "N5", "P4", "P6"], "power_in", "B"),
-]
-
-def project_symbols():
-    """The project's symbol library, as a .kicad_sym tree."""
-    eff = ["effects", ["font", ["size", "1.27", "1.27"]]]
-    pins, side_n = [], {"L": 0, "R": 0, "T": 0, "B": 0}
-    W, H = 15.24, 17.78
-    for name, balls, kind, side in EMMC_BALLS:
-        for ball in balls:
-            i = side_n[side]; side_n[side] += 1
-            if side == "L": at = (-W - 2.54, H / 2 - 5.08 - 2.54 * i, 0)
-            elif side == "R": at = (W + 2.54, H / 2 - 2.54 - 2.54 * i, 180)
-            elif side == "T": at = (-W + 2.54 + 2.54 * i, H + 2.54, 270)
-            else: at = (-W + 2.54 + 2.54 * i, -H - 2.54, 90)
-            pins.append(["pin", kind, "line", ["at", num(at[0]), num(at[1]), str(at[2])], ["length", "2.54"]] +
-                        [["name", Q(name), eff], ["number", Q(ball), eff]])
-    sym = ["symbol", Q("eMMC_FBGA153"), ["pin_names", ["offset", "1.016"]], ["exclude_from_sim", "no"],
-           ["in_bom", "yes"], ["on_board", "yes"],
-           ["property", Q("Reference"), Q("U"), ["at", "0", num(H + 6.35), "0"], eff],
-           ["property", Q("Value"), Q("eMMC_FBGA153"), ["at", "0", num(-H - 6.35), "0"], eff],
-           ["property", Q("Footprint"), Q("Package_BGA:LFBGA-153_11.5x13mm_Layout14x14_P0.5mm"), ["at", "0", "0", "0"],
-            ["effects", ["font", ["size", "1.27", "1.27"]], ["hide", "yes"]]],
-           ["property", Q("Datasheet"), Q(""), ["at", "0", "0", "0"], ["effects", ["font", ["size", "1.27", "1.27"]], ["hide", "yes"]]],
-           ["property", Q("Description"), Q("eMMC 5.1 in a 153-ball FBGA (JESD84), balls from the FORESEE FEMDRW008G-88A39 data sheet"),
-            ["at", "0", "0", "0"], ["effects", ["font", ["size", "1.27", "1.27"]], ["hide", "yes"]]],
-           ["symbol", Q("eMMC_FBGA153_0_1"),
-            ["rectangle", ["start", num(-W), num(H)], ["end", num(W), num(-H)], ["stroke", ["width", "0.254"], ["type", "default"]],
-             ["fill", ["type", "background"]]]],
-           ["symbol", Q("eMMC_FBGA153_1_1")] + pins]
-    return ["kicad_symbol_lib", ["version", "20231120"], ["generator", Q("fujibench")], ["generator_version", Q("1")], sym]
-
 _libs = {}
 def library_symbol(lib, name):
     """The symbol as a schematic stores it: named LIB:NAME, with a derived symbol flattened."""
-    if lib not in _libs:
-        _libs[lib] = project_symbols() if lib == NAME else parse(open("%s/%s.kicad_sym" % (SYMS, lib)).read())
+    if lib not in _libs: _libs[lib] = parse(open("%s/%s.kicad_sym" % (SYMS, lib)).read())
     sym = next(s for s in find(_libs[lib], "symbol") if s[1] == name)
     ext = first(sym, "extends")
     if ext:
@@ -838,10 +707,6 @@ def make_schematic(out):
 def write_project(path):
     """The project file and the footprint library table (for the edge slot)."""
     d = os.path.dirname(os.path.abspath(path))
-    open(os.path.join(d, NAME + ".kicad_sym"), "w").write(dump(project_symbols()) + "\n")
-    open(os.path.join(d, "sym-lib-table"), "w").write(
-        '(sym_lib_table\n  (version 7)\n  (lib (name "%s")(type "KiCad")(uri "${KIPRJMOD}/%s.kicad_sym")'
-        '(options "")(descr "the eMMC, from its data sheet"))\n)\n' % (NAME, NAME))
     open(os.path.join(d, "fp-lib-table"), "w").write(
         '(fp_lib_table\n  (version 7)\n  (lib (name "%s")(type "KiCad")(uri "${KIPRJMOD}/%s.pretty")'
         '(options "")(descr "KIM-1 edge slot, drawn from the maker\'s drawing"))\n)\n' % (NAME, NAME))

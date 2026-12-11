@@ -7,12 +7,12 @@
 #
 #   FUJIBENCH_FUJINET_PC=/path/to/fujinet tests/fujinet_referee.sh [OUT_DIR] [SCENARIO...]
 #
-# Scenarios: config (CONFIG boots to its host list), hsio (the same with hsioindex=8), dos (CONFIG mounts dos20s.atr from the SD
+# Scenarios: config (CONFIG boots to its host list), dos (CONFIG mounts dos20s.atr from the SD
 # folder into D1: and boots DOS 2.0S), netio (N1: open, write, status, read, close against a TCP
 # echo server on this machine, from BASIC through SIOV), tnfs (the Fuji device mounts
 # tnfs.fujibench.com and lists its root, from BASIC through SIOV). The program is built from the
-# committed tree (git archive HEAD) with this checkout's tests/fujinet_referee.c and both
-# FujiNets' own files, so work in progress elsewhere in the tree does not enter it. Build FujiNet-PC with tools/fujinet_pc_build.sh.
+# committed tree (git archive HEAD) with this checkout's tests/fujinet_referee.c and
+# src/blocks/fujinet_stock/, so work in progress elsewhere in the tree does not enter it. Build FujiNet-PC with tools/fujinet_pc_build.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -30,7 +30,6 @@ rm -rf "$SNAP"; mkdir -p "$SNAP"
 git archive HEAD src roms firmware | tar -x -C "$SNAP"
 cp tests/fujinet_referee.c "$SNAP/"
 cp src/blocks/fujinet_stock/*.[ch] "$SNAP/src/blocks/fujinet_stock/"
-cp src/blocks/fujinet/esp32.[ch] src/blocks/fujinet/fujinet.[ch] "$SNAP/src/blocks/fujinet/"
 (
     cd "$SNAP"
     inc="-Isrc -Isrc/chips -Iroms -Ifirmware/cart"
@@ -44,8 +43,7 @@ cp src/blocks/fujinet/esp32.[ch] src/blocks/fujinet/fujinet.[ch] "$SNAP/src/bloc
       firmware/cart/mapper.c src/vidout.c
       src/blocks/fujinet/fujinet.c src/blocks/fujinet/esp32.c src/blocks/fujinet/board_data.c src/tnfs.c
       src/fn_netio.c roms/fujinet_autorun.c
-      src/blocks/fujinet_stock/fujinet_stock.c src/blocks/fujinet_stock/netsio_hub.c
-      src/graph/state.c src/net_sim_state.c"
+      src/blocks/fujinet_stock/fujinet_stock.c src/blocks/fujinet_stock/netsio_hub.c"
     gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o referee.o fujinet_referee.c
     nice gcc -std=gnu11 -O2 -w $inc -o "$OUT/fujinet_referee" referee.o $src -lm -lpthread
 )
@@ -89,14 +87,6 @@ for s in "${SCEN[@]}"; do
 case $s in
 config)
     run_pair config 1500 --sd "$SD" ;;
-hsio)
-    # CONFIG boot with hsioindex=8 in both modules' settings: the OS asks D1: for its index ($3F)
-    # and reads the rest of CONFIG at high speed.
-    keep=$CONFIG
-    CONFIG="$OUT/fnconfig-hsio8.ini"
-    sed 's/^devicename=FujiNet$/&\nhsioindex=8/' "$keep" > "$CONFIG"
-    run_pair hsio 1500 --sd "$SD" --hsioindex 8
-    CONFIG=$keep ;;
 dos)
     # CONFIG (fujinet-config src/atari/input.c): RETURN on host 1 (SD) opens it, RETURN on the
     # first entry (dos20s.atr) picks it, 1 and RETURN choose D1:, R mounts it read-only, OPTION

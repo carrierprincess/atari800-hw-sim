@@ -9,6 +9,8 @@
 #include "links/chip_pins.h"
 #include "links/audio.h"
 #include "links/kim1_edge.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum { AUDIO_OFF, AUDIO_LOOP, AUDIO_DECK };
 enum { HP_EDGE, HP_TAPE_OUT, HP_TAPE_IN, HP_N };
@@ -102,7 +104,25 @@ static void hookup_destroy(block_t *b) {
     free(h);
 }
 
+/* ---- save states: its switches and the last run sent out on TAPE OUT ---- */
+static void hookup_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "KIM-1 hookup", b->self, offsetof(hookup_t, tty), sizeof(hookup_t), NULL, 0);
+}
+
+static const char *hookup_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "KIM-1 hookup", b->self, offsetof(hookup_t, tty), sizeof(hookup_t), NULL, 0);
+    return NULL;
+}
+
+static void hookup_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    const hookup_t *h = b->self;
+    put(ctx, "tty", h->tty ? "on" : "off");
+    put(ctx, "12v", h->v12 ? "on" : "off");
+    put(ctx, "audio", h->audio == AUDIO_LOOP ? "loop" : h->audio == AUDIO_DECK ? "deck" : "off");
+}
+
 const block_class_t KIM1_HOOKUP_BLOCK = {
     .type = "kim1-hookup", .title = "KIM-1 application hookup",
     .create = kim1_hookup_create, .destroy = hookup_destroy, .settle = hookup_settle, .set = hookup_set,
+    .state_version = 1, .save = hookup_save, .load = hookup_load, .params = hookup_params,
 };

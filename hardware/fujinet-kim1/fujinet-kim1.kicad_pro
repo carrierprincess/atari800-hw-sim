@@ -75,10 +75,6 @@
       {
         "netclass": "Power",
         "pattern": "GND"
-      },
-      {
-        "netclass": "Power",
-        "pattern": "+1V1"
       }
     ]
   },

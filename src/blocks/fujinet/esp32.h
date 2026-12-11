@@ -87,7 +87,7 @@ typedef struct {
 typedef struct {
     bool     attached;               /* the SIO plug is in a jack */
 
-    /* SIO UART (19,200 baud or the high speed: see bit_cycles) */
+    /* SIO UART at 19,200 baud */
     uint8_t  tx_level;
     int      tx_delay, tx_bits, tx_timer, tx_pos, tx_len;
     uint16_t tx_shift;
@@ -122,21 +122,6 @@ typedef struct {
     bool            job_thread_up, job_queued, job_quit;
 
     uint32_t frame_errors;   /* bytes received with a low stop bit (kept, as the UART does) */
-
-    /* SIO speed (sio.cpp): the UART runs at 19,200 baud or at the high speed the HSIO index
-     * gives; $3F on a disk or network unit answers the index and then switches, and every second
-     * command frame with a bad checksum switches too, which is how the computer and the FujiNet
-     * find each other again after one of them changes speed. */
-    int      hsio_config;    /* the hsioindex setting in the module's flash: -1 (off) or 0..10, 16 */
-    int      hsio_index;     /* in use: -1 or an index */
-    int      baud_high;      /* the high speed's baud rate (19,200 with HSIO off) */
-    bool     high_speed;     /* the UART is at baud_high */
-    int      bit_cycles;     /* the UART's bit time, in Atari machine cycles */
-    int      bad_frames;     /* command frames with a bad checksum (never reset on the ESP32) */
-    bool     toggle_after_tx;/* switch speed once the reply has gone out */
-    bool     apetime;        /* the enable_apetime setting: the clock answers as device $45 */
-    char     timezone[64];   /* the general timezone setting (POSIX TZ; empty means UTC) */
-    char     alt_timezone[64];
     /* NetStream (sioNetStream): the serial lines piped to a socket while MOTOR is asserted */
     struct {
         bool     active;             /* netstreamActive */
@@ -199,9 +184,6 @@ void fujinet_init(fujinet_t *f);
 void fujinet_free(fujinet_t *f);
 /* ESP32 power-on: default hosts, empty slots, the CONFIG image on D1. */
 void fujinet_power_on(fujinet_t *f);
-/* The hsioindex setting (-1 for off, 0..10 or 16); takes effect at the next power-on, as the
- * firmware reads it at boot. False for an index the firmware refuses. */
-bool fujinet_set_hsio_config(fujinet_t *f, int index);
 /* Plug onto the SIO bus or take it off. */
 void fujinet_set_attached(fujinet_t *f, bool on);
 /* Boot a fetched image (ATR or XEX) from a slot instead of CONFIG; takes ownership of data. */
