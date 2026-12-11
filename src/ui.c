@@ -30,6 +30,7 @@
 #include "tnfs.h"
 #include "ui_logic.h"
 #include "bench_cart.h"
+#include "bench_fujinet.h"
 #include "atari800_roms.h"
 #include "pcb_gpu.h"
 #include <ctype.h>
@@ -334,7 +335,7 @@ static int zone_kind(int z) {
 static bool zone_hidden(int z) {
     int zk = zone_kind(z);
     if (zk == ZK_D810_SIDE || zk == ZK_D810_REAR) return !atari800_drive_attached(U.a);
-    if (zk == ZK_FUJINET) return !atari800_fujinet_attached(U.a);
+    if (zk == ZK_FUJINET) return !bench_fujinet_attached(U.a);
     if (zk == ZK_VBXE) return !atari800_vbxe_fitted(U.a);
     return false;
 }
@@ -344,7 +345,7 @@ static bool art_stale;          /* the boards moved on the bench: the drawn boar
 
 static void hidden_update(void) {
     /* what is on the bench changed: close the boards up and frame them again */
-    int key = machine_index(U.a) * 4 + (atari800_drive_attached(U.a) ? 1 : 0) + (atari800_fujinet_attached(U.a) ? 2 : 0) +
+    int key = machine_index(U.a) * 4 + (atari800_drive_attached(U.a) ? 1 : 0) + (bench_fujinet_attached(U.a) ? 2 : 0) +
               (atari800_vbxe_fitted(U.a) ? 16 : 0);
     if (key != HID.key || HID.bd != BD()) {
         HID.key = key; HID.bd = BD();
@@ -904,7 +905,13 @@ static void view_art_load(view_t *v, const char *rel) {
         fprintf(stderr, "board file %s not found; that board is not drawn\n", rel);
         return;
     }
-    pcb_art_src_t src = { path, v->bd ? v->bd : &no_nets, 0, 0.0f, 0.0f, 0.0f, NULL };
+    /* board data whose net names carry a prefix ("FN$SIO_CMD"): the file has the bare names */
+    static char prefix[MAX_VIEWS][16];
+    char *pre = prefix[v - VIEW];
+    const char *first = v->bd && v->bd->nnets ? v->bd->nets[0] : NULL, *cut = first ? strchr(first, '$') : NULL;
+    if (cut && (size_t)(cut - first) + 2 <= sizeof prefix[0]) snprintf(pre, sizeof prefix[0], "%.*s", (int)(cut - first) + 1, first);
+    else pre[0] = 0;
+    pcb_art_src_t src = { path, v->bd ? v->bd : &no_nets, 0, 0.0f, 0.0f, 0.0f, pre[0] ? pre : NULL };
     v->art = pcb_art_load(&src, 1, err, sizeof err);
     if (!v->art) { fprintf(stderr, "board file not read: %s\n", rel); return; }
     v->gpu = pcb_gpu_create(v->art);
@@ -1376,7 +1383,7 @@ static bool cable_path(struct nk_rect area, int c, float px[CABLE_SEGS + 1], flo
 }
 
 static int pick_cable(struct nk_rect area, float sx, float sy) {
-    for (int c = 0; c < 2; c++) {
+    for (int c = 0; c < 1; c++) {
         float px[CABLE_SEGS + 1], py[CABLE_SEGS + 1];
         if (!cable_path(area, c, px, py)) continue;
         for (int i = 0; i < CABLE_SEGS; i++) {
@@ -1768,7 +1775,7 @@ static void board_window(struct nk_context *ctx, float w, float h) {
                 /* The 810 and the FujiNet stay on the bench when unplugged; their titles say so. */
                 const char *dn = atari800_disk1_name(U.a);
                 bool side = zk == ZK_D810_SIDE;
-                if (zk == ZK_FUJINET && !atari800_fujinet_attached(U.a))
+                if (zk == ZK_FUJINET && !bench_fujinet_attached(U.a))
                     snprintf(ztitle, sizeof(ztitle), "%s  (unplugged)", zn->title);
                 else if (side && !atari800_drive_attached(U.a))
                     snprintf(ztitle, sizeof(ztitle), "%s  (unplugged)", zn->title);
@@ -2148,9 +2155,9 @@ static void palette_window(struct nk_context *ctx, float right_edge) {
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "On the SIO bus", NK_TEXT_LEFT, COL_GOLD);
         nk_layout_row_dynamic(ctx, 24, 2);
-        bool drive = atari800_drive_attached(a), fn = atari800_fujinet_attached(a);
-        if (nk_button_label(ctx, drive ? "Remove 810 drive" : "Add 810 drive")) atari800_set_drive_attached(a, !drive);
-        if (nk_button_label(ctx, fn ? "Remove FujiNet" : "Add FujiNet")) atari800_set_fujinet_attached(a, !fn);
+        bool drive = atari800_drive_attached(a), fn = bench_fujinet_attached(a);
+        if (nk_button_label(ctx, drive ? "Remove 810 drive" : "Add 810 drive")) bench_set_drive_attached(a, !drive);
+        if (nk_button_label(ctx, fn ? "Remove FujiNet" : "Add FujiNet")) bench_fujinet_set_attached(a, !fn);
         nk_layout_row_dynamic(ctx, 18, 1);
         nk_label_colored(ctx, "Displays", NK_TEXT_LEFT, COL_GOLD);
         nk_layout_row_dynamic(ctx, 24, 2);
@@ -2580,10 +2587,10 @@ static void legend_swatch(struct nk_context *ctx, struct nk_color c, const char 
 /* One click to the FujiNet's CONFIG: it alone on the SIO cable, no cartridges, power cycled. */
 static void boot_fujinet(atari800_t *a) {
     U.autoload[0] = 0;                  /* a setup replaces any program still queued to load */
-    if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
+    if (atari800_drive_attached(a)) bench_set_drive_attached(a, false);
     if (bench_cart_in(a)) bench_cart_pull(a);
-    if (!atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, true);
-    fujinet_power_on(&a->fn);           /* the FujiNet's own reset: CONFIG back on D1 */
+    if (!bench_fujinet_attached(a)) bench_fujinet_set_attached(a, true);
+    bench_fujinet_reset();           /* the FujiNet's own reset: CONFIG back on D1 */
     atari800_power_on(a);
     select_scope_pin(a->scope_pin);
     snprintf(U.status, sizeof(U.status), "Booting the FujiNet's CONFIG: pick a host, then a disk");
@@ -2804,8 +2811,8 @@ static void scene_fujinet(void) {
 static void scene_basic(bool for_faults) {
     atari800_t *a = U.a;
     U.autoload[0] = 0;
-    if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
-    if (atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, false);
+    if (atari800_drive_attached(a)) bench_set_drive_attached(a, false);
+    if (bench_fujinet_attached(a)) bench_fujinet_set_attached(a, false);
     if (!bench_cart_in(a)) bench_cart_push_basic(a);
     atari800_power_on(a);
     select_scope_pin(a->scope_pin);
@@ -2857,10 +2864,10 @@ static void scene_bbs(void) {
     if (atomic_load(&UX.fetch_state) == 1) return;
     atari800_t *a = U.a;
     U.autoload[0] = 0;
-    if (atari800_drive_attached(a)) atari800_set_drive_attached(a, false);
+    if (atari800_drive_attached(a)) bench_set_drive_attached(a, false);
     if (bench_cart_in(a)) bench_cart_pull(a);
-    if (!atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, true);
-    fujinet_power_on(&a->fn);
+    if (!bench_fujinet_attached(a)) bench_fujinet_set_attached(a, true);
+    bench_fujinet_reset();
     set_hint("BBS: fetching the FujiNet BBS client from tnfs.fujinet.online...");
     start_fetch(1, "/ATARI/ataribbs.xex");
 }
@@ -2887,7 +2894,7 @@ static void scene_floppy_poll(void) {
         atari800_t *a = U.a;
         uint8_t *d = UX.fetch_data;
         UX.fetch_data = NULL;
-        if (!fujinet_boot_image(&a->fn, 0, UX.fetch_path, d, UX.fetch_len)) {
+        if (!bench_fujinet_boot_image(0, UX.fetch_path, d, UX.fetch_len)) {
             set_hint("BBS: the client did not load. Boot FujiNet and pick ataribbs.xex from /ATARI/ instead.");
             return;
         }
@@ -2912,9 +2919,9 @@ static void scene_floppy_poll(void) {
     if (!ok) { set_hint("Floppy: could not write the disk image to a temporary file."); return; }
     atari800_t *a = U.a;
     U.autoload[0] = 0;
-    if (atari800_fujinet_attached(a)) atari800_set_fujinet_attached(a, false);
+    if (bench_fujinet_attached(a)) bench_fujinet_set_attached(a, false);
     if (bench_cart_in(a)) bench_cart_pull(a);
-    if (!atari800_drive_attached(a)) atari800_set_drive_attached(a, true);
+    if (!atari800_drive_attached(a)) bench_set_drive_attached(a, true);
     if (!load_user_file(path, true)) { set_hint(U.status); return; }
     atari800_power_on(a);
     select_scope_probe("J204", "3");
@@ -3015,11 +3022,11 @@ static void toolbar_window(struct nk_context *ctx, float w) {
         if (tb_button(ctx, IC_DRIVE, "810 drive", drive,
                       drive ? "Unplug the Atari 810 disk drive from the SIO cable."
                             : "Plug in the Atari 810 disk drive, chips and all."))
-            atari800_set_drive_attached(a, !drive);
-        bool fn = atari800_fujinet_attached(a);
+            bench_set_drive_attached(a, !drive);
+        bool fn = bench_fujinet_attached(a);
         if (tb_button(ctx, IC_WIFI, "FujiNet", fn,
                       fn ? "Unplug the FujiNet from the SIO port." : "Plug in a FujiNet without rebooting."))
-            atari800_set_fujinet_attached(a, !fn);
+            bench_fujinet_set_attached(a, !fn);
         bool cart = bench_cart_in(a) != NULL;
         if (tb_button(ctx, IC_CART, cart ? "Cart out" : "BASIC", cart,
                       cart ? "Pull the cartridge out of the left slot."
@@ -3453,7 +3460,7 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 nk_layout_row_begin(ctx, NK_STATIC, 22, 5);
                 nk_layout_row_push(ctx, 108);
                 if (nk_button_label(ctx, on ? "Remove drive" : "Add drive")) {
-                    atari800_set_drive_attached(a, !on);
+                    bench_set_drive_attached(a, !on);
                     snprintf(U.status, sizeof(U.status), on ? "810 unplugged from the SIO cable"
                                                             : "810 plugged into the SIO cable and switched on");
                 }
@@ -3492,20 +3499,19 @@ static void controls_window(struct nk_context *ctx, float x, float y, float rw, 
                 }
             }
             {
-                bool on = atari800_fujinet_attached(a);
-                const fujinet_t *fn = &a->fn;
+                bool on = bench_fujinet_attached(a);
                 char line[260];
-                snprintf(line, sizeof(line), "FujiNet: %s", fn->status);
+                snprintf(line, sizeof(line), "FujiNet: %s", bench_fujinet_status());
                 nk_layout_row_begin(ctx, NK_STATIC, 22, 2);
                 nk_layout_row_push(ctx, 108);
                 if (nk_button_label(ctx, on ? "Remove FujiNet" : "Add FujiNet")) {
-                    atari800_set_fujinet_attached(a, !on);
+                    bench_fujinet_set_attached(a, !on);
                     snprintf(U.status, sizeof(U.status), on ? "FujiNet unplugged from the SIO port"
                                                             : "FujiNet plugged into the SIO port");
                 }
                 nk_layout_row_push(ctx, 420);
                 nk_label_colored(ctx, line, NK_TEXT_LEFT,
-                                 on ? (fn->busy_led ? COL_GOLD : COL_DIMTEXT) : COL_NONE);
+                                 on ? (bench_fujinet_led() ? COL_GOLD : COL_DIMTEXT) : COL_NONE);
                 nk_layout_row_end(ctx);
             }
 
@@ -3636,6 +3642,7 @@ static void *sim_worker(void *arg) {
         if (running)
         {
             paste_step(&PASTE, U.a);
+            bench_fujinet_idle();
             atari800_run(U.a, SIM_CHUNK);
         }
         meter_add(&CPU_SIM, m0);
@@ -3982,14 +3989,12 @@ void ui_switch_machine(void) {
         machines[to]->pin_stats = false;
         if (to == 0 && !bench_cart_in(U.a)) bench_cart_push_basic(machines[to]);    /* the 800 has no BASIC of its own */
     }
-    /* The devices are not part of either computer: the same 810 and FujiNet go with you. */
-    if (!atari800_move_devices(U.a, machines[to])) {
-        snprintf(U.status, sizeof(U.status), "FujiNet is busy on the network; switch again in a moment");
-        tv_unlock();
-        unlock_board();
-        return;
-    }
-    bench_cart_move(U.a, machines[to]);         /* and so does the cartridge */
+    /* The devices are not part of either computer: the same 810, FujiNet and cartridge go with you. */
+    bool fuji = bench_fujinet_attached(U.a);
+    if (fuji) bench_fujinet_set_attached(U.a, false);
+    atari800_move_devices(U.a, machines[to]);
+    if (fuji) bench_fujinet_set_attached(machines[to], true);
+    bench_cart_move(U.a, machines[to]);
     if (la_dock_open()) la_dock_set_open(U.a, false);
     inspector_open(U.a, -1);
     hexedit_close_all();
@@ -4043,6 +4048,7 @@ void ui_frame(void) {
             int chunk = target - ran;
             if (chunk > 1500) chunk = 1500;
             paste_step(&PASTE, U.a);
+            bench_fujinet_idle();
             atari800_run(U.a, chunk);
             ran += chunk;
             if (stm_sec(stm_now()) >= deadline) break;

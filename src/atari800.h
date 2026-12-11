@@ -19,7 +19,6 @@
 #include "links/atari_cart.h"
 #include "links/atari_sio.h"
 #include "sio_disk.h"
-#include "fujinet.h"
 #include "logic.h"
 #include "sio_cable.h"
 #include "board_data.h"
@@ -187,22 +186,21 @@ typedef struct atari800 {
     int n_bench_part;
     pcb_art_src_t art_src[4];           /* the KiCad files of the boards on the bench that have one */
     int n_art_src;
-    /* SIO jacks on the bench: the computer's, the 810's two (J107, J108), the FujiNet's plug and
-     * receptacle (J1, J3), and what the cables drive on each of their pins (drive_t). */
-    int p_jack[5];
-    uint8_t jack_drv[5][SIO_PINS + 1];
-    /* The links: cable[0] is the 810's SIO cable, cable[1] the FujiNet's plug. cab_a (the end
-     * toward the computer) and cab_b are jack slots (p_jack index), -1 when not in use. */
-    sio_cable_t cable[2];
-    int cab_a[2], cab_b[2];
-    uint8_t cab_in[2][SIO_PINS + 1];
+    /* SIO jacks on the bench: the computer's and the 810's two (J107, J108), and what the 810's
+     * cable drives on each of their pins (drive_t). */
+    int p_jack[3];
+    uint8_t jack_drv[3][SIO_PINS + 1];
+    /* cable[0] is the 810's SIO cable. cab_a (the end toward the computer) and cab_b are jack
+     * slots (p_jack index), -1 when not in use. */
+    sio_cable_t cable[1];
+    int cab_a[1], cab_b[1];
+    uint8_t cab_in[1][SIO_PINS + 1];
     uint8_t fast_sio_host[SIO_PINS + 1];   /* fast path: what the computer receives */
-    int p_fn_esp, p_fn_j1;          /* FujiNet: ESP32 module U1 and SIO plug J1 */
+    uint8_t fast_chain_up[SIO_PINS + 1];   /* fast path: what the chain port's block last put on each line */
     d810_board_t d810b;             /* the 810's side and rear boards on the nets */
     bool fast_ok;                   /* the last run was allowed to use the fast path */
     uint8_t os_rom[0x2800];         /* OS ROM contents (A402, A403, A401 read this copy) */
     sio_disk_t disk1;
-    fujinet_t fn;                   /* FujiNet on the SIO bus */
     vbxe_board_t vb;                /* VBXE 2.1 board (vbxe_board.c) */
     int p_xe_ya1;                   /* 130XE: the crystal */
     int p_pal_y2;                   /* the 4.43 MHz PAL color crystal, where the board has one */
@@ -254,9 +252,12 @@ typedef struct atari800 {
      * another block, reached only through the slot's pins. Its SIO jack is a port too, after
      * the slots in ports[]. */
     block_t blk;
-    port_t  ports[3];
+    port_t  ports[4];
     port_t *sio_port;                   /* the SIO jack, or NULL on a board without one */
-    bool    sio_port_live;              /* the jack's pins carry what the port brought */
+    /* TEMPORARY, until the 810 is a block of its own: the 810's chain jack (D1_J108) as a second
+     * SIO port of the computer block, since the 810's boards are still part of this simulation. */
+    port_t *chain_port;
+    uint8_t sio_port_live;              /* bit per jack slot: its pins carry what a port brought */
     struct cart_slot {
         int  part;                      /* the slot connector on the board */
         int  pin[CART_PINS + 1];        /* its pin for each finger, or -1 */
@@ -368,6 +369,9 @@ port_t     *atari800_cart_port(atari800_t *a, int slot);
  * the jack's 13 pins: it sees what the computer's board puts on each and what it drives comes
  * back onto them, at pin level and on the fast path alike. */
 port_t     *atari800_sio_port(atari800_t *a);
+/* TEMPORARY, until the 810 is a block: the 810's chain jack as a port. It is where the next
+ * device goes while the 810's cable is in the computer's jack. */
+port_t     *atari800_sio_chain_port(atari800_t *a);
 /* Something was pushed into or pulled out of a slot, or its contents changed. */
 void        atari800_slot_changed(atari800_t *a);
 /* The byte a cartridge slot answers at $8000-$BFFF, if one holds that window. */
@@ -377,9 +381,6 @@ void        atari800_eject_disk1(atari800_t *a);
 /* The 810 on the SIO cable: plug it in or take it off (the diskette stays in it). */
 bool        atari800_drive_attached(const atari800_t *a);
 void        atari800_set_drive_attached(atari800_t *a, bool on);
-/* FujiNet on the SIO cable (it keeps its own USB power and state while unplugged). */
-bool        atari800_fujinet_attached(const atari800_t *a);
-void        atari800_set_fujinet_attached(atari800_t *a, bool on);
 /* VBXE 2.1 (130XE, builds with the FPGA model): fit the board as its install guide says, or take
  * it out again. False when this build or this machine cannot take it. */
 bool        atari800_set_vbxe_fitted(atari800_t *a, bool on);
@@ -431,13 +432,11 @@ void    atari800_mem_write(atari800_t *a, const atari800_mem_t *m, uint32_t off,
 uint8_t     atari800_dram_peek(const atari800_t *a, uint16_t addr);
 void        atari800_dram_poke(atari800_t *a, uint16_t addr, uint8_t val);
 
-/* SIO links on the bench: 0 is the 810's SIO cable, 1 the FujiNet's plug (into the 810's chain
- * jack, or the computer's when the 810 is off). Ends are the jack parts; false when not in use. */
+/* The SIO cable on this bench: 0 is the 810's. Ends are the jack parts; false when not in use. */
 sio_cable_t *atari800_sio_cable(atari800_t *a, int index);
 bool atari800_sio_cable_ends(const atari800_t *a, int index, int *part_a, int *part_b);
 void atari800_sio_cable_changed(atari800_t *a, int index);
-/* Carry the 810 and the FujiNet, with their cables, over to another machine's bench. False while
- * the FujiNet is busy on the network; try again a moment later. */
+/* Carry the 810, with its cable, over to another machine's bench. */
 bool atari800_move_devices(atari800_t *from, atari800_t *to);
 
 /* Fit the PAL parts (ANTIC CO14887, GTIA CO14889, the PAL master crystal) or the NTSC ones.

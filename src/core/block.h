@@ -145,6 +145,10 @@ void     graph_carry(graph_t *g);
  * far end drives in answer to out[] as it now stands, with no time passing. Through a tight
  * link the far block settles first, so a bus read completes within the cycle that asked. */
 void     port_exchange(port_t *p);
+/* For a block that sets the pace of what is plugged into one of its ports: the link carries, the
+ * far block runs one step of its own on what it then sees, and the link carries again with that
+ * step's time gone by. */
+void     port_step_far(port_t *p);
 /* Runs the bench until every block has reached `until`. The block furthest behind steps next,
  * and the links carry between steps. */
 void     graph_run(graph_t *g, ps_t until);

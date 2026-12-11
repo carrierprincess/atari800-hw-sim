@@ -275,7 +275,6 @@ static const part_meta_t xl_board_parts[] = {
     { "U1",  &IC_XL_LM358,      "AUDIO",  ROLE_GLUE,   "LM358\naudio mixer",         "Dual op-amp mixing POKEY, the keyclick and SIO audio into AUDIO (RF and monitor)" },
     { "Q7",  &IC_XL_PNP,        "MOTOR",  ROLE_GLUE,   "MPSA55\nSIO motor",            "PNP switch: SIO motor control from PIA CA2" },
     { "C49", &IC_XL_RC,         "RESET",  ROLE_CLOCK,  "R39/C49\npower-on reset",      "Power-on reset RC (56K, 47uF) into U19" },
-    /* Atari 810 and FujiNet, as on the 800 bench */
 };
 #define N_XL_PARTS ((int)(sizeof(xl_board_parts) / sizeof(xl_board_parts[0])))
 
@@ -315,7 +314,7 @@ static int xl_rail_of(const char *net) {
 }
 
 static int xl_kind_of(const char *ref) {
-    if (!strncmp(ref, "D1_", 3) || !strncmp(ref, "FN_", 3)) return atari_kind_of(ref);
+    if (!strncmp(ref, "D1_", 3)) return atari_kind_of(ref);
     if (!strcmp(ref, "NF")) return PART_OTHER;
     if (ref[0] == 'U' || ref[0] == 'Q' || ref[0] == 'Y') return PART_IC;
     if (!strcmp(ref, "C49")) return PART_IC;
@@ -384,7 +383,7 @@ static void xl_rebuild_joins(atari800_t *a) {
     /* Links: inductors and beads, the power switch, the jumpers, series resistors. */
     for (int i = 0; i < s->nparts; i++) {
         const sim_part_t *p = &s->parts[i];
-        if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "FN_", 3) || !strncmp(p->ref, "VB_", 3)) continue;
+        if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "VB_", 3)) continue;
         if (a->xe && !strcmp(p->ref, "W2")) continue;   /* PAL color jumper: open on NTSC boards */
         if (!strcmp(p->ref, "S1") || !strcmp(p->ref, "SW1")) {
             /* Power switch, ON: the common pin 1 (J7 +5 V) closes to pin 2 (+5V). */
@@ -466,7 +465,7 @@ static void xl_setup_passives(atari800_t *a) {
     for (int i = 0; i < s->nparts; i++) {
         sim_part_t *p = &s->parts[i];
         if (p->kind != PART_RESISTOR || p->npins != 2 || xl_series_resistor(a, p->ref)) continue;
-        if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "FN_", 3)) continue;
+        if (!strncmp(p->ref, "D1_", 3)) continue;
         int p1 = p->first_pin, p2 = p->first_pin + 1;
         const char *n1 = s->pins[p1].net >= 0 ? s->nets[s->pins[p1].net].name : "";
         const char *n2 = s->pins[p2].net >= 0 ? s->nets[s->pins[p2].net].name : "";
@@ -477,11 +476,11 @@ static void xl_setup_passives(atari800_t *a) {
         else if (g1 && !v2)        passive_configure(s, i, PASSIVE_PULLDOWN, p2, p1);
         else if (g2 && !v1)        passive_configure(s, i, PASSIVE_PULLDOWN, p1, p2);
     }
-    /* The 810's and the FujiNet's passives follow the 800 bench's rules (setup_passives). */
+    /* The 810's passives follow the 800 bench's rules (setup_passives). */
     for (int i = 0; i < s->nparts; i++) {
         sim_part_t *p = &s->parts[i];
         if (p->kind != PART_RESISTOR || p->npins != 2) continue;
-        if (strncmp(p->ref, "D1_", 3) && strncmp(p->ref, "FN_", 3)) continue;
+        if (strncmp(p->ref, "D1_", 3)) continue;
         int p1 = p->first_pin, p2 = p->first_pin + 1;
         int n1 = s->pins[p1].net, n2 = s->pins[p2].net;
         const char *nm1 = n1 >= 0 ? s->nets[n1].name : "", *nm2 = n2 >= 0 ? s->nets[n2].name : "";
@@ -697,13 +696,6 @@ static void xl_run_pin(atari800_t *a, int cycles) {
                 net_sim_mark_dirty(s, a->p_sio_d1);
             }
         }
-        if (a->fn.attached && a->p_fn_esp >= 0 && !s->parts[a->p_fn_esp].dead) {
-            sim_part_t *pe = &s->parts[a->p_fn_esp];
-            uint8_t proc = a->fn.proceed_level;
-            if (fujinet_phi2_tick(&a->fn, pin_in(s, pe, 5) != 0, pin_in(s, pe, 9) != 0) ||
-                a->fn.proceed_level != proc)
-                net_sim_mark_dirty(s, a->p_fn_esp);
-        }
 
         if (!p_an->dead && a->antic.halt_active)
             antic_complete_dma(&a->antic, (uint8_t)ic_read_bus(s, p_an, antic_data_pins, 8));
@@ -882,13 +874,11 @@ static atari800_t *xl_create_board(bool with_basic, bool xe) {
     }
 
     periph_bind(a, "J1");
-    sio_port_setup(a, a->p_jack[0]);
+    sio_port_setup(a, a->p_jack[0], a->p_jack[2]);
 #ifdef HAVE_VBXE
     if (xe) vbxe_board_bind(a);
 #endif
     sio_disk_init(&a->disk1);
-    fujinet_init(&a->fn);
-    fujinet_power_on(&a->fn);
 
     xl_setup_passives(a);
     setup_connector_funcs(a);

@@ -1,7 +1,7 @@
-/* fujinet.h - FujiNet (FN32ROV 1.7.1) on the Atari SIO bus.
+/* esp32.h - the FujiNet (FN32ROV 1.7.1) on the Atari SIO bus.
  *
- * The board's buffers, regulator and power switch are on the bench netlist; the ESP32-WROVER
- * module is this behavioral model of the FujiNet firmware's Atari SIO side, following
+ * The board's buffers, regulator and power switch are in the block's own net simulation
+ * (fujinet.c); the ESP32-WROVER module is this behavioral model of the FujiNet firmware's Atari SIO side, following
  * FujiNetWIFI/fujinet-firmware (lib/bus/sio, lib/device/sio, lib/device/fujiDevice): the Fuji
  * device ($70), the eight disk slots ($31-$38) and the CONFIG boot disk. Hosts are TNFS servers
  * reached over UDP, or a local folder for the host named "SD". The network devices N1-N8
@@ -82,7 +82,7 @@ typedef struct {
 } fn_net_t;
 
 typedef struct {
-    bool     attached;               /* on the SIO cable (the J204 <-> FN_J1 harness is made) */
+    bool     attached;               /* the SIO plug is in a jack */
 
     /* SIO UART at 19,200 baud */
     uint8_t  tx_level;

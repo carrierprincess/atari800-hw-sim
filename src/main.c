@@ -36,6 +36,7 @@
 #include "paste.h"
 #include "cartridge.h"
 #include "bench_cart.h"
+#include "bench_fujinet.h"
 #include "png_out.h"
 #include "tv.h"
 #include "vidout.h"
@@ -194,7 +195,7 @@ static int run_headless(void) {
                 atari800_destroy(board);
                 return 1;
             }
-            if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
+            if (args.drive >= 0) bench_set_drive_attached(board, args.drive);
         } else {
             autoload_xex = args.file;
         }
@@ -265,7 +266,7 @@ static int run_headless(void) {
                 atari800_destroy(board);
                 return 1;
             }
-            if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
+            if (args.drive >= 0) bench_set_drive_attached(board, args.drive);
         }
 
         /* Type characters from A800HW_TYPE cleanly through the physical CD4051 matrix:
@@ -310,6 +311,7 @@ static int run_headless(void) {
             }
         } else
         atari800_run(board, atari800_frame_cycles(board));
+        bench_fujinet_idle();
         if (hl_tv) vidlink_run(hl_link, board, hl_tv, 0);
         if (wav) {
             uint32_t wr = board->audio_wr;
@@ -782,10 +784,10 @@ int main(int argc, char **argv) {
             drive810_default_flux(false);
             if (board->disk1.chip) drive810_set_flux(board->disk1.chip, false);
         }
-        if (args.drive >= 0) atari800_set_drive_attached(board, args.drive);
+        if (args.drive >= 0) bench_set_drive_attached(board, args.drive);
         if (args.drive == 0) board->disk1.stay_off = true;
-        if (args.fujinet_sd) snprintf(board->fn.sd_root, sizeof(board->fn.sd_root), "%s", args.fujinet_sd);
-        if (args.fujinet) atari800_set_fujinet_attached(board, true);
+        if (args.fujinet_sd) bench_fujinet_set_sd(args.fujinet_sd);
+        if (args.fujinet) bench_fujinet_set_attached(board, true);
     }
     if (args.pal) { atari800_set_pal_fitted(board, true); atari800_power_on(board); }
     if (args.vbxe && !atari800_set_vbxe_fitted(board, true))

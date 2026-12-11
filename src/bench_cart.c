@@ -7,11 +7,17 @@
 #include "blocks/cart/cart.h"
 
 static graph_t bench;
+static bool bench_ready;
 static block_t *cart;
+
+graph_t *bench_graph(void) {
+    if (!bench_ready) { graph_init(&bench); bench_ready = true; }
+    return &bench;
+}
 
 static block_t *the_cart(void) {
     if (!cart) {
-        graph_init(&bench);
+        bench_graph();
         cart = CART_BLOCK.create();
         graph_add(&bench, cart);
     }
@@ -27,7 +33,7 @@ const char *bench_cart_in(const atari800_t *a) { return in_slot(a) ? cart_name(c
 
 int bench_blocks(const atari800_t *a, block_t **out, int max) {
     int n = 0;
-    if (!cart) return 0;                /* nothing has been put on the bench yet */
+    if (!bench_ready) return 0;         /* nothing has been put on the bench yet */
     for (int i = 0; i < bench.nblocks && n < max; i++) {
         block_t *b = bench.blocks[i];
         for (int k = 0; k < b->nports; k++) {
@@ -40,7 +46,7 @@ int bench_blocks(const atari800_t *a, block_t **out, int max) {
     return n;
 }
 
-const char *bench_block_detail(const block_t *b) { return b == cart ? cart_name(cart) : NULL; }
+const char *bench_block_detail(const block_t *b) { return cart && b == cart ? cart_name(cart) : NULL; }
 
 static void unplug(void) {
     if (!cart || !cart->ports[0].link) return;

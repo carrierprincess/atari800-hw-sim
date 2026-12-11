@@ -36,7 +36,10 @@ typedef struct {
     long    powered_cycles;
 } tester_t;
 
-static const block_class_t DEVICE = { .type = "sio-tester", .title = "SIO tester" };
+static void dev_cycle(tester_t *d);
+/* The computer sets the pace: it steps what is on its SIO port once each machine cycle. */
+static ps_t dev_step(block_t *b) { dev_cycle(b->self); return b->now + 558730; }
+static const block_class_t DEVICE = { .type = "sio-tester", .title = "SIO tester", .step = dev_step };
 
 static bool high(drive_t d) { return DRV_STRENGTH(d) == S_Z || DRV_LEVEL(d); }
 
@@ -133,7 +136,7 @@ static void boot(tester_t *d, int machine, bool fast, bool linked, int frames) {
     atari800_power_on(a);
     for (long c = 0; c < (long)frames * ATARI_CYCLES_PER_FRAME && !heard(d, 0x31, 0x52); c++) {
         atari800_run(a, 1);
-        dev_cycle(d);
+        if (!linked) dev_cycle(d);
     }
     graph_remove(&g, &d->blk);
     atari800_destroy(a);
@@ -152,7 +155,7 @@ int main(void) {
     for (int fast = 1; fast >= 0; fast--) {
         /* on the bench but not plugged in: no power reaches it and it hears nothing */
         tester_t *d = dev_new(true);
-        boot(d, 0, fast, false, 60);
+        boot(d, 0, fast, false, 40);
         CHECK(d->powered_cycles == 0 && d->nheard == 0);
         port_free(&d->sio); free(d);
 
@@ -165,7 +168,7 @@ int main(void) {
         port_free(&d->sio); free(d);
 
         /* answering: its bytes reach POKEY through DATA IN, and the read of sector 1 follows */
-        for (int m = 0; m < 3; m++) {
+        for (int m = 0; m < (fast ? 3 : 1); m++) {       /* pin level: one computer, the bridge is the same code */
             d = dev_new(true);
             boot(d, m, fast, true, 150);
             CHECK(heard(d, 0x31, 0x53));

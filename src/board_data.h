@@ -35,7 +35,7 @@ typedef struct {
     int   net;              /* electrical net index */
 } bd_via_t;
 
-typedef struct {
+typedef struct board_data {
     float outline[4];       /* overall bench x0, y0, x1, y1 (mm) */
     const bd_zone_t *zones; int nzones;
     const char *const *nets; int nnets;

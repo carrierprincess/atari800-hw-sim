@@ -127,6 +127,17 @@ void port_exchange(port_t *p) {
     }
 }
 
+void port_step_far(port_t *p) {
+    link_t *l = p->link;
+    if (!l || p->kind != PORT_WIRES) return;
+    block_t *far = (l->a == p ? l->b : l->a)->owner;
+    carry_one(l, l->at);
+    if (!far->cls->step) return;
+    ps_t reached = far->cls->step(far);
+    far->now = reached > far->now ? reached : far->now + 1;
+    carry_one(l, far->now > l->at ? far->now : l->at + 1);
+}
+
 void graph_run(graph_t *g, ps_t until) {
     for (;;) {
         block_t *next = NULL;

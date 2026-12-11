@@ -4,7 +4,7 @@
  * from lib/device/fujiDevice/fujiDevice.cpp and lib/device/sio/sioFuji.cpp, the disk drives from
  * lib/device/sio/disk.cpp and lib/media/atari/diskTypeAtr.cpp. Network I/O blocks the simulation
  * while it runs, so the computer sees it as instantaneous. */
-#include "fujinet.h"
+#include "esp32.h"
 #include "tnfs.h"
 #include "fn_netio.h"
 #include "atari800_roms.h"

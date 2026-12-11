@@ -89,7 +89,7 @@ typedef struct {
 } part_meta_t;
 
 /* Forward declarations for LSI IC descriptors */
-static const ic_type_t IC_6502B, IC_ANTIC, IC_GTIA, IC_POKEY, IC_PIA6520, IC_ATARI810, IC_FUJINET_ESP32;
+static const ic_type_t IC_6502B, IC_ANTIC, IC_GTIA, IC_POKEY, IC_PIA6520, IC_ATARI810;
 
 static const part_meta_t board_parts[] = {
     /* CPU Card (CA017173) */
@@ -193,9 +193,7 @@ static void periph_bind(atari800_t *a, const char *host_jack);
 static void sio_cable_joins(atari800_t *a);
 static void sio_cable_read_ends(atari800_t *a);
 static void sio_cables_pin_step(atari800_t *a);
-static void sio_port_fast(atari800_t *a, uint8_t host[SIO_PINS + 1]);
-static void sio_cables_fast(atari800_t *a, uint8_t host[SIO_PINS + 1], uint8_t d1[SIO_PINS + 1],
-                            uint8_t fn[SIO_PINS + 1]);
+static void sio_cables_fast(atari800_t *a, uint8_t host[SIO_PINS + 1], uint8_t d1[SIO_PINS + 1]);
 static void xl_run_pin(atari800_t *a, int cycles);
 static void xl_osc_update(atari800_t *a);
 static bool xe_bank_access(uint16_t ad, uint8_t portb, bool antic);
@@ -543,27 +541,6 @@ static const ic_type_t IC_ATARI810 = {
     atari810_eval, 0, 0, 0, TECH_NMOS
 };
 
-/* FujiNet U1, the ESP32-WROVER: IO21 drives U4's DATA IN buffer with the firmware's UART, IO22,
- * IO26 and IO27 hold PROCEED, INTERRUPT and CLOCK IN released, and the inputs IO33 (DATA OUT) and
- * IO39 (COMMAND) are pulled up (IO39 by R12 on the board, IO33 inside the module). */
-static void fujinet_esp_eval(net_sim_t *s, sim_part_t *p) {
-    atari800_t *a = p->user;
-    pin_out(s, p, 33, a->fn.tx_level ? DRV_HI : DRV_LO);
-    pin_out(s, p, 36, a->fn.proceed_level ? DRV_HI : DRV_LO);   /* IO22: PROCEED, low = asserted */
-    pin_out(s, p, 11, DRV_HI);
-    pin_out(s, p, 12, DRV_HI);
-    pin_out(s, p, 9, DRV_PULLUP);
-    pin_out(s, p, 5, DRV_PULLUP);
-}
-
-static const ic_type_t IC_FUJINET_ESP32 = {
-    "ESP32-WROVER",
-    "GND:P 3V3:P EN:m IO36:m IO39:B IO34:m IO35:m IO32:m IO33:B IO25:m IO26:O IO27:O IO14:m IO12:m "
-    "GND:P IO13:m SD2:m SD3:m CMD:m CLK:m SD0:m SD1:m IO15:m IO2:m IO0:m IO4:m NC:m NC:m IO5:m "
-    "IO18:m IO19:m NC:m IO21:O RXD0:m TXD0:m IO22:O IO23:m GND:P",
-    fujinet_esp_eval, 0, 0, 0, TECH_CMOS
-};
-
 /* Small-signal diode: the cathode follows a high anode, otherwise it is left to its load
  * (the 810's diode-OR select CR121/CR122 and the stepper clamps). */
 static void diode_eval(net_sim_t *s, sim_part_t *p) {
@@ -595,11 +572,15 @@ static bool slot_high(drive_t d) { return DRV_STRENGTH(d) > S_Z && DRV_LEVEL(d);
  * Supply pins, and those whose bit is set in `wires_only`, only go out: the far end takes them
  * as it finds them and cannot move them. `also`, when given, is what something else plugged onto
  * the same pins drives on each. */
-static void conn_exchange(net_sim_t *s, port_t *pt, const int *pin, uint32_t wires_only, const drive_t *also) {
+static void conn_wires(net_sim_t *s, port_t *pt, const int *pin, const drive_t *also) {
     for (int n = 1; n <= pt->npins; n++) {
         pt->out[n] = pin[n] >= 0 ? slot_wire(s, pin[n]) : DRV_Z;
         if (also) pt->out[n] = drive_join(pt->out[n], also[n]);
     }
+}
+
+static void conn_exchange(net_sim_t *s, port_t *pt, const int *pin, uint32_t wires_only, const drive_t *also) {
+    conn_wires(s, pt, pin, also);
     port_exchange(pt);
     for (int n = 1; n <= pt->npins; n++)
         if (pin[n] >= 0 && !(s->pins[pin[n]].flags & PIN_POWER) && !((wires_only >> n) & 1))
@@ -675,8 +656,10 @@ static void slot_setup(atari800_t *a, int part, const char *name, const slot_rew
     s->parts[part].eval = slot_eval;
 }
 
-/* Makes the computer's SIO jack a port. Called once the slots are set up: it follows them. */
-static void sio_port_setup(atari800_t *a, int jack_part) {
+/* Makes the computer's SIO jack a port. Called once the slots are set up: it follows them.
+ * TEMPORARY second port: the 810's chain jack, while the 810's boards are part of this
+ * simulation and not a block with ports of its own. */
+static void sio_port_setup(atari800_t *a, int jack_part, int chain_jack_part) {
     if (jack_part < 0 || a->sio_port) return;
     a->blk.cls = &ATARI_COMPUTER_BLOCK;
     a->blk.self = a;
@@ -686,9 +669,14 @@ static void sio_port_setup(atari800_t *a, int jack_part) {
     a->sio_port = pt;
     a->blk.ports = a->ports;
     a->blk.nports = a->nslots + 1;
+    if (chain_jack_part >= 0 && port_init_wires(pt + 1, &a->blk, "810 SIO", SIO_FAMILY, SIO_PINS)) {
+        a->chain_port = pt + 1;
+        a->blk.nports++;
+    }
 }
 
 port_t *atari800_sio_port(atari800_t *a) { return a->sio_port; }
+port_t *atari800_sio_chain_port(atari800_t *a) { return a->chain_port; }
 
 port_t *atari800_cart_port(atari800_t *a, int slot) {
     return slot >= 0 && slot < a->nslots ? &a->ports[slot] : NULL;
@@ -1681,22 +1669,18 @@ static void run_fast(atari800_t *a, int cycles) {
         int kr2 = !((a->kmod_rows >> r) & 1);
         /* The SIO lines through the cables: the computer drives COMMAND (CB2), DATA OUT and
          * MOTOR (CA2); the devices answer on DATA IN and PROCEED, open collector. */
-        uint8_t *host = a->fast_sio_host, d1[SIO_PINS + 1], fnl[SIO_PINS + 1];
+        uint8_t *host = a->fast_sio_host, d1[SIO_PINS + 1];
         cb2 = pia6520_cb2_out(&a->pia);
         memset(host, 1, SIO_PINS + 1);
         host[SIO_COMMAND] = (uint8_t)(cb2 < 0 ? 1 : cb2);
         host[SIO_DATA_OUT] = a->pokey.sod_level;
         host[SIO_MOTOR] = (uint8_t)(ca2 < 0 ? 1 : ca2);
-        sio_cables_fast(a, host, d1, fnl);
-        if (a->sio_port && a->sio_port->link) sio_port_fast(a, host);
+        sio_cables_fast(a, host, d1);
         int sid = host[SIO_DATA_IN];
         pokey_phi2_tick(&a->pokey, kr1, kr2, sid);
 
         if (sio_disk_present(&a->disk1) && a->cab_a[0] >= 0)
             sio_disk_phi2_tick(&a->disk1, d1[SIO_COMMAND], d1[SIO_DATA_OUT]);
-        if (a->fn.attached)
-            fujinet_phi2_tick(&a->fn, fnl[SIO_COMMAND], fnl[SIO_DATA_OUT]);
-
         if (dma) antic_complete_dma(an, fast_mem(a, an->dma_addr, true));
         if (cpu_rd && rd_val >= 0) M6502_SET_DATA(a->cpu_pins, (uint8_t)rd_val);
         a->fast_cpu_clock = !dma;
@@ -1744,7 +1728,6 @@ static void run_mode(atari800_t *a, bool fast, int cycles) {
 
 void atari800_run(atari800_t *a, int cycles) {
     if (a->xl) { if (!a->xe) xl_osc_update(a); xl_audio_update(a); }
-    if (!a->fn.attached) fujinet_poll(&a->fn);
     if (a->disk1.chip) d810_board_health(&a->d810b, &a->sim, a->disk1.chip);
     bool can_fast = a->fast_enabled && a->cpu_running && !a->cpu_in_reset && board_is_healthy(a) &&
                     !a->vb.fitted &&            /* the VBXE board only exists on the nets */
@@ -1972,15 +1955,6 @@ static void run_pin(atari800_t *a, int cycles) {
             }
         }
 
-        /* Step the FujiNet's ESP32 from its own pins (U3 1Y = COMMAND, U4 4Y = DATA OUT). */
-        if (a->fn.attached && a->p_fn_esp >= 0 && !s->parts[a->p_fn_esp].dead) {
-            sim_part_t *pe = &s->parts[a->p_fn_esp];
-            uint8_t proc = a->fn.proceed_level;
-            if (fujinet_phi2_tick(&a->fn, pin_in(s, pe, 5) != 0, pin_in(s, pe, 9) != 0) ||
-                a->fn.proceed_level != proc)
-                net_sim_mark_dirty(s, a->p_fn_esp);
-        }
-
         /* Latch physical data bus D0..D7 into ANTIC (on DMA cycle) or 6502 (on CPU read cycle). */
         if (!p_an->dead && a->antic.halt_active) {
             uint8_t dma_d = (uint8_t)ic_read_bus(s, p_an, antic_data_pins, 8);
@@ -2027,8 +2001,6 @@ static int atari_rail_of(const char *net) {
      * through S202 (Power Switch) & S201 (Cover Interlock Switch) on the Power Board. */
     if (!strcmp(net, "9VAC_IN") || !strcmp(net, "PWR$9VAC_IN")) return RAIL_VCC;
     if (!strcmp(net, "D1R$AC_IN")) return RAIL_VCC;     /* the 810's own wall supply */
-    if (!strcmp(net, "FN$USB_5V")) return RAIL_VCC;     /* the FujiNet's USB supply */
-    if (!strcmp(net, "FN$GND")) return RAIL_GND;
     return RAIL_NONE;
 }
 
@@ -2045,13 +2017,6 @@ static int atari_kind_of(const char *ref) {
             !strncmp(dr, "CR", 2)) return PART_IC;
         if (dr[0] == 'J' || dr[0] == 'P') return PART_CONNECTOR;
         if (dr[0] == 'R') return PART_RESISTOR;
-        return PART_OTHER;
-    }
-    if (!strncmp(ref, "FN_", 3)) {                 /* FujiNet board */
-        const char *fr = ref + 3;
-        if (fr[0] == 'U' || fr[0] == 'Q' || !strcmp(fr, "D7") || !strcmp(fr, "D8")) return PART_IC;
-        if (fr[0] == 'J') return PART_CONNECTOR;
-        if (fr[0] == 'R') return PART_RESISTOR;
         return PART_OTHER;
     }
     if (!strncmp(ref, "LC_U", 4)) return PART_IC;
@@ -2085,8 +2050,7 @@ static void reset_left_cart_sockets(atari800_t *a) {
     if (a->p_lc_edge >= 0) s->parts[a->p_lc_edge].removed = true;
 }
 
-/* The peripherals' own wiring, the same on either computer's bench: the 810's links and series
- * resistors, and the FujiNet's R21. */
+/* The 810's own wiring, the same on either computer's bench: its links and series resistors. */
 static void peripheral_joins(atari800_t *a) {
     net_sim_t *s = &a->sim;
     /* 0c. Atari 810 boards: beads, the power switch, the bridge, the drive code switches (closed
@@ -2126,30 +2090,6 @@ static void peripheral_joins(atari800_t *a) {
                 if (bpi < 0 || s->pins[bpi].fault == PF_OPEN) continue;
                 net_sim_join(s, s->pins[api].net, s->pins[bpi].net);
             }
-        }
-    }
-
-    /* 0d. FujiNet: R21 feeds 3.3 V to Q3's gate (the board's other resistors are pull-ups). */
-    {
-        int pr = net_sim_find_part(s, "FN_R21");
-        if (pr >= 0 && !s->parts[pr].removed && s->parts[pr].rfault != RF_OPEN) {
-            const sim_part_t *p = &s->parts[pr];
-            int n0 = s->pins[p->first_pin].net, n1 = s->pins[p->first_pin + 1].net;
-            if (n0 >= 0 && n1 >= 0 && s->pins[p->first_pin].fault != PF_OPEN &&
-                s->pins[p->first_pin + 1].fault != PF_OPEN)
-                net_sim_join(s, n0, n1);
-        }
-    }
-
-    /* 0e. FujiNet: the power slide switch S5, on: its contact 1 (VCC) closes to the common 2, the
-     *     regulator's enable. */
-    {
-        int ps = net_sim_find_part(s, "FN_S5");
-        if (ps >= 0 && !s->parts[ps].removed) {
-            int pa = atari800_pad_pin(a, ps, "1"), pb = atari800_pad_pin(a, ps, "2");
-            if (pa >= 0 && pb >= 0 && s->pins[pa].net >= 0 && s->pins[pb].net >= 0 &&
-                s->pins[pa].fault != PF_OPEN && s->pins[pb].fault != PF_OPEN)
-                net_sim_join(s, s->pins[pa].net, s->pins[pb].net);
         }
     }
 }
@@ -2531,8 +2471,6 @@ atari800_t *atari800_create(bool with_basic) {
     a->p_lc_edge    = net_sim_find_part(s, "J_LCART");
     periph_bind(a, "J204");
     sio_disk_init(&a->disk1);
-    fujinet_init(&a->fn);
-    fujinet_power_on(&a->fn);
     /* This board has /S5 on pad 15 of the left slot and /S4 on pad 12 as well as pad 1, and no
      * cartridge control line there at all, so that is taken from the right slot's pad; the
      * right slot answers $8000 only, with /S4 and RD4 where a left cartridge finds /S5 and RD5. */
@@ -2540,7 +2478,7 @@ atari800_t *atari800_create(bool with_basic) {
     static const slot_rewire_t right[] = { { CARTP_S4, "" }, { CARTP_CCTL, "" }, { CARTP_RD4, "" }, { 0, NULL } };
     slot_setup(a, a->p_left_cart, "LEFT CARTRIDGE", left, CARTP_S4, CARTP_S5, CARTP_RD4, CARTP_RD5);
     slot_setup(a, a->p_right_cart, "RIGHT CARTRIDGE", right, CARTP_S5, 0, CARTP_RD5, 0);
-    sio_port_setup(a, a->p_jack[0]);
+    sio_port_setup(a, a->p_jack[0], a->p_jack[2]);
     (void)with_basic;       /* whoever sets up the bench pushes a cartridge in */
     reset_left_cart_sockets(a);
 
@@ -2607,7 +2545,6 @@ void atari800_destroy(atari800_t *a) {
     if (!a) return;
     logic_free(&a->la);
     sio_disk_free(&a->disk1);
-    fujinet_free(&a->fn);
     for (int k = 0; k < a->blk.nports; k++) port_free(&a->ports[k]);
     net_sim_free(&a->sim);
     bench_free(a->bench_bd);
@@ -2970,9 +2907,6 @@ void atari800_set_drive_attached(atari800_t *a, bool on) {
     sio_disk_set_attached(&a->disk1, on);
     atari800_rebuild(a);
 }
-bool atari800_fujinet_attached(const atari800_t *a) {
-    return a->fn.attached;
-}
 void atari800_set_pal_fitted(atari800_t *a, bool on) {
     a->pal = on;
     a->cpu_hz = on ? ATARI_PAL_CPU_HZ : ATARI_CPU_HZ;
@@ -3005,10 +2939,6 @@ bool atari800_vbxe_available(const atari800_t *a) { return a->xe && a->vb.ok; }
 
 const uint32_t *atari800_vbxe_frame(const atari800_t *a) { return a->vb.fitted ? a->vb.frame : NULL; }
 
-void atari800_set_fujinet_attached(atari800_t *a, bool on) {
-    fujinet_set_attached(&a->fn, on);
-    atari800_rebuild(a);
-}
 
 int atari800_drive_code(const atari800_t *a) {
     return a->disk1.chip ? a->disk1.chip->drive_code : 0;
@@ -3095,10 +3025,10 @@ bool atari800_apply_fault_spec(atari800_t *a, const char *spec) {
         atari800_set_drive_code(a, what[0] - '0');
         return true;
     }
-    /* CABLE0:length=10,noise=200 sets the 810's SIO cable (CABLE1: the FujiNet's plug).
+    /* CABLE0:length=10,noise=200 sets the 810's SIO cable.
      * Keys: length (m), pf (per m), noise (mV rms), impulses (/s), crosstalk (%), dropouts (/s),
      * ground (ohm). */
-    if ((!strcasecmp(lhs, "CABLE0") || !strcasecmp(lhs, "CABLE1"))) {
+    if (!strcasecmp(lhs, "CABLE0")) {
         int ci = lhs[5] - '0';
         sio_cable_cfg_t *g = &a->cable[ci].cfg;
         char buf[160];
@@ -3321,7 +3251,7 @@ void atari800_host_char(int ch, int *out_akey, bool *out_shift) {
 /* ------------------------------------------------------------------------ */
 
 static const part_meta_t *find_meta(const atari800_t *a, const char *ref) {
-    if (!strncmp(ref, "D1_", 3) || !strncmp(ref, "FN_", 3)) return periph_find_meta(ref);
+    if (!strncmp(ref, "D1_", 3)) return periph_find_meta(ref);
     if (a->xl) return xl_find_meta(a, ref);
     for (int i = 0; i < N_BOARD_PARTS; i++)
         if (!strcmp(board_parts[i].ref, ref)) return &board_parts[i];
