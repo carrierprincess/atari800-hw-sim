@@ -13,3 +13,10 @@ nets are what fujibench uses and the track layout is only a picture.
 `tools/gen_atarist_board.py` generates `src/blocks/atarist/board_data.c` from this file. The file
 is KiCad 7; the generator reads its `fp_text` references and values as properties and leaves the
 rest to `tools/gen_board_from_kicad.py`.
+
+## Corrections to the conversion
+
+- The Shifter's clock: Atari's 520ST and 1040ST schematics (sheet 2) put the 32 MHz clock on
+  U31 pin 2 (XTL1) and R127 (10K to ground) on pin 1 (XTL0). The conversion had the two pads'
+  nets the other way round; they are swapped back on U31's pads. The tracks to those pads were
+  not redrawn.
