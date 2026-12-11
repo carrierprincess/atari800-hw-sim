@@ -1,5 +1,6 @@
 /* tv.c - a television set fed with radio or composite video. See tv.h. */
 #include "tv.h"
+#include "graph/state.h"
 #include "dspk.h"
 #include <math.h>
 #include <stdlib.h>
@@ -537,4 +538,26 @@ void tv_run_dead(tv_t *tv, double seconds) {
         else tv_composite_in(tv, zeros_cv, k, tv->fs);
         left -= k;
     }
+}
+
+/* ---- save states ---- */
+
+static const state_keep_t save_keep[] = { STATE_KEEP(tv_t, cdl), STATE_KEEP(tv_t, img) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+void tv_save(const tv_t *tv, state_out_t *o) {
+    state_u32(o, (uint32_t)tv->standard);
+    state_put_struct(o, "television", tv, 0, sizeof *tv, save_keep, SAVE_NKEEP);
+    state_blob(o, tv->cdl, CDL_SIZE * sizeof *tv->cdl);
+    state_blob(o, tv->img, (size_t)TV_W * TV_H * sizeof *tv->img);
+}
+
+bool tv_load(tv_t *tv, state_in_t *in) {
+    uint32_t std = state_get_u32(in);
+    if (state_ok(in) && std != (uint32_t)tv->standard)
+        return state_fail(in, "it is %s set in the state file", std == TV_STD_PAL ? "a PAL" : "an NTSC");
+    state_get_struct(in, "television", tv, 0, sizeof *tv, save_keep, SAVE_NKEEP);
+    state_get_blob(in, tv->cdl, CDL_SIZE * sizeof *tv->cdl);
+    state_get_blob(in, tv->img, (size_t)TV_W * TV_H * sizeof *tv->img);
+    return state_ok(in);
 }

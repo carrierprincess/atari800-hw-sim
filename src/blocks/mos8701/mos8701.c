@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 /* NC pins are joined to nothing inside the part ("N": neither read nor driven). */
 const char MOS8701_PIN_LIST[] = "NC:N GND:P NC:N GND:P NC:N DOT:O NC:N COLOR:O GND:P NC:N NC:N VCC:P TRIM:M XTAL:M "
@@ -72,7 +74,21 @@ static void clk_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the crystal's time and both clocks' next edges. */
+static void chip_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "8701", b->self, offsetof(clk_t, pal), sizeof(clk_t), NULL, 0);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    const clk_t *c = b->self;
+    bool pal = c->pal;
+    state_get_struct(in, "8701", b->self, offsetof(clk_t, pal), sizeof(clk_t), NULL, 0);
+    if (state_ok(in) && c->pal != pal) return "the clock generator is the other standard in the state file";
+    return NULL;
+}
+
 const block_class_t MOS8701_BLOCK = {
     .type = "mos8701", .title = "8701 clock generator",
     .create = create_default, .destroy = clk_destroy, .settle = clk_settle, .step = clk_step,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };

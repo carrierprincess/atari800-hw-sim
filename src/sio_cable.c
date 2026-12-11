@@ -1,5 +1,6 @@
 /* sio_cable.c - an SIO cable between two 13-pin SIO jacks (see sio_cable.h). */
 #include "sio_cable.h"
+#include "graph/state.h"
 #include "graph/block.h"
 
 #include <math.h>
@@ -269,4 +270,28 @@ bool sio_cable_link_attach(link_t *l, const sio_cable_cfg_t *cfg) {
 
 sio_cable_t *sio_cable_of_link(link_t *l) {
     return l && l->transfer == cable_transfer ? &((cable_link_t *)l->model)->c : NULL;
+}
+
+/* ---- save states ---- */
+
+const char *sio_cable_link_kind(const link_t *l) {
+    return l && l->transfer == cable_transfer ? "sio-cable" : NULL;
+}
+
+static const state_keep_t save_keep[] = { STATE_KEEP(cable_link_t, host) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+void sio_cable_link_save(const link_t *l, state_out_t *o) {
+    const cable_link_t *m = l->model;
+    state_put_struct(o, "SIO cable", m, 0, sizeof *m, save_keep, SAVE_NKEEP);
+    state_u8(o, m->host == l->a ? 1 : m->host == l->b ? 2 : 0);
+}
+
+const char *sio_cable_link_load(link_t *l, state_in_t *in) {
+    cable_link_t *m = l->model;
+    if (l->transfer != cable_transfer) return "the link is not an SIO cable";
+    state_get_struct(in, "SIO cable", m, 0, sizeof *m, save_keep, SAVE_NKEEP);
+    uint8_t host = state_get_u8(in);
+    m->host = host == 1 ? l->a : host == 2 ? l->b : NULL;
+    return NULL;
 }

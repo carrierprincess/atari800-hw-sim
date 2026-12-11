@@ -78,4 +78,12 @@ bool sio_cable_link_attach(struct link *l, const sio_cable_cfg_t *cfg);
 /* The cable model of a link, or NULL when the link has none. */
 sio_cable_t *sio_cable_of_link(struct link *l);
 
+/* Save states (graph/state.h): the cable's model as it stands, for a bench state's link. The kind
+ * is "sio-cable" for a link with this model, NULL for any other. */
+struct state_out;
+struct state_in;
+const char *sio_cable_link_kind(const struct link *l);
+void sio_cable_link_save(const struct link *l, struct state_out *o);
+const char *sio_cable_link_load(struct link *l, struct state_in *in);
+
 #endif

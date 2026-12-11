@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum { P_GND = 1, P_PC = 18, P_TOD = 19, P_VCC = 20, P_IRQ = 21, P_RW = 22, P_CS = 23, P_FLAG = 24,
        P_PHI2 = 25, P_RES = 34, P_SP = 39, P_CNT = 40 };
@@ -189,7 +191,18 @@ static void cia_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the registers, timers, time of day and the access under way. */
+static void chip_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "6526", b->self, offsetof(cia_t, phi2), sizeof(cia_t), NULL, 0);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "6526", b->self, offsetof(cia_t, phi2), sizeof(cia_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t MOS6526_BLOCK = {
     .type = "mos6526", .title = "6526 CIA",
     .create = mos6526_create, .destroy = cia_destroy, .settle = cia_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };

@@ -6,6 +6,9 @@
 #include <string.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
+#include "chips/chip_record.h"
 
 static const int a24[13] = { 8, 7, 6, 5, 4, 3, 2, 1, 23, 22, 19, 18, 21 };   /* 2364: A12 on 21 */
 static const int a28[14] = { 10, 9, 8, 7, 6, 5, 4, 3, 25, 24, 21, 23, 2, 26 };
@@ -100,7 +103,42 @@ static void rom_destroy(block_t *b) {
     free(r);
 }
 
+/* Save states: the chip as the collection keeps it (chips/chip_record.h): its part and contents,
+ * hash checked; an empty socket saves as empty. */
+static const char *const PART[] = { "2332", "2364", "27128" };
+
+static void chip_save(block_t *b, state_out_t *o) {
+    const rom_t *r = self(b);
+    state_u32(o, (uint32_t)r->kind);
+    if (!r->image) { state_blob(o, NULL, 0); return; }
+    size_t len = 0;
+    uint8_t *rec = chip_record_make(NULL, PART[r->kind], b->name, NULL, r->image, (uint32_t)r->size, NULL, 0, 0, false, &len);
+    if (!rec) { state_out_fail(o, "out of memory"); return; }
+    state_blob(o, rec, len);
+    free(rec);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    rom_t *r = self(b);
+    uint32_t kind = state_get_u32(in);
+    if (state_ok(in) && kind != (uint32_t)r->kind) return "another kind of ROM sits there in the state file";
+    size_t len;
+    uint8_t *rec = state_get_blob_alloc(in, &len);
+    if (!state_ok(in)) return NULL;
+    if (!rec) { free(r->image); r->image = NULL; return NULL; }
+    chip_record_t c;
+    if (!chip_record_parse(rec, len, &c)) { free(rec); return "its chip record is damaged: the contents do not match their hash"; }
+    if (strcmp(c.part, PART[r->kind]) || c.size != r->size) { free(rec); return "the ROM in the state file is another part"; }
+    uint8_t *img = r->image ? r->image : malloc(r->size);
+    if (!img) { free(rec); return "out of memory"; }
+    memcpy(img, c.contents, r->size);
+    r->image = img;
+    free(rec);
+    return NULL;
+}
+
 const block_class_t ROM_BLOCK = {
     .type = "rom", .title = "ROM",
     .create = create_default, .destroy = rom_destroy, .settle = rom_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };

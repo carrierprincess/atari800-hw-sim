@@ -11,6 +11,9 @@
 #include "drive810_board.h"
 #include "ic_models.h"
 #include "net_sim.h"
+#include <stddef.h>
+#include "graph/state.h"
+#include "net_sim_state.h"
 
 #define D810_CLOCK_PS ((ps_t)(1e12 / D810_CPU_HZ))      /* one drive clock, 2 us */
 /* One step is an Atari machine cycle long, as the FujiNet's is: while the computer steps the
@@ -367,11 +370,52 @@ static void d810_destroy(block_t *b) {
 static const board_data_t *d810_board(block_t *b) { (void)b; return &bd_d810; }
 static net_sim_t *d810_sim(block_t *b) { return &self(b)->sim; }
 
+/* ---- save states ----
+ *
+ * The drive's own record: its boards' solver, its chips and mechanism (the 6507, 6532, 6810, 1771,
+ * the head, the spindle and the magnetic surface of the diskette under it), its jacks, and the
+ * diskette in the door as it now is, with the drive's writes. */
+static const state_keep_t save_keep[] = { STATE_KEEP(d810b_t, drive.cpu.user_data), STATE_KEEP(d810b_t, drive.cpu.in_cb),
+                                     STATE_KEEP(d810b_t, drive.cpu.out_cb), STATE_KEEP(d810b_t, drive.mag),
+                                     STATE_KEEP(d810b_t, sectors), STATE_KEEP(d810b_t, image) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void d810_save(block_t *b, state_out_t *o) {
+    d810b_t *d = self(b);
+    net_sim_save(&d->sim, o);
+    state_put_struct(o, "Atari 810", d, offsetof(d810b_t, board), sizeof *d, save_keep, SAVE_NKEEP);
+    state_u8(o, d->drive.mag != NULL);
+    if (d->drive.mag) state_blob(o, d->drive.mag, (size_t)D810_TRACKS * D810_FLUX_HALFCELLS * sizeof *d->drive.mag);
+    state_blob(o, d->sectors, d->sectors ? (size_t)d->nsec * 128 : 0);
+    state_blob(o, d->image, d->image ? d->image_len : 0);
+}
+
+static const char *d810_load(block_t *b, state_in_t *in) {
+    d810b_t *d = self(b);
+    if (!net_sim_load(&d->sim, in)) return NULL;
+    if (!state_get_struct(in, "Atari 810", d, offsetof(d810b_t, board), sizeof *d, save_keep, SAVE_NKEEP)) return NULL;
+    bool mag = state_get_u8(in);
+    if (!state_ok(in)) return NULL;
+    size_t mag_len = (size_t)D810_TRACKS * D810_FLUX_HALFCELLS * sizeof *d->drive.mag;
+    if (mag && !d->drive.mag && !(d->drive.mag = malloc(mag_len))) return "out of memory";
+    if (mag) state_get_blob(in, d->drive.mag, mag_len);
+    else { free(d->drive.mag); d->drive.mag = NULL; }
+    size_t n;
+    free(d->sectors);
+    d->sectors = state_get_blob_alloc(in, &n);
+    if (state_ok(in) && n != (d->sectors ? (size_t)d->nsec * 128 : 0)) return "its diskette is damaged in the state file";
+    free(d->image);
+    d->image = state_get_blob_alloc(in, &n);
+    if (state_ok(in) && n != (d->image ? d->image_len : 0)) return "its diskette is damaged in the state file";
+    return NULL;
+}
+
 const block_class_t ATARI810_BLOCK = {
     .type = "atari810", .title = "Atari 810",
     .create = d810_create, .destroy = d810_destroy,
     .step = d810_step, .settle = d810_settle, .plugged = d810_plugged,
     .board = d810_board, .sim = d810_sim, .set = d810_set,
+    .state_version = 1, .save = d810_save, .load = d810_load,
 };
 
 /* ---- the user's hands ---- */

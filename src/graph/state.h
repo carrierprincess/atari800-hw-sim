@@ -76,7 +76,7 @@ static inline bool state_ok(const state_in_t *in) { return !in->why[0]; }
  *
  * A block keeps its state in a struct. state_put_struct writes the struct's bytes from `from`
  * to `to` (offsets: a block leaves out its block_t and ports, which the graph saves), with a
- * name and the byte count. state_get_struct reads them back over the struct, but leaves the
+ * name and the byte count, the fields listed in `keep` written as zeros. state_get_struct reads them back over the struct, but leaves the
  * fields listed in `keep` as they are: pointers (to the block's buffers, its ports, its own
  * parts), which are this run's, not the saved run's. A byte count that differs from this
  * build's refuses the state, naming the struct. */
@@ -85,7 +85,8 @@ typedef struct { size_t off, len; } state_keep_t;
 #define STATE_KEEP_FROM_TO(type, first, last) \
     { offsetof(type, first), offsetof(type, last) + sizeof(((type *)0)->last) - offsetof(type, first) }
 
-void state_put_struct(state_out_t *o, const char *what, const void *s, size_t from, size_t to);
+void state_put_struct(state_out_t *o, const char *what, const void *s, size_t from, size_t to,
+                      const state_keep_t *keep, int nkeep);
 bool state_get_struct(state_in_t *in, const char *what, void *s, size_t from, size_t to,
                       const state_keep_t *keep, int nkeep);
 

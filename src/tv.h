@@ -101,6 +101,14 @@ void tv_composite_in(tv_t *tv, const float *v, size_t n, double fs);
 /* Run the set for `seconds` with nothing connected to the selected input. */
 void tv_run_dead(tv_t *tv, double seconds);
 
+/* Save states (graph/state.h): the set's whole state, its controls, its oscillators and filters,
+ * its delay line and the picture on its screen. */
+struct state_out;
+struct state_in;
+void tv_save(const tv_t *tv, struct state_out *o);
+/* False (in->why says why) when the state is of the other standard or damaged. */
+bool tv_load(tv_t *tv, struct state_in *in);
+
 const uint32_t *tv_image(const tv_t *tv);
 
 #endif

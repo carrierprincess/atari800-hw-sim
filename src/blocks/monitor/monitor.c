@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
+#include "graph/state.h"
 
 typedef struct {
     block_t  blk;
@@ -105,8 +107,35 @@ static void monitor_destroy(block_t *b) {
     free(m);
 }
 
+/* Save states: the set, its mains switch, the input it listens on and its place on that cable. */
+static void monitor_save(block_t *b, state_out_t *o) {
+    monitor_t *m = self(b);
+    state_u32(o, (uint32_t)m->tv.standard);
+    tv_save(&m->tv, o);
+    state_u8(o, m->on);
+    state_u32(o, (uint32_t)m->listening);
+    state_put_struct(o, "television input", &m->rd, 0, sizeof m->rd, NULL, 0);
+}
+
+static const char *monitor_load(block_t *b, state_in_t *in) {
+    monitor_t *m = self(b);
+    uint32_t std = state_get_u32(in);
+    if (!state_ok(in)) return NULL;
+    if (std != (uint32_t)m->tv.standard) {          /* the set of the other standard, as it was saved */
+        if (std != TV_STD_PAL && std != TV_STD_NTSC) return "its standard is damaged in the state file";
+        tv_free(&m->tv);
+        tv_init(&m->tv, (int)std);
+    }
+    if (!tv_load(&m->tv, in)) return NULL;
+    m->on = state_get_u8(in);
+    m->listening = (int)state_get_u32(in);
+    state_get_struct(in, "television input", &m->rd, 0, sizeof m->rd, NULL, 0);
+    return NULL;
+}
+
 const block_class_t MONITOR_BLOCK = {
     .type = "tv", .title = "TV",
     .create = monitor_create_ntsc, .destroy = monitor_destroy,
     .power = monitor_power, .plugged = monitor_plugged,
+    .state_version = 1, .save = monitor_save, .load = monitor_load,
 };

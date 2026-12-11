@@ -47,6 +47,8 @@
 #include "bench_cart.h"
 #include "bench.h"
 #include "atari800_roms.h"
+#include "graph/state.h"
+#include "net_sim_state.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -622,12 +624,101 @@ static const char *computer_set(block_t *b, const char *key, const char *value) 
     return NULL;
 }
 
+/* ---- save states ----
+ *
+ * The computer's own record: its board's solver, its chips (all of them parts of this block, not
+ * blocks of their own: the 6502, ANTIC, GTIA, POKEY, PIA, the ROM copies in their sockets), its
+ * memory, its jacks' and slots' state, its video tap and picture, its audio and its instruments.
+ * The ROM parts read buffers of this block, so their image pointers are this run's. */
+static void mark_rom_parts(atari800_t *a) {
+    int rom[] = { a->p_rom_f, a->p_rom_e, a->p_rom_math, a->p_lc_rom[0], a->p_lc_rom[1], a->p_lc_rom[2],
+                  a->p_lc_rom[3], a->xl ? a->p_xl_rom[0] : -1, a->xl ? a->p_xl_rom[1] : -1 };
+    for (size_t i = 0; i < sizeof rom / sizeof rom[0]; i++)
+        if (rom[i] >= 0 && rom[i] < a->sim.nparts && a->sim.parts[rom[i]].state) a->sim.parts[rom[i]].state_keep = sizeof(const uint8_t *);
+}
+
+/* A buffer this block may or may not have: a flag, then its bytes. */
+static void put_opt(state_out_t *o, const void *p, size_t n) {
+    state_u8(o, p != NULL);
+    if (p) state_blob(o, p, n);
+}
+
+static bool get_opt(state_in_t *in, uint8_t **p, size_t n) {
+    bool have = state_get_u8(in);
+    if (!state_ok(in)) return false;
+    if (!have) { free(*p); *p = NULL; return true; }
+    if (!*p && !(*p = calloc(n, 1))) return state_fail(in, "out of memory");
+    return state_get_blob(in, *p, n);
+}
+
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(atari800_t, screen), STATE_KEEP(atari800_t, vtap), STATE_KEEP(atari800_t, fram),
+    STATE_KEEP(atari800_t, cpu.user_data), STATE_KEEP(atari800_t, cpu.in_cb), STATE_KEEP(atari800_t, cpu.out_cb),
+    STATE_KEEP(atari800_t, xex_buf), STATE_KEEP(atari800_t, bench_bd), STATE_KEEP(atari800_t, bench_part),
+    STATE_KEEP(atari800_t, vb.chip), STATE_KEEP(atari800_t, vb.mem), STATE_KEEP(atari800_t, vb.frame),
+    STATE_KEEP(atari800_t, vb.seen), STATE_KEEP(atari800_t, blk), STATE_KEEP(atari800_t, ports),
+    STATE_KEEP(atari800_t, video_port), STATE_KEEP(atari800_t, video_jack), STATE_KEEP(atari800_t, sio_port),
+    STATE_KEEP(atari800_t, ctrl_port), STATE_KEEP(atari800_t, la.bus), STATE_KEEP(atari800_t, la.lev),
+    STATE_KEEP(atari800_t, la.unk), STATE_KEEP(atari800_t, st_hi), STATE_KEEP(atari800_t, st_lo),
+    STATE_KEEP(atari800_t, st_float), STATE_KEEP(atari800_t, st_fight), STATE_KEEP(atari800_t, pst_hi),
+    STATE_KEEP(atari800_t, pst_lo), STATE_KEEP(atari800_t, pst_off), STATE_KEEP(atari800_t, pst_weak),
+    STATE_KEEP(atari800_t, pin_func), STATE_KEEP(atari800_t, conn_strings), STATE_KEEP(atari800_t, xe_ext) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void computer_save(block_t *b, state_out_t *o) {
+    atari800_t *a = b->self;
+    if (a->vb.fitted) { state_out_fail(o, "its VBXE board cannot be saved yet"); return; }
+    mark_rom_parts(a);
+    state_u8(o, a->pal);
+    net_sim_save(&a->sim, o);
+    state_put_struct(o, "Atari computer", a, offsetof(atari800_t, screen), sizeof *a, save_keep, SAVE_NKEEP);
+    state_blob(o, a->screen, (size_t)GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof *a->screen);
+    state_blob(o, a->vtap, (size_t)VTAP_SIZE * sizeof *a->vtap);
+    put_opt(o, a->fram, 0x10000);
+    put_opt(o, a->xe_ext, 0x10000);
+    put_opt(o, a->xex_buf, a->xex_len);
+    put_opt(o, a->la.bus, (size_t)LA_DEPTH * sizeof *a->la.bus);
+    put_opt(o, a->la.lev, (size_t)LA_DEPTH * sizeof *a->la.lev);
+    put_opt(o, a->la.unk, (size_t)LA_DEPTH * sizeof *a->la.unk);
+    uint32_t *st[] = { a->st_hi, a->st_lo, a->st_float, a->st_fight }, *pst[] = { a->pst_hi, a->pst_lo, a->pst_off, a->pst_weak };
+    for (int i = 0; i < 4; i++) put_opt(o, st[i], (size_t)a->sim.nnets * sizeof(uint32_t));
+    for (int i = 0; i < 4; i++) put_opt(o, pst[i], (size_t)a->sim.npins * sizeof(uint32_t));
+}
+
+static const char *computer_load(block_t *b, state_in_t *in) {
+    atari800_t *a = b->self;
+    if (a->vb.fitted) return "its VBXE board cannot be loaded yet";
+    bool pal = state_get_u8(in);
+    if (!state_ok(in)) return NULL;
+    if (pal != a->pal) atari800_set_pal_fitted(a, pal);      /* the parts it was saved with */
+    mark_rom_parts(a);
+    if (!net_sim_load(&a->sim, in)) return NULL;
+    bool xl = a->xl, xe = a->xe;
+    if (!state_get_struct(in, "Atari computer", a, offsetof(atari800_t, screen), sizeof *a, save_keep, SAVE_NKEEP)) return NULL;
+    if (a->xl != xl || a->xe != xe) return "it is another Atari computer in the state file";
+    state_get_blob(in, a->screen, (size_t)GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof *a->screen);
+    state_get_blob(in, a->vtap, (size_t)VTAP_SIZE * sizeof *a->vtap);
+    get_opt(in, &a->fram, 0x10000);
+    get_opt(in, &a->xe_ext, 0x10000);
+    get_opt(in, &a->xex_buf, a->xex_len);
+    get_opt(in, (uint8_t **)&a->la.bus, (size_t)LA_DEPTH * sizeof *a->la.bus);
+    get_opt(in, (uint8_t **)&a->la.lev, (size_t)LA_DEPTH * sizeof *a->la.lev);
+    get_opt(in, (uint8_t **)&a->la.unk, (size_t)LA_DEPTH * sizeof *a->la.unk);
+    uint32_t **st[] = { &a->st_hi, &a->st_lo, &a->st_float, &a->st_fight }, **pst[] = { &a->pst_hi, &a->pst_lo, &a->pst_off, &a->pst_weak };
+    for (int i = 0; i < 4; i++) get_opt(in, (uint8_t **)st[i], (size_t)a->sim.nnets * sizeof(uint32_t));
+    for (int i = 0; i < 4; i++) get_opt(in, (uint8_t **)pst[i], (size_t)a->sim.npins * sizeof(uint32_t));
+    return NULL;
+}
+
 const block_class_t ATARI_800_BLOCK = { .type = "atari800", .title = "Atari 800", .create = make_800,
-    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set };
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set,
+    .state_version = 1, .save = computer_save, .load = computer_load, };
 const block_class_t ATARI_800XL_BLOCK = { .type = "atari800xl", .title = "Atari 800XL", .create = make_800xl,
-    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set };
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set,
+    .state_version = 1, .save = computer_save, .load = computer_load, };
 const block_class_t ATARI_130XE_BLOCK = { .type = "atari130xe", .title = "Atari 130XE", .create = make_130xe,
-    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set };
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set,
+    .state_version = 1, .save = computer_save, .load = computer_load, };
 static const block_class_t *computer_class(const atari800_t *a) {
     return a->xe ? &ATARI_130XE_BLOCK : a->xl ? &ATARI_800XL_BLOCK : &ATARI_800_BLOCK;
 }

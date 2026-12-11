@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 const char TTL_74LS08_PIN_LIST[] = "1A:T 1B:T 1Y:O 2A:T 2B:T 2Y:O GND:P 3Y:O 3A:T 3B:T 4Y:O 4A:T 4B:T VCC:P";
 const char TTL_74LS06_PIN_LIST[] = "1A:T 1Y:O 2A:T 2Y:O 3A:T 3Y:O GND:P 4Y:O 4A:T 5Y:O 5A:T 6Y:O 6A:T VCC:P";
@@ -78,7 +80,19 @@ static void ttl_destroy(block_t *b) {
     free(t);
 }
 
+/* Save states: a logic chip keeps nothing but which chip it is. */
+static void chip_save(block_t *b, state_out_t *o) {
+    state_u32(o, (uint32_t)((const ttl_t *)b->self)->kind);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    uint32_t kind = state_get_u32(in);
+    if (state_ok(in) && kind != (uint32_t)((const ttl_t *)b->self)->kind) return "another logic chip sits there in the state file";
+    return NULL;
+}
+
 const block_class_t TTL_BLOCK = {
     .type = "ttl", .title = "Logic chip",
     .create = create_default, .destroy = ttl_destroy, .settle = ttl_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };

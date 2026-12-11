@@ -116,9 +116,16 @@ uint8_t *state_get_blob_alloc(state_in_t *in, size_t *n) {
 /* Structures                                                                */
 /* ------------------------------------------------------------------------ */
 
-void state_put_struct(state_out_t *o, const char *what, const void *s, size_t from, size_t to) {
+void state_put_struct(state_out_t *o, const char *what, const void *s, size_t from, size_t to,
+                      const state_keep_t *keep, int nkeep) {
     state_str(o, what);
-    state_blob(o, (const uint8_t *)s + from, to - from);
+    state_u64(o, to - from);
+    size_t at = o->len;
+    state_put(o, (const uint8_t *)s + from, to - from);
+    if (o->failed) return;
+    /* pointers are this run's: they are written as zeros, so a file says the same of the same bench */
+    for (int i = 0; i < nkeep; i++)
+        if (keep[i].off >= from && keep[i].off + keep[i].len <= to) memset(o->buf + at + keep[i].off - from, 0, keep[i].len);
 }
 
 bool state_get_struct(state_in_t *in, const char *what, void *s, size_t from, size_t to,
@@ -234,6 +241,9 @@ static bool get_ports(state_in_t *in, block_t *b) {
 
 #define MAX_DEPTH 3
 
+/* A block's record: its path, type, state version, clock and ports; then the chip blocks seated on
+ * it, each a record of its own; then what the block itself wrote. Its chips come first so a board
+ * that reads its chips' pins as it loads finds them as they were. */
 static void put_record(state_out_t *o, block_t *b, const char *path, int depth) {
     if (o->failed) return;
     if (!b->cls->save || !b->cls->load) {
@@ -245,16 +255,6 @@ static void put_record(state_out_t *o, block_t *b, const char *path, int depth) 
     state_u32(o, b->cls->state_version);
     state_u64(o, b->now);
     put_ports(o, b);
-    state_out_t own = { 0 };
-    b->cls->save(b, &own);
-    if (own.failed) {
-        state_out_fail(o, "%s: %s", path, own.why);
-        state_out_free(&own);
-        return;
-    }
-    state_blob(o, own.buf, own.len);
-    state_out_free(&own);
-    /* the chip blocks seated on it, each a block of its own */
     int n = 0;
     while (b->cls->child && b->cls->child(b, n, NULL)) n++;
     if (depth >= MAX_DEPTH && n) { state_out_fail(o, "%s: boards nested too deep", path); return; }
@@ -267,6 +267,15 @@ static void put_record(state_out_t *o, block_t *b, const char *path, int depth) 
         state_str(o, where ? where : "");
         put_record(o, c, sub, depth + 1);
     }
+    state_out_t own = { 0 };
+    b->cls->save(b, &own);
+    if (own.failed) {
+        state_out_fail(o, "%s: %s", path, own.why);
+        state_out_free(&own);
+        return;
+    }
+    state_blob(o, own.buf, own.len);
+    state_out_free(&own);
 }
 
 static bool get_record(state_in_t *in, block_t *b, const char *path, int depth) {
@@ -284,19 +293,6 @@ static bool get_record(state_in_t *in, block_t *b, const char *path, int depth) 
     if (!b->cls->load) return state_fail(in, "its block cannot load a state");
     b->now = state_get_u64(in);
     if (!get_ports(in, b)) return false;
-    uint64_t len = state_get_u64(in);
-    if (!state_ok(in)) return false;
-    if (len > in->len - in->at) return state_fail(in, "the state file ends early");
-    state_in_t own = { .buf = in->buf + in->at, .len = len, .who = path };
-    const char *why = b->cls->load(b, &own);
-    if (!why && own.why[0]) why = own.why;
-    if (why) {
-        if (strstr(why, path) == why) snprintf(in->why, sizeof in->why, "%s", why);
-        else snprintf(in->why, sizeof in->why, "%.60s: %.170s", path, why);
-        return false;
-    }
-    if (own.at != own.len) return state_fail(in, "its record has %zu bytes it did not read", own.len - own.at);
-    in->at += len;
     uint32_t n = state_get_u32(in);
     if (!state_ok(in)) return false;
     int here = 0;
@@ -315,6 +311,19 @@ static bool get_record(state_in_t *in, block_t *b, const char *path, int depth) 
         if (!get_record(in, c, sub, depth + 1)) return false;
         in->who = path;
     }
+    uint64_t len = state_get_u64(in);
+    if (!state_ok(in)) return false;
+    if (len > in->len - in->at) return state_fail(in, "the state file ends early");
+    state_in_t own = { .buf = in->buf + in->at, .len = len, .who = path };
+    const char *why = b->cls->load(b, &own);
+    if (!why && own.why[0]) why = own.why;
+    if (why) {
+        if (strstr(why, path) == why) snprintf(in->why, sizeof in->why, "%s", why);
+        else snprintf(in->why, sizeof in->why, "%.60s: %.170s", path, why);
+        return false;
+    }
+    if (own.at != own.len) return state_fail(in, "its record has %zu bytes it did not read", own.len - own.at);
+    in->at += len;
     return true;
 }
 

@@ -35,16 +35,18 @@ static ps_t ctr_step(block_t *b) {
     return b->now + 1000;
 }
 
+static const state_keep_t save_keep[] = { STATE_KEEP(ctr_t, buf) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
 static void ctr_save(block_t *b, state_out_t *o) {
     ctr_t *c = b->self;
-    state_put_struct(o, "counter", c, offsetof(ctr_t, count), sizeof *c - ctr_extra);
+    state_put_struct(o, "counter", c, offsetof(ctr_t, count), sizeof *c - ctr_extra, save_keep, SAVE_NKEEP);
     state_blob(o, c->buf, 64);
 }
 
 static const char *ctr_load(block_t *b, state_in_t *in) {
     ctr_t *c = b->self;
-    static const state_keep_t keep[] = { STATE_KEEP(ctr_t, buf) };
-    state_get_struct(in, "counter", c, offsetof(ctr_t, count), sizeof *c, keep, 1);
+    state_get_struct(in, "counter", c, offsetof(ctr_t, count), sizeof *c, save_keep, SAVE_NKEEP);
     state_get_blob(in, c->buf, 64);
     return NULL;
 }

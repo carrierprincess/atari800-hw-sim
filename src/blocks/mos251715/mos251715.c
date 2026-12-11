@@ -30,6 +30,8 @@
 #include <stdlib.h>
 
 #include "links/chip_pins.h"
+#include <stddef.h>
+#include "graph/state.h"
 
 enum {
     P_RW = 4, P_LORAM = 5, P_HIRAM = 6, P_CHAREN = 7, P_NMI = 8, P_RESTORE = 9, P_VA14 = 10,
@@ -165,7 +167,18 @@ static void pla_destroy(block_t *b) {
     free(c);
 }
 
+/* Save states: the row address it holds. */
+static void chip_save(block_t *b, state_out_t *o) {
+    state_put_struct(o, "251715", b->self, offsetof(pla_t, row), sizeof(pla_t), NULL, 0);
+}
+
+static const char *chip_load(block_t *b, state_in_t *in) {
+    state_get_struct(in, "251715", b->self, offsetof(pla_t, row), sizeof(pla_t), NULL, 0);
+    return NULL;
+}
+
 const block_class_t MOS251715_BLOCK = {
     .type = "mos251715", .title = "251715 address logic",
     .create = mos251715_create, .destroy = pla_destroy, .settle = pla_settle,
+    .state_version = 1, .save = chip_save, .load = chip_load,
 };
