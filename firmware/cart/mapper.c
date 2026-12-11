@@ -16,6 +16,9 @@ static void update(cart_mapper_t *m) {
         break;
     case CART_MAP_MAXFLASH_128K:
     case CART_MAP_MAXFLASH_1M:
+    case CART_MAP_MAXFLASH_1M_BANK0:
+    case CART_MAP_DIAMOND_64K:
+    case CART_MAP_EXPRESS_64K:
         m->hi = ((uint32_t)m->reg << 13) & mask;
         break;
     case CART_MAP_XEGS:
@@ -56,8 +59,16 @@ bool cart_mapper_cctl(cart_mapper_t *m, uint8_t addr, uint8_t *data, bool write)
         update(m);
         break;
     case CART_MAP_MAXFLASH_1M:
+    case CART_MAP_MAXFLASH_1M_BANK0:
         if (addr & 0x80) m->off = true;
         else { m->reg = addr & 0x7F; m->off = false; }
+        update(m);
+        break;
+    case CART_MAP_DIAMOND_64K:              /* writes only; the address selects, counting down */
+    case CART_MAP_EXPRESS_64K:
+        if (!write || (addr & 0xF0) != (m->type == CART_MAP_DIAMOND_64K ? 0xD0 : 0x70)) break;
+        if (addr & 0x08) m->off = true;
+        else { m->reg = ~addr & 0x07; m->off = false; }
         update(m);
         break;
     case CART_MAP_XEGS:
@@ -81,6 +92,7 @@ bool cart_mapper_cctl(cart_mapper_t *m, uint8_t addr, uint8_t *data, bool write)
 const char *cart_mapper_name(cart_map_type_t type) {
     static const char *const names[CART_MAP_COUNT] = {
         "empty", "8K", "16K", "MaxFlash 128K", "MaxFlash 1M", "XEGS", "switchable XEGS", "MegaCart", "SIC!",
+        "MaxFlash 1M (bank 0)", "Diamond 64K", "Express 64K",
     };
     return type < CART_MAP_COUNT ? names[type] : "?";
 }

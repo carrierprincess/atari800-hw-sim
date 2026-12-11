@@ -147,6 +147,9 @@ cart_map_type_t cart_car_type(unsigned t, size_t size) {
     case 26: case 27: case 28: case 29: case 30: case 31: case 32: return CART_MAP_MEGACART;
     case 41: return CART_MAP_MAXFLASH_128K;
     case 42: return CART_MAP_MAXFLASH_1M;
+    case 75: return size == 0x100000 ? CART_MAP_MAXFLASH_1M_BANK0 : CART_MAP_NONE;
+    case 9:  return size == 0x10000 ? CART_MAP_EXPRESS_64K : CART_MAP_NONE;
+    case 10: return size == 0x10000 ? CART_MAP_DIAMOND_64K : CART_MAP_NONE;
     case 54: case 55: case 56: return CART_MAP_SIC;
     default: return CART_MAP_NONE;
     }

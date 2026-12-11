@@ -25,6 +25,9 @@ typedef enum {
     CART_MAP_XEGS_SWITCHABLE,   /* the same, and data bit 7 switches the cartridge off */
     CART_MAP_MEGACART,          /* 16K banks at $8000-$BFFF by data written, bit 7 switches off */
     CART_MAP_SIC,               /* 16K banks by data bits 0-4; bit 5 opens $8000, bit 6 closes $A000 */
+    CART_MAP_MAXFLASH_1M_BANK0, /* the later 1M board: the same, but it starts in bank 0 */
+    CART_MAP_DIAMOND_64K,       /* 8K banks at $A000; a write to $D5D0-7 selects bank 7-x, to $D5D8-F switches off */
+    CART_MAP_EXPRESS_64K,       /* the same board answering at $D570-F */
     CART_MAP_COUNT
 } cart_map_type_t;
 

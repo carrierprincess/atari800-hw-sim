@@ -124,7 +124,7 @@ class Sim:
         return None if base == OFF else self.image[base + (addr & 0x1FFF)]
 
 TYPES = [(1, 0x2000), (2, 0x4000), (3, 0x20000), (4, 0x100000), (5, 0x20000), (5, 0x100000), (6, 0x80000),
-         (7, 0x100000), (8, 0x80000)]
+         (7, 0x100000), (8, 0x80000), (9, 0x100000), (10, 0x10000), (11, 0x10000)]
 ADDRS = [0x8000, 0x8001, 0x8155, 0x9AAA, 0x9FFF, 0xA000, 0xA002, 0xB555, 0xBFFC, 0xBFFF]
 fail = 0
 for mtype, size in TYPES:
@@ -132,7 +132,9 @@ for mtype, size in TYPES:
     name = "%s, %dK" % (fw.cart_mapper_name(mtype).decode(), size // 1024)
     reads = bad = 0
     steps = [None] + [(0xD500 + a, d) for a, d in ((0, 0), (1, 1), (5, 5), (0x7F, 0x7F), (0x3F, 0x3F), (0x10, 0x10),
-                                                 (0, 0x80), (2, 2), (0x80, 0x25), (0, 0x45), (0, 0x1F), (0, 0x3F))]
+                                                 (0, 0x80), (2, 2), (0x80, 0x25), (0, 0x45), (0, 0x1F), (0, 0x3F),
+                                                 (0xD5, 0), (0xD0, 0), (0xD8, 0), (0xD7, 0), (0x71, 0), (0x7C, 0),
+                                                 (0x76, 0))]
     for step in steps:
         if step: s.cycle(step[0], write=step[1])
         for a in ADDRS:
