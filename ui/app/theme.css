@@ -42,6 +42,15 @@
   --trace: #f2a93b;
   --screen-off: #0c0d0f;
 
+  /* recipes: who made the machine, and its video standard */
+  --maker-atari: #e0784a;
+  --maker-apple: #62c07e;
+  --maker-commodore: #6a9fe0;
+  --std-ntsc: #3f6fb5;
+  --std-pal: #8a5cc0;
+  --std-secam: #3f9a8c;
+  --row-zebra: #1e2125;
+
   --radius: 6px;
   --radius-sm: 4px;
   --outline: 1.5px;

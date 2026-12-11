@@ -205,3 +205,59 @@ select.fb-cart-label { width: calc(100% - 32px); border: 0; padding: 0 4px; text
 .fb-recipe-problems b { color: var(--fault); }
 .fb-recipes footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); }
 .fb-recipes footer input { width: 200px; }
+.fb-filters { align-items: flex-end; }
+.fb-chip-clear { height: 24px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: none; color: var(--text-dim); font-size: 11px; }
+.fb-chip-clear:disabled { opacity: 0.4; cursor: default; }
+.fb-chip-clear:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
+.fb-chip-groups { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; }
+.fb-chip-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fb-chip-group > span { width: 64px; color: var(--text-faint); font-size: 10px; letter-spacing: 0.04em; }
+.fb-chip { height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-2); color: var(--text-dim); font-size: 11px; }
+.fb-chip i { font-style: normal; font-family: var(--font-mono); font-size: 9px; color: var(--text-faint); }
+.fb-chip:hover { border-color: var(--line-strong); color: var(--text); }
+.fb-chip:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.fb-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--surface-3); }
+.fb-chip[aria-pressed="true"] i { color: var(--accent); }
+.fb-chip[data-zero="true"] { opacity: 0.35; }
+.fb-recipes { width: min(1180px, calc(100% - 80px)); }
+.fb-recipes thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-1); border-bottom: 1px solid var(--line); padding: 0 8px; text-align: left; font-weight: 500; }
+.fb-recipes thead th button { height: 28px; padding: 0; border: 0; background: none; color: var(--text-faint); font-size: 10px; letter-spacing: 0.04em; display: inline-flex; align-items: center; gap: 4px; }
+.fb-recipes thead th button:hover, .fb-recipes thead th[aria-sort="ascending"] button, .fb-recipes thead th[aria-sort="descending"] button { color: var(--text); }
+.fb-recipes thead th i { font-style: normal; font-size: 8px; color: var(--accent); }
+.fb-recipes tbody td { color: var(--text-dim); font-size: 11px; }
+.fb-recipe-text { min-width: 280px; }
+
+/* recipe rows: identity by maker, standard, devices */
+.fb-recipes tbody tr { border-bottom: 1px solid var(--line); }
+.fb-recipes tbody tr:nth-child(even) { background: var(--row-zebra); }
+.fb-recipes tbody tr[data-maker] td:first-child { box-shadow: inset 4px 0 0 var(--maker-bar, var(--line)); }
+.fb-recipes tbody tr[data-maker="atari"] { --maker-bar: var(--maker-atari); }
+.fb-recipes tbody tr[data-maker="apple"] { --maker-bar: var(--maker-apple); }
+.fb-recipes tbody tr[data-maker="commodore"] { --maker-bar: var(--maker-commodore); }
+.fb-recipes tbody tr:hover { background: var(--surface-3); }
+.fb-recipes tbody tr:hover .fb-recipe-act button { border-color: var(--accent); background: var(--accent); color: var(--desk); }
+.fb-recipes tbody tr[aria-selected="true"], .fb-recipes tbody tr:focus { box-shadow: none; outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+.fb-recipes tbody td { padding: 8px; }
+.fb-recipe-pic { width: 144px; padding-left: 16px !important; }
+.fb-recipe-text b { font-size: 13px; line-height: 18px; font-weight: 700; }
+.fb-recipe-text span { color: var(--text-faint); font-size: 11px; }
+.fb-recipe-machine { color: var(--text) !important; font-weight: 600; }
+.fb-pill { display: inline-block; height: 18px; line-height: 18px; padding: 0 8px; border-radius: 9px; font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: #fff; background: var(--line); }
+.fb-pill[data-std="ntsc"] { background: var(--std-ntsc); }
+.fb-pill[data-std="pal"] { background: var(--std-pal); }
+.fb-pill[data-std="secam"] { background: var(--std-secam); }
+.fb-recipe-devices { white-space: nowrap; }
+.fb-dev { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; margin: 2px 4px 2px 0; border-radius: var(--radius-sm); font-size: 10px;
+  color: var(--dev-color); background: color-mix(in srgb, var(--dev-color) 14%, transparent); border: 1px solid color-mix(in srgb, var(--dev-color) 40%, transparent); }
+.fb-dev[data-dev="drive"] { --dev-color: var(--fam-storage); }
+.fb-dev[data-dev="fujinet"] { --dev-color: var(--fam-network); }
+.fb-dev[data-dev="instruments"] { --dev-color: var(--fam-instrument); }
+.fb-none { color: var(--text-faint); font-size: 10px; }
+.fb-tag { display: inline-block; height: 18px; line-height: 16px; padding: 0 6px; margin: 2px 4px 2px 0; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: 10px; color: var(--text-dim); }
+.fb-recipes tr[data-available="false"] .fb-thumb, .fb-recipes tr[data-available="false"] .fb-pill, .fb-recipes tr[data-available="false"] .fb-dev { filter: grayscale(0.85); opacity: 0.55; }
+.fb-recipes tr[data-available="false"] .fb-recipe-text b { opacity: 0.6; }
+.fb-recipe-note { display: inline-block; margin-top: 4px; padding: 1px 6px; border: 1px solid var(--accent); border-radius: var(--radius-sm); color: var(--accent); font-style: normal; font-size: 10px; line-height: 14px; }
+.fb-recipe-maker { white-space: nowrap; }
+.fb-recipe-maker .fb-maker-mark { vertical-align: middle; margin-right: 8px; }
+.fb-recipe-maker span { font-size: 10px; color: var(--text-dim); vertical-align: middle; }
+.fb-chip .fb-maker-mark { margin-left: -4px; }

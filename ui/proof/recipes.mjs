@@ -35,7 +35,11 @@ async function untilText(re, ms) {
   while (Date.now() - t0 < ms) { const t = await text(); if (re.test(t)) return { t, after: Date.now() - t0 }; await sleep(500); }
   return { t: await text(), after: null };
 }
-const filter = (k, v) => page.selectOption(`[data-filter="${k}"]`, v);
+// a chip toggles one value of a group; "" clears every chip
+const filter = async (k, v) => {
+  if (!v) { if (await page.locator('[data-act="filters-clear"]:not([disabled])').count()) await page.locator('[data-act="filters-clear"]').click(); return; }
+  await page.locator(`[data-chip="${k}:${v}"]`).click();
+};
 const loadRow = async (id) => {
   await page.locator(`tr[data-recipe="${id}"] [data-act="recipe-load"]`).click();
   await page.waitForFunction(() => window.__fb.status.last?.status, null, { timeout: 20000 });
@@ -49,17 +53,17 @@ await shot("01-empty-desk-recipes");
 report.emptyDeskShowsRecipes = (await page.locator(".fb-recipes").count()) === 1;
 report.rows = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => ({ id: t.dataset.recipe, available: t.dataset.available === "true", line: t.querySelector(".fb-recipe-text span")?.textContent })));
 
-// 1. PAL filter, load 800XL + TV (PAL)
+// 1. PAL filter, load 130XE + TV (PAL) (the PAL 800XL is marked not available: no PAL color in the core yet)
 await filter("standard", "PAL");
 await sleep(300);
 await shot("02-filter-pal");
 report.palRows = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => t.dataset.recipe));
 const t0 = Date.now();
-await loadRow("800xl-tv-pal");
+await loadRow("130xe-tv-pal");
 const pal = await untilText(/ready/i, 20000);
 report.pal = { readyAfterMs: pal.after, loadToReadyMs: Date.now() - t0, text: pal.t.trim(), core: await machine(), picture: await picture(0) };
 await sleep(1500);
-await shot("03-800xl-pal");
+await shot("03-130xe-pal");
 // real-time figures over 10 s on the PAL bench
 const a = await status(); await sleep(10000); const b = await status();
 report.palPacing = {
@@ -70,6 +74,7 @@ report.palPacing = {
 
 // 2. an NTSC recipe
 await openRecipes();
+await filter("standard", "");
 await filter("standard", "NTSC");
 await loadRow("800-tv-ntsc");
 const ntsc = await untilText(/ready/i, 20000);
@@ -83,6 +88,14 @@ await filter("standard", "");
 await filter("device", "drive");
 await sleep(300);
 await shot("05-filter-drive");
+await filter("standard", "PAL");
+await filter("standard", "NTSC");                  // PAL + NTSC: both, combined with drive
+await page.locator('[data-sort="machine"]').click();
+await page.locator('[data-sort="machine"]').click();   // reversed
+await sleep(200);
+report.chipsDriveNtscPalMachineDesc = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => t.dataset.recipe));
+await shot("05b-chips-multi-sorted");
+await filter("standard", "PAL"); await filter("standard", "NTSC");
 report.driveRows = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => ({ id: t.dataset.recipe, available: t.dataset.available === "true" })));
 // a row that is not available: select it to read what it holds
 await page.locator('tr[data-recipe="130xe-fujinet-810-tv-ntsc"]').click();
