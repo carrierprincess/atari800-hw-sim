@@ -22,7 +22,9 @@ MAME=${MAME:-mame}
 fail=0
 RP_SRC="src/blocks/rp2350/rp2350.c src/blocks/rp2350/fujisid/fw_fujisid.c firmware/fujisid/slightsid.c src/blocks/rp2350/kim1card/fw_kim1card.c src/blocks/rp2350/fn2600/fw_fn2600.c
   src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/blocks/rp2350/coleco/fw_fujicoleco.c
-  src/blocks/rp2350/coleco/colmap.c src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c"
+  src/blocks/rp2350/coleco/colmap.c src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c
+  src/blocks/rp2350/fn5200/fw_fn5200.c src/blocks/rp2350/fn5200/a52map.c src/blocks/rp2350/fn5200/a52map_db.c
+  src/blocks/rp2350/fn5200/fuji_load.c src/blocks/rp2350/fn5200/fuji_crc.c"
 SRC="src/blocks/kim1/kim1.c src/blocks/kim1/board_data.c
   src/blocks/mos6502/mos6502.c src/blocks/mos6530/mos6530.c src/blocks/sn74145/sn74145.c
   src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c src/blocks/ttl7400/ttl7400.c

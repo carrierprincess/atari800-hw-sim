@@ -12,13 +12,14 @@
 #include "fn2600/fw_fn2600.h"
 #include "coleco/fw_fujicoleco.h"
 #include "kim1card/fw_kim1card.h"
+#include "fn5200/fw_fn5200.h"
 #include "fujisid/fw_fujisid.h"
 
 #define BOOT_STEP_PS 10000000ull        /* the boot ROM's reads: looked at every 10 us */
 #define CHUNK        4096               /* bytes per Read Data transaction */
 #define HEADER       4096               /* what is read first: the layout's table */
 
-static const rp2350_fw_t *const firmwares[] = { &FW_FN2600, &FW_FUJICOLECO, &FW_KIM1CARD, &FW_FUJISID };
+static const rp2350_fw_t *const firmwares[] = { &FW_FN2600, &FW_FUJICOLECO, &FW_KIM1CARD, &FW_FUJISID, &FW_FN5200 };
 
 static const uint8_t gpio_pads[RP2350A_NGPIO] = {
     2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19,    /* GPIO0-15 */

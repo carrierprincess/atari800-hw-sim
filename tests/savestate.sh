@@ -62,5 +62,23 @@ if tools/fn2600_firmware_data.sh "$FN_FW" "$OUT/fn2600_chips" > "$OUT/fn2600_chi
     FN2600_SD="$OUT/fn2600_sd" FN2600_PROOF=config run fujinet2600-config tests/blocks/savestate_fn2600_test.c "$FN_SRC"
     FN2600_SD="$OUT/fn2600_sd_game" FN2600_PROOF=game run fujinet2600-game tests/blocks/savestate_fn2600_test.c "$FN_SRC"
 else echo "FAIL  fujinet2600   (no chip record or game: see $OUT/fn2600_chip.log; FN2600_FW $FN_FW, game $FN_GAME)"; fail=$((fail + 1)); fi
+# The 5200 with the FujiNet 5200 cartridge: its flash from the FujiNet firmware checkout
+# (tools/fn5200_firmware_data.sh, FN5200_FW), the BIOS from A5200_BIOS as the 5200's own proof
+# has it; the game case starts Ballblazer (BB_IMAGE, default ~/.cache/fujibench/ballblazer) from
+# the SD folder, its server key pointing at a port nothing listens on.
+A52_BIOS=${A5200_BIOS:-$HOME/.cache/fujibench/a5200/altirra_5200_os.rom}
+BB_IMG=${BB_IMAGE:-$HOME/.cache/fujibench/ballblazer/Ballblazer.a52}
+FN52_SRC=$(echo "$FN_SRC src/blocks/fujinet5200/fujinet5200.c src/blocks/atari5200/atari5200.c src/blocks/sally/sally.c
+  src/blocks/antic/antic.c src/blocks/gtia/gtia.c src/blocks/pokey/pokey.c src/chips/antic.c src/chips/gtia.c
+  src/chips/pokey.c src/chips/chips_impl.c src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c
+  src/blocks/cx52/cx52.c src/a5200_cable.c" | tr ' \n' '\n\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')
+mkdir -p "$OUT/fn5200_sd" "$OUT/fn5200_sd_game/FujiNet"
+if tools/fn5200_firmware_data.sh "${FN5200_FW:-}" "$OUT/fn5200_flash.bin" > "$OUT/fn5200_flash.log" 2>&1 &&
+   cp "$BB_IMG" "$OUT/fn5200_sd_game/Ballblazer.a52" && printf 'ROXXI' > "$OUT/fn5200_sd_game/FujiNet/00010100.key" &&
+   printf 'TCP://127.0.0.1:9/' > "$OUT/fn5200_sd_game/FujiNet/0001012b.key"; then
+    export FN5200_FLASH="$OUT/fn5200_flash.bin" A5200_BIOS="$A52_BIOS"
+    FN5200_SD="$OUT/fn5200_sd" FN5200_PROOF=config run fujinet5200-config tests/blocks/savestate_fn5200_test.c "$FN52_SRC"
+    FN5200_SD="$OUT/fn5200_sd_game" FN5200_PROOF=game run fujinet5200-game tests/blocks/savestate_fn5200_test.c "$FN52_SRC"
+else echo "FAIL  fujinet5200   (no flash or game: see $OUT/fn5200_flash.log; game $BB_IMG)"; fail=$((fail + 1)); fi
 [ $fail = 0 ] && rm -rf "$OUT"
 exit $((fail > 0))

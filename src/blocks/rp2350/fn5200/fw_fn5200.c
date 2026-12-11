@@ -22,6 +22,7 @@
 #include "a52map.h"
 #include "fuji_load.h"
 #include "fuji_mailbox.h"
+#include "graph/state.h"
 #include "../common/fujibus.h"
 #include "../common/fuji_cfg.h"
 
@@ -666,7 +667,96 @@ void fn5200_state(const block_t *rp, fn5200_state_t *out) {
     out->image_size = p->size;
 }
 
+/* ---- save states ----
+ *
+ * Everything the firmware holds: the bus side (core1's view and the address it last saw), the
+ * mailbox, the image staged and the one served, the transaction out. What boot and start gave it
+ * stays: the USB end and the CONF section of the flash; the two view buffers made with it stay
+ * where they are and their contents are saved. The loader's views hold pointers into the
+ * firmware's own memory (the arena), into either view buffer and into CONF; each is written as
+ * which of those it points into and where, and a pointer anywhere else refuses the save. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(f5_t, usb), STATE_KEEP(f5_t, configrom), STATE_KEEP(f5_t, view_buf[0]), STATE_KEEP(f5_t, view_buf[1]),
+};
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+/* Places: 1 the firmware's own memory, 2 and 3 the view buffers, 4 CONF. A pointer is written as
+ * its place times 2^28 plus its offset (each place is smaller than 2^28 bytes). */
+typedef struct { uintptr_t base[4]; size_t len[4]; bool to_file; bool bad; } where_t;
+
+static void map_ptr(where_t *w, void *slot) {
+    uintptr_t v;
+    memcpy(&v, slot, sizeof v);
+    if (!v) return;
+    uintptr_t out = 0;
+    if (w->to_file) {
+        for (int i = 0; i < 4 && !out; i++)
+            if (w->base[i] && v >= w->base[i] && v - w->base[i] < w->len[i]) out = (uintptr_t)(i + 1) << 28 | (v - w->base[i]);
+    } else {
+        unsigned i = (unsigned)(v >> 28);
+        uintptr_t off = v & (((uintptr_t)1 << 28) - 1);
+        if (i >= 1 && i <= 4 && w->base[i - 1] && off < w->len[i - 1]) out = w->base[i - 1] + off;
+    }
+    if (!out) w->bad = true;
+    memcpy(slot, &out, sizeof out);
+}
+
+/* Every pointer the firmware holds but those it keeps, mapped one way or the other. */
+static void map_ptrs(f5_t *c, where_t *w) {
+    fuji_load_t *l = &c->loader;
+    for (int k = 0; k < 2; k++) {
+        map_ptr(w, (void *)&l->buf[k]);
+        for (int b = 0; b < A52MAP_SC_BANKS; b++)
+            for (int p = 0; p < A52MAP_PAGES; p++) map_ptr(w, (void *)&l->view[k].pages[b][p]);
+        map_ptr(w, (void *)&l->view[k].base);
+        map_ptr(w, (void *)&l->view[k].arena);
+    }
+    map_ptr(w, (void *)&l->arena);
+    map_ptr(w, (void *)&c->push_buf);
+    map_ptr(w, (void *)&c->v);
+}
+
+/* The places as they stand in the firmware `c`, its own memory at `own`. */
+static where_t places(const f5_t *c, const void *own, bool to_file) {
+    return (where_t){ .base = { (uintptr_t)own, (uintptr_t)c->view_buf[0], (uintptr_t)c->view_buf[1], (uintptr_t)c->configrom },
+                      .len = { sizeof *c, A52MAP_VIEW_MAX, A52MAP_VIEW_MAX, c->configrom_size }, .to_file = to_file };
+}
+
+static void f5_save(const void *fw, state_out_t *o) {
+    const f5_t *c = fw;
+    f5_t *m = malloc(sizeof *m);
+    if (!m) { state_out_fail(o, "out of memory"); return; }
+    *m = *c;
+    where_t w = places(c, c, true);
+    map_ptrs(m, &w);
+    if (w.bad) state_out_fail(o, "the FujiNet 5200 firmware points outside itself, its buffers and its flash");
+    else {
+        state_put_struct(o, "FujiNet 5200 RP", m, 0, sizeof *m, save_keep, SAVE_NKEEP);
+        state_u32(o, c->configrom_size);
+        state_blob(o, c->view_buf[0], A52MAP_VIEW_MAX);
+        state_blob(o, c->view_buf[1], A52MAP_VIEW_MAX);
+    }
+    free(m);
+}
+
+static bool f5_load(void *fw, state_in_t *in) {
+    f5_t *c = fw;
+    uint32_t conf = c->configrom_size;
+    state_get_struct(in, "FujiNet 5200 RP", c, 0, sizeof *c, save_keep, SAVE_NKEEP);
+    uint32_t saved_conf = state_get_u32(in);
+    state_get_blob(in, c->view_buf[0], A52MAP_VIEW_MAX);
+    state_get_blob(in, c->view_buf[1], A52MAP_VIEW_MAX);
+    c->configrom_size = conf;
+    if (!state_ok(in)) return false;
+    if (saved_conf != conf) return state_fail(in, "its CONF section is another size in the state file");
+    where_t w = places(c, c, false);
+    map_ptrs(c, &w);
+    if (w.bad) return state_fail(in, "the FujiNet 5200 firmware's pointers in the state file are damaged");
+    return true;
+}
+
 const rp2350_fw_t FW_FN5200 = {
     .name = "fujinet-5200", .magic = FN5200_FLASH_MAGIC, .step_ps = STEP_PS,
     .create = f5_create, .destroy = f5_destroy, .boot = f5_boot, .start = f5_start, .pins = f5_pins, .run = f5_run,
+    .state_version = 1, .save = f5_save, .load = f5_load,
 };
