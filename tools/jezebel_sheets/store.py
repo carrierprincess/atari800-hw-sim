@@ -39,8 +39,6 @@ UNCONFIRMED = {
     "R 33R (SD series)":     "our choice",
     "R 47k (SD pull-up)":    "inside the SD standard's 10k to 100k as remembered",
     "SRV05-4":               "pin order is KiCad's symbol; capacitance (0.6 pF) is from the stock listing",
-    "INA3221 address":       "0x43 (A0 to SCL) is the data sheet's, but every INA3221 address is already used elsewhere on the board",
-    "TCA9535 address":       "0x27 (A2, A1, A0 high) collides with the TM1650's range on the main service bus",
 }
 
 FPGA_SIGNALS = (
@@ -63,7 +61,7 @@ SVC_SIGNALS = [("SVC_SDA", "service I2C bus: INA3221 U9010 and TCA9535 U9011"),
 RAILS = {"+3V3": 0.45, "+5V": 1.3, "+3V3_AON": 0.002}      # two cards at 0.2 A each (estimate), one 2.5 inch drive at the switch's limit
 POWER_FLAGS = ["STO_SD1_VDD", "STO_SD2_VDD"]
 ADDRESSES = {"0x43": "U9010 INA3221 (card 1, card 2 and SATA +5 V supplies)",
-             "0x27": "U9011 TCA9535 (three supply holds, three fault lines, two card-detect copies)"}
+             "0x21": "U9011 TCA9535 (three supply holds, three fault lines, two card-detect copies)"}
 
 R0603 = "Resistor_SMD:R_0603_1608Metric"
 R0402 = "Resistor_SMD:R_0402_1005Metric"
@@ -166,7 +164,7 @@ def build(g):
     g.part(KEY, "U9010", "Power_Management:INA3221", "INA3221",
            "Package_DFN_QFN:Texas_RGV0016A_VQFN-16-1EP_4x4mm_P0.65mm_EP2.1x2.1mm", pins, "INA3221AIRGVR")
     c("100nF", AON)
-    pins = {"VCC": AON, "GND": "GND", "SCL": "SVC_SCL", "SDA": "SVC_SDA", "A0": AON, "A1": AON, "A2": AON, "~{INT}": "STO_XINTn",
+    pins = {"VCC": AON, "GND": "GND", "SCL": "SVC_SCL", "SDA": "SVC_SDA", "A0": AON, "A1": "GND", "A2": "GND", "~{INT}": "STO_XINTn",
             "P00": "STO_SD1_HOLD", "P01": "STO_SD2_HOLD", "P02": "STO_SATA_HOLD",
             "P03": "STO_SD1_FLTn", "P04": "STO_SD2_FLTn", "P05": flt5,
             "P06": "STO_SD1_CDn", "P07": "STO_SD2_CDn"}
@@ -208,8 +206,8 @@ README = [
     "- **Card detect** is pulled up to +3V3, so the expander's copy is meaningful only while +3V3 is up.",
     "",
     "Board FPGA: 17 ordinary pins at 3.3 V (8 per card, 1 for the light) and one transceiver lane (4 pins) with its "
-    "reference clock. Module: none. Service bus addresses asked for: 0x43 (INA3221) and 0x27 (TCA9535); both collide with "
-    "parts on other sheets, so this sheet belongs on a switched segment of the service bus or must be re-addressed.",
+    "reference clock. Module: none. Service bus addresses: 0x43 (INA3221) and 0x21 (TCA9535, A0 high), on this "
+    "sheet's own switched stretch of the service bus.",
     "",
     "Open: both socket drawings unread (contact order from the standards); the SATA socket is a vertical part; footprints "
     "`jezebel:SATA_22P_XUTS-2218-0127` to be drawn (`jezebel:microSD_TF-01A` is shared with the recovery socket, which uses "

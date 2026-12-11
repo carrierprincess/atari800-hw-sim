@@ -147,7 +147,7 @@ POWER_FLAGS = ["+12V", "-12V", "-5V", "+9V", "CARD_VPP", "CARD_M2M_3V3", "CARD_M
 # Service-bus addresses on this sheet. The monitors sit on their own segment behind a switch.
 ADDRESSES = [
     ("0x21", "TCA9535, slot 1 manager", "service bus"), ("0x22", "TCA9535, slot 2 manager", "service bus"),
-    ("0x23", "TCA9535, rails, M.2 and the segment switch", "service bus"), ("0x60", "MCP4725, programming voltage", "service bus"),
+    ("0x23", "TCA9535, rails, M.2 and the segment switch", "service bus"), ("0x61", "MCP4725, programming voltage (A0 high)", "service bus"),
     ("0x42", "INA3221, slot 1 +5V, +3V3, +12V", "monitor segment"), ("0x43", "INA3221, slot 2 +5V, +3V3, +12V", "monitor segment"),
     ("0x44", "INA226, +12V rail", "monitor segment"), ("0x45", "INA226, +9V rail", "monitor segment"),
     ("0x46", "INA226, programming supply", "monitor segment"), ("0x47", "INA226, slot 1 VPP", "monitor segment"),
@@ -356,12 +356,12 @@ def build(g):
     r("1M", "CARD_VPP_RAW", "CARD_VPP_FB"); r("64k9", "CARD_VPP_FB", "GND"); r("243k", "CARD_VPP_DAC", "CARD_VPP_FB")
     c("10pF", "CARD_VPP_RAW", "CARD_VPP_FB")
     part(K, ref("U"), "Analog_DAC:MCP4725xxx-xCH", "MCP4725A0", "Package_TO_SOT_SMD:SOT-23-6",
-         {"VOUT": "CARD_VPP_DAC", "VSS": "GND", "VDD": AON, "SDA": "SVC_SDA", "SCL": "SVC_SCL", "A0": "GND"}, "MCP4725A0T-E/CH")
+         {"VOUT": "CARD_VPP_DAC", "VSS": "GND", "VDD": AON, "SDA": "SVC_SDA", "SCL": "SVC_SCL", "A0": AON}, "MCP4725A0T-E/CH")
     c("100nF", AON)
     r("1R", "CARD_VPP_RAW", "CARD_VPP", bom="R 1R"); ina226("VS", "SDA", "CARD_VPP_RAW", "CARD_VPP")
 
     # ---------------------------------------------------------------- the two slots
-    slot = box("CardSlot260", slot_pins(), ref="J", rows="pairs")
+    slot = box("CardSlot260", slot_pins(), ref="J", rows="pairs", units=5)
     and4 = [("1", "2", "3"), ("4", "5", "6"), ("9", "10", "8"), ("12", "13", "11")]
     slot_i, slot_shunts = [], {}
     for s in SLOTS:
