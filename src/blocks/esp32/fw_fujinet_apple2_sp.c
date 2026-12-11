@@ -9,6 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+
+#include "fn_netio.h"
 
 #define MAX_FILE        (34u << 20)
 #define BLOCKS_800K     1600
@@ -56,6 +59,8 @@ void sp_bus_init(sp_bus_t *s, const char *sd) {
     push_front(s, SPD_CLOCK, 0, true);
     push_front(s, SPD_CPM, 0, true);            /* Config's cpm_enabled is true unless set off */
     for (int idx = SP_DISKS - 1; idx >= 0; idx--) push_front(s, SPD_DISK, idx, true);
+    for (int u = 0; u < SP_NETWORKS; u++) s->net[u].sock = s->net[u].listen = -1;
+    s->default_network_unit = 1;
 }
 
 static void disk_unmount(sp_disk_t *d) {
@@ -67,8 +72,15 @@ static void disk_unmount(sp_disk_t *d) {
     d->readonly = true;
 }
 
+static void net_close_sockets(sp_net_t *n) {
+    if (n->sock >= 0) netio_close(n->sock);
+    if (n->listen >= 0) netio_close(n->listen);
+    n->sock = n->listen = -1;
+}
+
 void sp_bus_free(sp_bus_t *s) {
     for (int i = 0; i < SP_DISKS; i++) disk_unmount(&s->disks[i]);
+    for (int u = 0; u < SP_NETWORKS; u++) net_close_sockets(&s->net[u]);
 }
 
 const char *sp_disk_mount(sp_bus_t *s, int n, const char *name, bool writable) {
@@ -283,6 +295,198 @@ static void disk_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const
     }
 }
 
+/* ------------------------------------------------------------------------ */
+/* NETWORK (iwmNetwork, NDevice, NetworkProtocolTCP, Protocol.cpp)           */
+/* ------------------------------------------------------------------------ */
+
+enum {                                  /* NDEV_STATUS */
+    NDEV_SUCCESS = 1, NDEV_END_OF_FILE = 136, NDEV_GENERAL = 144, NDEV_INVALID_DEVICESPEC = 165,
+    NDEV_SOCKET_TIMEOUT = 202, NDEV_CONNECTION_RESET = 204, NDEV_NOT_CONNECTED = 207,
+};
+enum { NET_OPEN = 0x4F, NET_CLOSE = 0x43, NET_READ = 0x52, NET_WRITE = 0x57, NET_STATUS = 0x53, NET_SET_UNIT = 0xFA };
+enum { TRANS_NONE = 0, TRANS_CR = 1, TRANS_LF = 2, TRANS_CRLF = 3, TRANS_PETSCII = 4 };
+
+static const char *line_ending(int mode) {
+    return mode == TRANS_CR ? "\r" : mode == TRANS_LF ? "\n" : mode == TRANS_CRLF ? "\r\n" : "";
+}
+
+/* util_replaceAll on a byte buffer; returns the new length */
+static int replace_all(uint8_t *buf, int len, int cap, const char *from, const char *to) {
+    int nf = (int)strlen(from), nt = (int)strlen(to);
+    if (!nf) return len;
+    uint8_t *tmp = malloc((size_t)cap);
+    if (!tmp) return len;
+    int o = 0;
+    for (int i = 0; i < len;) {
+        if (i + nf <= len && !memcmp(buf + i, from, (size_t)nf)) {
+            for (int k = 0; k < nt && o < cap; k++) tmp[o++] = (uint8_t)to[k];
+            i += nf;
+        } else if (o < cap) tmp[o++] = buf[i++];
+        else i++;
+    }
+    memcpy(buf, tmp, (size_t)o);
+    free(tmp);
+    return o;
+}
+
+/* netproto_translate_to_computer / _from_computer, for the Apple II: native EOL is CR; PETSCII
+ * mode is the C64's and has nothing to do here */
+static int translate(uint8_t *buf, int len, int cap, int mode, bool to_computer) {
+    if (mode < TRANS_CR || mode > TRANS_PETSCII || mode == TRANS_PETSCII) return len;
+    return to_computer ? replace_all(buf, len, cap, line_ending(mode), "\r") : replace_all(buf, len, cap, "\r", line_ending(mode));
+}
+
+static int net_available(sp_net_t *n) {
+    if (n->rx_len) return n->rx_len;
+    return n->sock >= 0 ? netio_available(n->sock) : 0;
+}
+
+/* NetworkProtocolTCP::read: from the socket when nothing is waiting, without blocking */
+static bool net_protocol_read(sp_net_t *n, int len) {
+    if (n->rx_len == 0) {
+        if (len > (int)sizeof n->rx) len = sizeof n->rx;
+        int got = n->sock >= 0 ? netio_recv(n->sock, n->rx, len) : 0;
+        if (got <= 0) { n->error = NDEV_SOCKET_TIMEOUT; return false; }
+        n->rx_len = translate(n->rx, got, sizeof n->rx, n->translation, true);
+        n->error = NDEV_SUCCESS;
+        return true;
+    }
+    n->error = NDEV_SUCCESS;
+    return true;
+}
+
+static bool net_connected(sp_net_t *n) {
+    if (n->sock < 0 && n->listen >= 0 && netio_pending(n->listen)) n->sock = netio_accept(n->listen);
+    return n->sock >= 0 && netio_connected(n->sock);
+}
+
+/* NDevice::current_status, after NetworkProtocol::status's read-ahead */
+static void net_status(sp_net_t *n, uint8_t out[4]) {
+    uint16_t avail = 0;
+    uint8_t conn = 0, err = NDEV_NOT_CONNECTED;
+    if (n->open) {
+        if (!n->was_write && n->rx_len == 0 && net_available(n) > 0) net_protocol_read(n, net_available(n));
+        bool c = net_connected(n);
+        int a = net_available(n);
+        avail = (uint16_t)(a > 65535 ? 65535 : a);
+        conn = c;
+        err = c ? n->error : NDEV_END_OF_FILE;
+        if (n->sock < 0 && n->listen >= 0) err = n->error;     /* status_server with no client */
+    }
+    out[0] = (uint8_t)avail; out[1] = (uint8_t)(avail >> 8); out[2] = conn; out[3] = err;
+}
+
+/* NDevice::fujidev_open with the TCP protocol: "N[n]:TCP://host:port/" (a client), or
+ * "TCP://:port/" (a server) */
+static bool net_open(sp_net_t *n, int mode, int trans, const uint8_t *spec_in, int nspec) {
+    (void)mode;
+    char spec[257];
+    int k = 0;
+    for (int i = 0; i < nspec && i < 256 && spec_in[i]; i++)
+        if (spec_in[i] >= 0x20 && spec_in[i] < 0x7f && spec_in[i] != ' ') spec[k++] = (char)spec_in[i];
+    spec[k] = 0;
+    net_close_sockets(n);
+    n->open = false;
+    n->rx_len = 0;
+    n->was_write = false;
+    /* util_remove_n_prefix */
+    char *p = spec;
+    if ((p[0] == 'N' || p[0] == 'n') && (p[1] == ':' || (p[1] >= '1' && p[1] <= '8' && p[2] == ':'))) p = strchr(p, ':') + 1;
+    char *sep = strstr(p, "://");
+    if (!sep) { n->error = NDEV_INVALID_DEVICESPEC; return false; }
+    *sep = 0;
+    if (strcasecmp(p, "TCP")) { n->error = NDEV_GENERAL; return false; }   /* no protocol of that name here */
+    char *host = sep + 3, *slash = strchr(host, '/');
+    if (slash) *slash = 0;
+    char *colon = strrchr(host, ':');
+    int port = 23;
+    if (colon) { *colon = 0; port = atoi(colon + 1); }
+    uint8_t err = 0;
+    if (!host[0]) {
+        if (colon) n->listen = netio_listen(port, &err);
+        if (colon && n->listen < 0) { n->error = err; return false; }
+    } else {
+        n->sock = netio_connect(host, port, &err);
+        if (n->sock < 0) { n->error = err; return false; }
+    }
+    n->translation = (uint8_t)trans;
+    n->error = NDEV_SUCCESS;
+    n->open = true;
+    return true;
+}
+
+static void net_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const uint8_t *data, int ndata, sp_reply_t *r) {
+    uint8_t command = frame[0], pcount = frame[1];
+    unsigned unit = 0;
+    if ((command == SP_CMD_STATUS || command == SP_CMD_CONTROL) && pcount == 4) unit = frame[5];
+    if ((command == SP_CMD_READ || command == SP_CMD_WRITE) && pcount == 5) unit = frame[7];
+    if (!unit) unit = (unsigned)s->default_network_unit;
+    if (unit < 1 || unit > SP_NETWORKS) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+    sp_net_t *n = &s->net[unit - 1];
+    uint16_t length = (uint16_t)(frame[4] | frame[5] << 8);
+    switch (command) {
+    case SP_CMD_STATUS:
+        if (frame[4] == NET_STATUS) {
+            uint8_t st[4];
+            net_status(n, st);
+            reply(r, dev, SP_ERR_NOERROR, st, 4);
+        } else reply(r, dev, SP_ERR_IOERROR, NULL, 0);     /* not in NDevice's table */
+        return;
+    case SP_CMD_CONTROL:
+        switch (frame[4]) {
+        case NET_SET_UNIT:
+            if (ndata >= 1) s->default_network_unit = data[0];
+            reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+            return;
+        case NET_OPEN:
+            if (ndata < 2) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+            reply(r, dev, net_open(n, data[0], data[1], data + 2, ndata - 2) ? SP_ERR_NOERROR : SP_ERR_IOERROR, NULL, 0);
+            return;
+        case NET_CLOSE:
+            net_close_sockets(n);
+            n->open = false;
+            n->rx_len = 0;
+            reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+            return;
+        default:
+            reply(r, dev, SP_ERR_IOERROR, NULL, 0);
+            return;
+        }
+    case SP_CMD_READ: {
+        if (!n->open || !length) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        n->was_write = false;
+        if (!net_protocol_read(n, length)) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        int take = n->rx_len < length ? n->rx_len : length;
+        if (take > SP_MAX_REPLY) take = SP_MAX_REPLY;
+        reply(r, dev, SP_ERR_NOERROR, n->rx, take);
+        memmove(n->rx, n->rx + take, (size_t)(n->rx_len - take));
+        n->rx_len -= take;
+        return;
+    }
+    case SP_CMD_WRITE: {
+        if (!length) { reply(r, dev, SP_ERR_NOERROR, NULL, 0); return; }
+        if (!n->open || !data) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        n->was_write = true;
+        if (!net_connected(n)) { n->error = NDEV_NOT_CONNECTED; reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
+        static uint8_t tx[SP_MAX_REPLY * 2];
+        int len = ndata < SP_MAX_REPLY ? ndata : SP_MAX_REPLY;
+        memcpy(tx, data, (size_t)len);
+        len = translate(tx, len, sizeof tx, n->translation, false);
+        int sent = netio_send(n->sock, tx, len);
+        if (sent != len) {
+            n->error = net_connected(n) ? NDEV_SOCKET_TIMEOUT : NDEV_CONNECTION_RESET;
+            reply(r, dev, SP_ERR_IOERROR, NULL, 0);
+            return;
+        }
+        reply(r, dev, SP_ERR_NOERROR, NULL, 0);
+        return;
+    }
+    default:
+        badcmd(dev, command, frame[4], r);
+        return;
+    }
+}
+
 void sp_process(sp_bus_t *s, const uint8_t *cmd, const uint8_t *data_packet, sp_reply_t *r) {
     r->send = false;
     uint8_t frame[16] = { 0 };
@@ -316,6 +520,9 @@ void sp_process(sp_bus_t *s, const uint8_t *cmd, const uint8_t *data_packet, sp_
     switch (dev->kind) {
     case SPD_DISK:
         disk_command(s, dev, frame, data_packet ? payload : NULL, npayload, r);
+        return;
+    case SPD_NETWORK:
+        net_command(s, dev, frame, data_packet ? payload : NULL, npayload, r);
         return;
     default:
         /* the clock's, network's, Fuji's, CP/M's, printer's and modem's own commands: not in

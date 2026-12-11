@@ -8,9 +8,11 @@
  * The chain is the one iwmFuji::setup and main.cpp build, front to back: the eight disks
  * (FUJINET_DISK_0 to _7), CPM, FN_CLOCK, NETWORK (the first of eight; only it takes a bus ID),
  * THE_FUJI, PRINTER and MODEM. Every device answers STATUS 0 (device status) and STATUS 3 (its
- * DIB) as the firmware does. The disks do all of their commands. The other devices' own
- * commands are not in this model yet; until they are, those answer BADCMD, as a device the
- * firmware gives no handler does. */
+ * DIB) as the firmware does. The disks do all of their commands. NETWORK takes the network
+ * unit's commands (OPEN, CLOSE, STATUS 'S', READ, WRITE, SET UNIT) for the TCP protocol, over
+ * the bench's host sockets; the protocols it does not have here (HTTP, TNFS, FTP and the rest)
+ * fail at OPEN as an unknown scheme does. The other devices' own commands are not in this model
+ * yet; until they are, those answer BADCMD, as a device the firmware gives no handler does. */
 #ifndef BLOCKS_ESP32_FW_FUJINET_APPLE2_SP_H
 #define BLOCKS_ESP32_FW_FUJINET_APPLE2_SP_H
 
@@ -61,6 +63,19 @@ typedef struct {
 } sp_dev_t;
 
 #define SP_CHAIN 21
+#define SP_NETWORKS 8
+
+/* NDevice with NetworkProtocolTCP behind it: the bench's host sockets (fn_netio.h) are the
+ * FujiNet's WiFi */
+typedef struct {
+    bool     open;                      /* a protocol is open (_protocol/_parser) */
+    int      sock, listen;              /* netio handles, -1 none */
+    uint8_t  error;                     /* NDEV_STATUS */
+    uint8_t  translation;
+    bool     was_write;
+    uint8_t  rx[4096];                  /* receiveBuffer */
+    int      rx_len;
+} sp_net_t;
 
 typedef struct {
     const char *sd;                     /* the SD folder (the firmware's own copy of the path) */
@@ -68,6 +83,8 @@ typedef struct {
     sp_dev_t   chain[SP_CHAIN];
     int        nchain;
     /* systemBus's transaction: CONTROL's reply waits for the STATUS that follows */
+    sp_net_t   net[SP_NETWORKS];
+    int        default_network_unit;    /* NET_SET_UNIT; 1 at start */
     uint8_t    response[SP_MAX_REPLY];
     uint16_t   response_len;
     char       last[120];               /* the last command, for the status line */
