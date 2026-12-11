@@ -156,6 +156,15 @@ int main(int argc, char **argv) {
     CHECK(!on_screen(&b, "DOS VERSION") && !disk2_drive_spinning(b.drive));
     bench_down(&b);
 
+    /* the drive's write protect switch: DOS refuses to save, and the surface is not touched */
+    bench_up(&b, true, true, argv[1]);
+    disk2_drive_set_write_protect(b.drive, true);
+    frames(&b, 500);
+    type(&b, "SAVE T\n");
+    frames(&b, 300);
+    CHECK(on_screen(&b, "WRITE PROTECTED") && !disk2_drive_written(b.drive));
+    bench_down(&b);
+
     printf(fails ? "%d checks failed\n" : "Disk II card and drive blocks: all checks passed\n", fails);
     return fails != 0;
 }

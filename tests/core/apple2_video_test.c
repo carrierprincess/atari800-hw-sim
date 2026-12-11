@@ -97,6 +97,23 @@ int main(void) {
     type(a2, tv, "POKE 49241,0\n");
     CHECK(DRV_LEVEL(game->out[A2GAME_AN0]) == 1 && DRV_STRENGTH(game->out[A2GAME_5V]) == S_SUPPLY);
 
+    /* the RAM fitted is the board's own parameter: Applesoft finds the top of 16K */
+    block_t *small = APPLE2_BLOCK.create();
+    CHECK(apple2_set_ram_kb(small, 16) && !apple2_set_ram_kb(small, 24));
+    apple2_power_on(small);
+    graph_add(&g, small);
+    graph_unlink(&g, vin);
+    CHECK(graph_link(&g, block_port(small, "VIDEO OUT"), vin) != NULL);
+    run(small, tv, 120);
+    type(small, tv, "PRINT PEEK(116)\n");
+    run(small, tv, 30);
+    char row[41];
+    bool found = false;
+    for (int r = 0; r < 24; r++) { apple2_text_row(small, r, row); if (!strncmp(row, "64 ", 3)) found = true; if (row[0] != 32) printf("  | %s\n", row); }
+    CHECK(found);
+    graph_remove(&g, small);
+    APPLE2_BLOCK.destroy(small);
+
     graph_remove(&g, tv);
     graph_remove(&g, a2);
     tv->cls->destroy(tv);
