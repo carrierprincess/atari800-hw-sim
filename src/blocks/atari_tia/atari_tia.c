@@ -26,6 +26,7 @@ typedef struct {
     port_t  pins;
     tia_t   chip;
     bool    osc, phi2;
+    bool    was_off;            /* the supply was gone at the last settle */
     ps_t    rise, period;       /* when OSC last rose, and the time between its last two rises */
     uint8_t div3;               /* color clocks into the processor cycle */
     bool    sel, rw;
@@ -52,7 +53,14 @@ static inline drive_t open_drain(bool high) { return high ? DRV_Z : DRV_LO; }
 static void tia_settle(block_t *b) {
     tia_block_t *t = self(b);
     port_t *p = &t->pins;
-    if (!chip_powered(p, P_VCC, P_VSS)) { chip_release(p); t->osc = t->phi2 = false; return; }
+    if (!chip_powered(p, P_VCC, P_VSS)) { chip_release(p); t->osc = t->phi2 = false; t->was_off = true; return; }
+    if (t->was_off) {                   /* the supply came back: the chip starts as a fresh one */
+        tia_free(&t->chip);
+        tia_init(&t->chip);
+        t->div3 = 0;
+        t->rise = t->period = 0;
+        t->was_off = false;
+    }
     bool osc = chip_in(p, P_OSC);
     if (osc && !t->osc) {
         if (t->rise && b->now > t->rise) t->period = b->now - t->rise;

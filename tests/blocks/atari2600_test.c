@@ -14,7 +14,8 @@
  * reads it); VCS_COLOR (default "on") is whether the set must then find color.
  *
  * Checked here: the graph audit; the set locks to the 2600 and finds its burst (or not, as
- * VCS_COLOR says); and the speed, as a share of a real 2600's, printed. */
+ * VCS_COLOR says); with VCS_POWER_CYCLE, the power switch (below); and the speed, as a share
+ * of a real 2600's, printed. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,6 +143,43 @@ int main(void) {
            t->h_locked ? "locked" : "unlocked", t->v_locked ? "locked" : "unlocked", t->color_on ? "on" : "off",
            t->h_freq, t->v_freq, t->burst_ire);
     CHECK(t->h_locked && t->v_locked && t->color_on == want_color);
+
+    /* VCS_POWER_CYCLE: the power switch off for half a second, then on again. Off, the set loses
+     * the 2600; on, the console starts from cold and draws its frame VCS_FRAMES - 1 (counted from
+     * its first VSYNC again) as it did the first time. */
+    if (getenv("VCS_POWER_CYCLE") && frames > 1) {
+        int lines;
+        const uint8_t *dots = tia_frame(chip, &lines, NULL);
+        static uint8_t before[TIA_WIDTH * TIA_FRAME_LINES];
+        int before_lines = lines;
+        memcpy(before, dots, (size_t)TIA_WIDTH * lines);
+        CHECK(!block_set(vcs, "power", "off"));
+        /* the set runs on its own clock, as the page runs it: with nothing arriving it scans noise */
+        for (int f = 0; f < 30; f++) {
+            for (int i = 0; i < 262; i++) graph_run(&g, g.now + 228 * clock_ps);
+            if (!monitor_run(tv, 0, 0)) monitor_run_dead(tv, 262 * 228 / 3579545.0);
+        }
+        bool lost = !t->h_locked || !t->v_locked;
+        printf("switched off: set h %s, v %s\n", t->h_locked ? "locked" : "unlocked", t->v_locked ? "locked" : "unlocked");
+        CHECK(lost);
+        CHECK(!block_set(vcs, "power", "on"));
+        uint32_t n0 = chip->frames;
+        bool again = false;
+        int guard = 0;
+        while (guard++ < 262 * (frames + 30)) {
+            graph_run(&g, g.now + 228 * clock_ps);
+            monitor_run(tv, 0, 0);
+            if (!again && chip->frames != n0) { again = true; first = chip->frames; }
+            if (again && (int)(chip->frames - first) == frames) break;
+        }
+        dots = tia_frame(chip, &lines, NULL);
+        int differ = lines == before_lines ? 0 : -1;
+        for (int i = 0; differ >= 0 && i < TIA_WIDTH * lines; i++) differ += dots[i] != before[i];
+        printf("switched on again: frame %d %s (%d dots differ); set h %s, v %s, color %s\n", frames - 1,
+               differ == 0 ? "the same as the first time" : "differs", differ,
+               t->h_locked ? "locked" : "unlocked", t->v_locked ? "locked" : "unlocked", t->color_on ? "on" : "off");
+        CHECK(again && differ == 0 && t->h_locked && t->v_locked);
+    }
     printf(fails ? "FAIL: %d checks\n" : "PASS: the 2600 runs its cartridge onto a television\n", fails);
     return fails != 0;
 }

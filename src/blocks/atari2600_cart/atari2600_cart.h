@@ -18,6 +18,7 @@
 #define BLOCKS_ATARI2600_CART_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include "graph/block.h"
 #include "links/atari2600_cart.h"
 
@@ -27,6 +28,9 @@ extern const block_class_t ATARI2600_CART_BLOCK;
 block_t *atari2600_cart_create(void);
 /* Loads the ROM from a file; NULL when done, or why not. */
 const char *atari2600_cart_load(block_t *b, const char *path);
+/* Loads the ROM from an image's bytes (a file the owner picked on the page); name is shown as
+ * its file. NULL when done, or why not. */
+const char *atari2600_cart_load_bytes(block_t *b, const uint8_t *data, size_t n, const char *name);
 /* The scheme in use ("F8"), for the bench window. */
 const char *atari2600_cart_scheme(const block_t *b);
 

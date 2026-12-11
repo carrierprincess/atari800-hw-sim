@@ -54,5 +54,10 @@ else
        "$OUT/vcs_test" > "$OUT/col_open.out" 2>&1
     then echo "PASS  $name-col-open   ($(grep '^set:' "$OUT/col_open.out"))"
     else echo "FAIL  $name-col-open   (see $OUT/col_open.out)"; fail=$((fail + 1)); fi
+    # the power switch: off, the set loses the console; on, it starts from cold and draws its frame as
+    # it did the first time
+    if VCS_ROM="$ROM" VCS_FRAMES=40 VCS_POWER_CYCLE=1 VCS_OUT="$OUT/power" "$OUT/vcs_test" > "$OUT/power.out" 2>&1
+    then echo "PASS  $name-power   ($(grep '^switched off' "$OUT/power.out"); $(grep '^switched on' "$OUT/power.out" | cut -d';' -f1))"
+    else echo "FAIL  $name-power   (see $OUT/power.out)"; fail=$((fail + 1)); fi
 fi
 exit $fail

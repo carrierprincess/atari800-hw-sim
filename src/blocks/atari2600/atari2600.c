@@ -28,12 +28,14 @@ extern const board_data_t bd_atari2600;
 enum { BP_OPEN, BP_IN, BP_OUT, BP_BOTH, BP_POWER };
 typedef struct {
     block_t *chip;
+    const bool *on;                     /* the board's supply */
     int      n;
     struct { uint8_t k, kind; int pin; } pins[64];
 } bridge_t;
 
 typedef struct {
     port_t  *port;
+    const bool *on;
     int      part;
     drive_t  seen[25];
 } conn_t;
@@ -71,6 +73,9 @@ typedef struct vcs {
     int       osc_part;
     bool      osc;
     uint64_t  edges;
+    /* the power switch, and when it was last switched on */
+    bool      on;
+    ps_t      on_at;
     /* the reset networks: when each lets go */
     int       por_part[2];
     ps_t      por_ps[2];
@@ -142,7 +147,7 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
         case BP_POWER: {
             int root = s->pins[pin].root;
             int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-            pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? 1 : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
+            pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? *br->on : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
             break;
         }
         case BP_IN:
@@ -169,7 +174,7 @@ static void conn_eval(net_sim_t *s, sim_part_t *p) {
         if (pin < 0) { pt->out[k] = DRV_Z; continue; }
         int root = s->pins[pin].root;
         int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-        pt->out[k] = rail == RAIL_VCC ? DRIVE(S_SUPPLY, 1) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
+        pt->out[k] = rail == RAIL_VCC ? (*cn->on ? DRIVE(S_SUPPLY, 1) : DRIVE(S_RES, 0)) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
     }
     port_exchange(pt);
     for (int k = 1; k <= pt->npins && k < 25; k++) {
@@ -185,6 +190,7 @@ static bool conn_seat(vcs_t *v, conn_t *cn, const char *ref, port_t *pt) {
     if (part < 0) { fprintf(stderr, "atari2600: no connector %s on the board\n", ref); return false; }
     sim_part_t *p = &s->parts[part];
     cn->port = pt;
+    cn->on = &v->on;
     cn->part = part;
     for (int k = 1; k <= pt->npins; k++) {
         int pin = part_pin(p, k);
@@ -216,6 +222,7 @@ static bool seat(vcs_t *v, const char *ref, block_t *chip, const char *pins) {
     v->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
     ic_bind_type(&v->sim, part, &v->type[i]);
     bridge_init(&v->sim, &v->sim.parts[part], &v->bridge[i], chip);
+    v->bridge[i].on = &v->on;
     v->sim.parts[part].user = &v->bridge[i];
     return true;
 }
@@ -226,7 +233,7 @@ static bool seat(vcs_t *v, const char *ref, block_t *chip, const char *pins) {
 
 static void osc_eval(net_sim_t *s, sim_part_t *p) {
     vcs_t *v = p->user;
-    net_sim_drive(s, part_pin(p, 1), DRV_BIT(v->osc));
+    net_sim_drive(s, part_pin(p, 1), DRV_BIT(v->on && v->osc));
 }
 
 /* Each reset line's capacitor charges through its resistor after power comes on; the chip lets
@@ -338,11 +345,18 @@ static void video_stage(vcs_t *v) {
 /* One edge of the crystal oscillator, and everything that follows from it. */
 static ps_t vcs_step(block_t *b) {
     vcs_t *v = self(b);
+    if (!v->on) {
+        /* switched off: no clock, nothing on the RF lead; the time passes a line at a time */
+        v->edges += 2 * 228;
+        conn_check(v);
+        net_sim_settle(&v->sim);
+        return (ps_t)((double)v->edges * 1e12 / (2.0 * CC_HZ));
+    }
     v->osc = !v->osc;
     v->edges++;
     ps_t t = (ps_t)((double)v->edges * 1e12 / (2.0 * CC_HZ));
     for (int i = 0; i < 2; i++)
-        if (!v->por_done[i] && t >= v->por_ps[i]) {
+        if (v->on && !v->por_done[i] && t >= v->on_at + v->por_ps[i]) {
             v->por_done[i] = true;
             if (v->por_part[i] >= 0) net_sim_mark_dirty(&v->sim, v->por_part[i]);
         }
@@ -369,6 +383,19 @@ static ps_t vcs_step(block_t *b) {
 
 void atari2600_run_clocks(block_t *b, uint64_t n) {
     for (uint64_t i = 0; i < 2 * n; i++) b->now = vcs_step(b);
+}
+
+/* The power switch. Off, the supply is gone: the chips let go of their pins, the oscillator stops,
+ * the reset capacitors discharge and the cartridge and controllers lose their +5 V. On, the
+ * board comes up from cold: each chip starts as a fresh one and the reset networks charge again. */
+static void vcs_power(block_t *b, bool on) {
+    vcs_t *v = self(b);
+    if (on == v->on) return;
+    v->on = on;
+    if (on) v->on_at = b->now;
+    else v->por_done[0] = v->por_done[1] = false;
+    for (int i = 0; i < v->sim.nparts; i++) if (v->sim.parts[i].eval) net_sim_mark_dirty(&v->sim, i);
+    net_sim_settle(&v->sim);
 }
 
 static void vcs_settle(block_t *b) {
@@ -465,6 +492,10 @@ static const char *vcs_set(block_t *b, const char *key, const char *value) {
         else if (!strcmp(value, "3")) v->carrier_hz = 61.25e6;
         else return "2 or 3";
         return NULL;
+    } else if (!strcmp(key, "power")) {
+        if (strcmp(value, "on") && strcmp(value, "off")) return "on or off";
+        vcs_power(b, !strcmp(value, "on"));
+        return NULL;
     } else {
         return "unknown parameter";
     }
@@ -480,6 +511,7 @@ block_t *atari2600_create(char *msg, size_t msglen) {
     vcs_t *v = calloc(1, sizeof *v);
     if (!v) { snprintf(msg, msglen, "out of memory"); return NULL; }
     v->ring = calloc(RING, sizeof *v->ring);
+    v->on = true;                       /* it comes with its switch on; the "power" parameter turns it */
     v->blk.cls = &ATARI2600_BLOCK;
     v->blk.self = v;
     snprintf(v->blk.name, sizeof v->blk.name, "Atari 2600");
@@ -558,5 +590,5 @@ static block_t *create_default(void) {
 
 const block_class_t ATARI2600_BLOCK = {
     .type = "atari2600", .title = "Atari 2600",
-    .create = create_default, .destroy = vcs_destroy, .step = vcs_step, .settle = vcs_settle, .set = vcs_set, .sim = vcs_sim,
+    .create = create_default, .destroy = vcs_destroy, .step = vcs_step, .settle = vcs_settle, .set = vcs_set, .sim = vcs_sim, .power = vcs_power,
 };

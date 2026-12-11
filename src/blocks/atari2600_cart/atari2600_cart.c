@@ -75,24 +75,33 @@ static void cart_settle(block_t *b) {
     for (int i = 0; i < 8; i++) p->out[vcs_cart_data_fingers[i]] = DRV_BIT(v >> i & 1);
 }
 
-const char *atari2600_cart_load(block_t *b, const char *path) {
+const char *atari2600_cart_load_bytes(block_t *b, const uint8_t *data, size_t n, const char *name) {
     cart_t *c = self(b);
-    FILE *f = fopen(path, "rb");
-    if (!f) return "cannot open the image";
-    uint8_t *buf = malloc(65536);
-    size_t n = buf ? fread(buf, 1, 65536, f) : 0;
-    fclose(f);
     int s = -1;
     for (int i = 0; i < (int)(sizeof schemes / sizeof schemes[0]); i++) if (schemes[i].size == n) s = i;
-    if (s < 0) { free(buf); return "the image is not 2K, 4K, 8K, 16K or 32K"; }
+    if (s < 0 || !data) return "the image is not 2K, 4K, 8K, 16K or 32K";
+    uint8_t *buf = malloc(n);
+    if (!buf) return "out of memory";
+    memcpy(buf, data, n);
     free(c->rom);
     c->rom = buf;
     c->size = n;
     c->scheme = s;
     c->sc = false;
     c->powered = false;
-    snprintf(c->path, sizeof c->path, "%s", path);
+    snprintf(c->path, sizeof c->path, "%s", name ? name : "");
     return NULL;
+}
+
+const char *atari2600_cart_load(block_t *b, const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return "cannot open the image";
+    uint8_t *buf = malloc(65537);
+    size_t n = buf ? fread(buf, 1, 65537, f) : 0;
+    fclose(f);
+    const char *why = buf ? atari2600_cart_load_bytes(b, buf, n, path) : "out of memory";
+    free(buf);
+    return why;
 }
 
 const char *atari2600_cart_scheme(const block_t *b) {

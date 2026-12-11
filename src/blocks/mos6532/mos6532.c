@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "links/chip_pins.h"
 
@@ -22,6 +23,7 @@ typedef struct {
     port_t     pins;
     riot6532_t riot;
     bool       phi2;
+    bool       was_off;     /* the supply was gone at the last settle */
     /* the access under way, as seen while PHI2 is high */
     bool       sel, rw, rs;
     uint8_t    addr, data;
@@ -50,7 +52,12 @@ static void drive_ports(riot_t *r) {
 static void riot_settle(block_t *b) {
     riot_t *r = self(b);
     port_t *p = &r->pins;
-    if (!chip_powered(p, P_VCC, P_VSS)) { chip_release(p); r->phi2 = false; return; }
+    if (!chip_powered(p, P_VCC, P_VSS)) { chip_release(p); r->phi2 = false; r->was_off = true; return; }
+    if (r->was_off) {                   /* the supply came back: the chip starts as a fresh one */
+        memset(&r->riot, 0, sizeof r->riot);
+        riot6532_reset(&r->riot);
+        r->was_off = false;
+    }
     bool phi2 = chip_in(p, P_PHI2);
     uint8_t pa = (uint8_t)chip_in_bus(p, pa_pins, 8), pb = (uint8_t)chip_in_bus(p, pb_pins, 8);
     if (phi2 != r->phi2) {
