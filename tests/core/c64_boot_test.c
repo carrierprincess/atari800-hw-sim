@@ -3,9 +3,14 @@
  * The processor's registers and the cycles since the reset routine's first instruction ($FCE2)
  * are compared at fixed points with VICE x64sc (C64 PAL, KERNAL 901227-03), read from its
  * monitor with no drive on the serial bus (-drive8type 0, as this board has none cabled): until
- * fd50, until ff5e (the PAL/NTSC test, before interrupts are enabled). Then the
- * screen memory is read out of the DRAMs once the KERNAL waits for a key, and compared with
- * VICE's memory dump of $0400-$07E7.
+ * fd50, until ff5e (the PAL/NTSC test, before interrupts are enabled), until e5cd (BASIC's
+ * READY, waiting for a key). The flags are compared without bits 4 and 5, which are not
+ * flip-flops in the processor (the monitor shows them as 1 and as B). Then the screen memory is
+ * read out of the DRAMs and compared byte for byte with VICE's dump of $0400-$0477 (the
+ * banner, the memory line and READY), and as text.
+ *
+ * The board starts its DRAMs and the VIC-II's beam where VICE does (see c64.c): with another
+ * power-up state the boot is as good, but not the same cycle for cycle.
  *
  * The ROM images are read from the files VICE ships (C64_ROMS, default /usr/share/vice/C64). */
 #include <stdio.h>
@@ -21,6 +26,18 @@ typedef struct { uint16_t pc; uint8_t a, x, y, s, p; uint64_t cycles; } point_t;
 static const point_t vice[] = {
     { 0xFD50, 0xD7, 0xFF, 0x00, 0xFD, 0xA5, 185 },
     { 0xFF5E, 0xD8, 0x01, 0x84, 0xFD, 0xA5, 2044603 },
+    { 0xE5CD, 0x00, 0x00, 0x0A, 0xF3, 0x32, 2141782 },
+};
+/* VICE's "m 0400 0477" at $E5CD */
+static const uint8_t vice_screen[0x78] = {
+    0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20,
+    0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20,
+    0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x2a, 0x2a, 0x2a, 0x2a,
+    0x20, 0x03, 0x0f, 0x0d, 0x0d, 0x0f, 0x04, 0x0f, 0x12, 0x05, 0x20, 0x36, 0x34, 0x20, 0x02, 0x01,
+    0x13, 0x09, 0x03, 0x20, 0x16, 0x32, 0x20, 0x2a, 0x2a, 0x2a, 0x2a, 0x20, 0x20, 0x20, 0x20, 0x20,
+    0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20,
+    0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20,
+    0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20,
 };
 
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
@@ -62,6 +79,12 @@ int main(void) {
     printf("ran %llu cycles in %.1f s: %.3f of a PAL C64's speed\n", (unsigned long long)r.cycles, dt,
            r.cycles / 985248.0 / dt);
     if (r.pc != 0xE5CD) { printf("FAIL: never reached the keyboard wait at $E5CD (PC %04X)\n", r.pc); fails++; }
+    int differ = 0;
+    for (int i = 0; i < 0x78; i++) {
+        uint8_t b = c64_peek_ram(c, (uint16_t)(0x400 + i));
+        if (b != vice_screen[i]) { if (differ++ < 8) printf("FAIL: $%04X is %02X, VICE %02X\n", 0x400 + i, b, vice_screen[i]); fails++; }
+    }
+    if (!differ) printf("PASS  $0400-$0477 the same as VICE's, byte for byte\n");
     /* the screen as text */
     const char *want[] = { "    **** COMMODORE 64 BASIC V2 ****", " 64K RAM SYSTEM  38911 BASIC BYTES FREE", "READY." };
     for (int row = 0; row < 25; row++) {

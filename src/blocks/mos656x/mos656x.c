@@ -387,6 +387,10 @@ static void vic_settle(block_t *b) {
             }
         }
         plan_cycle(v);
+        /* RAS and CAS end with PHI2: they are high again before the processor puts out the
+         * next cycle's address and R/W */
+        chip_bit(p, P_RAS, true);
+        chip_bit(p, P_CAS, true);
         chip_bit(p, P_PHI0, false);
     } else if (v->dot == 1) {
         chip_bit(p, P_RAS, false);
