@@ -13,6 +13,8 @@
 #               (default /home/user/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware);
 #               tools/fn2600_firmware_data.sh programs an RP2354A from it (CONFIG, the fonts, the
 #               36-column kernel) into a chip record in the test's own folder
+#   VCS_ALE     the ALE commercial set (default /home/user/dev/temp/ale-roms/roms), on the build
+#               machine only; its 8K bank-switching cases are skipped where it is absent
 # Without the referee the comparison cannot run, and that is reported as a failure.
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-2600.XXXXXX")
@@ -113,6 +115,26 @@ if [ -f "$ROM" ] && cp "$ROM" "$OUT/sd/" &&
    FN2600_FIRE=300-306,450-456 FN2600_FRAMES=900 FN2600_EXPECT_BOOT=FLAT FN2600_EXPECT_CFG=10 "$OUT/fn_test" > "$OUT/boot.out" 2>&1
 then echo "PASS  fujinet2600-boot   ($(grep '^boot:' "$OUT/boot.out"); picture $SHOTS/fn2600-boot_tv.png)"
 else echo "FAIL  fujinet2600-boot   (see $OUT/boot.out)"; fail=$((fail + 1)); fi
+
+# The same boot with 8K games that bank switch, each with no .cfg beside it: the ESP32-S3 reads the
+# board off the image's code (a2600_mapper.h) and pushes "mapper=<board>" with it. The images are
+# commercial games from the ALE set and are read where they lie (VCS_ALE, default
+# /home/user/dev/temp/ale-roms/roms on the build machine); each case is skipped when its file is
+# absent. The SD folder holds a link to the image, not a copy.
+ALE=${VCS_ALE:-/home/user/dev/temp/ale-roms/roms}
+for c in "montezuma_revenge.bin E0 E0" "robotank.bin FE FE" "ms_pacman.bin F8 F8" "elevator_action.bin F8SC F8"; do
+    set -- $c
+    game=$1 mapper=$2 board=$3
+    line="mapper=$mapper"
+    if [ ! -f "$ALE/$game" ]; then echo "SKIP  fujinet2600-$mapper   (no $ALE/$game)"; continue; fi
+    rm -rf "$OUT/sd_$mapper"; mkdir -p "$OUT/sd_$mapper"
+    if ln -s "$ALE/$game" "$OUT/sd_$mapper/$game" &&
+       FN2600_U1=$(ls "$OUT"/chips/rp2354a-*.chip) FN2600_SD="$OUT/sd_$mapper" FN2600_OUT="$SHOTS/fn2600-$mapper" \
+       FN2600_FIRE=300-306,450-456 FN2600_FRAMES=900 FN2600_EXPECT_BOOT=$board FN2600_EXPECT_CFG=$(( ${#line} + 1 )) \
+       "$OUT/fn_test" > "$OUT/boot_$mapper.out" 2>&1
+    then echo "PASS  fujinet2600-$mapper   ($game: $(grep '^boot:' "$OUT/boot_$mapper.out"))"
+    else echo "FAIL  fujinet2600-$mapper   (see $OUT/boot_$mapper.out)"; fail=$((fail + 1)); fi
+done
 
 # The cartridge's ESP32-S3 alone on its USB channel: FujiBus packets, the Fuji device, N1 over TCP
 if gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp.o" tests/blocks/esp32s3_fn2600_test.c &&
