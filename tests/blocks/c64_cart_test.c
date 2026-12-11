@@ -99,18 +99,6 @@ static bool ready_on_screen(block_t *c) {
     return false;
 }
 
-static void print_screen(block_t *c) {
-    for (int row = 0; row < 25; row++) {
-        char line[41];
-        for (int i = 0; i < 40; i++) {
-            uint8_t s = c64_peek_ram(c, (uint16_t)(0x400 + row * 40 + i)) & 0x7F;
-            line[i] = s < 0x20 ? (char)(s + '@') : (char)s;
-        }
-        line[40] = 0;
-        printf("  |%s|\n", line);
-    }
-}
-
 int main(void) {
     const char *dir = getenv("C64_ROMS") ? getenv("C64_ROMS") : "/usr/share/vice/C64";
     snprintf(basic, sizeof basic, "%s/basic-901226-01.bin", dir);
