@@ -39,7 +39,9 @@ typedef struct {
     bool    vblank;
     bool    hires_line;
     uint8_t prev_an;        /* the first half (AN1..0) of the current GTIA mode 9/10/11 pixel */
-    uint8_t mode10_c;       /* mode 10: the last whole pixel, shown again on the next even clock */
+    uint8_t mode10_nib;     /* mode 10: the last whole pixel, shown on the odd clock and the even one after */
+    uint8_t prev_pm;        /* the clock before: players hit (high nibble) and missiles hit (low) */
+    uint8_t prev_pm_bits;   /* the clock before: its priority bits (P0-P3 $10-$80, fifth player PF3 $08) */
     /* GTIA's output stage: what leaves the chip on a color clock was decided on the one before
      * (GTIA_PIPE). A 16-color/luminance pixel takes its two halves from two color clocks, so it can
      * only be shown on both once the second has arrived. */

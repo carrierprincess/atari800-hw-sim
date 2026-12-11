@@ -59,10 +59,10 @@ int main(void) {
     const uint8_t m11_want[] = { 0x86, 0x86, 0x16, 0x16, 0x26, 0x26, 0xC6, 0xC6 };
     expect_row("mode 11 pixels whole on both clocks", m11_want, 8);
 
-    /* mode 9 (16 luminances of COLBK's hue) */
+    /* mode 9 (16 luminances of COLBK's hue): the luminance is ORed into COLBK ($06), as Altirra does */
     gtia_write(&g, 0x1B, 0x40);
     line(&g, true, m11, 8);
-    const uint8_t m9_want[] = { 0x08, 0x08, 0x01, 0x01, 0x02, 0x02, 0x0C, 0x0C };
+    const uint8_t m9_want[] = { 0x0E, 0x0E, 0x07, 0x07, 0x06, 0x06, 0x0E, 0x0E };
     expect_row("mode 9 pixels whole on both clocks", m9_want, 8);
 
     /* mode 10: nibble 4 = COLPF0, 5 = COLPF1, 6 = COLPF2 shown a clock later */

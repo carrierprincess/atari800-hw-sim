@@ -214,5 +214,5 @@ static const char *chip_load(block_t *b, state_in_t *in) {
 const block_class_t GTIA_BLOCK = {
     .type = "gtia", .title = "GTIA",
     .create = gtia_chip_create, .destroy = chip_destroy, .power = chip_power, .settle = chip_settle,
-    .state_version = 2, .save = chip_save, .load = chip_load,
+    .state_version = 3, .save = chip_save, .load = chip_load,
 };

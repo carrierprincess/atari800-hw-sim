@@ -141,6 +141,77 @@ static inline bool pm_pixel_on(uint8_t hpos, uint8_t size_code, uint8_t graf, in
     return ((graf >> (nbits - 1 - bit)) & 1) != 0;
 }
 
+/* The players and missiles present at color clock cclk (HPOS = color clock). */
+static void gtia_pm_hits(const gtia_t *g, int cclk, uint8_t *p_hit, uint8_t *m_hit) {
+    for (int i = 0; i < 4; i++) {
+        if (pm_pixel_on(g->hposp[i], g->sizep[i], g->grafp[i], 8, cclk))
+            *p_hit |= (uint8_t)(1u << i);
+        uint8_t msz = (g->sizem >> (i * 2)) & 3;
+        uint8_t mgf = (g->grafm >> (i * 2)) & 3;
+        if (pm_pixel_on(g->hposm[i], msz, mgf, 2, cclk))
+            *m_hit |= (uint8_t)(1u << i);
+    }
+}
+
+/* GTIA's priority logic over one color clock (Altirra's gtiatables.cpp equations; GTIA schematic).
+ * bits: PF0 $01, PF1 $02, PF2 $04, PF3 $08 (also the fifth player), P0-P3 $10-$80. The selected
+ * colors are ORed; none selected is black, nothing present is COLBK. */
+static uint8_t gtia_priority(const gtia_t *g, uint8_t bits) {
+    bool multi = (g->prior & 0x20) != 0;
+    bool pri0 = g->prior & 1, pri1 = g->prior & 2, pri2 = g->prior & 4, pri3 = g->prior & 8;
+    bool pri01 = pri0 || pri1, pri12 = pri1 || pri2, pri23 = pri2 || pri3, pri03 = pri0 || pri3;
+    bool pf0 = bits & 1, pf1 = bits & 2, pf2 = bits & 4, pf3 = bits & 8;
+    bool p0 = bits & 0x10, p1 = bits & 0x20, p2 = bits & 0x40, p3 = bits & 0x80;
+    bool p01 = p0 || p1, p23 = p2 || p3, pf01 = pf0 || pf1, pf23 = pf2 || pf3;
+    bool sp0 = p0 && !(pf01 && pri23) && !(pri2 && pf23);
+    bool sp1 = p1 && !(pf01 && pri23) && !(pri2 && pf23) && (!p0 || multi);
+    bool sp2 = p2 && !p01 && !(pf23 && pri12) && !(pf01 && !pri0);
+    bool sp3 = p3 && !p01 && !(pf23 && pri12) && !(pf01 && !pri0) && (!p2 || multi);
+    bool sf3 = pf3 && !(p23 && pri03) && !(p01 && !pri2);
+    bool sf2 = pf2 && !(p23 && pri03) && !(p01 && !pri2) && !sf3;
+    bool sf1 = pf1 && !(p23 && pri0) && !(p01 && pri01) && !sf3;
+    bool sf0 = pf0 && !(p23 && pri0) && !(p01 && pri01) && !sf3;
+    if (!p01 && !p23 && !pf01 && !pf23) return g->colbk;
+    uint8_t c = 0;
+    if (sp0) c |= g->colpm[0];
+    if (sp1) c |= g->colpm[1];
+    if (sp2) c |= g->colpm[2];
+    if (sp3) c |= g->colpm[3];
+    if (sf0) c |= g->colpf[0];
+    if (sf1) c |= g->colpf[1];
+    if (sf2) c |= g->colpf[2];
+    if (sf3) c |= g->colpf[3];
+    return c;
+}
+
+/* Modes 9/10/11, one color clock: the color from the 4-bit pixel and the player bits there
+ * (Altirra's RenderMode9/10/11). In 9 and 11 the playfield is off, so the priority logic sees only
+ * the players and the fifth player; the pixel's luminance (9) or hue (11) is ORed in only where no
+ * player is. In 10 the pixel selects a player or playfield color register, which takes that
+ * player's or playfield's place in the priority logic; only its playfield colors collide.
+ * Collisions are recorded here as well. */
+static uint8_t gtia_mode_clock(gtia_t *g, uint8_t mode, uint8_t nib, uint8_t pm, uint8_t p_hit, uint8_t m_hit) {
+    uint8_t pf = 0;
+    uint8_t c;
+    if (mode == 2) {
+        static const uint8_t map10[16] = { 0x10, 0x20, 0x40, 0x80, 1, 2, 4, 8, 0, 0, 0, 0, 1, 2, 4, 8 };
+        uint8_t sel = map10[nib];
+        pf = sel & 0x0F;
+        c = gtia_priority(g, (uint8_t)(sel | pm));
+    } else {
+        uint8_t pri = gtia_priority(g, pm);
+        bool players = (pm & 0xF0) != 0;
+        if (mode == 1) c = players ? pri : (uint8_t)(pri | nib);
+        else if (players) c = pri;
+        else c = nib ? (uint8_t)(pri | (nib << 4)) : (uint8_t)(pri & 0xF0);
+    }
+    for (int i = 0; i < 4; i++) {
+        if (m_hit & (1u << i)) { g->m2pf[i] |= pf; g->m2pl[i] |= p_hit; }
+        if (p_hit & (1u << i)) { g->p2pf[i] |= pf; g->p2pl[i] |= (uint8_t)(p_hit & ~(1u << i)); }
+    }
+    return c;
+}
+
 /* Decode two color clocks (4 hires pixels) from the 3-bit AN0..AN2 bus.
  * Real Atari AN0..AN2 protocol between ANTIC and GTIA:
  *   During HBLANK:
@@ -215,34 +286,35 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
      * Let's support being called per color-clock (`cycle_x` here is `color_clk` 0..227). */
     int cclk = cycle_x;
     uint8_t col_lo = 0, col_hi = 0;
-    bool whole_pixel = false;     /* modes 9 and 11: this clock completes a pixel begun on the last */
 
     if (is_blank_cmd) {
         col_lo = col_hi = 0x00;
     } else if (gtia_mode != 0) {
         /* GTIA 16-shade / 9-color / 16-hue modes: the 2-bit symbols of an even and the following odd
          * color clock form one 4-bit pixel, shown on both clocks (AHRM ch. 6). The 9-color mode
-         * shows it a color clock later, on the odd clock and the even one after. */
+         * shows it a color clock later, on the odd clock and the even one after. Each clock keeps
+         * its own players, so the pixel's two clocks are decided once both are known: the clock
+         * before is still held in the output stage and is replaced there. */
         uint8_t two = (an & 4) ? (an & 3) : 0;
         bool first = (cclk & 1) == 0;
         if (first) g->prev_an = two;
         uint8_t nib = (uint8_t)((g->prev_an << 2) | two);
-        uint8_t c = g->colbk;
-        if (gtia_mode == 1) {       /* Mode 9: 16 luminances of COLBK hue */
-            c = (g->colbk & 0xF0) | nib;
-        } else if (gtia_mode == 2) {/* Mode 10: 9 palette registers */
-            static const uint8_t map10[16] = {0,1,2,3,4,5,6,7,8,8,8,8,4,5,6,7};
-            uint8_t idx = map10[nib];
-            c = (idx < 4) ? g->colpm[idx] : (idx < 8) ? g->colpf[idx - 4] : g->colbk;
-        } else {                    /* Mode 11: 16 hues at COLBK luminance */
-            c = nib == 0 ? (g->colbk & 0xF0) : (uint8_t)((nib << 4) | (g->colbk & 0x0F));
+        uint8_t p_hit = 0, m_hit = 0;
+        gtia_pm_hits(g, cclk, &p_hit, &m_hit);
+        uint8_t pm = (uint8_t)((g->prior & 0x10) ? ((p_hit << 4) | (m_hit ? 0x08 : 0)) : ((p_hit | m_hit) << 4));
+        uint8_t c;
+        if (gtia_mode == 2 ? first : !first) {
+            uint8_t n = gtia_mode == 2 ? g->mode10_nib : nib;
+            uint8_t ph = g->prev_pm >> 4, mh = g->prev_pm & 0x0F;
+            uint8_t before = gtia_mode_clock(g, gtia_mode, n, g->prev_pm_bits, ph, mh);
+            c = gtia_mode_clock(g, gtia_mode, n, pm, p_hit, m_hit);
+            g->held_cols = (uint16_t)(before | (before << 8));
+        } else {
+            c = gtia_priority(g, pm);          /* replaced on the next clock */
         }
-        if (gtia_mode == 2) {
-            if (first) c = g->mode10_c;
-            else g->mode10_c = c;
-        } else if (!first) {
-            whole_pixel = true;
-        }
+        if (gtia_mode == 2 && !first) g->mode10_nib = nib;
+        g->prev_pm = (uint8_t)((p_hit << 4) | m_hit);
+        g->prev_pm_bits = pm;
         col_lo = col_hi = c;
     } else {
         /* Normal & Hires modes */
@@ -268,14 +340,7 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
 
         /* Player / Missile hit test at color clock `cclk` (HPOS 48..208 corresponds to visible area) */
         uint8_t p_hit = 0, m_hit = 0;
-        for (int i = 0; i < 4; i++) {
-            if (pm_pixel_on(g->hposp[i], g->sizep[i], g->grafp[i], 8, cclk))
-                p_hit |= (uint8_t)(1u << i);
-            uint8_t msz = (g->sizem >> (i * 2)) & 3;
-            uint8_t mgf = (g->grafm >> (i * 2)) & 3;
-            if (pm_pixel_on(g->hposm[i], msz, mgf, 2, cclk))
-                m_hit |= (uint8_t)(1u << i);
-        }
+        gtia_pm_hits(g, cclk, &p_hit, &m_hit);
 
         /* Hardware collision registers */
         for (int i = 0; i < 4; i++) {
@@ -339,7 +404,7 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
     /* The output stage: send the clock before this one, which a whole 16-color/luminance pixel
      * finished now takes over as well, and hold this one. */
     uint16_t now = (uint16_t)col_lo | ((uint16_t)col_hi << 8);
-    uint16_t out = whole_pixel ? now : g->held_cols;
+    uint16_t out = g->held_cols;
     g->cur_csync = g->held_sync;
     g->held_cols = now;
     g->held_sync = sync_now;
