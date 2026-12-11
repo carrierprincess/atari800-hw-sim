@@ -3279,7 +3279,7 @@
           (name "RIN" (effects (font (size 1.27 1.27))))
           (number "8" (effects (font (size 1.27 1.27))))
         )
-        (pin output line
+        (pin tri_state line
           (at -15.24 -12.7 0)
           (length 2.54)
           (name "ROUT" (effects (font (size 1.27 1.27))))
@@ -23567,7 +23567,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 759.46 894.08 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 759.46 894.08 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -23703,7 +23703,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 843.28 894.08 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 843.28 894.08 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24517,7 +24517,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 165.1 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 165.1 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24559,7 +24559,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 180.34 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 180.34 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24601,7 +24601,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 195.58 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 195.58 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24643,7 +24643,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 213.36 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 213.36 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24685,7 +24685,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 228.6 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 228.6 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24727,7 +24727,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 243.84 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 243.84 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24769,7 +24769,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 261.62 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 261.62 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24811,7 +24811,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 276.86 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 276.86 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24853,7 +24853,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 292.1 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 292.1 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24895,7 +24895,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 309.88 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 309.88 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24937,7 +24937,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 325.12 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 325.12 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -24979,7 +24979,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 340.36 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 340.36 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25021,7 +25021,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 355.6 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 355.6 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25063,7 +25063,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 373.38 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 373.38 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25105,7 +25105,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 388.62 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 388.62 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25147,7 +25147,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 403.86 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 403.86 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25189,7 +25189,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 421.64 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 421.64 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25231,7 +25231,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 436.88 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 436.88 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25273,7 +25273,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 452.12 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 452.12 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25315,7 +25315,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 469.9 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 469.9 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25357,7 +25357,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 485.14 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 485.14 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25399,7 +25399,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 500.38 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 500.38 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -25441,7 +25441,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "C25076" (at 515.62 977.9 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "confirmed: JLCPCB basic part, 0 in stock on 2026-12-11"
+    (property "LCSC status" "confirmed: JLCPCB basic part, 7364324 in stock on 2026-12-11"
       (at 515.62 977.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )

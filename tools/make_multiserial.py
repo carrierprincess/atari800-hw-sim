@@ -468,6 +468,12 @@ POWER_NETS = ["+3V3", "+1V1", "VIN", "VBUS", "DC_IN", "GND", "VREG_AVDD", "VREG_
 CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.5, 0.15, 0.8, 0.4)}   # 0.15 mm: the 0.5 mm-pitch parts
 CLASS_OF = {n: "Power" for n in POWER_NETS}
 SES = os.path.join(ROOT, "hardware", NAME, NAME + ".ses")
+# JLCPCB's multilayer capabilities (jlcpcb.com/capabilities/pcb-capabilities, read 2026-12-11):
+# trace/space 0.09/0.09 mm at 1 oz, via 0.15 mm hole / 0.25 mm diameter, PTH from 0.15 mm, via hole
+# to hole 0.2 mm, routed edge to copper 0.2 mm. The board's own classes stay wider (see CLASSES).
+JLC_4LAYER = {"min_clearance": 0.09, "min_track_width": 0.09, "min_via_diameter": 0.25,
+              "min_through_hole_diameter": 0.15, "min_via_annular_width": 0.05, "min_copper_edge_clearance": 0.2,
+              "min_hole_clearance": 0.2, "min_hole_to_hole": 0.2}
 STITCH = 5.0
 
 # ------------------------------------------------------------------------------------------
@@ -523,9 +529,21 @@ def library_symbol(lib, name):
         return out
     return ["symbol", Q("%s:%s" % (lib, name))] + sym[2:]
 
+# Pin types corrected in the schematic's own copy of a library symbol, where the part's data sheet
+# says otherwise. MAX3221 ROUT: "Low input [on EN] enables receiver ROUT output. High input sets
+# ROUT to high impedance" (TI MAX3221 data sheet SLLS348P, pin functions, page 3; function table,
+# page 12). KiCad's symbol types it as a plain output; the two groups' receivers share their outputs.
+PIN_TYPE = {("Interface_UART:MAX3221", "ROUT"): "tri_state"}
+
 def symbol_def(symname):
     lib, name = symname.split(":")
-    return library_symbol(lib, name)
+    sdef = library_symbol(lib, name)
+    for (sym, pin), kind in PIN_TYPE.items():
+        if sym != symname: continue
+        for sub in find(sdef, "symbol"):
+            for p in find(sub, "pin"):
+                if str(first(p, "name")[1]) == pin: p[1] = kind
+    return sdef
 
 def symbol_pins(sdef):
     """[(unit, number, name, x, y, angle)] for the normal body style."""
@@ -681,10 +699,7 @@ def write_project(path):
                 "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
                 "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0,
                 "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": 0}]
-    pro = {"board": {"design_settings": {"rules": {"min_clearance": 0.15, "min_track_width": 0.15,
-                                                    "min_via_diameter": 0.5, "min_through_hole_diameter": 0.3,
-                                                    "min_via_annular_width": 0.1, "min_copper_edge_clearance": 0.3,
-                                                    "min_hole_clearance": 0.25, "min_hole_to_hole": 0.25}}},
+    pro = {"board": {"design_settings": {"rules": JLC_4LAYER}},
            "net_settings": {"classes": classes, "meta": {"version": 4},
                             "netclass_patterns": [{"netclass": "Power", "pattern": n}
                                                   for n in POWER_NETS]},
@@ -728,7 +743,15 @@ def make_board(out, routed=False):
                 resolved[ref][num_] = net
                 nets.setdefault(net, set()).add((ref, num_))
     board = pcbnew.BOARD()
-    board.SetCopperLayerCount(2)
+    board.SetCopperLayerCount(4)                       # signal / ground / power / signal
+    board.SetLayerType(pcbnew.In1_Cu, pcbnew.LT_POWER)
+    board.SetLayerType(pcbnew.In2_Cu, pcbnew.LT_POWER)
+    ds = board.GetDesignSettings()
+    ds.m_TrackMinWidth = mm(JLC_4LAYER["min_track_width"]); ds.m_MinClearance = mm(JLC_4LAYER["min_clearance"])
+    ds.m_ViasMinSize = mm(JLC_4LAYER["min_via_diameter"]); ds.m_MinThroughDrill = mm(JLC_4LAYER["min_through_hole_diameter"])
+    ds.m_ViasMinAnnularWidth = mm(JLC_4LAYER["min_via_annular_width"])
+    ds.m_CopperEdgeClearance = mm(JLC_4LAYER["min_copper_edge_clearance"])
+    ds.m_HoleClearance = mm(JLC_4LAYER["min_hole_clearance"]); ds.m_HoleToHoleMin = mm(JLC_4LAYER["min_hole_to_hole"])
     netinfo = {}
     for name in sorted(nets):
         n = pcbnew.NETINFO_ITEM(board, name)
@@ -936,6 +959,7 @@ def make_board(out, routed=False):
                 fp.SetField(name, text)
                 next(f for f in fp.GetFields() if f.GetName() == name).SetVisible(False)
 
+    print("silkscreen items cut back from the board edge: %d" % trim_silk(board, pcbnew, mm))
     silk(board, pcbnew, placed, P, mm)
     shown = place_references(board, pcbnew, mm)
     for k in keepouts:                                 # the antenna's clear area: no copper, tracks or vias on either side
@@ -956,11 +980,11 @@ def make_board(out, routed=False):
         wires, vias = add_routes(board, pcbnew, netinfo, SES, stable_id)
         stitched = stitch(board, pcbnew, netinfo, stable_id, ORIGIN[0], ORIGIN[1], ORIGIN[0] + BOARD_W, ORIGIN[1] + BOARD_H)
         routing = "; routed: %d segments and %d vias from the session, %d ground vias" % (wires, vias, stitched)
-    for layer in (pcbnew.F_Cu, pcbnew.B_Cu):          # ground on both sides
-        z = pcbnew.ZONE(board)
+    for layer, net in ((pcbnew.F_Cu, "GND"), (pcbnew.In1_Cu, "GND"), (pcbnew.In2_Cu, "+3V3"), (pcbnew.B_Cu, "GND")):
+        z = pcbnew.ZONE(board)                         # ground plane, 3.3 V plane, ground pours on both outsides
         z.SetLayer(layer)
-        z.SetNet(netinfo["GND"])
-        z.SetZoneName("GND")
+        z.SetNet(netinfo[net])
+        z.SetZoneName(net)
         z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
         z.SetMinThickness(mm(0.2))
         o = z.Outline(); o.NewOutline()
@@ -1008,6 +1032,37 @@ def silk(board, pcbnew, placed, P, mm):
         q = placed["LED%d" % (i + 1)].GetPosition()
         text(name, pcbnew.ToMM(q.x) - ORIGIN[0], 87.0, 0.8, angle=90)
     text("%s rev %s" % (NAME, REV), 100.0, 50.0, 1.5, pcbnew.B_SilkS)
+
+def trim_silk(board, pcbnew, mm, gap=0.3):
+    """Footprint silkscreen that reaches the board edge (connectors flush with it, the ESP32's
+    antenna end) is cut back to stop 0.3 mm inside it: lines are clipped, other shapes that
+    cross are left off. The parts' copper and courtyards are not touched."""
+    x0, y0 = mm(ORIGIN[0] + gap), mm(ORIGIN[1] + gap)
+    x1, y1 = mm(ORIGIN[0] + BOARD_W - gap), mm(ORIGIN[1] + BOARD_H - gap)
+    n = 0
+    for fp in board.GetFootprints():
+        for g in list(fp.GraphicalItems()):
+            if g.GetLayer() not in (pcbnew.F_SilkS, pcbnew.B_SilkS) or g.GetClass() == "PCB_TEXT": continue
+            bb = g.GetBoundingBox()
+            if bb.GetLeft() >= x0 and bb.GetRight() <= x1 and bb.GetTop() >= y0 and bb.GetBottom() <= y1: continue
+            n += 1
+            if g.GetClass() == "PCB_SHAPE" and g.GetShape() == pcbnew.SHAPE_T_SEGMENT:
+                a, b = g.GetStart(), g.GetEnd()
+                t0, t1, dx, dy = 0.0, 1.0, b.x - a.x, b.y - a.y
+                ok = True
+                for p, q in ((-dx, a.x - x0), (dx, x1 - a.x), (-dy, a.y - y0), (dy, y1 - a.y)):   # Liang-Barsky
+                    if p == 0:
+                        if q < 0: ok = False
+                    else:
+                        r = q / p
+                        if p < 0: t0 = max(t0, r)
+                        else: t1 = min(t1, r)
+                if ok and t1 - t0 > 1e-6:
+                    g.SetStart(pcbnew.VECTOR2I(int(a.x + t0 * dx), int(a.y + t0 * dy)))
+                    g.SetEnd(pcbnew.VECTOR2I(int(a.x + t1 * dx), int(a.y + t1 * dy)))
+                    continue
+            fp.Remove(g)
+    return n
 
 def place_references(board, pcbnew, mm):
     """Each reference where it covers no pad, no part body and no other text; a part with no such
