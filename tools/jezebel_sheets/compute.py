@@ -39,6 +39,7 @@ LCSC = {
     "INA226AIDGSR":          ("C49851", 33589),
     "TCA9535PWR":            ("C130204", 7117),
     "TXS0104EPWR":           ("C44955", 32670),
+    "SN74LVC8T245PWR":       ("C27643", 50660),
     "TS3DV642A0RUAR":        ("C157482", 19034),
     "TPD12S521DBTR":         ("C126920", 627),
     "TPS2553DBVR":           ("C55266", 19344),
@@ -82,6 +83,16 @@ UNCONFIRMED = {
 }
 
 # The sockets take no board-FPGA pin to run. The signal paths the owner asked for do: see the notes.
+# Dedicated module lines (name, FPGA direction, what, module pin, module signal). Module pin names are Antmicro's.
+# The module is taken as the SPI1 master; that and the GPIO directions are choices, not read from NVIDIA.
+XLINES = [("SCK", "in", "SPI1 clock from the module", 106, "SPI1_SCK"), ("MOSI", "in", "SPI1 data from the module", 104, "SPI1_MOSI"),
+          ("CS0", "in", "SPI1 select 0", 110, "SPI1_CS0"), ("CS1", "in", "SPI1 select 1", 112, "SPI1_CS1"),
+          ("IRQ0", "in", "interrupt from the module (GPIO01)", 118, "GPIO01"), ("IRQ1", "in", "interrupt from the module (GPIO02)", 124, "GPIO02"),
+          ("GPO3", "in", "module output (GPIO03)", 126, "GPIO03"), ("GPO4", "in", "module output (GPIO04)", 127, "GPIO04"),
+          ("MISO", "out", "SPI1 data to the module", 108, "SPI1_MISO"), ("PPS", "out", "time-base pulse to the module (GPIO05)", 128, "GPIO05"),
+          ("INT0", "out", "interrupt to the module (GPIO06)", 130, "GPIO06"), ("INT1", "out", "interrupt to the module (GPIO09)", 211, "GPIO09"),
+          ("GPI10", "out", "module input (GPIO10)", 212, "GPIO10"), ("GPI11", "out", "module input (GPIO11)", 216, "GPIO11")]
+_XL = XLINES; XLINES = [x[:3] for x in _XL]
 FPGA_SIGNALS = []
 for _i in SOCKETS:
     _p = "CM%d_" % _i
@@ -94,8 +105,8 @@ for _i in SOCKETS:
         (_p + "IQ_LRCK", "3V3", "io", "socket %d I2S1 frame clock (pin 224)" % _i),
         (_p + "IQ_DOUT", "3V3", "in", "socket %d I2S1 data from the module (pin 220)" % _i),
         (_p + "IQ_DIN", "3V3", "out", "socket %d I2S1 data to the module (pin 222)" % _i),
-        (_p + "PCIE_RST_N", "3V3", "in", "socket %d PERST# (pin 181); level not verified" % _i),
-        (_p + "PCIE_CLKREQ_N", "3V3", "io", "socket %d CLKREQ# (pin 180), open drain; level not verified" % _i),
+        (_p + "PCIE_RST_N", "3V3", "in", "socket %d PCIE1 PERST# (pin 183); level not verified" % _i),
+        (_p + "PCIE_CLKREQ_N", "3V3", "io", "socket %d PCIE1 CLKREQ# (pin 182), open drain; level not verified" % _i),
         (_p + "PCIE_WAKE_N", "3V3", "out", "socket %d WAKE# (pin 179), open drain; level not verified" % _i),
         (_p + "PCIE_TX_P", "MGT", "in", "socket %d PCI Express lane 0, module transmit (pins 136/134) after 220 nF: one FPGA transceiver lane, receive side" % _i),
         (_p + "PCIE_TX_N", "MGT", "in", "pair of the above"),
@@ -104,6 +115,12 @@ for _i in SOCKETS:
         (_p + "PCIE_CLK_P", "MGT", "in", "socket %d 100 MHz reference clock from the module (pins 162/160): one transceiver reference clock input" % _i),
         (_p + "PCIE_CLK_N", "MGT", "in", "pair of the above"),
     ]
+    # dedicated lines to the third FPGA, through two SN74LVC8T245 a socket (fixed direction)
+    FPGA_SIGNALS += [(_p + "X" + _n, "3V3", _d, "socket %d dedicated line: %s" % (_i, _w)) for _n, _d, _w in XLINES]
+    # camera inputs: FPGA pins reserved on the third FPGA, no circuit drawn
+    for _k in range(4):
+        for _l in ("CLK", "D0", "D1"):
+            FPGA_SIGNALS += [(_p + "CSIF%d_%s_%s" % (_k, _l, _q), "2V5 LVDS_25", "out", "socket %d camera port %d %s: reserved pin, not joined to the module" % (_i, _k, _l)) for _q in "PN"]
 
 SOM_SIGNALS = []
 
@@ -416,12 +433,57 @@ def build(g):
              bom="RClamp0524P.TCT-MS"); n["D"] += 1
 
         # ---- PCI Express lane 0 of the first port, for a board-FPGA transceiver. Nothing else is on these nets.
-        net[136], net[134] = P + "PCIE_TXM_P", P + "PCIE_TXM_N"
+        # The FPGA's lane is the module's one-lane port PCIE1 (pins as Antmicro's key E socket uses them), because
+        # the 4-lane port PCIE0 now goes to an M.2 drive slot (socket 1) or the PC card slot (socket 2).
+        net[174], net[172] = P + "PCIE_TXM_P", P + "PCIE_TXM_N"
         c("220nF", P + "PCIE_TXM_P", P + "PCIE_TX_P"); c("220nF", P + "PCIE_TXM_N", P + "PCIE_TX_N")
-        net[133], net[131] = P + "PCIE_RXM_P", P + "PCIE_RXM_N"
+        net[169], net[167] = P + "PCIE_RXM_P", P + "PCIE_RXM_N"
         c("220nF", P + "PCIE_RX_P", P + "PCIE_RXM_P"); c("220nF", P + "PCIE_RX_N", P + "PCIE_RXM_N")
-        net[162], net[160] = P + "PCIE_CLK_P", P + "PCIE_CLK_N"
-        net[181], net[180], net[179] = P + "PCIE_RST_N", P + "PCIE_CLKREQ_N", P + "PCIE_WAKE_N"
+        net[175], net[173] = P + "PCIE_CLK_P", P + "PCIE_CLK_N"
+        net[183], net[182], net[179] = P + "PCIE_RST_N", P + "PCIE_CLKREQ_N", P + "PCIE_WAKE_N"
+        # PCIE0, four lanes (module pins and M.2 pin numbers as Antmicro's key M socket J2): module transmit through
+        # 220 nF to the connector's PET contacts, PER straight back. Antmicro has parts U2 and U3 in the PERST#,
+        # CLKREQ# and WAKE# lines; they are not copied, the lines go straight through: unverified.
+        Z = P + "M2_" if i == 1 else "PCS_"
+        for lane, (tp, tn, rp, rn) in enumerate(((136, 134, 133, 131), (142, 140, 139, 137), (150, 148, 151, 149), (156, 154, 157, 155))):
+            net[tp], net[tn] = P + "P0_TX%d_P" % lane, P + "P0_TX%d_N" % lane
+            c("220nF", net[tp], Z + "PET%d_P" % lane); c("220nF", net[tn], Z + "PET%d_N" % lane)
+            net[rp], net[rn] = Z + "PER%d_P" % lane, Z + "PER%d_N" % lane
+        net[162], net[160], net[181], net[180] = Z + "CLK_P", Z + "CLK_N", Z + "PERSTn", Z + "CLKREQn"
+        r("10k", "+3V3", Z + "CLKREQn"); r("10k", Z + "PERSTn", "GND"); r("10k", "+3V3", P + "PCIE_WAKE_N")
+        if i == 1:
+            # M.2 key M, 2280: 3.3 V from the PC supply through a TPS259474L set to 2 A (1k65, a row of its table)
+            fuse = g.box_symbol("TPS259474", [(1, "EN/UVLO"), (2, "OVLO"), (3, "PG"), (4, "PGTH"), (5, "IN"), (6, "OUT"), (7, "DVDT"),
+                                              (8, "GND"), (9, "ILM"), (10, "ITIMER")])
+            u(fuse, "TPS259474L", g.OWN + "Texas_RPW0010A_VQFN-HR-10_2x2mm",
+              {"1": P + "IO_EN", "2": "GND", "3": None, "4": "GND", "5": "+3V3_PC", "6": Z + "3V3", "7": Z + "DVDT", "8": "GND",
+               "9": Z + "ILM", "10": None}, "TPS259474LRPWR")
+            r("1k65", Z + "ILM", "GND"); c("3.3nF", Z + "DVDT"); c("1uF", "+3V3_PC"); c("10uF", Z + "3V3", count=2, fp=C1210, bom="C 10uF 1210")
+            m = {"3.3V": Z + "3V3", "GND": "GND", "NC": None, "PETp0/SATA-A+": Z + "PET0_P", "PETn0/SATA-A-": Z + "PET0_N",
+                 "PERp0/SATA-B-": Z + "PER0_P", "PERn0/SATA-B+": Z + "PER0_N", "REFCLKp": Z + "CLK_P", "REFCLKn": Z + "CLK_N",
+                 "~{PERST}": Z + "PERSTn", "~{CLKREQ}": Z + "CLKREQn", "~{PEWAKE}": P + "PCIE_WAKE_N", "PEDET": None,
+                 "DAS/~{DSS}/~{LED1}": None, "DEVSLP": None, "SUSCLK": None}
+            for lane in (1, 2, 3):
+                for x, y in (("PETp", "PET%d_P"), ("PETn", "PET%d_N"), ("PERp", "PER%d_P"), ("PERn", "PER%d_N")): m["%s%d" % (x, lane)] = Z + y % lane
+            j("Connector:Bus_M.2_Socket_M", "CM%d M.2 key M 2280" % i, g.OWN + "M2_M_HYCW25M", m, "HYCW25M-05NGFF-230B")
+
+        # ---- dedicated lines to the third FPGA: SN74LVC8T245 (TI SCES584, table 4-1 pins; 1.8 V to 3.3 V 1 to 7.4 ns,
+        # 3.3 V to 1.8 V 0.7 to 23.4 ns, section 5.7). DIR and OE are on the 1.8 V side: DIR high is A to B. The first
+        # chip is module to FPGA, the second FPGA to module; OE is low only while the socket's I/O enable is high.
+        r("100k", "+1V8", P + "XOE_N"); fet(P + "IO_EN", P + "XOE_N")
+        for chip, direction, dirnet in ((0, "in", "+1V8"), (1, "out", "GND")):
+            xp = {"VCCA": "+1V8", "VCCB": "+3V3", "GND": "GND", "DIR": dirnet, "~{OE}": P + "XOE_N"}
+            mine = [x for x in _XL if x[1] == direction]
+            for k in range(8):
+                if k < len(mine):
+                    name, _, _, pin, msig = mine[k]
+                    net[pin] = P + "XM_" + name; xp["A%d" % (k + 1)], xp["B%d" % (k + 1)] = net[pin], P + "X" + name
+                else: xp["A%d" % (k + 1)], xp["B%d" % (k + 1)] = None, "GND"
+            u("Logic_LevelTranslator:SN74AVC8T245PW", "SN74LVC8T245", "Package_SO:TSSOP-24_4.4x7.8mm_P0.65mm", xp, "SN74LVC8T245PWR")
+            c("100nF", "+1V8"); c("100nF", "+3V3")
+        # ---- camera inputs: named and left open. XAPP894 could not be fetched, so no D-PHY circuit is drawn.
+        for num, name in JETSON_PINS:
+            if name.startswith("CSI"): net[num] = P + name
 
         part(S, som_ref, som, "CM%d module" % i, g.OWN + "SODIMM_260_TE_2309413", {str(k): v for k, v in net.items()}, bom="2309413-1")
 

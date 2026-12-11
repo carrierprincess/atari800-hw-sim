@@ -17,8 +17,8 @@ KEY = "slots"
 TITLE = "Card slots"
 BOARD = "main"          # built for the ATX main board only
 
-ALL = (1, 2, 3, 4, 5, 6, 7)
-LANE_SLOTS = (1, 2, 3, 4, 5, 6, 7)   # slots 1 to 3 on the first FPGA, 4 to 7 on the third
+ALL = (1, 2, 3, 4, 5, 6)             # our own slots; position 7, at the board edge, is the PC card slot (owner, 2026-12-11)
+LANE_SLOTS = (1, 2, 3, 4, 5, 6)      # slots 1 to 3 on the first FPGA, 4 to 6 on the third
 DIRECT = 14                 # direct pairs a slot (28 lines): with three FPGAs the neighbour pairs and the bused pair became direct pairs
 
 LCSC = {
@@ -121,8 +121,8 @@ SOM_SIGNALS = [("CARD_M2E_SDIO_%s" % x, "1V8", "io", "M.2 key E radio card, SDIO
 SVC_SIGNALS = [("SVC_SDA", "service bus: two stretches, SLOTS (slots 1 to 5 and the M.2 sockets) and SLOTB (slots 6 and 7)"),
                ("SVC_SCL", "service bus"), ("SLOT_INTn", "open drain, low when any slot manager has a changed input")]
 # At the limits set here, all seven slots at once (not a measurement); the PC supply's own rails carry it.
-RAILS = {"+12V_SL": 35.0, "+5V": 21.0, "+3V3_PC": 21.0 + 3.0, "-12V": 3.5, "+3V3_AON": 0.1, "+3V3": 0.1}
-POWER_FLAGS = ["CARD_M2M_3V3", "CARD_M2E_3V3"] + ["SL%d_%s" % (n, r) for n in ALL for r in ("12V", "5V", "3V3")]
+RAILS = {"+12V_SL": 30.0 + 5.5, "+5V": 18.0, "+3V3_PC": 18.0 + 3.0 + 3.0, "-12V": 3.0, "+3V3_AON": 0.1, "+3V3": 0.1}
+POWER_FLAGS = ["CARD_M2M_3V3", "CARD_M2E_3V3", "PCS_12V", "PCS_3V3"] + ["SL%d_%s" % (n, r) for n in ALL for r in ("12V", "5V", "3V3")]
 
 # manager address by slot: (stretch, part, address, address pins)
 MANAGER = {1: ("SLOTS", "TCA9535", 0x21), 2: ("SLOTS", "TCA9535", 0x22), 3: ("SLOTS", "TCA9535", 0x23),
@@ -176,7 +176,7 @@ def slots_md():
     w = ["# Jezebel card slots\n",
          "The slot every Jezebel card plugs into. Written by `tools/make_jezebel.py` from the tables in\n"
          "`tools/jezebel_sheets/slots.py`, which also draw the Card slots sheet; do not edit it by hand.\n",
-         "The main board is a standard ATX board with seven slots, **all of one type** (the owner's decision of\n"
+         "The main board is an E-ATX board with seven card positions: six slots of our own, **all of one type**, and in position 7, at the board edge, one standard PC card slot (described in the board README; it is not this slot and takes PC cards only). Of our six, all are one type (the owner's decision of\n"
          "2026-12-11). There are no riser slots and no 5 V parallel bus on the main board: a card that hosts old chips\n"
          "(the chip carrier, a card of Amiga chips) carries its own level shifting and its own small FPGA, and talks to\n"
          "the main board over the packet link and the direct lines like any other card.\n",
@@ -228,22 +228,22 @@ def slots_md():
         ("SCL, SDA", 2, "the slot's own piece of the service bus: the ID chip at 0x50 and the card's own parts"),
         ("PRSNT1, PRSNT2", 1 + count["PRSNT2"], "presence"),
         ("RSTn", 1, "reset, low at power-on, from the slot manager"), ("INTn", 1, "interrupt to the board FPGA, open drain"),
-        ("TX, RX", 4, "one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board), on every slot: slots 1 to 3 on the first FPGA, 4 to 7 on the third"),
+        ("TX, RX", 4, "one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board), on every slot: slots 1 to 3 on the first FPGA, 4 to 6 on the third"),
         ("REFCLK", 2, "the lane's reference clock from the main board; **no clock generator is drawn yet**"),
         ("LNK_M2C_CK, LNK_M2C_D, LNK_C2M_CK, LNK_C2M_D", 8, "the Wishbone packet link: a clock and a data pair each way, LVDS, in 2.5 V banks of the board FPGA; the card's clock comes in on a clock-capable pair"),
-        ("DL0 to DL%d" % (DIRECT - 1), 2 * DIRECT, "%d direct pairs straight to the slot's FPGA (the first FPGA for slots 1 to 3, the third for 4 to 7), with no packet framing in the way: each is one LVDS pair or two single lines. DL9 to DL12 are on contacts where a PCI Express card has its own transmitters" % DIRECT),
+        ("DL0 to DL%d" % (DIRECT - 1), 2 * DIRECT, "%d direct pairs straight to the slot's FPGA (the first FPGA for slots 1 to 3, the third for 4 to 6), with no packet framing in the way: each is one LVDS pair or two single lines. DL9 to DL12 are on contacts where a PCI Express card has its own transmitters" % DIRECT),
         ("REF10", 2, "the 10 MHz reference, LVDS, to every slot; **not driven yet: no oscillator or fan-out is drawn**"),
         ("SYNC", 2, "the time-base sync pulse, LVDS, to every slot; **not driven yet**"),
-        ("AN0, AN1", 4, "two analog pairs bused across all seven slots, for one card to hand a signal to another"),
+        ("AN0, AN1", 4, "two analog pairs bused across all six slots, for one card to hand a signal to another"),
         ("AN2", 2, "the case's front headphone jack, left on P and right on N (the front audio header), on all slots"),
         ("AN3", 2, "the case's front microphone jack, left on P and right on N, on all slots"),
-        ("BL0 to BL9", 10, "ten spare single lines bused across all seven slots, for triggers and whatever cards agree between themselves. Nothing on the main board drives, terminates or protects them. BL0 to BL4 are on contacts PCI Express reserves and BL5 to BL9 on its JTAG contacts")]:
+        ("BL0 to BL9", 10, "ten spare single lines bused across all six slots, for triggers and whatever cards agree between themselves. Nothing on the main board drives, terminates or protects them. BL0 to BL4 are on contacts PCI Express reserves and BL5 to BL9 on its JTAG contacts")]:
         w.append("| %s | %d | %s |" % (names, k, what))
     link, lane, clk, svc_n, an = 8, 6, 4, 2 + 1 + count["PRSNT2"] + 2 + 1, 8
     sup = sum(count[k] for k in ("+12V", "+12VH", "+5V", "+3V3", "-12V"))
     kinds = [("Supplies", sup, "+12 V %d, +12VH %d, +5 V %d, +3.3 V %d, -12 V %d" % tuple(count[k] for k in ("+12V", "+12VH", "+5V", "+3V3", "-12V"))),
              ("Ground", count["GND"], ""), ("Packet link", link, "four pairs"),
-             ("Transceiver lane and its reference clock", lane, "three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 7 to the third)"),
+             ("Transceiver lane and its reference clock", lane, "three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 6 to the third)"),
              ("10 MHz reference and sync pulse", clk, "two pairs"),
              ("Service: bus, presence, reset, interrupt, ID supply", svc_n, ""),
              ("Analog pairs", an, "four pairs"),
@@ -262,7 +262,7 @@ def slots_md():
              "LVCMOS25 lines from a 2.5 V bank of its own FPGA; a 3.3 V part may listen to them but must not drive them.\n")
     w.append("**Why %d pairs.** Each slot takes 8 pins for the packet link, 1 for the interrupt and %d for the direct pairs:\n"
              "%d a slot. Slots 1 to 3 are on the first FPGA's three 2.5 V banks beside the module link and the two FPGA links;\n"
-             "slots 4 to 7 are on the third FPGA's four 2.5 V banks. The ten bused lines are single contacts on PCI Express's\n"
+             "slots 4 to 6 are on the third FPGA's four 2.5 V banks. The ten bused lines are single contacts on PCI Express's\n"
              "reserved and JTAG positions and stay bused. The pin tables are in the board README and `budget.md`.\n"
              % (DIRECT, 2 * DIRECT, 9 + 2 * DIRECT))
     w.append("## Current per slot\n")
@@ -273,8 +273,8 @@ def slots_md():
         k = count[rail]
         w.append("| %s | %d | %.1f A | %.2f A | %s |" % (rail, k, k * CONTACT_AMPS, limit, by))
     w.append("| GND | %d | | | |" % count["GND"])
-    w.append("\nThe slots' +12 V comes from the PC supply's 8-pin 12 V connector through one 15 A fuse, so the seven slots\n"
-             "share 15 A: three slots can run at the full 5 A at once, not seven. +5 V and +3.3 V come from the 24-pin\n"
+    w.append("\nThe slots' +12 V comes from the PC supply's 8-pin 12 V connector through one 15 A fuse, so the six slots and the PC card slot\n"
+             "share 15 A: three slots can run at the full 5 A at once, not all. +5 V and +3.3 V come from the 24-pin\n"
              "connector through 15 A fuses that the rest of the board shares. The service controller adds up what the ID\n"
              "records ask for and must refuse a set of cards that asks for more.\n")
     w.append("\n## A PC card in our slot, or our card in a PC\n")
@@ -299,7 +299,7 @@ def slots_md():
     w.append("**All figures in this section are from memory of the ATX and PCI Express specifications and must be checked\n"
              "against them before any card outline is drawn.**\n")
     w.append("| Item | Value |\n| --- | --- |")
-    for row in [("Main board", "ATX, 305 x 244 mm"), ("Slot pitch", "20.32 mm (0.8 inch), seven positions"),
+    for row in [("Main board", "ATX, 305 x 244 mm"), ("Slot pitch", "20.32 mm (0.8 inch), seven positions: six of ours and the PC card slot in position 7"),
                 ("Bracket", "the standard PC full-height bracket, 120 mm long, 18.4 mm wide; the card's component side faces the next lower slot number"),
                 ("Card height", "at most 111 mm from the bottom of the edge fingers (full height); 68.9 mm for a low-profile card"),
                 ("Card length", "at most 312 mm (full length); cards should stay under 167 mm (half length) unless they need more"),
@@ -461,6 +461,35 @@ def build(g):
         part(K, ref("F"), "Device:Polyfuse", "0.5A", "Fuse:Fuse_1812_4532Metric", {"1": t + "_D", "2": t}, "SMD1812P050TF/30")
         r("10k", t, "GND"); c("10uF", "GND", t, fp=C1206)
 
+    # ---------------------------------------------------------------- position 7: the PC card slot
+    # A standard PCI Express slot, x16 mechanical, four lanes, from compute socket 2's 4-lane port (the Compute
+    # sheet's PCS_ nets: its 220 nF capacitors are there). Contact names are the PCI Express names of the contact
+    # table above (from memory of the Card Electromechanical specification, B12 as CLKREQ#). Lanes 4 to 15, JTAG
+    # and SMBus are not connected. +12 V at 5.5 A and +3.3 V at 3 A are the 75 W slot's figures as remembered;
+    # the 604 ohm limit resistor is scaled from the 665 ohm, 5 A setting, not read from the table. 3.3Vaux is
+    # on the switched +3.3 V, so a card cannot wake the board from off.
+    P7 = "PCS_"
+    psym = box("PCSlot164", [(c_, "%s %s" % (c_, cem)) for c_, sg, cem in contacts()], ref="J", rows="pairs", units=6)
+    cemnet = {"+12V": P7 + "12V", "+3.3V": P7 + "3V3", "3.3Vaux": P7 + "3V3", "GND": "GND", "PRSNT1#": P7 + "PRESENT", "PRSNT2#": P7 + "PRSNT2",
+              "PERST#": P7 + "PERSTn", "WAKE#": "CM2_PCIE_WAKE_N", "REFCLK+": P7 + "CLK_P", "REFCLK-": P7 + "CLK_N"}
+    for lane in range(4):
+        for q in "pn":
+            cemnet["PET%s%d" % (q, lane)] = P7 + "PET%d_%s" % (lane, q.upper()); cemnet["PER%s%d" % (q, lane)] = P7 + "PER%d_%s" % (lane, q.upper())
+    pp = {}
+    for contact, sig, cem in contacts():
+        pp[contact] = P7 + "CLKREQn" if contact == "B12" else cemnet.get(cem)
+    part(K, ref("J"), psym, "PC CARD SLOT", g.OWN + "PCIe_164P_3113-113T", pp, "X1613WS-164D-9TV01")
+    r("1k", AON, P7 + "PRSNT2"); r("100k", P7 + "PRESENT", "GND"); c("100nF", P7 + "PRESENT")
+    expander("TCA9535", 0x22, "SLOTB", [P7 + "EN_12V", P7 + "EN_3V3", None, None, None, None, None, None,
+                                        P7 + "PRESENT", P7 + "PG_12V", P7 + "PG_3V3", None, None, P7 + "LED"])
+    for net in (P7 + "EN_12V", P7 + "EN_3V3", P7 + "LED"): r("100k", net, "GND")
+    r("1k", P7 + "LED", P7 + "LED_A"); led("PC card", P7 + "LED_A", "GND")
+    pg7 = []
+    for key in ("12V", "3V3"): gate(P7 + "EN_" + key, P7 + "PRESENT", P7 + "ON_" + key, pg7)
+    flush(pg7)
+    for key, src, limit, top in (("12V", "+12V_SL", "604R", "787k"), ("3V3", PC3V3, "1k1", "143k")):
+        switch(P7 + key, src, P7 + key, limit, top, P7 + "ON_" + key, P7 + "PG_" + key); c("10uF", P7 + key, count=2, fp=C1206)
+
     # ---------------------------------------------------------------- M.2 sockets (as the Card slots sheet drew them)
     expander("PCA9539", 0x77, "SLOTS",
              ["CARD_M2M_EN", "CARD_M2E_EN", "CARD_M2E_WDIS1n", "CARD_M2E_WDIS2n", None, None, None, None,
@@ -501,7 +530,7 @@ def build(g):
         r("1k", "CARD_M2E_3V3", "CARD_M2E_LED%d_A" % i); led("Radio %d" % i, "CARD_M2E_LED%d_A" % i, "CARD_M2E_LED%dn" % i)
 
 README = [
-    "**Card slots.** Seven upright 164-contact card-edge slots of one type, defined in `SLOTS.md` beside this file. Each slot has its own "
+    "**Card slots.** Six upright 164-contact card-edge slots of one type (FUJI SLOT 1 to 6) and, in position 7 at the board edge, one standard PC card slot (below), defined in `SLOTS.md` beside this file. Each slot has its own "
     "manager (a 16-bit port expander), a presence line that every enable is ANDed with, switches with limits on +12 V (5 A), +5 V and "
     "+3.3 V (3 A each), a 20 milliohm shunt and an INA3221 on each, a switched and fused -12 V, the card's ID chip on its own switched "
     "piece of the service bus, a reset line and a light. Everything is off until the service controller turns it on.",
@@ -509,8 +538,14 @@ README = [
     "the M.2 expander at 0x77 and the M.2 monitors (INA226) at 0x44 and 0x45. SLOTB: managers at 0x21 and 0x22 (slots 6 and 7). Each "
     "slot's INA3221 answers at 0x42 behind that slot's monitor switch, and each card's own bus sits behind that slot's ID switch; the "
     "firmware closes one such switch at a time.",
+    "**PC CARD SLOT (position 7).** A standard PCI Express slot, x16 mechanical with four lanes wired, from compute socket 2's 4-lane port; "
+    "that socket has no M.2 drive slot of its own. A different connector from our six (X1613WS-164D-9TV01, C21263088, with a latch; **its drawing is "
+    "not read and it is drawn on the 3113-113T footprint**) and the value text PC CARD SLOT. +12 V limited to 5.5 A and +3.3 V to 3 A (a 75 W "
+    "slot's figures, from memory); a card that needs more takes it from the supply's own cables. PERST#, CLKREQ#, WAKE# and the reference clock come "
+    "from the module; presence is read by an expander at 0x22 on the SLOTB stretch. Contact assignments are from memory of the PCI Express "
+    "specification, not re-read. Any PC card works electrically; a graphics card depends on the module's driver support, which is unverified.",
     "**FPGAs.** Per slot: four LVDS pairs (the packet link), fourteen direct pairs and the interrupt, 37 pins, and one "
-    "transceiver lane; slots 1 to 3 on the first FPGA, 4 to 7 on the third. Reset comes from the slot manager, not the FPGA.",
+    "transceiver lane; slots 1 to 3 on the first FPGA, 4 to 6 on the third. Reset comes from the slot manager, not the FPGA.",
     "**M.2.** The key M drive socket (one transceiver lane) and the key E radio socket, as drawn before, now fed from the PC supply's "
     "3.3 V. The key E socket's USB pair and the drive's reference clock are still not joined to anything.",
     "**Not drawn or not checked.** No reference clock generator or fan-out, no 10 MHz reference, no sync pulse driver: each slot's "

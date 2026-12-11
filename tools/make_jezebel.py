@@ -341,7 +341,7 @@ MAIN_RULES = {
 # The third FPGA (a third XC7A100T, the owner's decision of 2026-12-11) takes slots 4 to 7 whole (packet link, direct
 # pairs, interrupt, lane), the modem, the prototype area, the compute modules' dedicated lines and their camera lanes.
 FPGA_OF = {"audio": "cleo", "comms": "cleo", "io": "cleo", "proto": "f3", "video": "cleo", "modem": "f3"}
-FPGA_OF_NET = {"VID_HDO": "fpga", "SL4_": "f3", "SL5_": "f3", "SL6_": "f3", "SL7_": "f3", "CM1_X": "f3", "CM2_X": "f3",
+FPGA_OF_NET = {"VID_HDO": "fpga", "SL4_": "f3", "SL5_": "f3", "SL6_": "f3", "CM1_X": "f3", "CM2_X": "f3",
                "CM1_CSI": "f3", "CM2_CSI": "f3"}
 RAIL_NETS = {"GND", "+5V", "+3V3", "+3V3_AON", "+1V8", "+2V5", "+1V2", "+1V0", "+12V", "-12V"}
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
@@ -936,7 +936,8 @@ def refclock(r, c):
         t = sig + "_"
         pins = {"GND": "GND", "PAD": "GND", "VCC": "+2V5", "IN_SEL": "GND", "INP0": t + "IN", "INN0": t + "VREF", "VAC_REF0": t + "VREF",
                 "INP1": t + "U1P", "INN1": t + "U1N", "VAC_REF1": None, "OUTP7": None, "OUTN7": None}
-        for i in range(7): pins["OUTP%d" % i], pins["OUTN%d" % i] = "SL%d_%s_P" % (i + 1, sig), "SL%d_%s_N" % (i + 1, sig)
+        for i in range(6): pins["OUTP%d" % i], pins["OUTN%d" % i] = "SL%d_%s_P" % (i + 1, sig), "SL%d_%s_N" % (i + 1, sig)
+        pins["OUTP6"], pins["OUTN6"] = None, None                               # position 7 is the PC card slot
         if sig == "REF10": pins["OUTP7"], pins["OUTN7"] = "REF10_F3_P", "REF10_F3_N"       # the third FPGA's reference
         part(K, ref, sym, "CDCLVD1208", "Package_DFN_QFN:VQFN-28-1EP_5x5mm_P0.5mm_EP3.25x3.25mm", pins, bom="CDCLVD1208RHDR")
         # a 3.3 V line into a 2.5 V input: 82 ohm then 270 ohm to ground gives 2.53 V; the unused negative input
@@ -1242,7 +1243,10 @@ if MAIN:
                           "SVC_BEEP": "tone for the case speaker header",
                           "IO_LED_SVC": "light chain data (no chain is drawn on the main board yet)"}.get(net, use)) for g, net, use in SVC_GPIO]
     SVC_BUS = SVC_BUS[:2] + [("0x40", "U81 INA3221", "the PC supply's +12 V, +5 V and +3.3 V"), ("0x41", "U82 INA3221", "+1V0, +1V8, +3V3"),
-                             ("0x4F", "U84 INA226", "the 8-pin connector's +12 V (the slots)")] + SVC_BUS[4:]
+                             ("0x4F", "U84 INA226", "the 8-pin connector's +12 V (the slots)")] + SVC_BUS[4:] + [
+               ("0x3A", "U130 PCF8574A", "Cleo's and the third FPGA's DONE, INIT_B and PROGRAM_B"),
+               ("0x3B", "U131 PCF8574A", "service panel: encoder, two buttons, display reset"),
+               ("0x3C", "service panel display", "an SSD1309 OLED module on the panel cable (address as such modules are usually set; not read)")]
 
 def svc():
     AON = "+3V3_AON"
@@ -1399,6 +1403,24 @@ def svc():
     c("100nF", AON); c("100nF", "SNS_REF")
     # Secure store: ATECC608A in SOIC-8 (Microchip summary data sheet: 4 GND, 5 SDA, 6 SCL, 8 VCC, the rest
     # not connected; 2.0 to 5.5 V) on the bus itself.
+    if MAIN:
+        # Two PCF8574A on the bus itself (0x3A, 0x3B: A1 high; pin numbers are the KiCad symbol's, not re-read from NXP's
+        # sheet). The first reads Cleo's and the third FPGA's DONE and INIT_B and pulls their PROGRAM_B low through
+        # 1k (a port is a weak pull-up when high, so nothing is asserted at power-on). The second reads the service
+        # panel's encoder and buttons and resets its display.
+        for ref, a0, nets8 in (("U130", "GND", ["SVC_CL_DONE", "SVC_F3_DONE", "SVC_CL_INIT", "SVC_F3_INIT", "SVC_CL_PROGn", "SVC_F3_PROGn", None, None]),
+                               ("U131", AON, ["PNL_ENC_A", "PNL_ENC_B", "PNL_ENC_SW", "PNL_BTN_A", "PNL_BTN_B", "PNL_OLED_RSTn", None, None])):
+            xp = {"VDD": AON, "GND": "GND", "A0": a0, "A1": AON, "A2": "GND", "SCL": "SVC_SCL", "SDA": "SVC_SDA", "~{INT}": "SVC_XINT"}
+            for k, net in enumerate(nets8): xp["P%d" % k] = net
+            part("svc", ref, "Interface_Expansion:PCF8574AT", "PCF8574A", "Package_SO:SOIC-16W_7.5x10.3mm_P1.27mm", xp, bom="PCF8574AT/3,518")
+            c("100nF", AON)
+        for px in ("CL", "F3"):
+            r("1k", "SVC_%s_DONE" % px, px + "_CFG_DONE"); r("1k", "SVC_%s_INIT" % px, px + "_CFG_INIT_B"); r("1k", "SVC_%s_PROGn" % px, px + "_CFG_PROGRAM_B")
+        # Service panel header: display and controls on a cable, on the always-on supply. The display is an I2C
+        # OLED module on the service bus; no panel drive circuit is drawn (no panel data sheet was read).
+        part("svc", "J130", "Connector_Generic:Conn_02x07_Odd_Even", "Service panel", "Connector_IDC:IDC-Header_2x07_P2.54mm_Vertical",
+             {"1": AON, "2": "GND", "3": "SVC_SCL", "4": "SVC_SDA", "5": "PNL_OLED_RSTn", "6": "GND", "7": "PNL_ENC_A", "8": "PNL_ENC_B",
+              "9": "PNL_ENC_SW", "10": "GND", "11": "PNL_BTN_A", "12": "PNL_BTN_B", "13": "SVC_BEEP", "14": "GND"}, bom="IDC header 2x7")
     part("svc", "U111", "Security:ATECC608A-SSHDA", "ATECC608A", SOIC8,
          {"1": None, "2": None, "3": None, "7": None, "GND": "GND", "SDA": "SVC_SDA", "SCL": "SVC_SCL", "VCC": AON}, bom="ATECC608A-SSHDA-T")
     c("100nF", AON)
@@ -1680,6 +1702,27 @@ def main_extras():
          {"S1": "GND", "S2": "STO_SATA_TXP_C", "S3": "STO_SATA_TXN_C", "S4": "GND", "S5": "STO_SATA_RXN_C", "S6": "STO_SATA_RXP_C", "S7": "GND"},
          bom="SATA-004-M07S1BY-B")
 
+SPARES = []                 # (header, pin, net, ball, bank, supply): the third FPGA's spare lines
+def f3_spares():
+    """Every I/O pin of the third FPGA that no request took becomes a named spare line on a header, so none is
+    left unassigned: 2 x 20 headers, pin 1 the bank supply, pins 2, 39 and 40 ground, 36 lines each, the 2.5 V
+    banks' pins (in pair order) and the 3.3 V banks' on separate headers."""
+    io, pins = FPS["f3"]["io"], FPS["f3"]["pins"]
+    ref = 15900
+    for supply, tag in (("+2V5", "A"), ("+3V3", "B")):
+        free = [(b, e) for b in sorted(io, key=int) if F3_SUPPLY[b] == supply for e in io[b] if pins[e[3]] is None]
+        for h in range(0, len(free), 36):
+            hp = {"1": supply, "2": "GND", "39": "GND", "40": "GND"}
+            for k in range(36):
+                if h + k < len(free):
+                    b, e = free[h + k]
+                    net = "F3_SP%s%d" % (tag, h + k); pins[e[3]] = net; hp[str(3 + k)] = net
+                    SPARES.append(("J%d" % ref, 3 + k, net, e[3], b, supply))
+                else: hp[str(3 + k)] = None
+            part("f3", "J%d" % ref, "Connector_Generic:Conn_02x20_Odd_Even", "Spare lines %s" % supply.replace("+", "").replace("V", "."),
+                 "Connector_PinHeader_2.54mm:PinHeader_2x20_P2.54mm_Vertical", hp, bom="header 2x20")
+            ref += 1
+
 NO_PIN = []                 # (sheet title, net): requests with no pin anywhere; the budget says so
 OVERFLOW = []               # (sheet title, net): Cleo requests that went to the module's free 3.3 V pins
 def assign_pins(nets):
@@ -1747,7 +1790,7 @@ def assign_pins(nets):
             ("cleo", "216", 2, "free", None, None), ("cleo", "216", 3, "free", None, None),
             ("f3", "213", 0, "link to Cleo", "XL_T2C_LANE_", "XL_C2T_LANE_"), ("f3", "213", 1, "slot 4", "SL4_TX_", "SL4_RX_"),
             ("f3", "213", 2, "slot 5", "SL5_TX_", "SL5_RX_"), ("f3", "213", 3, "slot 6", "SL6_TX_", "SL6_RX_"),
-            ("f3", "216", 0, "slot 7", "SL7_TX_", "SL7_RX_"), ("f3", "216", 1, "free", None, None),
+            ("f3", "216", 0, "free", None, None), ("f3", "216", 1, "free", None, None),
             ("f3", "216", 2, "free", None, None), ("f3", "216", 3, "free", None, None)]
     def lane_net(base, q):
         for cand in (base + q, base + "_" + q):                     # SL1_TX_P, STO_SATA_TXP, CARD_M2M_TX_P, CM1_PCIE_RX_P
@@ -1771,6 +1814,7 @@ def assign_pins(nets):
             net = "CM%d_PCIE_CLK_%s" % (n, q)
             if net in nets: pins[ball["MGTREFCLK0%s_%s" % (q, quad)]] = net; lane_nets.discard(net)
     if lane_nets: sys.exit("transceiver nets with no lane: %s" % sorted(lane_nets))
+    if FPS["f3"]: f3_spares()
     NOTES["budget"] = [(b, len(FP["io"][b]), sum(1 for e in FP["io"][b] if FP["pins"][e[3]] is not None), BANK_SUPPLY[b], BANK_USE[b]) for b in sorted(FP["io"], key=int)]
     if FPS["cleo"]:
         io, pins = FPS["cleo"]["io"], FPS["cleo"]["pins"]
@@ -1854,9 +1898,14 @@ def main_budget():
              "on Cleo, configuration, the 50 MHz clock and the FPGA link take %d.\n"
              % (sum(b[2] for b in NOTES["budget"]) - sum(1 for a in ASSIGNED if a[5] == "fpga"),
                 sum(b[2] for b in NOTES.get("budget_cleo", [])) - sum(1 for a in ASSIGNED if a[5] == "cleo")))
+    if SPARES:
+        w.append("### Third FPGA spare lines\n\n%d pins no request took, each a named line on a header of the Third FPGA sheet "
+                 "(pin 1 the bank supply; 2, 39 and 40 ground).\n\n| Header | Pin | Net | Ball | Bank | Supply |\n| --- | --- | --- | --- | --- | --- |" % len(SPARES))
+        for row in SPARES: w.append("| %s | %d | `%s` | %s | %s | %s |" % row)
+        w.append("")
     w.append("### Transceiver lanes\n\n| FPGA | Quad | Lane | Use |\n| --- | --- | --- | --- |")
     for fk, quad, ch, use in LANES: w.append("| %s | %s | %d | %s |" % (FPGA_NAME[fk], quad, ch, use))
-    w.append("\nEvery slot has a lane. Reference clocks: each compute socket's own PCI Express clock goes to input 0 of the first FPGA's\n"
+    w.append("\nEvery one of our six slots has a lane; the PC card slot's four lanes are compute socket 2's. Reference clocks: each compute socket's PCIE1 clock goes to input 0 of the first FPGA's\n"
              "quad its lane is in. **No lane reference clock generator is drawn** for the drive, SATA, the slots or the FPGA link: the\n"
              "10 MHz reference and the sync pulse are distributed (Cleo sheet), the lanes' own reference is not.\n")
     w.append("### Module pins\n")
@@ -1871,7 +1920,7 @@ def main_budget():
                  + ", ".join("`%s`" % n for _, n, _ in SOM_UNASSIGNED) + ".\n")
     w.append("### Amps asked of each rail\n")
     w.append("Each sheet's own estimate at the limits it sets, not a measurement, and not the expected load: the slot figures are\n"
-             "all seven slots at their switch limits at once. The first seven sheets' own load (both FPGAs among them) is not in the sum.\n")
+             "all six slots and the PC card slot at their switch limits at once. The first sheets' own load (the three FPGAs among them) is not in the sum.\n")
     def rails_of(m):
         rule = MAIN_RULES.get(m.KEY, {})
         r = dict(rule.get("rails", getattr(m, "RAILS", {})))
@@ -1926,10 +1975,10 @@ def footprint_area(fp):
     _AREA[fp] = area
     return area
 
-BOARD_MM2 = 304.8 * 243.84
-# Keep-outs on the top side, estimates: seven slot connectors with the strip a card's edge and bracket need (7 x 20.3 x 100),
-# the module (60 x 35 counted once: parts fit under it only on the back), two compute modules (2 x 70 x 45), nine mounting holes.
-KEEPOUT_MM2 = 7 * 20.3 * 100 + 60 * 35 + 2 * 70 * 45 + 9 * 80
+BOARD_MM2 = 304.8 * 330.2        # E-ATX (SSI EEB), 12 x 13 inches; the specification was not fetched: size and hole count from memory
+# Keep-outs on the top side, estimates: seven slot connectors (six of ours and the PC card slot) with the strip a card's edge and bracket need (7 x 20.3 x 100),
+# the module (60 x 35 counted once: parts fit under it only on the back), two compute modules (2 x 70 x 45), twelve mounting holes (from memory).
+KEEPOUT_MM2 = 7 * 20.3 * 100 + 60 * 35 + 2 * 70 * 45 + 12 * 80
 def area_table():
     w = ["\n### Placement area estimate\n",
          "The sum of each part's footprint courtyard (bounding box), by sheet, from the footprint files. It is not a placement: parts need\n"
@@ -1944,7 +1993,7 @@ def area_table():
         tot += sum(got); found += len(got); parts += len(mine)
     w.append("| all | %d | %d | %.0f |" % (parts, found, tot))
     usable = 2 * BOARD_MM2 - KEEPOUT_MM2
-    w.append("\nThe ATX board is %.0f mm2 a side, %.0f mm2 on two sides. Less the slot strips, the modules and the mounting holes on the top side\n"
+    w.append("\nThe E-ATX board is %.0f mm2 a side, %.0f mm2 on two sides. Less the slot strips, the modules and the mounting holes on the top side\n"
              "(%.0f mm2, estimated) that leaves %.0f mm2. The parts' own area is %.0f mm2: **%.0f %% of the two-sided area** before any routing room;\n"
              "at two and a half times its own area a part would need %.0f mm2, which is %.0f %% of it. %d parts have no footprint file and are not in the sum.\n"
              "Through-hole sockets and connectors occupy both sides, which this does not count twice.\n"
@@ -2125,11 +2174,11 @@ def write_readme(path, counts, nets):
              "and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.\n")
     w.append("Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.\n")
     if MAIN:
-        w.append("**This is the ATX main board** (305 x 244 mm, a PC case and a PC power supply), complete on its own: the Atari\n"
-                 "core, two FPGAs, the Zynq module, the service controller, storage, USB with the on-board FujiNet and the\n"
+        w.append("**This is the E-ATX main board** (305 x 330 mm, a PC case and a PC power supply), complete on its own: the Atari\n"
+                 "core, three FPGAs, the Zynq module, the service controller, storage, USB with the on-board FujiNet and the\n"
                  "ESP32-C6 radio, video in and out, sound, serial ports and the level bank, the cellular socket, the telephone\n"
                  "line and modem, the headers, lights, sensors and receiver, the prototype area, two compute sockets and the\n"
-                 "headers a PC case plugs into. The seven card slots (`SLOTS.md`) are for expansion only. The first FPGA (U60)\n"
+                 "headers a PC case plugs into. The six card slots (`SLOTS.md`) and the PC card slot are for expansion only. The first FPGA (U60)\n"
                  "has the Atari side, the module link, the slots, storage and the compute sockets; the second, Cleo (U62), has\n"
                  "the outside world. They are joined by six 2.5 V lines and one transceiver lane, and share one JTAG chain and\n"
                  "the 10 MHz reference. Not on this board: the instrument network ports and SFP cage (cut from the Serial\n"
@@ -2347,15 +2396,37 @@ def write_readme(path, counts, nets):
     open(path, "w").write("\n".join(w) + "\n")
 
 OPEN_POINTS = [
-    "Pin budget: with every standard function on the board, the second FPGA's 3.3 V banks and the module's free 3.3 V pins are full and "
-    "seven requests of the Video sheet have no pin (listed in the budget). To be decided, not chosen here.",
-    "The link between the two FPGAs is three single-ended 2.5 V lines each way and one transceiver lane, not LVDS pairs: the first FPGA has "
-    "no pairs left after the module link and the seven slots.",
-    "The sync pulse to the slots is made by the module (SYNC_SRC), because neither FPGA has a pin left for it; the first FPGA has the "
-    "10 MHz reference only.",
-    "No reference clock is drawn for the transceiver lanes (M.2 drive, SATA, slots, the FPGA link); the two compute sockets supply their own.",
-    "The second FPGA's DONE and PROGRAM lines are not read or driven by the service controller (its expanders are full); it has its own "
-    "button and light.",
+    "Third FPGA (U67, a third XC7A100T-2FGG676I): it has slots 4 to 6, the modem, the prototype area, the compute modules' dedicated "
+    "lines and the reserved camera pins. Every request on the board now has a pin and nothing overflows onto the Zynq module. The FPGA "
+    "links are LVDS pairs again and the sync pulse comes from the first FPGA. Every pin of the third FPGA that no request took is a "
+    "named spare line (F3_SPA: 2.5 V banks, F3_SPB: 3.3 V banks) on 2 x 20 headers on its sheet; the list is in the budget.",
+    "Camera inputs: Xilinx XAPP894 could not be fetched (the address returned a web page, not the note), and no stocked bridge was "
+    "looked for. So no camera circuit is drawn: each socket's 24 CSI pins are named nets left open, and 24 pins a socket are reserved "
+    "in the third FPGA's 2.5 V banks (CM<n>_CSIF*). A D-PHY transmitter needs more than the pins.",
+    "Compute sockets' PCI Express: the 4-lane port (PCIE0) goes to an M.2 key M 2280 slot on socket 1 and to the PC card slot on "
+    "socket 2, so each socket's FPGA lane moved to the module's one-lane port PCIE1 (pins 167 to 175, 182, 183, as Antmicro's key E "
+    "socket uses it). PERST#, CLKREQ# and WAKE# go straight through; Antmicro has two parts in those lines that are not copied.",
+    "Dedicated module lines: two SN74LVC8T245 a socket (C27643; 1 to 7.4 ns from 1.8 V to 3.3 V, 0.7 to 23.4 ns from 3.3 V to 1.8 V, "
+    "TI's sheet section 5.7): SPI1, two interrupts each way, the time-base pulse and four more GPIO, fixed direction. Which way each "
+    "GPIO runs and the module being the SPI1 master are choices, not read from NVIDIA.",
+    "Service panel: header J130 (2 x 7, always-on supply) carries the service bus for an I2C OLED module, its reset, an encoder with "
+    "push, two buttons and the beeper line; the controls are read by a PCF8574A at 0x3B. **Only the connector is drawn.** No display "
+    "module, panel drive circuit or encoder is chosen: the mirror lists 2.42 inch SSD1309 panels HS242L03B2C01 (C7466000, 93) and "
+    "HS242L01WZ01 (C5139769, 11), whose data sheets were not read. A 256 x 64 SSD1322 panel on SPI was not looked into. What the "
+    "controller can already show there: every rail's voltage and current, per-socket and per-slot current, temperatures, fan speeds, "
+    "power-good and fault lines, FPGA configuration state (now all three: the PCF8574A at 0x3A reads Cleo's and the third FPGA's DONE "
+    "and INIT_B and drives PROGRAM_B), slot presence and card IDs, and the event log in FRAM. The seven-segment displays and the "
+    "beeper stay.",
+    "Radio antennas: a rear-panel antenna is an option, not fitted. The ESP32-WROVER-IE (C701352) has a U.FL socket and no board "
+    "antenna, so it always needs an antenna plugged in: at least a small 2.4 GHz U.FL antenna inside the case (the mirror lists "
+    "2118309-1, C589712, 13 in stock, 2.4 and 5 GHz; its data sheet and connector were not read), or, for the rear panel, a U.FL to "
+    "SMA bulkhead cable such as HJ-IPEX1-SMA-RG1.13-110mm (C1509145, 105 in stock; not read) in a bracket hole. No jack is drawn on "
+    "the board. The ESP32-C6-WROOM-1 keeps its board antenna, which needs a copper keep-out at layout and works on an open bench. "
+    "There is no RF switch and no detection.",
+    "No reference clock is drawn for the transceiver lanes (M.2 drive, SATA, slots, the FPGA links); the two compute sockets supply their own.",
+    "Not done in this pass: PAL clock sources and the PAL/NTSC switch; the ECI ribbon header and rear antenna jacks; the Jetson socket's "
+    "pin-by-pin check, network jack pads and larger supply; the footprint corrections of FOOTPRINTS.md; -12 V, +3V3, +1V0 and +1V8 "
+    "re-sizing (the third FPGA adds to +1V0, +1V8, +2V5 and +3V3 and is not in the rail sums); the front-panel audio driver.",
     "Supplies at the sheets' limits exceed their ratings on +5V, +3V3 (the 2 A converter against about 4 A asked, before the two FPGAs' own "
     "pins), the PC supply's 3.3 V, the slot 12 V rail and -12 V; see the budget. The +3V3 rail should probably come from the PC supply's "
     "3.3 V through a switch; not drawn.",
