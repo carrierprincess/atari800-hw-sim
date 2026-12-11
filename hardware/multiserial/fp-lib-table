@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "multiserial")(type "KiCad")(uri "${KIPRJMOD}/multiserial.pretty")(options "")(descr "SIO socket from the FujiNet board; DIN-504 corrected to its drawing"))
+)
