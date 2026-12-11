@@ -65,7 +65,7 @@ To run from the tree without packaging (serves `ui/out/` directly):
     desktop/test.sh [OUT]
 
 runs the AppImage under `xvfb-run` with an X11 window (`WAYLAND_DISPLAY` unset, so nothing opens on
-the desktop), loads "800XL + TV (NTSC)", waits for BASIC's READY, measures 10 seconds, tries F11
+the desktop), loads "130XE + TV" in NTSC, waits for BASIC's READY, measures 10 seconds, tries F11
 and Esc, drops `ui/recipes/130xe-tv-pal.json` on the window, and writes pictures and
 `result.json` to OUT (default `/home/user/dev/temp/fuji-desktop/run`).
 

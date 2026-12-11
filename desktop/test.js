@@ -1,5 +1,5 @@
 // test.js - start-up check, run only when FUJIBENCH_TEST=FILE is set (see main.js). Loads the
-// "800XL + TV (NTSC)" recipe, waits for BASIC's READY on the set, takes pictures through the
+// "130XE + TV" in NTSC recipe, waits for BASIC's READY on the set, takes pictures through the
 // window's own capture, measures, writes the figures to FILE as JSON and quits.
 "use strict";
 
@@ -25,7 +25,7 @@ module.exports = async function run(win, outFile) {
     await new Promise((ok) => wc.once("did-finish-load", ok));
     r.loadedAtEpochMs = Date.now();
     r.uptimeAtLoadS = +process.uptime().toFixed(2);
-    const row = 'document.querySelector(\'tr[data-recipe="800xl-tv-ntsc"] [data-act="recipe-load"]\')';
+    const row = 'document.querySelector(\'tr[data-recipe="130xe-tv-ntsc"] [data-act="recipe-load"]\')';
     if ((await until(`!!${row}`, 30000)) === null) throw new Error("the recipe table did not appear");
     r.startupToRecipeTableS = +process.uptime().toFixed(2);
     r.recipeTableAtEpochMs = Date.now();
@@ -38,7 +38,7 @@ module.exports = async function run(win, outFile) {
     r.loadToReadyMs = ready === null ? null : Date.now() - t0;
     r.screenText = (await js("window.__fb.screenText()")).trim();
     await sleep(1500);
-    r.shots.push(await shot("02-800xl-ready.png"));
+    r.shots.push(await shot("02-130xe-ready.png"));
     r.page = await js(`({ crossOriginIsolated: self.crossOriginIsolated, sharedArrayBuffer: typeof SharedArrayBuffer,
       userAgent: navigator.userAgent })`);
     const a = await js("window.__fb.status.last");

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test.sh - runs the packaged application under Xvfb (never on the desktop) through its start-up
-# check (test.js): recipe table, "800XL + TV (NTSC)" to BASIC's READY, figures, F11, a dropped
+# check (test.js): recipe table, "130XE + TV" in NTSC to BASIC's READY, figures, F11, a dropped
 # bench file. Pictures and result.json go to OUT.
 #   desktop/test.sh [OUT]      default /home/user/dev/temp/fuji-desktop/run
 set -euo pipefail
