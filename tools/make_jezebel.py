@@ -107,8 +107,12 @@ LCSC = {
     "ADS7830IPWR":       ("C161747",  3581),
     "INA180A3IDBVR":     ("C122882",  58823),
     "SN74LV1T34DBVR":    ("C100024",  10631),
+    "PI6C557-05BLE":     ("C212303",  1550),
+    "LMK00334RTVR":      ("C201644",  984),
+    "7V25000025":        ("C331600",  564),
 }
 UNCONFIRMED = {
+    "lane reference clock": "read: PI6C557-05B and LMK00334 data sheets (pins, select tables, terminations). NOT read: AMD UG482 (the 100 nF coupling at each MGTREFCLK input and whether an HCSL swing suits it are from memory); what the LMK00334 wants on an unused OSCin (left open); the crystal's own data sheet (7V25000025: 18 pF by the stock listing). SATA from a 100 MHz reference is unchecked",
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
     "39281083": "the 8-pin 12 V header (Molex Mini-Fit Jr 2x4): a search for 39281083 found nothing; pinout from memory of the EPS12V specification",
     "ATX connectors": "the 24-pin and 8-pin pinouts are from memory of the ATX12V and EPS12V specifications, not re-read; 6 A per contact is assumed",
@@ -858,6 +862,12 @@ def fpga(key="fpga"):
         for n, base_net in sorted(LINK_FPGA.items()):
             for pn in "PN":
                 give("16", lambda nm, n=n, pn=pn: nm.startswith("IO_L%d%s_" % (n, pn)), "%s_%s" % (base_net, pn))
+    if MAIN:
+        # the board's 100 MHz lane reference (lane_refclock, on the Cleo sheet) on one reference input of every
+        # quad that has a lane in use: input 1 on the first FPGA, whose input 0 has the compute socket's own clock
+        ballof = {name: number for unit, number, name, *_ in sp}
+        for quad, idx in LANE_REF[key]:
+            for q in "PN": pins[ballof["MGTREFCLK%d%s_%s" % (idx, q, quad)]] = "%sMGTRC%s_%s" % (px, quad, q)
     part(key, U, FPGA_SYM, "XC7A100T-2FGG676I", "Package_BGA:Xilinx_FGG676", pins, bom="XC7A100T-2FGG676I")
     if first:
         NOTES["budget"] = [(b, len(io[b]), len(used[b]), supply[b], BANK_USE[b]) for b in sorted(io, key=int)]
@@ -912,6 +922,7 @@ def fpga(key="fpga"):
              {"EN": "+3V3", "GND": "GND", "OUT": net, "Vdd": "+3V3"}, bom="oscillator " + value)
         c("100nF", "+3V3")
     if cleo: refclock(r, c)
+    if cleo and MAIN: lane_refclock(r, c)
 
 CDCLVD1208 = [(1, "GND"), (2, "OUTP7"), (3, "OUTN7"), (4, "IN_SEL"), (5, "INP1"), (6, "INN1"), (7, "VAC_REF1"), (8, "VCC"),
               (9, "INP0"), (10, "INN0"), (11, "VAC_REF0"), (12, "OUTP0"), (13, "OUTN0"), (14, "GND"), (15, "VCC"), (16, "OUTP1"),
@@ -947,6 +958,67 @@ def refclock(r, c):
         r("1k", t + "U1P", "GND"); r("1k", t + "U1N", "GND")                  # the unused input, as the data sheet recommends
         c("100nF", "+2V5", 3); c("10uF", "+2V5")
     r("100k", "SYNC_SRC", "GND")
+
+# The lane reference clock: which reference input of which quad takes it on each FPGA (quad, input number).
+LANE_REF = {"fpga": [("213", 1), ("216", 1)], "cleo": [("213", 0)], "f3": [("213", 0)]}
+# (generator output, buffer, [four buffer outputs]); a buffer output is a net base, or (FPGA key, quad), or None
+LANE_REF_TREE = [(0, "U171", ["SL1_REFCLK", "SL2_REFCLK", "SL3_REFCLK", ("fpga", "213")]),
+                 (1, "U172", ["SL4_REFCLK", "SL5_REFCLK", "SL6_REFCLK", ("f3", "213")]),
+                 (2, "U173", [("fpga", "216"), ("cleo", "213"), None, None])]
+LANE_REF_AMPS = 0.13 + 3 * 0.14         # the generator's and three buffers' maximum supply currents (data sheets), on +3V3
+def lane_refclock(r, c):
+    """The 100 MHz reference of the transceiver lanes, on the Cleo sheet. U170, a PI6C557-05B (Diodes DS43156 rev
+    1-2, read 2026-12-11), makes four 100 MHz HCSL pairs from a 25 MHz crystal: S2 low, S1 and S0 high is 100 MHz
+    with no spread (table 2); PD low is power-down, OE high enables, both have pull-ups inside and are pulled up
+    here too; 475 ohm on IREF for 50 ohm lines; each output line has 33 ohm in series and 49.9 ohm to ground
+    (its PCI Express layout table); pins 20/19, 18/17, 14/13 and 12/11 are CLK0 to CLK3, true then complement.
+    The data sheet names an 18 pF crystal and draws the pulling capacitors inside the chip, so none are fitted.
+    Three outputs each feed an LMK00334 (TI SNAS635F, read: 32-pin WQFN pin table 4-1; CLKin_SEL1 and 0 low
+    select CLKin0, CLKout_EN low is HCSL on, REFout_EN low is the CMOS output off; 50 ohm to ground at each
+    output, section 8.2.2.2; unused outputs and the unused input left open, as its tables allow), four HCSL
+    pairs each. The fourth generator output goes straight to the M.2 drive socket. Slots and the drive get HCSL
+    direct, as a PCI Express connector does. Each FPGA reference input is AC-coupled with 100 nF (AMD UG482 as
+    remembered, NOT re-read). The compute sockets' ports keep the clocks their modules supply."""
+    K = "cleo"
+    cap = [17000]
+    def series_c(a, b):
+        part(K, "C%d" % cap[0], "Device:C", "100nF", C0603, {"1": a, "2": b}, bom="C 100nF"); cap[0] += 1
+    part(K, "U170", box_symbol("PI6C557-05B", [(1, "VDDXD"), (2, "S0"), (3, "S1"), (4, "S2"), (5, "X1"), (6, "X2"), (7, "PD"), (8, "OE"), (9, "GNDXD"), (10, "IREF"),
+                                              (11, "CLK3N"), (12, "CLK3P"), (13, "CLK2N"), (14, "CLK2P"), (15, "VDDODA"), (16, "GNDODA"),
+                                              (17, "CLK1N"), (18, "CLK1P"), (19, "CLK0N"), (20, "CLK0P")]),
+         "PI6C557-05B", "Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm",
+         {"VDDXD": "+3V3", "S0": "RC_S0", "S1": "RC_S1", "S2": "GND", "X1": "RC_X1", "X2": "RC_X2", "PD": "RC_PD", "OE": "RC_OE", "GNDXD": "GND",
+          "IREF": "RC_IREF", "VDDODA": "RC_VDDA", "GNDODA": "GND",
+          **{"CLK%d%s" % (i, q): "RCG%d_%s" % (i, q) for i in range(4) for q in "PN"}}, bom="PI6C557-05BLE")
+    part(K, "Y170", "Device:Crystal_GND24", "25MHz 18pF", "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm", {"1": "RC_X1", "3": "RC_X2", "G": "GND"}, bom="7V25000025")
+    part(K, "L170", "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+3V3", "2": "RC_VDDA"}, bom="BLM18PG121SN1D")
+    c("10uF", "RC_VDDA"); c("100nF", "RC_VDDA"); c("100nF", "+3V3")
+    for net in ("RC_S0", "RC_S1", "RC_PD", "RC_OE"): r("10k", net, "+3V3")
+    r("475R", "RC_IREF", "GND")
+    lmk = box_symbol("LMK00334", [(1, "GND"), (2, "VCCOA"), (3, "CLKoutA0"), (4, "CLKoutA0*"), (5, "VCCOA"), (6, "CLKoutA1"), (7, "CLKoutA1*"), (8, "GND"),
+                                  (9, "CLKout_EN"), (10, "VCC"), (11, "OSCin"), (12, "OSCout"), (13, "CLKin_SEL0"), (14, "CLKin0"), (15, "CLKin0*"),
+                                  (16, "CLKin_SEL1"), (17, "GND"), (18, "CLKoutB1*"), (19, "CLKoutB1"), (20, "VCCOB"), (21, "CLKoutB0*"), (22, "CLKoutB0"),
+                                  (23, "VCCOB"), (24, "GND"), (25, "NC"), (26, "CLKin1*"), (27, "CLKin1"), (28, "VCC"), (29, "REFout"), (30, "VCCOC"),
+                                  (31, "REFout_EN"), (32, "VCC"), (33, "DAP")])
+    def terminate(g):
+        for q in "PN": r("33R", "RCG%d_%s" % (g, q), "RC%d_%s" % (g, q) if g < 3 else "CARD_M2M_REFCLK_%s" % q)
+        for q in "PN": r("49R9", "RC%d_%s" % (g, q) if g < 3 else "CARD_M2M_REFCLK_%s" % q, "GND")
+    for g, ref, outs in LANE_REF_TREE:
+        terminate(g)
+        pins = {"GND": "GND", "DAP": "GND", "VCC": "+3V3", "VCCOA": "+3V3", "VCCOB": "+3V3", "VCCOC": "+3V3", "CLKout_EN": "GND", "CLKin_SEL0": "GND",
+                "CLKin_SEL1": "GND", "REFout_EN": "GND", "REFout": None, "OSCin": None, "OSCout": None, "NC": None, "CLKin1": None, "CLKin1*": None,
+                "CLKin0": "RC%d_P" % g, "CLKin0*": "RC%d_N" % g}
+        for name, out in zip(("CLKoutA0", "CLKoutA1", "CLKoutB0", "CLKoutB1"), outs):
+            for q, star in (("P", ""), ("N", "*")):
+                if out is None: pins[name + star] = None; continue
+                if isinstance(out, tuple):
+                    net = "%sRCB%s_%s" % (PX[out[0]], out[1], q)
+                    series_c(net, "%sMGTRC%s_%s" % (PX[out[0]], out[1], q))
+                else: net = "%s_%s" % (out, q)
+                pins[name + star] = net; r("49R9", net, "GND")
+        part(K, ref, lmk, "LMK00334", "Package_DFN_QFN:WQFN-32-1EP_5x5mm_P0.5mm_EP3.1x3.1mm", pins, bom="LMK00334RTVR")
+        c("100nF", "+3V3", 6)
+    terminate(3)
 
 # ------------------------------------------------------------------------------------------
 # Power
@@ -1927,8 +1999,19 @@ def main_budget():
     w.append("### Transceiver lanes\n\n| FPGA | Quad | Lane | Use |\n| --- | --- | --- | --- |")
     for fk, quad, ch, use in LANES: w.append("| %s | %s | %d | %s |" % (FPGA_NAME[fk], quad, ch, use))
     w.append("\nEvery one of our six slots has a lane; the PC card slot's four lanes are compute socket 2's. Reference clocks: each compute socket's PCIE1 clock goes to input 0 of the first FPGA's\n"
-             "quad its lane is in. **No lane reference clock generator is drawn** for the drive, SATA, the slots or the FPGA link: the\n"
-             "10 MHz reference and the sync pulse are distributed (Cleo sheet), the lanes' own reference is not.\n")
+             "quad its lane is in, and the M.2 slot on socket 1 and the PC card slot take the clock of the module port they are on.\n"
+             "The board's own 100 MHz lane reference (Cleo sheet): U170 (PI6C557-05B, a 25 MHz crystal, no spread) makes four HCSL pairs;\n"
+             "three feed an LMK00334 each (four HCSL pairs) and the fourth goes to the M.2 drive socket.\n")
+    w.append("| Source | Output | Goes to |\n| --- | --- | --- |")
+    w.append("| U170 | CLK3 | M.2 drive socket (`CARD_M2M_REFCLK`) |")
+    for g, ref, outs in LANE_REF_TREE:
+        for name, out in zip(("A0", "A1", "B0", "B1"), outs):
+            to = "not used (left open)" if out is None else ("%s, quad %s, reference input %d, through 100 nF" % (FPGA_NAME[out[0]], out[1], dict(LANE_REF[out[0]])[out[1]])
+                                                               if isinstance(out, tuple) else "slot %s (`%s`)" % (out[2], out))
+            w.append("| %s (from U170 CLK%d) | %s | %s |" % (ref, g, name, to))
+    w.append("\nAll of it is one frequency, 100 MHz. **SATA is not settled by this:** a 7-series GTP usually runs SATA from 150 MHz, and whether\n"
+             "the SATA lane can run from 100 MHz was not checked (AMD UG482 not read). Cleo's and the third FPGA's quad 216 have no lane and no clock.\n"
+             "Jitter of the two-stage tree against a PCI Express limit was not worked out. The generator and buffers draw up to %.2f A from +3V3 (data sheet maximums).\n" % LANE_REF_AMPS)
     w.append("### Module pins\n")
     by = {}
     for t, name, ref, n, e in SOM_ASSIGNED: by.setdefault(t, []).append(e)
@@ -2144,9 +2227,6 @@ for _q in ("DP", "DM"):
     WAIVED["CARD_M2E_USB_" + _q] = OPEN + "the radio socket's USB pair has no hub port yet"
 for _x in ("SDIO_CLK", "SDIO_CMD", "SDIO_D0", "SDIO_D1", "SDIO_D2", "SDIO_D3", "SDIO_RSTn", "UART_TXD", "UART_RXD", "UART_RTS", "UART_CTS"):
     WAIVED["CARD_M2E_" + _x] = OPEN + "the radio socket's 1.8 V SDIO and UART lines have no module pin: bank 501 processor pins are not assigned for them yet"
-for _q in "PN":
-    WAIVED["CARD_M2M_REFCLK_" + _q] = OPEN + "no lane reference clock generator is drawn: the M.2 drive socket has no 100 MHz clock"
-    for _n in range(1, 7): WAIVED["SL%d_REFCLK_%s" % (_n, _q)] = OPEN + "no lane reference clock generator is drawn: the slot's reference clock pair is not driven"
 CONTROLLERS = ("fpga", "cleo", "f3", "venus", "svc")
 def check_nets(nets):
     """(1) every signal a sheet asks of an FPGA, the module or the service controller reaches a controller sheet;
@@ -2475,7 +2555,7 @@ BEFORE_LAYOUT = [
     "FPGA pin assignment is not verified in Vivado: bank rules, clock-capable pins, differential standards and simultaneous switching are the generator's own checks only.",
     "No placement study: the area figure is a sum of courtyards, and the rear panel list is wider than the window.",
     "No audit of each custom symbol and footprint against its data sheet; 17 parts had no footprint at the last ERC before this pass and FOOTPRINTS.md's corrections are not applied.",
-    "Clocks: no lane reference clock generator or fan-out. Cleo's and the third FPGA's MGTREFCLK inputs are unconnected, as are the slots' REFCLK pairs and the M.2 drive socket's; the first FPGA's quads have only the compute sockets' clocks. No transceiver lane other than the compute sockets' can run.",
+    "Clocks: the 100 MHz lane reference is drawn (one generator, three buffers) but SATA's reference frequency is not settled (a GTP usually wants 150 MHz for it; UG482 not read), the FPGA inputs' 100 nF coupling is from memory, and the tree's jitter is not worked out.",
     "USB: the cellular socket, the radio socket and each compute socket's second USB port are on no hub port. The host transceiver's reset is now on a module processor pin whose use on the module itself is unchecked.",
     "Supplies: the +3V3 converter (2 A) is asked for about 4 A before the three FPGAs; +1V0, +1V8, +1V2 and +2V5 are not re-sized for three FPGAs and no per-FPGA estimate is made; the transceiver supplies are fed through beads from those rails.",
     "Slot power: the switch limits are as before; -12 V is asked for 3.6 A against about 0.3 A and no converter is added; three rail fuses have no supplier number.",
@@ -2512,7 +2592,7 @@ OPEN_POINTS = [
     "SMA bulkhead cable such as HJ-IPEX1-SMA-RG1.13-110mm (C1509145, 105 in stock; not read) in a bracket hole. No jack is drawn on "
     "the board. The ESP32-C6-WROOM-1 keeps its board antenna, which needs a copper keep-out at layout and works on an open bench. "
     "There is no RF switch and no detection.",
-    "No reference clock is drawn for the transceiver lanes (M.2 drive, SATA, slots, the FPGA links); the two compute sockets supply their own.",
+    "The lane reference clock is 100 MHz for everything, SATA included, which is probably wrong for SATA; the two compute sockets supply their own ports' clocks.",
     "Not done in this pass: PAL clock sources and the PAL/NTSC switch; the ECI ribbon header and rear antenna jacks; the Jetson socket's "
     "pin-by-pin check, network jack pads and larger supply; the footprint corrections of FOOTPRINTS.md; -12 V, +3V3, +1V0 and +1V8 "
     "re-sizing (the third FPGA adds to +1V0, +1V8, +2V5 and +3V3 and is not in the rail sums); the front-panel audio driver.",

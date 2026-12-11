@@ -35,7 +35,6 @@ UNCONFIRMED = {
     "TPS259474LRPWR": "limit resistors: the data sheet's table rows read before are 3.32k for 1.0 A and 1.65k for 2.0 A; 665 ohm (5 A) and "
                       "1k1 (3 A) are scaled from those rows, not read from the table, and 5 A is close to the part's top limit, which was not re-read",
     "time base": "on the main board REF10 and SYNC are driven by two CDCLVD1208 fan-outs on the second FPGA's sheet; the sync pulse itself comes from the module",
-    "slot reference clock": "no clock generator or fan-out is drawn: each slot's REFCLK pair and the M.2 drive's are labels only",
     "PCI Express contact names": "the contact table is from memory of the Card Electromechanical specification, not re-read",
     "negative rail switch": "the AO3400A gate drive (a PNP fed from the enable line) is calculated, not simulated",
 }
@@ -229,7 +228,7 @@ def slots_md():
         ("PRSNT1, PRSNT2", 1 + count["PRSNT2"], "presence"),
         ("RSTn", 1, "reset, low at power-on, from the slot manager"), ("INTn", 1, "interrupt to the board FPGA, open drain"),
         ("TX, RX", 4, "one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board), on every slot: slots 1 to 3 on the first FPGA, 4 to 6 on the third"),
-        ("REFCLK", 2, "the lane's reference clock from the main board; **no clock generator is drawn yet**"),
+        ("REFCLK", 2, "the lane's 100 MHz HCSL reference clock from the main board's fan-out"),
         ("LNK_M2C_CK, LNK_M2C_D, LNK_C2M_CK, LNK_C2M_D", 8, "the Wishbone packet link: a clock and a data pair each way, LVDS, in 2.5 V banks of the board FPGA; the card's clock comes in on a clock-capable pair"),
         ("DL0 to DL%d" % (DIRECT - 1), 2 * DIRECT, "%d direct pairs straight to the slot's FPGA (the first FPGA for slots 1 to 3, the third for 4 to 6), with no packet framing in the way: each is one LVDS pair or two single lines. DL9 to DL12 are on contacts where a PCI Express card has its own transmitters" % DIRECT),
         ("REF10", 2, "the 10 MHz reference, LVDS, to every slot; **not driven yet: no oscillator or fan-out is drawn**"),
@@ -547,9 +546,8 @@ README = [
     "**FPGAs.** Per slot: four LVDS pairs (the packet link), fourteen direct pairs and the interrupt, 37 pins, and one "
     "transceiver lane; slots 1 to 3 on the first FPGA, 4 to 6 on the third. Reset comes from the slot manager, not the FPGA.",
     "**M.2.** The key M drive socket (one transceiver lane) and the key E radio socket, as drawn before, now fed from the PC supply's "
-    "3.3 V. The key E socket's USB pair and the drive's reference clock are still not joined to anything.",
-    "**Not drawn or not checked.** No reference clock generator or fan-out, no 10 MHz reference, no sync pulse driver: each slot's "
-    "REFCLK, REF10 and SYNC pairs are labels. No card JTAG. The bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. "
+    "3.3 V. The key E socket's USB pair is still not joined to anything; the drive's 100 MHz reference comes from the generator on the Cleo sheet.",
+    "**Not drawn or not checked.** Each slot's REFCLK pair comes from the 100 MHz fan-out on the Cleo sheet, as do REF10 and SYNC. No card JTAG. The bused spare lines are plain traces. Analog pairs AN0 and AN1 are plain bused traces with no protection. "
     "-12 V current is not read per slot. The connector's drawing is not read. The 665 ohm and 1k1 limit resistors are scaled from two "
     "table rows, not read from the table.",
 ]
