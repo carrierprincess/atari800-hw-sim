@@ -14,27 +14,25 @@
  *     strobes holds the processor at the same T-state the real part holds.
  *   - A step that starts a bus cycle drives the address and pulls /MREQ or /IORQ with /RD or /WR
  *     (and /M1, /RFSH) low at that falling edge; they go high at the next falling edge, where the
- *     model takes the data lines of a read. The model makes one request per bus cycle, one clock
- *     long: on the real part the strobes span about a clock and a half (T1's fall to T3's), and stay
- *     low through wait states; here they are let go after one clock and the processor waits with
- *     them high. Address lines keep their last value between cycles, as the model's do.
- *   - A memory read (an opcode fetch too) goes out a clock before the model's request: the model
- *     names the address only in the clock it also ends the read, where the part has it out from
- *     T1. The block steps a copy of the model once to see the read coming, and drives its address,
- *     /MREQ, /RD (and /M1) from the falling edge before. The data still comes in where the model
- *     takes it, so a memory gets about two clocks from address to data, as on the part. Such a
- *     cycle is a clock further on than the model's step, so /WAIT for it is the level at the
- *     falling edge before the model's T2 step, where the part samples it: the ColecoVision's
- *     one-clock wait on every /M1 (U8A) lands in the same T-state as on the part. When a read
- *     ends at the edge where the next read goes out, the new address goes out at once, but /MREQ,
- *     /RD and /M1 stay high until the rising edge: each cycle has its own fall of the strobes,
- *     as on the part, and an opcode fetch has a clock and a half from /MREQ to its data.
+ *     model takes the data lines of a read. Address lines keep their last value between cycles,
+ *     as the model's do.
+ *   - A memory read and an opcode fetch go out ahead of the model's request: the model names
+ *     the address only in the clock it also ends the cycle (its T2), where the part has it out
+ *     from T1. The block steps a copy of the model once to see the cycle coming and puts the
+ *     address out at the falling edge before. An opcode fetch's /M1, /MREQ and /RD fall at the
+ *     next rising edge (T1's rise for /M1), which gives a clock and a half from /MREQ to the
+ *     data, and /WAIT is the level at the model's T2 step, as on the part: the ColecoVision's
+ *     one-clock wait on every /M1 (U8A) lands where it does on the part. A read's /MREQ and /RD
+ *     fall with its address, two clocks before the data, and /WAIT for it is the level at the
+ *     edge before the model's T2 step; when another cycle ends at that edge, the read's strobes
+ *     wait for the rising edge too, so every machine cycle has its own fall of /MREQ.
+ *   - The model lets its strobes go during a wait state; the block holds them through it.
  *   - The data of a write is driven from the step that starts the write until the rising edge of
  *     CLK after /WR goes high again, so a chip that latches on /WR's rising edge sees it held.
  *   - /INT and /NMI are read at each step; /NMI acts on its falling edge.
  *   - /RESET held low at a falling edge of CLK resets the processor: the buses let go and the
- *     control outputs go high, as the data sheet says. Execution starts at address 0 at the first
- *     falling edge with /RESET high.
+ *     control outputs go high, as the data sheet says. The processor leaves reset at the first
+ *     falling edge with /RESET high, and its first opcode fetch, at address 0, starts there.
  *   - /BUSRQ is not acted on (the model has no bus request): /BUSACK stays high.
  *
  * With no supply on pins 11 and 29 the chip drives nothing and starts from reset when power
