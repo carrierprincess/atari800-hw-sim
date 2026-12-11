@@ -6,6 +6,7 @@
  *   NP_BLOB.INC  the helper's field offsets (fuji-basic build/np_blob.inc)
  *   PROGRAM.BAS  typed on both keyboards at the test prompt; after RUN, ROXXI answers 1 (host)
  *                and CANDI 2 (guest)
+ * At tick 300 the program divides by zero under TRAP; the session must survive it.
  * The relay must listen on 127.0.0.1:9810. Each FujiNet has CONFIG turned off (config 0), so
  * its Atari starts the cartridge.
  *
@@ -195,7 +196,7 @@ int main(int argc, char **argv) {
     int poked = 0, bad = 0, pushes = 0, last_sptr[2] = { 0, 0 };
     double tp = now_s();
     int last_tick = -1, still = 0, closed = 0;
-    char line[128], la[128] = "", lb[128] = "";
+    char line[128], la[128] = "", lb[128] = "", ta[128] = "", tb_[128] = "";
     while (fr++ < 60 * 60 * 30) {
         frame(A, B);
         int tb = field16(B, npo_tick);
@@ -225,6 +226,8 @@ int main(int argc, char **argv) {
             char *sa = atari_screen_text(A->a), *sb = atari_screen_text(B->a);
             if (sa && find_line(sa, "END", line, sizeof line)) snprintf(la, sizeof la, "%s", line);
             if (sb && find_line(sb, "END", line, sizeof line)) snprintf(lb, sizeof lb, "%s", line);
+            if (sa && find_line(sa, "TRAPS", line, sizeof line)) snprintf(ta, sizeof ta, "%s", line);
+            if (sb && find_line(sb, "TRAPS", line, sizeof line)) snprintf(tb_, sizeof tb_, "%s", line);
             free(sa);
             free(sb);
             break;
@@ -238,6 +241,10 @@ int main(int argc, char **argv) {
     printf("ROXXI: %s\nCANDI: %s\n", la, lb);
     CHECK(la[0] && lb[0], "both printed their END line (%.0f s of play)", secs);
     CHECK(la[0] && !strcmp(la, lb), "the same numbers on both machines after 600 ticks");
+    /* at tick 300 both divide by zero under TRAP: the error goes to the TRAP line, the session
+     * stays open, and the game goes on in lockstep */
+    CHECK(!strcmp(ta, "TRAPS 1") && !strcmp(tb_, "TRAPS 1"),
+          "a trapped error kept the session: ROXXI \"%s\", CANDI \"%s\"", ta, tb_);
     {   /* and the whole STATE array, S(3) included, read from each machine's memory */
         uint16_t pa = (uint16_t)last_sptr[0], pb = (uint16_t)last_sptr[1];
         int same = pa && pb;
