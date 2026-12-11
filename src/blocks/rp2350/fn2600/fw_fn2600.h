@@ -1,12 +1,11 @@
-/* rp2354a_fn2600.h - the RP2354A of the FujiNet 2600 cartridge, running the cartridge's firmware,
- * as a chip block. A behavioral model written from the cartridge's documents (the FujiNet
- * Programming Guide for the Atari 2600, the firmware's README); none of its firmware is used.
+/* fw_fn2600.h - the FujiNet 2600 cartridge's firmware, as its RP2354A runs it (blocks/rp2350,
+ * firmware model FW_FN2600, picked by the flash's magic "FB2354A-FN2600"). A behavioral model
+ * written from the cartridge's documents (the FujiNet Programming Guide for the Atari 2600, the
+ * firmware's README) and the FujiNet files credited where they are used.
  *
- * Ports:
- *   PINS  family "pins-rp2354a-gpio": pins 1-30 are GP0-GP29, 31 IOVDD, 32 GND (the GPIOs by
- *         number, not by the QFN's pad numbers). The cartridge's board wires A0-A12 to GP2-GP14,
- *         D0-D7 to GP15-GP22 and the console's +5 V, through its divider, to GP27 (VSENSE).
- *   USB   family "usb-cdc", the device end: the CDC channel to the ESP32-S3.
+ * GPIOs: the cartridge's board wires A0-A12 to GP2-GP14, D0-D7 to GP15-GP22 and the console's
+ * +5 V, through its divider, to GP27 (VSENSE). The USB channel to the ESP32-S3 is the chip's USB
+ * port.
  *
  * The bus side (core1): there is no clock and no read/write line, so an access is the address
  * changing. A read of the window is answered at once; the write-only pages $1D00-$1EFF are never
@@ -40,8 +39,7 @@
  * kernel on/off with its band (20) and its colors (21). Rows and blits wait while a transaction is
  * out. While the kernel is on, banks $10-$1D are its code and $0F maps the client's bank back.
  *
- * The flash: the RP2354A's 2 MB of flash inside its package holds, in this model, not the
- * firmware's ARM binary (fujibench runs no ARM code) but a layout of what that binary carries,
+ * The flash: the RP2354A's 2 MB of flash inside its package holds the layout rp2350.h describes,
  * made by tools/fn2600_firmware_data.sh from the owner's firmware checkout:
  *   $00  "FB2354A-FN2600" padded with NULs to 16 bytes
  *   $10  version, 1 (32-bit little-endian)
@@ -58,37 +56,25 @@
  *
  * Not modeled yet: the game blits (Battleship's boards, cards, the playfield tables, M.U.L.E.),
  * user glyphs for the kernel, booting a game (the swap, $1DFE) and the game mappers; those stores
- * do nothing. Parameter: "record", a chip record file to seat (its flash taken as this chip's). */
-#ifndef BLOCKS_RP2354A_FN2600_H
-#define BLOCKS_RP2354A_FN2600_H
+ * do nothing. */
+#ifndef BLOCKS_RP2350_FW_FN2600_H
+#define BLOCKS_RP2350_FW_FN2600_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "graph/block.h"
+#include "blocks/rp2350/rp2350.h"
 
-extern const block_class_t RP2354A_FN2600_BLOCK;
+extern const rp2350_fw_t FW_FN2600;
 
-enum { RPF_IOVDD = 31, RPF_GND = 32, RPF_PINS = 32 };
-#define RPF_GP(n) ((n) + 1)
-#define RPF_GP_A0     2                 /* A0-A12 on GP2-GP14 */
-#define RPF_GP_D0     15                /* D0-D7 on GP15-GP22 */
-#define RPF_GP_VSENSE 27
+#define FN2600_GP_A0     2              /* A0-A12 on GP2-GP14 */
+#define FN2600_GP_D0     15             /* D0-D7 on GP15-GP22 */
+#define FN2600_GP_VSENSE 27
 
-#define RPF_FLASH_SIZE  (2u << 20)
-#define RPF_FLASH_MAGIC "FB2354A-FN2600\0\0"
+#define FN2600_FLASH_MAGIC "FB2354A-FN2600\0"    /* 16 bytes with its NUL */
 
-block_t *rp2354a_fn2600_create(void);
-/* Writes the flash as a debug probe does over SWD: these bytes from address 0, the rest erased.
- * NULL, or why not. */
-const char *rp2354a_fn2600_program(block_t *b, const uint8_t *data, size_t n);
-const uint8_t *rp2354a_fn2600_flash(const block_t *b);
-/* The chip as a collection record (part RP2354A, the 2 MB flash as its contents), and back. */
-uint8_t *rp2354a_fn2600_record(block_t *b, const char *label, const char *origin_json, size_t *len);
-const char *rp2354a_fn2600_seat_record(block_t *b, const uint8_t *rec, size_t len);
-block_t *rp2354a_fn2600_from_record(const uint8_t *rec, size_t len, char *msg, size_t msglen);
-
-/* What the chip has seen, for tests and the bench window. */
+/* What the firmware has seen, for tests and the bench window: the chip running it. */
 typedef struct {
     bool     running, armed, link_up, waiting;
     int      bank;
@@ -101,7 +87,7 @@ typedef struct {
     bool     k36_on, fwdata;
     uint8_t  planes[0x300];
     uint8_t  k36_text[14][36];
-} rp2354a_fn2600_state_t;
-void rp2354a_fn2600_state(const block_t *b, rp2354a_fn2600_state_t *out);
+} fn2600_rp_state_t;
+void fn2600_rp_state(const block_t *rp, fn2600_rp_state_t *out);
 
 #endif

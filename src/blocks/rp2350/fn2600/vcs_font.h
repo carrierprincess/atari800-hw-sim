@@ -1,6 +1,6 @@
 /* vcs_font.h -- the twelve-column font vcs_render.c draws with. On the cartridge it is compiled
  * into the firmware; here it is the FN12 section of the chip's flash, so this header points
- * vcs_render.c at the font of the chip being run. rp2354a_fn2600.c sets the pointer before each
+ * vcs_render.c at the font of the chip being run. fw_fn2600.c sets the pointer before each
  * call into vcs_render.c.
  */
 #ifndef VCS_FONT_H

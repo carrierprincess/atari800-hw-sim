@@ -6,7 +6,8 @@
 #include <string.h>
 
 #include "blocks/esp32s3/esp32s3.h"
-#include "blocks/rp2354a_fn2600/rp2354a_fn2600.h"
+#include "blocks/rp2350/rp2350.h"
+#include "blocks/rp2350/fn2600/fw_fn2600.h"
 #include "links/usb_cdc.h"
 
 #define STEP_PS 10000000ull             /* the board's chips run in turns of 10 us */
@@ -33,22 +34,22 @@ static void fn_settle(block_t *b) {
     port_t *e = &f->edge, *rp = &f->rp->ports[0], *esp = &f->esp->ports[0];
     bool on = edge_supplied(e);
     drive_t rail = on ? DRIVE(S_SUPPLY, 1) : DRV_Z, gnd = DRIVE(S_SUPPLY, 0);
-    if (on != f->supplied || rp->in[RPF_IOVDD] != rail) {
+    if (on != f->supplied || rp->in[RP2350_IOVDD] != rail) {
         f->supplied = on;
-        rp->in[RPF_IOVDD] = rail;
-        rp->in[RPF_GND] = gnd;
+        rp->in[RP2350_IOVDD] = rail;
+        rp->in[RP2350_GND] = gnd;
         esp->in[2] = rail;                                   /* 3V3 */
         esp->in[3] = rail;                                   /* EN, pulled up from the same rail */
         esp->in[1] = esp->in[40] = esp->in[41] = gnd;        /* GND, GND, EPAD */
         f->esp->cls->settle(f->esp);
     }
-    rp->in[RPF_GP(RPF_GP_VSENSE)] = e->in[VCSC_VCC];
-    for (int i = 0; i < 13; i++) rp->in[RPF_GP(RPF_GP_A0 + i)] = e->in[vcs_cart_addr_fingers[i]];
-    for (int i = 0; i < 8; i++) rp->in[RPF_GP(RPF_GP_D0 + i)] = e->in[vcs_cart_data_fingers[i]];
+    rp->in[rp2350_gpio_pad(FN2600_GP_VSENSE)] = e->in[VCSC_VCC];
+    for (int i = 0; i < 13; i++) rp->in[rp2350_gpio_pad(FN2600_GP_A0 + i)] = e->in[vcs_cart_addr_fingers[i]];
+    for (int i = 0; i < 8; i++) rp->in[rp2350_gpio_pad(FN2600_GP_D0 + i)] = e->in[vcs_cart_data_fingers[i]];
     f->rp->now = b->now > f->rp->now ? b->now : f->rp->now;
     f->rp->cls->settle(f->rp);
     for (int i = 1; i <= VCS_CART_PINS; i++) e->out[i] = DRV_Z;
-    for (int i = 0; i < 8; i++) e->out[vcs_cart_data_fingers[i]] = rp->out[RPF_GP(RPF_GP_D0 + i)];
+    for (int i = 0; i < 8; i++) e->out[vcs_cart_data_fingers[i]] = rp->out[rp2350_gpio_pad(FN2600_GP_D0 + i)];
 }
 
 static ps_t fn_step(block_t *b) {
@@ -63,7 +64,7 @@ static void fn_plugged(block_t *b, port_t *p) {
 }
 
 const char *fujinet2600_seat_u1(block_t *b, const uint8_t *rec, size_t len) {
-    return rp2354a_fn2600_seat_record(self(b)->rp, rec, len);
+    return rp2350_seat_record(self(b)->rp, rec, len);
 }
 
 static const char *fn_set(block_t *b, const char *key, const char *value) {
@@ -94,7 +95,7 @@ block_t *fujinet2600_create(void) {
     if (!port_init_wires(&f->edge, &f->blk, "EDGE", VCS_CART_FAMILY, VCS_CART_PINS)) { free(f); return NULL; }
     f->blk.ports = &f->edge;
     f->blk.nports = 1;
-    f->rp = rp2354a_fn2600_create();
+    f->rp = rp2354a_create();
     f->esp = esp32s3_create();
     if (f->esp && block_set(f->esp, "firmware", "fujinet-2600")) { f->esp->cls->destroy(f->esp); f->esp = NULL; }
     graph_init(&f->board);

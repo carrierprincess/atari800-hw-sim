@@ -1,9 +1,9 @@
 /* display.h - the RP2354A's text side on the FujiNet 2600 cartridge: the twelve-column planes,
  * the 36-column kernel, the four path buffers and the blit port, as the FujiNet Programming Guide
- * for the Atari 2600 describes them. Part of the rp2354a_fn2600 block.
+ * for the Atari 2600 describes them. Part of the FujiNet 2600 firmware model (fw_fn2600.c).
  *
  * The fonts and the 36-column kernel's template and tables come from the chip's flash (see
- * rp2354a_fn2600.h for its layout), which tools/fn2600_firmware_data.sh fills from the owner's
+ * rp2350.h for its layout), which tools/fn2600_firmware_data.sh fills from the owner's
  * firmware checkout. */
 #ifndef BLOCKS_RP2354A_FN2600_DISPLAY_H
 #define BLOCKS_RP2354A_FN2600_DISPLAY_H

@@ -18,7 +18,7 @@
 #include "blocks/atari_tia/atari_tia.h"
 #include "blocks/esp32s3/fw_fujinet_2600.h"
 #include "blocks/fujinet2600/fujinet2600.h"
-#include "blocks/rp2354a_fn2600/rp2354a_fn2600.h"
+#include "blocks/rp2350/fn2600/fw_fn2600.h"
 #include "blocks/monitor/monitor.h"
 #include "png_out.h"
 #include "blocks/joystick/joystick.h"
@@ -82,8 +82,8 @@ int main(void) {
     snprintf(path, sizeof path, "%s_tv.png", out);
     png_write_rgba(path, monitor_image(tv), TV_W, monitor_rows(tv));
 
-    rp2354a_fn2600_state_t s;
-    rp2354a_fn2600_state(fujinet2600_rp(fn), &s);
+    fn2600_rp_state_t s;
+    fn2600_rp_state(fujinet2600_rp(fn), &s);
     fn2600_state_t e;
     fn2600_state(fujinet2600_esp(fn), &e);
     printf("cartridge: RP2354A running %d, USB link %s, gate %s, bank %d, %u requests launched, %u answered, "

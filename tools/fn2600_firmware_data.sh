@@ -8,7 +8,7 @@
 # ~/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware). CHIPS_DIR is where the record
 # goes (default: the collection, ~/.local/share/fujibench/chips); the record is <id>.chip.
 #
-# The flash holds the layout rp2354a_fn2600.h documents, not the firmware's ARM binary:
+# The flash holds the layout blocks/rp2350/rp2350.h documents, not the firmware's ARM binary:
 #   CONF  the CONFIG client the firmware bakes in (baked/fujiconfigrom.h)
 #   KBNK, KSLT, KFNT  the 36-column kernel's template, tables and font, which tools/fn2600_k36_dump.c
 #         learns from the firmware's own generator (src/vcs_k36.c) and checks byte for byte
@@ -55,7 +55,7 @@ open(w + "/flash.bin", "wb").write(head + b"\xff" * (off - len(head)) + body)
 
 # Flashed into a chip and kept as a record.
 gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I"$ROOT/src" -o "$WORK/fn2600_chip" "$HERE/fn2600_chip.c" \
-    "$ROOT/src/blocks/rp2354a_fn2600/rp2354a_fn2600.c" "$ROOT/src/blocks/rp2354a_fn2600/display.c" "$ROOT/src/blocks/rp2354a_fn2600/vcs_render.c" \
+    "$ROOT/src/blocks/rp2350/rp2350.c" "$ROOT/src/blocks/rp2350/fn2600/fw_fn2600.c" "$ROOT/src/blocks/rp2350/fn2600/display.c" "$ROOT/src/blocks/rp2350/fn2600/vcs_render.c" \
     "$ROOT/src/chips/chip_record.c" "$ROOT/src/graph/graph.c" -lm
 COMMIT=$(git -C "$FW" rev-parse --short HEAD 2>/dev/null || echo unknown)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)

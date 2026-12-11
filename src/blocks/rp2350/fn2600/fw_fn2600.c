@@ -1,11 +1,10 @@
-/* rp2354a_fn2600.c - the FujiNet 2600 cartridge's RP2354A: see rp2354a_fn2600.h. */
-#include "rp2354a_fn2600.h"
+/* fw_fn2600.c - the FujiNet 2600 cartridge's firmware on its RP2354A: see fw_fn2600.h. */
+#include "fw_fn2600.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "chips/chip_record.h"
 #include "links/chip_pins.h"
 #include "links/usb_cdc.h"
 #include "display.h"
@@ -46,14 +45,13 @@ static const uint8_t field_size[8] = { 0, 1, 1, 1, 1, 2, 2, 4 };
 static const uint8_t field_count[8] = { 0, 1, 2, 3, 4, 1, 2, 1 };
 
 typedef struct {
-    block_t  blk;
-    port_t   ports[2];                  /* PINS, USB */
-    usb_cdc_end_t end;
-    uint8_t *flash;                     /* RPF_FLASH_SIZE bytes, $FF where erased */
+    ps_t     now;                       /* the chip's time, at the call */
+    usb_cdc_end_t *usb;                 /* the chip's USB end */
+    const uint8_t *flash;               /* the flash the chip booted from */
     const uint8_t *image;               /* the client in the flash, once booted */
     size_t   size;
     int      banks;
-    bool     running, bus_on, start_over, booted, image_ok;
+    bool     bus_on, start_over;
     ps_t     vsense_low_since;
     /* the access under way */
     int      addr;
@@ -95,10 +93,7 @@ typedef struct {
     bool     in_frame, esc;
 } rp_t;
 
-static rp_t *self(const block_t *b) { return b->self; }
 static void boot_cells(rp_t *r, uint8_t state, uint8_t pct, uint8_t err);
-#define PINS(r) (&(r)->ports[0])
-#define USB(r)  (&(r)->ports[1])
 
 static void start_over(rp_t *r) {
     /* power-on: CONFIG from the flash again, nothing staged */
@@ -151,16 +146,16 @@ static void paint(rp_t *r, uint8_t err, uint8_t reply_cmd, int len) {
     r->status[C_REPLY_CMD] = reply_cmd;
     r->status[C_RXLEN] = (uint8_t)len;
     r->status[C_RXLEN + 1] = (uint8_t)(len >> 8);
-    r->status[C_STATUS] = r->end.connected ? 1 : 0;
+    r->status[C_STATUS] = r->usb->connected ? 1 : 0;
     r->status[C_ACKSEQ] = r->seq;
     r->waiting = r->link_wait = false;
     service(r);
 }
 
 static void slip_put(rp_t *r, uint8_t b) {
-    if (b == SLIP_END) { usb_cdc_put(&r->end, SLIP_ESC); usb_cdc_put(&r->end, SLIP_ESC_END); }
-    else if (b == SLIP_ESC) { usb_cdc_put(&r->end, SLIP_ESC); usb_cdc_put(&r->end, SLIP_ESC_ESC); }
-    else usb_cdc_put(&r->end, b);
+    if (b == SLIP_END) { usb_cdc_put(r->usb, SLIP_ESC); usb_cdc_put(r->usb, SLIP_ESC_END); }
+    else if (b == SLIP_ESC) { usb_cdc_put(r->usb, SLIP_ESC); usb_cdc_put(r->usb, SLIP_ESC_ESC); }
+    else usb_cdc_put(r->usb, b);
 }
 
 static ps_t timeout_of(uint8_t dev, uint8_t cmd) {
@@ -171,13 +166,13 @@ static ps_t timeout_of(uint8_t dev, uint8_t cmd) {
 
 static void send_out(rp_t *r) {
     r->link_wait = false;
-    while (usb_cdc_get(&r->end) >= 0) {}        /* what was left from before is dropped */
+    while (usb_cdc_get(r->usb) >= 0) {}        /* what was left from before is dropped */
     r->frame_len = 0;
     r->in_frame = r->esc = false;
-    usb_cdc_put(&r->end, SLIP_END);
+    usb_cdc_put(r->usb, SLIP_END);
     for (int i = 0; i < r->out_len; i++) slip_put(r, r->out[i]);
-    usb_cdc_put(&r->end, SLIP_END);
-    r->deadline = r->blk.now + timeout_of(r->out[0], r->out[1]);
+    usb_cdc_put(r->usb, SLIP_END);
+    r->deadline = r->now + timeout_of(r->out[0], r->out[1]);
 }
 
 /* A request launched: framed from the registers and the TX stream, sent, and waited for. */
@@ -232,10 +227,10 @@ static void launch(rp_t *r, uint8_t seq) {
     memcpy(r->out, pkt, (size_t)len);
     r->out_len = len;
     r->waiting = true;
-    if (r->end.connected) { send_out(r); return; }
+    if (r->usb->connected) { send_out(r); return; }
     /* the first request can beat the USB channel coming up: it waits up to 3 s for it */
     r->link_wait = true;
-    r->deadline = r->blk.now + LINK_WAIT_PS;
+    r->deadline = r->now + LINK_WAIT_PS;
 }
 
 /* A whole reply frame: checked, its payload painted. */
@@ -269,9 +264,9 @@ static void bare(rp_t *r, uint8_t cmd) {
     unsigned sum = 0;
     for (int i = 0; i < 6; i++) { sum += pkt[i]; sum = (sum & 0xFF) + (sum >> 8); }
     pkt[4] = (uint8_t)sum;
-    usb_cdc_put(&r->end, SLIP_END);
+    usb_cdc_put(r->usb, SLIP_END);
     for (int i = 0; i < 6; i++) slip_put(r, pkt[i]);
-    usb_cdc_put(&r->end, SLIP_END);
+    usb_cdc_put(r->usb, SLIP_END);
 }
 
 static void boot_cells(rp_t *r, uint8_t state, uint8_t pct, uint8_t err) {
@@ -393,7 +388,7 @@ static void take_frame(rp_t *r) {
 
 static void poll_usb(rp_t *r) {
     int c;
-    while ((c = usb_cdc_get(&r->end)) >= 0) {
+    while ((c = usb_cdc_get(r->usb)) >= 0) {
         if (c == SLIP_END) {
             if (r->in_frame && r->frame_len) { r->in_frame = false; take_frame(r); continue; }
             r->in_frame = true;
@@ -550,53 +545,31 @@ static int read_window(const rp_t *r, unsigned addr) {
     return r->image[(size_t)r->banks * 2048 + (o - 0x800)];
 }
 
-static bool boot_flash(rp_t *r);
+static bool gp(const drive_t *in, int n) { return DRV_LEVEL(in[n]) != 0; }
 
-static bool gp(const port_t *p, int n) { return DRV_LEVEL(p->in[RPF_GP(n)]) != 0; }
-
-static void rp_settle(block_t *b) {
-    rp_t *r = self(b);
-    port_t *p = PINS(r);
-    for (int i = 0; i < 8; i++) p->out[RPF_GP(RPF_GP_D0 + i)] = DRV_Z;
-    USB(r)->out[USB_VBUS] = DRV_Z;
-    USB(r)->out[USB_GND] = DRV_LO;
-    bool powered = chip_powered(p, RPF_IOVDD, RPF_GND);
-    if (powered && !r->running && !r->booted) {
-        r->booted = true;
-        r->image_ok = boot_flash(r);
-    }
-    if (!powered) r->booted = false;
-    powered = powered && r->image_ok;           /* blank or foreign flash: the chip does nothing */
-    if (!powered) {
-        r->running = r->end.attached = false;
-        r->start_over = true;
-        return;
-    }
-    if (!r->running) {
-        r->running = true;
-        r->end.attached = true;
-        usb_cdc_flush(&r->end);
-        start_over(r);
-        r->start_over = false;
-    }
-    bool vsense = gp(p, RPF_GP_VSENSE);
+/* core1's bus side: the pins changed. */
+static void fn2600_pins(void *fw, ps_t now, usb_cdc_end_t *usb, const drive_t in[RP2350_NGPIO], drive_t out[RP2350_NGPIO]) {
+    rp_t *r = fw;
+    r->now = now;
+    r->usb = usb;
+    bool vsense = gp(in, FN2600_GP_VSENSE);
     if (!vsense) {
-        if (!r->vsense_low_since) r->vsense_low_since = b->now ? b->now : 1;
+        if (!r->vsense_low_since) r->vsense_low_since = now ? now : 1;
         r->bus_on = false;
         return;
     }
     if (r->vsense_low_since) {
-        if (b->now - r->vsense_low_since >= VSENSE_PS) r->start_over = true;
+        if (now - r->vsense_low_since >= VSENSE_PS) r->start_over = true;
         r->vsense_low_since = 0;
     }
     if (r->start_over) { start_over(r); r->start_over = false; }
     r->bus_on = true;
     unsigned addr = 0;
-    for (int i = 0; i < 13; i++) if (gp(p, RPF_GP_A0 + i)) addr |= 1u << i;
+    for (int i = 0; i < 13; i++) if (gp(in, FN2600_GP_A0 + i)) addr |= 1u << i;
     uint8_t data = 0;
     bool driven = true;
     for (int i = 0; i < 8; i++) {
-        drive_t d = p->in[RPF_GP(RPF_GP_D0 + i)];
+        drive_t d = in[FN2600_GP_D0 + i];
         if (DRV_LEVEL(d)) data |= (uint8_t)(1u << i);
         if (DRV_STRENGTH(d) < S_STRONG) driven = false;
     }
@@ -619,20 +592,29 @@ static void rp_settle(block_t *b) {
     if (!(addr & 0x1000)) return;
     int v = read_window(r, addr);
     if (v < 0) return;
-    for (int i = 0; i < 8; i++) p->out[RPF_GP(RPF_GP_D0 + i)] = DRV_BIT(v >> i & 1);
+    for (int i = 0; i < 8; i++) out[FN2600_GP_D0 + i] = DRV_BIT(v >> i & 1);
 }
 
 /* core0's work: the USB channel, the reply, the timeout, VSENSE. */
-static ps_t rp_step(block_t *b) {
-    rp_t *r = self(b);
-    if (r->running) {
-        r->status[C_STATUS] = r->end.connected ? 1 : 0;
-        poll_usb(r);
-        if (r->link_wait && r->end.connected) send_out(r);
-        if (r->waiting && b->now >= r->deadline) paint(r, r->link_wait ? ERR_NO_LINK : ERR_TIMEOUT, 0, 0);
-        if (!r->bus_on && r->vsense_low_since && b->now - r->vsense_low_since >= VSENSE_PS) r->start_over = true;
-    }
-    return b->now + STEP_PS;
+static bool fn2600_run(void *fw, ps_t now, usb_cdc_end_t *usb) {
+    rp_t *r = fw;
+    r->now = now;
+    r->usb = usb;
+    r->status[C_STATUS] = r->usb->connected ? 1 : 0;
+    poll_usb(r);
+    if (r->link_wait && r->usb->connected) send_out(r);
+    if (r->waiting && now >= r->deadline) paint(r, r->link_wait ? ERR_NO_LINK : ERR_TIMEOUT, 0, 0);
+    if (!r->bus_on && r->vsense_low_since && now - r->vsense_low_since >= VSENSE_PS) r->start_over = true;
+    return false;
+}
+
+/* The firmware starts: power-on, CONFIG from the flash. */
+static void fn2600_start(void *fw, ps_t now, usb_cdc_end_t *usb) {
+    rp_t *r = fw;
+    r->now = now;
+    r->usb = usb;
+    start_over(r);
+    r->start_over = false;
 }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -644,17 +626,20 @@ static const uint8_t *section(const uint8_t *f, const char *tag, uint32_t *len) 
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *e = f + 24 + 12 * i;
         uint32_t off = le32(e + 4), l = le32(e + 8);
-        if (!memcmp(e, tag, 4) && off <= RPF_FLASH_SIZE && l <= RPF_FLASH_SIZE - off) { *len = l; return f + off; }
+        if (!memcmp(e, tag, 4) && off <= RP2350_FLASH_SIZE && l <= RP2350_FLASH_SIZE - off) { *len = l; return f + off; }
     }
     return NULL;
 }
 
 /* Power-on: the firmware in the flash starts, or nothing does. */
-static bool boot_flash(rp_t *r) {
+static bool fn2600_boot(void *fw, const uint8_t *flash, size_t len) {
+    rp_t *r = fw;
+    (void)len;
+    r->flash = flash;
     r->image = NULL;
     fn_display_free(&r->disp);
     const uint8_t *f = r->flash;
-    if (memcmp(f, RPF_FLASH_MAGIC, 16) || le32(f + 16) != 1) return false;
+    if (memcmp(f, FN2600_FLASH_MAGIC, 16) || le32(f + 16) != 1) return false;
     uint32_t n, nb, nf, ns, n12;
     const uint8_t *img = section(f, "CONF", &n), *banks = section(f, "KBNK", &nb), *f36 = section(f, "KFNT", &nf),
                   *slots = section(f, "KSLT", &ns), *f12 = section(f, "FN12", &n12);
@@ -667,60 +652,13 @@ static bool boot_flash(rp_t *r) {
     return true;
 }
 
-/* Writing the flash as a debug probe does over SWD (the board's TP1/TP2, its first flashing). */
-const char *rp2354a_fn2600_program(block_t *b, const uint8_t *data, size_t n) {
-    rp_t *r = self(b);
-    if (n > RPF_FLASH_SIZE) return "more than the RP2354A's 2 MB of flash";
-    memset(r->flash, 0xFF, RPF_FLASH_SIZE);
-    if (n) memcpy(r->flash, data, n);
-    r->running = false;
-    r->image = NULL;
-    fn_display_free(&r->disp);
-    return NULL;
-}
-
-const uint8_t *rp2354a_fn2600_flash(const block_t *b) { return self(b)->flash; }
-
-uint8_t *rp2354a_fn2600_record(block_t *b, const char *label, const char *origin_json, size_t *len) {
-    rp_t *r = self(b);
-    return chip_record_make(NULL, "RP2354A", label, origin_json, r->flash, RPF_FLASH_SIZE, NULL, 0, 0, false, len);
-}
-
-const char *rp2354a_fn2600_seat_record(block_t *b, const uint8_t *rec, size_t len) {
-    chip_record_t c;
-    if (!chip_record_parse(rec, len, &c)) return "not a chip record, or its contents do not match its hash";
-    if (strcmp(c.part, "RP2354A")) return "the record is not an RP2354A";
-    return rp2354a_fn2600_program(b, c.contents, c.size);
-}
-
-block_t *rp2354a_fn2600_from_record(const uint8_t *rec, size_t len, char *msg, size_t msglen) {
-    block_t *b = rp2354a_fn2600_create();
-    const char *why = b ? rp2354a_fn2600_seat_record(b, rec, len) : "out of memory";
-    if (why) {
-        if (msg && msglen) snprintf(msg, msglen, "%s", why);
-        if (b) b->cls->destroy(b);
-        return NULL;
-    }
-    return b;
-}
-
-static const char *seat_file(block_t *b, const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return "cannot open the chip record";
-    size_t cap = RPF_FLASH_SIZE + 65536, n;
-    uint8_t *buf = malloc(cap);
-    n = buf ? fread(buf, 1, cap, fp) : 0;
-    fclose(fp);
-    const char *why = buf ? rp2354a_fn2600_seat_record(b, buf, n) : "out of memory";
-    free(buf);
-    return why;
-}
-
-void rp2354a_fn2600_state(const block_t *b, rp2354a_fn2600_state_t *out) {
-    const rp_t *r = self(b);
-    out->running = r->running;
+void fn2600_rp_state(const block_t *rp, fn2600_rp_state_t *out) {
+    memset(out, 0, sizeof *out);
+    const rp_t *r = rp2350_fw(rp) == &FW_FN2600 ? rp2350_firmware(rp) : NULL;
+    if (!r) return;
+    out->running = true;
     out->armed = r->armed;
-    out->link_up = r->end.connected;
+    out->link_up = r->usb->connected;
     out->waiting = r->waiting;
     out->bank = r->bank;
     out->launches = r->launches;
@@ -736,40 +674,22 @@ void rp2354a_fn2600_state(const block_t *b, rp2354a_fn2600_state_t *out) {
     memcpy(out->reply, r->reply, sizeof out->reply);
 }
 
-static const char *rp_set(block_t *b, const char *key, const char *value) {
-    if (!strcmp(key, "record")) return seat_file(b, value);
-    return "unknown parameter";
+static void *fn2600_create(void) {
+    rp_t *r = calloc(1, sizeof *r);
+    if (!r) return NULL;
+    r->addr = -1;
+    r->armed_reg = -1;
+    return r;
 }
 
-static void rp_destroy(block_t *b) {
-    rp_t *r = self(b);
-    free(r->flash);
+static void fn2600_destroy(void *fw) {
+    rp_t *r = fw;
     fn_display_free(&r->disp);
-    port_free(PINS(r));
-    port_free(USB(r));
     free(r);
 }
 
-block_t *rp2354a_fn2600_create(void) {
-    rp_t *r = calloc(1, sizeof *r);
-    if (!r) return NULL;
-    r->flash = malloc(RPF_FLASH_SIZE);
-    if (!r->flash) { free(r); return NULL; }
-    memset(r->flash, 0xFF, RPF_FLASH_SIZE);     /* a new part is erased */
-    r->blk.cls = &RP2354A_FN2600_BLOCK;
-    r->blk.self = r;
-    r->addr = -1;
-    r->armed_reg = -1;
-    snprintf(r->blk.name, sizeof r->blk.name, "RP2354A");
-    if (!port_init_wires(PINS(r), &r->blk, "PINS", "pins-rp2354a-gpio", RPF_PINS) ||
-        !port_init_wires(USB(r), &r->blk, "USB", USB_CDC_FAMILY, USB_PINS)) { free(r); return NULL; }
-    USB(r)->media = &r->end;
-    r->blk.ports = r->ports;
-    r->blk.nports = 2;
-    return &r->blk;
-}
-
-const block_class_t RP2354A_FN2600_BLOCK = {
-    .type = "rp2354a-fn2600", .title = "RP2354A (FujiNet 2600)",
-    .create = rp2354a_fn2600_create, .destroy = rp_destroy, .settle = rp_settle, .step = rp_step, .set = rp_set,
+const rp2350_fw_t FW_FN2600 = {
+    .name = "fujinet-2600", .magic = FN2600_FLASH_MAGIC, .step_ps = STEP_PS,
+    .create = fn2600_create, .destroy = fn2600_destroy, .boot = fn2600_boot, .start = fn2600_start,
+    .pins = fn2600_pins, .run = fn2600_run,
 };
