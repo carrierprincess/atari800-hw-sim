@@ -12,6 +12,7 @@
 #include "links/video.h"
 #include "links/c64_keyboard.h"
 #include "links/iec.h"
+#include "links/c64_expansion.h"
 #include "blocks/mos6510/mos6510.h"
 #include "blocks/mos251715/mos251715.h"
 #include "blocks/mos656x/mos656x.h"
@@ -35,15 +36,20 @@ typedef struct {
     struct { uint8_t k, kind; int pin; } pins[64];
 } bridge_t;
 
-/* A connector: its pads on the board, and the block's port that is its other side. */
+/* A connector: its pads on the board, and the block's port that is its other side. While nothing
+ * is plugged into the port the connector is bare metal and takes no part in the board. */
+#define CONN_MAX_PINS 44
 typedef struct {
     struct c64 *c;
     port_t     *port;
     int         part;
-    drive_t     seen[24];           /* the port's in[] as last put on the nets */
+    int         pin[CONN_MAX_PINS + 1];     /* the solver pin of each port pin, -1 for none */
+    bool        live;                       /* something is plugged in */
+    drive_t     seen[CONN_MAX_PINS + 1];    /* the port's in[] as last put on the nets */
 } conn_t;
 
-enum { C64_PORT_AV, C64_PORT_KEYBOARD, C64_PORT_SERIAL, C64_NPORTS };
+enum { C64_PORT_AV, C64_PORT_KEYBOARD, C64_PORT_SERIAL, C64_PORT_EXPANSION, C64_NPORTS };
+enum { CONN_KEYBOARD, CONN_SERIAL, CONN_EXPANSION, NCONN };
 
 typedef struct c64 {
     block_t   blk;
@@ -60,7 +66,7 @@ typedef struct c64 {
     /* the A/V socket's composite video: the board's video stage sums the VIC-II's S/LUM and
      * COLOR pins; each set cabled to it reads from its own place */
     port_t    ports[C64_NPORTS];
-    conn_t    conn[2];              /* CN1 the keyboard header, CN4 the serial bus DIN */
+    conn_t    conn[NCONN];          /* CN1 the keyboard header, CN4 the serial bus DIN, CN6 the expansion port */
     video_jack_t av;
     struct { const video_reader_t *who; mos656x_reader_t at; } readers[4];
     float     lum[2048], col[2048];
@@ -161,47 +167,86 @@ static void conn_eval(net_sim_t *s, sim_part_t *p) {
     conn_t *cn = p->user;
     port_t *pt = cn->port;
     for (int k = 1; k <= pt->npins; k++) {
-        int pin = part_pin(p, k);
+        int pin = cn->pin[k];
         if (pin < 0) { pt->out[k] = DRV_Z; continue; }
         int root = s->pins[pin].root;
         int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
         pt->out[k] = rail == RAIL_VCC ? DRIVE(S_SUPPLY, 1) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
     }
     port_exchange(pt);
-    for (int k = 1; k <= pt->npins && k < 24; k++) {
-        int pin = part_pin(p, k);
+    for (int k = 1; k <= pt->npins; k++) {
+        int pin = cn->pin[k];
         cn->seen[k] = pt->in[k];
         if (pin >= 0 && (s->pins[pin].flags & PIN_OUT)) net_sim_drive(s, pin, pt->in[k]);
     }
 }
 
-static bool conn_seat(c64_t *c, conn_t *cn, const char *ref, port_t *pt) {
+/* Finds the connector's pads for the port's pins: pads[k - 1] names port pin k's pad, or the
+ * pads are numbered as the port's pins are when pads is NULL. */
+static bool conn_seat(c64_t *c, conn_t *cn, const char *ref, port_t *pt, const char *const *pads) {
     net_sim_t *s = &c->sim;
     int part = net_sim_find_part(s, ref);
-    if (part < 0) { fprintf(stderr, "c64: no connector %s on the board\n", ref); return false; }
+    if (part < 0 || pt->npins > CONN_MAX_PINS) { fprintf(stderr, "c64: no connector %s on the board\n", ref); return false; }
     sim_part_t *p = &s->parts[part];
     cn->c = c;
     cn->port = pt;
     cn->part = part;
     for (int k = 1; k <= pt->npins; k++) {
-        int pin = part_pin(p, k);
-        if (pin < 0) continue;
-        int root = s->pins[pin].root;
-        int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
-        s->pins[pin].flags = rail != RAIL_NONE ? 0 : (uint8_t)(PIN_IN | PIN_OUT | PIN_SENSE);
+        cn->pin[k] = -1;
+        char num[8];
+        snprintf(num, sizeof num, "%d", k);
+        const char *want = pads ? pads[k - 1] : num;
+        for (int i = 0; i < p->npins; i++)
+            if (!strcmp(s->bd->pads[p->first_pin + i].name, want)) { cn->pin[k] = p->first_pin + i; break; }
     }
-    p->eval = conn_eval;
     p->user = cn;
     return true;
 }
 
+/* Plugging something in makes the connector's pads part of the board; pulling it out takes them
+ * out again, after letting go of everything the plug drove. */
+static void closed_rebuild(c64_t *c);
+static void conn_live(c64_t *c, conn_t *cn, bool live) {
+    net_sim_t *s = &c->sim;
+    if (live == cn->live) return;
+    bool was_closed = c->closed;
+    if (was_closed) c64_set_closed(&c->blk, false);
+    sim_part_t *p = &s->parts[cn->part];
+    if (!live) {
+        for (int k = 1; k <= cn->port->npins; k++) {
+            if (cn->pin[k] >= 0) net_sim_drive(s, cn->pin[k], DRV_Z);
+            cn->seen[k] = DRV_Z;
+            cn->port->out[k] = DRV_Z;
+        }
+        net_sim_settle(s);
+    }
+    for (int k = 1; k <= cn->port->npins; k++) {
+        int pin = cn->pin[k];
+        if (pin < 0) continue;
+        int root = s->pins[pin].root;
+        int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
+        s->pins[pin].flags = !live || rail != RAIL_NONE ? 0 : (uint8_t)(PIN_IN | PIN_OUT | PIN_SENSE);
+    }
+    p->eval = live ? conn_eval : NULL;
+    cn->live = live;
+    net_sim_rebuild(s);
+    if (live) { net_sim_mark_dirty(s, cn->part); net_sim_settle(s); }
+    closed_rebuild(c);
+    if (was_closed) c64_set_closed(&c->blk, true);
+}
+
+static void c64_plugged(block_t *b, port_t *pt) {
+    c64_t *c = b->self;
+    for (int i = 0; i < NCONN; i++)
+        if (c->conn[i].port == pt) conn_live(c, &c->conn[i], pt->link != NULL);
+}
+
 /* Whether what comes in through a connector's port has changed since it was put on the nets. */
 static void conn_check(c64_t *c) {
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < NCONN; i++) {
         conn_t *cn = &c->conn[i];
-        if (!cn->port) continue;
-        int n = cn->port->npins < 24 ? cn->port->npins : 23;
-        if (memcmp(&cn->seen[1], &cn->port->in[1], (size_t)n)) net_sim_mark_dirty(&c->sim, cn->part);
+        if (!cn->live) continue;
+        if (memcmp(&cn->seen[1], &cn->port->in[1], (size_t)cn->port->npins)) net_sim_mark_dirty(&c->sim, cn->part);
     }
 }
 
@@ -478,6 +523,21 @@ static void closed_build(c64_t *c) {
     free(outer);
 }
 
+static void closed_free(c64_t *c) {
+    for (int f = 0; f < c->nfnets; f++) { free(c->fnets[f].drv); free(c->fnets[f].rd); free(c->fnets[f].sense); free(c->fnets[f].self_drv); }
+    free(c->fnets);
+    free(c->fnet_of_root);
+    c->fnets = NULL;
+    c->fnet_of_root = NULL;
+    c->nfnets = 0;
+}
+
+/* After the board's wiring changed (a plug went in or came out), with the box open. */
+static void closed_rebuild(c64_t *c) {
+    closed_free(c);
+    closed_build(c);
+}
+
 /* Opens or closes the box, between two edges of the clock. */
 void c64_set_closed(block_t *b, bool closed) {
     c64_t *c = self(b);
@@ -586,6 +646,7 @@ static void c64_settle(block_t *b) {
 port_t *c64_av_port(block_t *b) { return &self(b)->ports[C64_PORT_AV]; }
 port_t *c64_keyboard_port(block_t *b) { return &self(b)->ports[C64_PORT_KEYBOARD]; }
 port_t *c64_serial_port(block_t *b) { return &self(b)->ports[C64_PORT_SERIAL]; }
+port_t *c64_expansion_port(block_t *b) { return &self(b)->ports[C64_PORT_EXPANSION]; }
 
 block_t *c64_cpu(block_t *b) { return self(b)->cpu; }
 block_t *c64_vic(block_t *b) { return self(b)->vic; }
@@ -678,8 +739,15 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
     bool wired = port_init_wires(&c->ports[C64_PORT_KEYBOARD], &c->blk, "KEYBOARD", C64KBD_FAMILY, C64KBD_PINS) &&
                  port_init_wires(&c->ports[C64_PORT_SERIAL], &c->blk, "SERIAL", IEC_FAMILY, IEC_PINS);
     c->ports[C64_PORT_KEYBOARD].tight = true;
-    if (!wired || !conn_seat(c, &c->conn[0], "C64_CN1", &c->ports[C64_PORT_KEYBOARD]) ||
-        !conn_seat(c, &c->conn[1], "C64_CN4", &c->ports[C64_PORT_SERIAL])) {
+    static const char *const expansion_pads[C64EXP_PINS] = {
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18",
+        "19", "20", "21", "22", "A", "B", "C", "D", "E", "F", "H", "J", "K", "L", "M", "N", "P", "R", "S",
+        "T", "U", "V", "W", "X", "Y", "Z" };
+    wired = wired && port_init_wires(&c->ports[C64_PORT_EXPANSION], &c->blk, "EXPANSION", C64EXP_FAMILY, C64EXP_PINS);
+    c->ports[C64_PORT_EXPANSION].tight = true;
+    if (!wired || !conn_seat(c, &c->conn[CONN_KEYBOARD], "C64_CN1", &c->ports[C64_PORT_KEYBOARD], NULL) ||
+        !conn_seat(c, &c->conn[CONN_SERIAL], "C64_CN4", &c->ports[C64_PORT_SERIAL], NULL) ||
+        !conn_seat(c, &c->conn[CONN_EXPANSION], "C64_CN6", &c->ports[C64_PORT_EXPANSION], expansion_pads)) {
         snprintf(msg, msglen, "a connector could not be wired");
         return NULL;
     }
@@ -700,18 +768,17 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
 static void c64_destroy(block_t *b) {
     c64_t *c = self(b);
     for (int i = 0; i < c->nchips; i++) c->chip[i]->cls->destroy(c->chip[i]);
-    for (int f = 0; f < c->nfnets; f++) { free(c->fnets[f].drv); free(c->fnets[f].rd); free(c->fnets[f].sense); free(c->fnets[f].self_drv); }
-    free(c->fnets);
-    free(c->fnet_of_root);
+    closed_free(c);
     net_sim_free(&c->sim);
     port_free(&c->ports[C64_PORT_KEYBOARD]);
     port_free(&c->ports[C64_PORT_SERIAL]);
+    port_free(&c->ports[C64_PORT_EXPANSION]);
     free(c);
 }
 
 const block_class_t C64_BLOCK = {
     .type = "c64", .title = "Commodore 64",
-    .destroy = c64_destroy, .step = c64_step, .settle = c64_settle,
+    .destroy = c64_destroy, .step = c64_step, .settle = c64_settle, .plugged = c64_plugged,
 };
 
 /* For probes: the level on a net by its name on the board ("/A15", "PHI2"); -1 if there is none. */
