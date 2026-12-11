@@ -47,10 +47,16 @@ if [ ! -f "$U2" ] || [ ! -f "$U3" ]; then
     echo "FAIL  monitor   (not run: no 6530 ROM files at $U2 and $U3)"; fail=$((fail + 1))
     echo "FAIL  program-mame   (not run: no ROM files)"; fail=$((fail + 1))
 else
+    KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_KEYS="$KEYS" KIM1_OUT="$OUT/ours-open.txt" KIM1_BOX=open \
+       "$OUT/kim1_test" > "$OUT/program-open.out" 2>&1 & popen=$!
     if KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_KEYS="$KEYS" KIM1_OUT="$OUT/ours.txt" KIM1_FACE="$SHOTS/kim1-face.png" \
        "$OUT/kim1_test" > "$OUT/program.out" 2>&1
     then echo "PASS  monitor   ($(grep 'after reset' "$OUT/program.out"); $(grep 'real 1 MHz' "$OUT/program.out"))"
     else echo "FAIL  monitor   (see $OUT/program.out)"; fail=$((fail + 1)); fi
+    # the same keys with the box open: the same display and RAM at the end
+    if wait $popen && cmp -s "$OUT/ours.txt" "$OUT/ours-open.txt"
+    then echo "PASS  monitor-open   (box open: the same display and RAM; $(grep -o 'ran .*' "$OUT/program-open.out"))"
+    else echo "FAIL  monitor-open   (see $OUT/program-open.out)"; fail=$((fail + 1)); fi
     # MAME wants the ROMs under its own names, in a folder named for the driver. MAME resets the
     # machine as it starts, so its sequence has no RS (pressing RS there loses the next keys).
     mkdir -p "$OUT/roms/kim1"
@@ -78,13 +84,21 @@ if [ -f "$U2" ] && [ -f "$U3" ]; then
     MKEYS="AD 0 0 F 1 DA 0 0 AD 0 2 0 0 DA"
     for i in 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30; do MKEYS="$MKEYS ${TBYTES:$i:1} ${TBYTES:$((i+1)):1} +"; done
     MKEYS="$MKEYS AD 1 7 F 5 DA 0 0 + 0 2 + 1 0 + 0 2 + 0 1 @rec $OUT/mame-dump.wav AD 1 8 0 0 GO @wait 900 @stop"
-    tape KIM1_TAPE_SAVE="$OUT/ours-dump.wav" "$OUT/kim1_tape_test" > "$OUT/tape.out" 2>&1 & p1=$!
+    tape KIM1_TAPE_SAVE="$OUT/ours-dump.wav" KIM1_TAPE_TRACE="$OUT/trace-closed.txt" "$OUT/kim1_tape_test" > "$OUT/tape.out" 2>&1 & p1=$!
+    tape KIM1_TAPE_BOX=open KIM1_TAPE_TRACE="$OUT/trace-open.txt" "$OUT/kim1_tape_test" > "$OUT/tape-open.out" 2>&1 & p3=$!
+    tape KIM1_TAPE_BOX=switch KIM1_TAPE_TRACE="$OUT/trace-switch.txt" "$OUT/kim1_tape_test" > "$OUT/tape-switch.out" 2>&1 & p4=$!
     { command -v "$MAME" > /dev/null &&
       KIM_KEYS="$MKEYS" KIM_OUT="$OUT/mame-dump.txt" timeout 600 "$MAME" kim1 -rompath "$OUT/roms" -video none -sound none \
           -nothrottle -skip_gameinfo -noplugins -autoboot_script tests/kim1_tape_referee.lua > "$OUT/mame-dump.log" 2>&1; } & p2=$!
-    wait $p1; r1=$?; wait $p2
-    if [ $r1 = 0 ]; then echo "PASS  tape-dump-load   ($(grep -h 'AUDIO OUT' "$OUT/tape.out"); $(grep -h '^load' "$OUT/tape.out"))"
+    wait $p1; r1=$?; wait $p2; wait $p3; r3=$?; wait $p4; r4=$?
+    if [ $r1 = 0 ]; then echo "PASS  tape-dump-load   ($(grep -h 'AUDIO OUT' "$OUT/tape.out"); $(grep -h '^load' "$OUT/tape.out"); $(grep -h '^ran' "$OUT/tape.out"))"
     else echo "FAIL  tape-dump-load   (see $OUT/tape.out)"; fail=$((fail + 1)); fi
+    # the box closed (as built), open, and opened or closed every 997 us run the same machine: the
+    # state hashed every 4 us of the whole DUMP and LOAD, and written each millisecond, is the same
+    if [ $r3 = 0 ] && [ $r4 = 0 ] && [ -s "$OUT/trace-closed.txt" ] &&
+       cmp -s "$OUT/trace-closed.txt" "$OUT/trace-open.txt" && cmp -s "$OUT/trace-closed.txt" "$OUT/trace-switch.txt"
+    then echo "PASS  tape-box   (closed, open and switching boards: $(wc -l < "$OUT/trace-closed.txt") ms of state the same; open $(grep -h '^ran' "$OUT/tape-open.out" | sed 's/.* in //; s/ (.*//'), closed $(grep -h '^ran' "$OUT/tape.out" | sed 's/.* in //; s/ (.*//'), both tracing)"
+    else echo "FAIL  tape-box   (see $OUT/trace-*.txt, $OUT/tape-open.out and $OUT/tape-switch.out)"; fail=$((fail + 1)); fi
     pids=()
     if [ -s "$OUT/mame-dump.wav" ]; then
         tape KIM1_TAPE_PLAY="$OUT/mame-dump.wav" KIM1_TAPE_LIMIT_S=25 "$OUT/kim1_tape_test" > "$OUT/tape-from-mame.out" 2>&1 & pids+=($!)

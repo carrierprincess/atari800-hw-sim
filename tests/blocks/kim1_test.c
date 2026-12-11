@@ -244,6 +244,7 @@ int main(void) {
     if (build.u3.len) build.u3.contents = rom3;
     block_t *kim = kim1_create(&build, msg, sizeof msg);
     if (!kim) { printf("FAIL: %s\n", msg); return 1; }
+    if (getenv("KIM1_BOX")) CHECK(!block_set(kim, "box", getenv("KIM1_BOX")));
     printf("chips: U2 %s, U3 %s\n", u2 && *u2 ? u2 : "(empty pads)", u3 && *u3 ? u3 : "(empty pads)");
 
     graph_t g;

@@ -129,6 +129,10 @@ typedef struct kim {
     block_t  *u27, *u28;
     int       u27_part, u28_part;
     tape_t    tape;
+    /* the closed box: see "The closed box" below */
+    bool      closed;
+    uint32_t  closed_fault_gen;
+    struct cbox *box;
 } kim_t;
 
 static kim_t *self(const block_t *b) { return b->self; }
@@ -222,6 +226,237 @@ static void conn_eval(net_sim_t *s, sim_part_t *p) {
         if (pin >= 0 && (s->pins[pin].flags & PIN_OUT)) net_sim_drive(s, pin, pt->in[k]);
     }
 }
+
+/* ------------------------------------------------------------------------ */
+/* The closed box                                                            */
+/* ------------------------------------------------------------------------ */
+
+/* With the box open every chip, woken by the solver, reads each of its pins off the board's nets
+ * (chip_eval). With it closed the solver still holds every net, driven by the same calls, and wakes
+ * the same parts in the same order; what changes is how a chip's pins are read. A net whose
+ * drivers are all chips seated here (the cassette's 565 and 311 apart), resistors to a rail, or
+ * the expansion connector with nothing plugged in, changes only when one of those chips drives one
+ * of its pins differently. So each time one does, what every closed chip and the empty expansion
+ * connector reads on that net is worked out once, by chip_eval's own rules, and put on their
+ * pins; a chip woken then reads only its other pins. A read that draws on the solver's noise (a
+ * net left floating long enough to wander, on an input that is not TTL) is still made when the
+ * chip is woken, in pin order, as chip_eval makes it. So the machine runs the same, read for read,
+ * and the box can be opened or closed between any two edges. A fault put on or taken off, a cable
+ * plugged in or out, a cold start or a change of a part's supply opens the box, and it is closed
+ * again over the board as it then is. */
+typedef struct { int16_t chip, k; int pin; uint8_t kind, ttl; } crd_t;          /* a reader on a carried net */
+typedef struct { int root, nrd; crd_t *rd; int nconn; int *conn_k; bool floating; } cnet_t;
+typedef struct { int16_t k; uint8_t kind; drive_t last; int pin, root, cnet; } cpin_t;
+typedef struct cbox {
+    int     *cnet_of_root;                      /* the solver's net to its carried net, -1 for none */
+    cnet_t  *cnets;
+    int      ncnets;
+    bool     chip_closed[MAX_CHIPS];
+    int      nev[MAX_CHIPS], nevo[MAX_CHIPS], nout[MAX_CHIPS];
+    cpin_t   ev[MAX_CHIPS][64], evo[MAX_CHIPS][64], out[MAX_CHIPS][64];
+    int      nfloat[MAX_CHIPS];                 /* its carried non-TTL inputs on nets left floating */
+    bool     exp_closed;                        /* the expansion connector, nothing plugged in */
+    int      nexp_outer;
+    int      exp_outer[KIM1_EDGE_PINS + 1];
+} cbox_t;
+
+/* What chip_eval puts on pin k of a chip's port. */
+static inline void read_pin(net_sim_t *s, port_t *pt, int k, int pin, int kind) {
+    switch (kind) {
+    case BP_BOTH: {
+        drive_t d = net_rest(s, pin);
+        pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
+        break;
+    }
+    case BP_POWER: {
+        int root = s->pins[pin].root;
+        int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
+        pt->in[k] = DRIVE(S_SUPPLY, rail == RAIL_VCC ? 1 : rail == RAIL_GND ? 0 : net_sim_read(s, pin));
+        break;
+    }
+    case BP_IN:
+        pt->in[k] = DRIVE(S_STRONG, net_sim_read(s, pin));
+        break;
+    default:
+        break;
+    }
+}
+
+/* A read that would draw on the solver's noise: left for the chip to make when it is woken. */
+static inline bool noisy_read(const net_sim_t *s, int pin, uint8_t ttl) {
+    return !ttl && (s->nread[s->pins[pin].root] & 4);
+}
+
+/* A carried net's drive changed: what its closed readers read now. */
+static void cnet_push(kim_t *v, int c) {
+    net_sim_t *s = &v->sim;
+    cbox_t *x = v->box;
+    cnet_t *n = &x->cnets[c];
+    bool floating = s->nets[n->root].strength == S_Z;
+    if (floating != n->floating) {
+        n->floating = floating;
+        for (int i = 0; i < n->nrd; i++) if (!n->rd[i].ttl) x->nfloat[n->rd[i].chip] += floating ? 1 : -1;
+    }
+    for (int i = 0; i < n->nrd; i++) {
+        const crd_t *r = &n->rd[i];
+        if (noisy_read(s, r->pin, r->ttl)) continue;
+        read_pin(s, &v->chip[r->chip]->ports[0], r->k, r->pin, r->kind);
+    }
+    port_t *ex = &v->ports[KIM_PORT_EXP];
+    const sim_part_t *jp = &s->parts[v->conn[KIM_PORT_EXP].part];
+    for (int i = 0; i < n->nconn; i++) ex->out[n->conn_k[i]] = net_rest(s, part_pin(jp, n->conn_k[i]));
+}
+
+static void closed_eval(net_sim_t *s, sim_part_t *p) {
+    bridge_t *br = p->user;
+    kim_t *v = self(br->board);
+    cbox_t *x = v->box;
+    int i = (int)(br - v->bridge);
+    block_t *b = br->chip;
+    port_t *pt = &b->ports[0];
+    b->now = br->board->now;
+    if (x->nfloat[i]) {
+        /* a net it reads may wander: its pins are read in order, as chip_eval reads them */
+        for (int j = 0, n = x->nev[i]; j < n; j++) {
+            const cpin_t *e = &x->ev[i][j];
+            if (e->cnet < 0 || (s->nread[e->root] & 4)) read_pin(s, pt, e->k, e->pin, e->kind);
+        }
+    } else {
+        for (int j = 0, n = x->nevo[i]; j < n; j++) {
+            const cpin_t *e = &x->evo[i][j];
+            read_pin(s, pt, e->k, e->pin, e->kind);
+        }
+    }
+    b->cls->settle(b);
+    for (int j = 0, n = x->nout[i]; j < n; j++) {
+        cpin_t *e = &x->out[i][j];
+        drive_t o = pt->out[e->k];
+        if (o == e->last) continue;             /* net_sim_drive would do nothing */
+        e->last = o;
+        net_sim_drive(s, e->pin, o);
+        if (e->cnet >= 0) cnet_push(v, e->cnet);
+    }
+}
+
+static void closed_conn_eval(net_sim_t *s, sim_part_t *p) {
+    conn_t *cn = p->user;
+    port_t *pt = cn->port;
+    kim_t *v = self(pt->owner);
+    cbox_t *x = v->box;
+    for (int j = 0; j < x->nexp_outer; j++) {
+        int k = x->exp_outer[j], pin = part_pin(p, k);
+        int root = s->pins[pin].root;
+        int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
+        pt->out[k] = rail == RAIL_VCC ? DRIVE(S_SUPPLY, 1) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
+    }
+    /* nothing is plugged in: no exchange, and what the connector drives (pt->in) stays as it was */
+}
+
+static void box_free(kim_t *v) {
+    cbox_t *x = v->box;
+    if (!x) return;
+    for (int c = 0; c < x->ncnets; c++) { free(x->cnets[c].rd); free(x->cnets[c].conn_k); }
+    free(x->cnets);
+    free(x->cnet_of_root);
+    free(x);
+    v->box = NULL;
+}
+
+/* Works out, over the board as it is, which nets are carried and who reads them. */
+static void box_build(kim_t *v) {
+    net_sim_t *s = &v->sim;
+    box_free(v);
+    cbox_t *x = v->box = calloc(1, sizeof *x);
+    int chip_of_part[SIM_MAX_PARTS];
+    for (int i = 0; i < s->nparts; i++) chip_of_part[i] = -1;
+    for (int i = 0; i < v->nchips; i++) {
+        const sim_part_t *p = &s->parts[v->part[i]];
+        x->chip_closed[i] = v->part[i] != v->u27_part && v->part[i] != v->u28_part && !v->chip[i]->ports[0].in_run &&
+                            p->eval == chip_eval && !p->removed && p->power == PWR_OK;
+        if (x->chip_closed[i]) chip_of_part[v->part[i]] = i;
+    }
+    int exp_part = v->conn[KIM_PORT_EXP].part;
+    x->exp_closed = !v->ports[KIM_PORT_EXP].link;
+    /* a net is carried when everything that drives it is a closed chip, a resistor or the empty
+     * expansion connector, and nothing on it is faulted or held */
+    bool *outer = calloc((size_t)s->nnets, 1);
+    for (int q = 0; q < s->npins; q++) {
+        int root = s->pins[q].root, part = s->pins[q].part;
+        if (root < 0 || part < 0) continue;
+        const sim_part_t *p = &s->parts[part];
+        if (s->nets[root].rail != RAIL_NONE || s->pins[q].fault != PF_OK || s->pins[q].locked || p->removed) { outer[root] = true; continue; }
+        if (chip_of_part[part] >= 0 || p->kind == PART_RESISTOR) continue;
+        if (part == exp_part && x->exp_closed) continue;
+        if (p->eval) outer[root] = true;
+    }
+    x->cnet_of_root = malloc(sizeof(int) * (size_t)s->nnets);
+    for (int r = 0; r < s->nnets; r++) x->cnet_of_root[r] = -1;
+    x->cnets = calloc((size_t)s->nnets, sizeof *x->cnets);
+    for (int r = 0; r < s->nnets; r++)
+        if (s->nets[r].root == r && !outer[r] && s->nets[r].npins) { x->cnets[x->ncnets].root = r; x->cnet_of_root[r] = x->ncnets++; }
+    for (int i = 0; i < v->nchips; i++) {
+        const bridge_t *br = &v->bridge[i];
+        x->nev[i] = x->nevo[i] = x->nout[i] = x->nfloat[i] = 0;
+        if (!x->chip_closed[i]) continue;
+        for (int j = 0; j < br->n; j++) {
+            int k = br->pins[j].k, kind = br->pins[j].kind, pin = br->pins[j].pin;
+            if (kind == BP_OPEN) continue;
+            int root = s->pins[pin].root;
+            int c = root >= 0 ? x->cnet_of_root[root] : -1;
+            uint8_t ttl = (s->pins[pin].flags & PIN_TTL) ? 1 : 0;
+            if (kind == BP_OUT || kind == BP_BOTH)
+                x->out[i][x->nout[i]++] = (cpin_t){ (int16_t)k, (uint8_t)kind, s->pins[pin].drive, pin, root, c };
+            if (kind == BP_OUT) continue;
+            if (kind == BP_POWER && root >= 0 && s->nets[root].rail != RAIL_NONE) {
+                read_pin(s, &v->chip[i]->ports[0], k, pin, kind);      /* a rail: the same at every read */
+                continue;
+            }
+            if (c < 0 || !ttl) x->ev[i][x->nev[i]++] = (cpin_t){ (int16_t)k, (uint8_t)kind, 0, pin, root, c };
+            if (c < 0) x->evo[i][x->nevo[i]++] = (cpin_t){ (int16_t)k, (uint8_t)kind, 0, pin, root, c };
+            if (c >= 0) {
+                cnet_t *n = &x->cnets[c];
+                n->rd = realloc(n->rd, sizeof *n->rd * (size_t)(n->nrd + 1));
+                n->rd[n->nrd++] = (crd_t){ (int16_t)i, (int16_t)k, pin, (uint8_t)kind, ttl };
+            }
+        }
+    }
+    x->nexp_outer = 0;
+    const sim_part_t *jp = &s->parts[exp_part];
+    for (int k = 1; k <= v->ports[KIM_PORT_EXP].npins; k++) {
+        int pin = part_pin(jp, k);
+        if (pin < 0) continue;
+        int root = s->pins[pin].root;
+        int c = root >= 0 ? x->cnet_of_root[root] : -1;
+        if (c < 0 || !x->exp_closed) { x->exp_outer[x->nexp_outer++] = k; continue; }
+        cnet_t *n = &x->cnets[c];
+        n->conn_k = realloc(n->conn_k, sizeof *n->conn_k * (size_t)(n->nconn + 1));
+        n->conn_k[n->nconn++] = k;
+    }
+    free(outer);
+}
+
+/* Opens or closes the box, between two edges of the clock. */
+void kim1_set_closed(block_t *b, bool closed) {
+    kim_t *v = self(b);
+    net_sim_t *s = &v->sim;
+    if (closed == v->closed) return;
+    if (closed) {
+        box_build(v);
+        cbox_t *x = v->box;
+        for (int c = 0; c < x->ncnets; c++) cnet_push(v, c);
+        for (int i = 0; i < v->nchips; i++) if (x->chip_closed[i]) s->parts[v->part[i]].eval = closed_eval;
+        if (x->exp_closed) s->parts[v->conn[KIM_PORT_EXP].part].eval = closed_conn_eval;
+        v->closed_fault_gen = s->fault_gen;
+        v->closed = true;
+    } else {
+        for (int i = 0; i < v->nchips; i++) if (s->parts[v->part[i]].eval == closed_eval) s->parts[v->part[i]].eval = chip_eval;
+        s->parts[v->conn[KIM_PORT_EXP].part].eval = conn_eval;
+        v->closed = false;
+        box_free(v);
+    }
+}
+
+bool kim1_closed(const block_t *b) { return self(b)->closed; }
 
 static bool conn_seat(kim_t *v, conn_t *cn, const char *ref, port_t *pt) {
     net_sim_t *s = &v->sim;
@@ -702,9 +937,12 @@ static void tape_tick(kim_t *v, ps_t t) {
             changed |= s->parts[i].power != power;
         }
         if (changed) {
+            bool was_closed = v->closed;
+            kim1_set_closed(&v->blk, false);
             net_sim_rebuild(s);
             for (int i = 0; i < s->nparts; i++) if (s->parts[i].eval) net_sim_mark_dirty(s, i);
             net_sim_settle(s);
+            kim1_set_closed(&v->blk, was_closed);
         }
     }
 
@@ -789,6 +1027,10 @@ static ps_t kim_step(block_t *b) {
     ps_t t = v->edges * HALF_PS;
     if (v->osc) for (int i = 0; i < 2; i++) rc_step(v, &v->rc[i], 2.0 * HALF_PS * 1e-12);
     conn_check(v);
+    if (v->closed && v->sim.fault_gen != v->closed_fault_gen) {    /* a fault on or off: the box is worked out again */
+        kim1_set_closed(b, false);
+        kim1_set_closed(b, true);
+    }
     net_sim_mark_dirty(&v->sim, v->osc_part);
     net_sim_settle(&v->sim);
     /* the processor's hold time: the falling edge's writes done, the new cycle goes out */
@@ -811,6 +1053,7 @@ void kim1_run_cycles(block_t *b, uint64_t n) {
 /* A cable in or out: the connector's pads take what now reaches them. */
 static void kim_plugged(block_t *b, port_t *p) {
     kim_t *v = self(b);
+    if (v->closed) { kim1_set_closed(b, false); kim_plugged(b, p); kim1_set_closed(b, true); return; }
     for (int i = 0; i < KIM_NPORTS; i++)
         if (v->conn[i].port == p) net_sim_mark_dirty(&v->sim, v->conn[i].part);
     net_sim_settle(&v->sim);
@@ -860,6 +1103,11 @@ static const char *kim_set(block_t *b, const char *key, const char *value) {
         v->tape.vr1 = ohms;
         an_elem_t *pot = an_find(&v->tape.pll.ckt, "VR1");
         if (pot) { pot->p[0] = ohms / pot->value; an_changed(&v->tape.pll.ckt); }
+        return NULL;
+    }
+    if (!strcmp(key, "box")) {
+        if (strcmp(value, "open") && strcmp(value, "closed")) return "open or closed";
+        kim1_set_closed(b, !strcmp(value, "closed"));
         return NULL;
     }
     if (!strcmp(key, "sst")) {
@@ -1012,12 +1260,14 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
     net_sim_settle(&v->sim);
     v->blk.ports = v->ports;
     v->blk.nports = KIM_NPORTS;
+    kim1_set_closed(&v->blk, true);             /* it runs closed; "box" "open" opens it */
     snprintf(msg, msglen, "KIM-1");
     return &v->blk;
 }
 
 void kim1_power_on(block_t *b) {
     kim_t *v = self(b);
+    if (v->closed) { kim1_set_closed(b, false); kim1_power_on(b); kim1_set_closed(b, true); return; }
     int nram = 0;
     for (int i = 0; i < v->nchips; i++) {
         block_t *fresh = make_chip(v, v->maker[i], v->maker_arg[i]);
@@ -1045,6 +1295,7 @@ void kim1_power_on(block_t *b) {
 
 static void kim_destroy(block_t *b) {
     kim_t *v = self(b);
+    box_free(v);
     for (int i = 0; i < v->nchips; i++) v->chip[i]->cls->destroy(v->chip[i]);
     net_sim_free(&v->sim);
     an_free(&v->tape.in.ckt); an_free(&v->tape.pll.ckt); an_free(&v->tape.out.ckt); an_free(&v->tape.sup.ckt);
@@ -1069,7 +1320,7 @@ static block_t *create_default(void) {
  * on its parts, saved by the graph in their own records. Each circuit's factored matrix is a cache
  * of this run: it is worked out again after a load. */
 #define TAPE_CKT_KEEPS (AN_MAX_ELEMS + AN_MAX_NODES + 5)
-static state_keep_t save_keep[KIM_NPORTS + 2 + 4 * TAPE_CKT_KEEPS];
+static state_keep_t save_keep[KIM_NPORTS + 5 + 4 * TAPE_CKT_KEEPS];
 static int save_nkeep;
 
 static void keep_ckt(size_t at) {
@@ -1093,6 +1344,9 @@ static void make_keeps(void) {
                                                   sizeof(port_t *) };
     save_keep[save_nkeep++] = (state_keep_t)STATE_KEEP(kim_t, u27);
     save_keep[save_nkeep++] = (state_keep_t)STATE_KEEP(kim_t, u28);
+    save_keep[save_nkeep++] = (state_keep_t)STATE_KEEP(kim_t, closed);          /* this run's box */
+    save_keep[save_nkeep++] = (state_keep_t)STATE_KEEP(kim_t, closed_fault_gen);
+    save_keep[save_nkeep++] = (state_keep_t)STATE_KEEP(kim_t, box);
     keep_ckt(offsetof(kim_t, tape.in.ckt));
     keep_ckt(offsetof(kim_t, tape.pll.ckt));
     keep_ckt(offsetof(kim_t, tape.out.ckt));
@@ -1109,13 +1363,16 @@ static void kim_save(block_t *b, state_out_t *o) {
 static const char *kim_load(block_t *b, state_in_t *in) {
     kim_t *v = self(b);
     make_keeps();
-    if (!net_sim_load(&v->sim, in)) return NULL;
+    bool was_closed = v->closed;
+    kim1_set_closed(b, false);
+    if (!net_sim_load(&v->sim, in)) { kim1_set_closed(b, was_closed); return NULL; }
     state_get_struct(in, "KIM-1 board", v, offsetof(kim_t, conn), sizeof *v, save_keep, save_nkeep);
     an_ckt_t *ckts[] = { &v->tape.in.ckt, &v->tape.pll.ckt, &v->tape.out.ckt, &v->tape.sup.ckt };
     for (int i = 0; i < 4; i++) {
         an_free(ckts[i]);               /* the file's size of it is no guide to this run's */
         an_changed(ckts[i]);
     }
+    kim1_set_closed(b, was_closed);
     return NULL;
 }
 
@@ -1136,5 +1393,5 @@ const block_class_t KIM1_BLOCK = {
     .type = "kim1", .title = "KIM-1",
     .create = create_default, .destroy = kim_destroy, .step = kim_step, .settle = kim_settle, .plugged = kim_plugged,
     .set = kim_set, .board = kim_board, .sim = kim_sim,
-    .state_version = 1, .save = kim_save, .load = kim_load, .child = kim_child, .params = kim_params,
+    .state_version = 2, .save = kim_save, .load = kim_load, .child = kim_child, .params = kim_params,
 };

@@ -40,6 +40,7 @@
 #include "blocks/cassette_deck/cassette_deck.h"
 #include "links/kim1_edge.h"
 #include "net_sim.h"
+#include "blocks/mos6502/mos6502.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -53,7 +54,48 @@ static double now_s(void) {
 static graph_t g;
 static block_t *kim, *hook, *deck;
 
-static void run_ms(double ms) { graph_run(&g, g.now + (ps_t)(ms * 1e9)); }
+/* KIM1_TAPE_BOX: the board's box "open", "closed", or "switch" (opened or closed every 997 us of
+ * bench time). KIM1_TAPE_TRACE names a file that takes, for each millisecond of bench time, a hash
+ * of the board's state taken every 4 us: the solver's nets and noise generator, the processor's
+ * registers and the display; boards that run the same machine write the same file. */
+static FILE *trace;
+static uint64_t trace_hash = 1469598103934665603ull;
+static ps_t trace_next, box_next;
+static bool box_switch;
+static void hash_bytes(const void *p, size_t n) {
+    const uint8_t *b = p;
+    for (size_t i = 0; i < n; i++) trace_hash = (trace_hash ^ b[i]) * 1099511628211ull;
+}
+static void trace_point(void) {
+    net_sim_t *s = KIM1_BLOCK.sim(kim);
+    hash_bytes(&s->rng, sizeof s->rng);
+    hash_bytes(s->nread, (size_t)s->nnets);
+    for (int i = 0; i < s->nnets; i++) { uint8_t x = (uint8_t)(s->nets[i].strength << 2 | s->nets[i].level << 1 | s->nets[i].contention); hash_bytes(&x, 1); }
+    mos6502_regs_t r;
+    mos6502_regs(kim1_cpu(kim), &r);
+    hash_bytes(&r.pc, sizeof r.pc); hash_bytes(&r.a, 5); hash_bytes(&r.cycles, sizeof r.cycles);
+    uint8_t seg[6];
+    kim1_display_segments(kim, seg);
+    hash_bytes(seg, 6);
+    if (g.now >= trace_next) {
+        fprintf(trace, "%.3f ms %016llx pc %04X\n", g.now * 1e-9, (unsigned long long)trace_hash, r.pc);
+        trace_next += 1000000000;
+    }
+}
+static void run_ms(double ms) {
+    ps_t until = g.now + (ps_t)(ms * 1e9);
+    if (!trace && !box_switch) { graph_run(&g, until); return; }
+    while (g.now < until) {
+        ps_t to = g.now + 4000000;
+        if (to > until) to = until;
+        graph_run(&g, to);
+        if (box_switch && g.now >= box_next) {
+            block_set(kim, "box", kim1_closed(kim) ? "open" : "closed");
+            box_next += 997000000;
+        }
+        if (trace) trace_point();
+    }
+}
 
 static void press(const char *key) {
     char k[16];
@@ -145,6 +187,10 @@ int main(void) {
     CHECK(!block_set(hook, "audio", "deck"));
     const char *v12 = getenv("KIM1_TAPE_12V");
     if (v12) CHECK(!block_set(hook, "12v", v12));
+    const char *box = getenv("KIM1_TAPE_BOX");
+    if (box && !strcmp(box, "switch")) box_switch = true;
+    else if (box && *box) CHECK(!block_set(kim, "box", box));
+    if (getenv("KIM1_TAPE_TRACE")) trace = fopen(getenv("KIM1_TAPE_TRACE"), "w");
     char why[256] = "";
     int faults = graph_audit(&g, why, sizeof why);
     if (faults) printf("graph audit: %s\n", why);
@@ -241,7 +287,9 @@ int main(void) {
     bool expect_fail = getenv("KIM1_TAPE_EXPECT") && !strcmp(getenv("KIM1_TAPE_EXPECT"), "fail");
     if (expect_fail) CHECK((!lit || !strncmp(txt, "FFFF", 4)) && back < 16);
     else CHECK(lit && !strncmp(txt, "0000", 4) && back == 16);
-    printf("ran %.1f s of the bench in %.1f s\n", (double)g.now * 1e-12, now_s() - t0);
+    if (trace) fclose(trace);
+    printf("ran %.1f s of the bench in %.1f s (box %s)\n", (double)g.now * 1e-12, now_s() - t0,
+           box_switch ? "switching" : kim1_closed(kim) ? "closed" : "open");
     printf(fails ? "FAIL: %d checks\n" : "PASS\n", fails);
     return fails != 0;
 }

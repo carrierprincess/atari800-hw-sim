@@ -41,7 +41,8 @@
  * no chip has empty pads: nothing answers there, and with no U2 the monitor never runs. A 6530 of
  * the other mask in a position decodes and reads as that chip would.
  *
- * Parameters: "sst" (on, off), "key <name>" (down, up) for the keys 0-9, A-F, AD, DA, +, GO, PC, RS and ST. */
+ * Parameters: "sst" (on, off), "key <name>" (down, up) for the keys 0-9, A-F, AD, DA, +, GO, PC, RS and ST,
+ * "vr1" (ohms, 0 to 5000), "box" (open, closed: see kim1_set_closed). */
 #ifndef BLOCKS_KIM1_H
 #define BLOCKS_KIM1_H
 
@@ -72,6 +73,13 @@ typedef struct { kim1_chip_t u2, u3; } kim1_build_t;
  * msg, when a chip does not fit its position: a part that is not a 6530 mask this model knows,
  * or contents that are not the 1024 bytes of one. */
 block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen);
+
+/* The box closed runs the same chips, woken the same way, but a chip reads the pins on the nets
+ * only chips drive as they change rather than each time it is woken (kim1.c: "The closed box"):
+ * the machine runs the same, edge for edge. A KIM-1 is built closed; either can be set between two
+ * edges. */
+void kim1_set_closed(block_t *b, bool closed);
+bool kim1_closed(const block_t *b);
 
 port_t  *kim1_application_port(block_t *b);
 port_t  *kim1_expansion_port(block_t *b);
