@@ -7,6 +7,7 @@ usage: make_serial850.py sch     hardware/serial850/serial850.kicad_sch
        make_serial850.py bom     hardware/serial850/serial850-bom.csv
        make_serial850.py compare <netlist exported from the schematic> hardware/serial850/serial850.kicad_pcb
        make_serial850.py render  <output folder>                          (schematic in the dark style, board top)
+       make_serial850.py rotcheck <cache folder>     (each assembled footprint against JLCPCB's, for the placement list)
 
 The circuit: an RP2040 answers on the Atari SIO bus as the 850 Interface Module (device $50-$53 and
 the boot poll), and drives four RS-232 ports through six SP3232 transceivers. Port 1 has every
@@ -80,6 +81,50 @@ FIT_UNCHECKED = {   # the number is confirmed; the KiCad footprint has not been 
     "TS-1187A": "",
 }
 SHUNTS = ("C5305", "extended", 821298)       # 2.54 mm jumper shunt, loose: fitted by hand, not by the assembler
+
+# The turn (degrees, added to the board's) and the offset (mm, in the footprint's own frame) that take
+# each footprint on the board to JLCPCB's footprint for the part, found by "make_serial850.py rotcheck"
+# (tools/jlc_rotcheck.py) on 2026-12-11, for the placement list once the board is routed.
+JLC_CORRECTION = {   # supplier number: (turn, dx, dy)
+    "C16214": (0, -3.050, 2.333),   # BarrelJack_Horizontal: 3 pads within 0.203 mm
+    "C1525": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C52923": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C1562": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C15850": (0, -0.000, -0.000),   # C_0805_2012Metric: 2 pads within 0.050 mm
+    "C9002": (0, -0.000, -0.000),   # Crystal_SMD_3225-4Pin_3.2x2.5mm: 4 pads within 0.000 mm
+    "C75750": (0, 5.538, 1.420),   # DSUB-9_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset9.90mm_Housed_MountingHolesOffset11.32mm: 9 pads within 0.003 mm; 2 shared-number pads within 0.002 mm
+    "C8598": (0, -0.000, -0.000),   # D_SOD-123: 2 pads within 0.050 mm
+    "C82044": (0, -0.000, -0.000),   # D_SOD-523: 2 pads within 0.014 mm
+    "C2287": (180, 0.000, -0.000),   # LED_0603_1608Metric: 2 pads within 0.037 mm
+    "C2286": (180, 0.000, -0.000),   # LED_0603_1608Metric: 2 pads within 0.037 mm
+    "C2289": (0, -0.000, -0.000),   # LED_0603_1608Metric: 2 pads within 0.037 mm
+    "C68234": (270, 1.270, 8.890),   # PinHeader_2x08_P2.54mm_Vertical: 16 pads within 0.000 mm
+    "C5383109": (270, 1.270, 11.430),   # PinHeader_2x10_P2.54mm_Vertical: 20 pads within 0.000 mm
+    "C2040": (0, -0.000, -0.002),   # QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm: 57 pads within 0.018 mm
+    "C25744": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C11702": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25905": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25900": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25100": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25756": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C7659": (270, -0.000, -0.000),   # SOIC-14_3.9x8.7mm_P1.27mm: 14 pads within 0.145 mm
+    "C131025": (270, -0.000, -0.000),   # SOIC-8_5.3x5.3mm_P1.27mm: 8 pads within 0.058 mm
+    "C6186": (180, 0.000, -0.000),   # SOT-223-3_TabPin2: 2 pads within 0.180 mm; 2 shared-number pads within 0.180 mm
+    "C2827654": (270, -0.000, -0.000),   # SOT-23-6: 6 pads within 0.012 mm
+    "C318884": (0, -0.000, -0.000),   # SW_Push_1P1T_XKB_TS-1187A: 0 pads within 0.000 mm; 4 shared-number pads within 0.025 mm
+    "C13482": (270, -0.000, -0.001),   # TSSOP-16_4.4x5mm_P0.65mm: 16 pads within 0.010 mm
+    "C165948": (0, -0.000, -1.575),   # USB_C_Receptacle_HRO_TYPE-C-31-M-12: 16 pads within 0.050 mm; 4 shared-number pads within 0.155 mm
+}
+# Pads numbered differently in JLCPCB's footprint: KiCad pad -> the JLCPCB pads it may lie on.
+PAD_MAP = {
+    "C318884": {"1": ("1", "2"), "2": ("3", "4")},       # TS-1187A: KiCad numbers each contact's pair 1 and 2
+    "C6186": {"2": ("2", "4")},                          # AMS1117 SOT-223: KiCad numbers the tab 2, LCSC 4
+    "C75750": {"SH": ("10", "11")},                      # DE-9: the shell's mounting pads
+    "C16214": {"1": ("4",), "2": ("3",), "3": ("2",)},   # DC-005: by position (LCSC numbers 2-4, KiCad 1-3)
+    "C165948": {"A1": ("A1B12",), "B12": ("A1B12",), "A4": ("A4B9",), "B9": ("A4B9",),   # USB-C: doubled pads,
+                "A9": ("B4A9",), "B4": ("B4A9",), "A12": ("B1A12",), "B1": ("B1A12",),   # and the shell tabs
+                "SH": ("1", "2", "3", "4")},
+}
 
 # ------------------------------------------------------------------------------------------
 # The circuit
@@ -920,9 +965,25 @@ def render(outdir):
     subprocess.run(["rsvg-convert", "-w", "3000", "-b", "#ffffff", "-o", os.path.join(outdir, "board-top.png"), svg], check=True)
     print("rendered to", outdir)
 
+def rotcheck(cache):
+    """Each assembled footprint on the board against JLCPCB's for its part number
+    (tools/jlc_rotcheck.py): prints the lines JLC_CORRECTION holds, and any part it could not check."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import jlc_rotcheck
+    fitted = {}
+    for ref, sym, value, fp, pins, place, bom in PARTS:
+        c = supplier(bom)[0]
+        if c != "unconfirmed": fitted[ref] = c
+    items, board = jlc_rotcheck.board_parts(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hardware",
+                                                         "serial850", "serial850.kicad_pcb"), fitted)
+    jlc_rotcheck.check(items, cache, PAD_MAP)
+    sys.stdout.flush()
+    os._exit(0)
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "compare" and len(a) == 3: compare(a[1], a[2])
+    elif len(a) == 2 and a[0] == "rotcheck": rotcheck(a[1])
     elif len(a) == 2 and a[0] in ("sch", "pcb", "bom", "render"):
         {"sch": make_schematic, "pcb": make_board, "bom": make_bom, "render": render}[a[0]](a[1])
     else: sys.exit(__doc__)

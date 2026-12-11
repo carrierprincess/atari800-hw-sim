@@ -5,6 +5,7 @@ AppleII/FujiApple-DevKit-IDC-20-Rev1).
 
 usage: make_fujinet_c64.py sch hardware/fujinet-c64/fujinet-c64.kicad_sch
        make_fujinet_c64.py pcb hardware/fujinet-c64/fujinet-c64.kicad_pcb
+       make_fujinet_c64.py rotcheck <cache folder>   (each assembled footprint against JLCPCB's, for the placement list)
 
 Why that board: the firmware's Commodore build has a target for the FujiApple hardware
 (include/pinmap/fujiapple-iec.h, build env fujinet-iec-fujiapple, 8 MB module), so the module,
@@ -33,6 +34,8 @@ written out with labels on every pin. The board is the base board with the same 
 kept parts stay where they were, the outline grows down and to the right for the sockets.
 Both outputs are the same bytes on every run."""
 import json, re, subprocess, sys, uuid, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jlc_rotcheck                     # beside this script
 
 SYMS = "/usr/share/kicad/symbols"
 FPS = "/usr/share/kicad/footprints"
@@ -130,6 +133,23 @@ PARTS = [
      "not assembled: not stocked at JLCPCB; no stocked socket confirmed to fit this footprint"),
 ]
 LCSC = {ref: (num_, mpn, status) for refs, num_, mpn, status in PARTS for ref in refs}
+
+# The turn (degrees, added to the board's) and the offset (mm, in the footprint's own frame) that take
+# each footprint on the board to JLCPCB's footprint for the part, found by "make_fujinet_c64.py
+# rotcheck" (tools/jlc_rotcheck.py) on 2026-12-11. The placement list applies them; an assembled
+# part with no line here stops the build.
+JLC_CORRECTION = {   # supplier number: (turn, dx, dy)
+    "C22036": (0, -0.000, -0.000),   # CP_EIA-3528-15_AVX-H_Pad1.50x2.35mm_HandSolder: 2 pads within 0.235 mm
+    "C49678": (0, -0.000, -0.000),   # C_0805_2012Metric_Pad1.18x1.45mm_HandSolder: 2 pads within 0.038 mm
+    "C2480": (0, -0.000, -0.000),   # D_SMA: 2 pads within 0.040 mm
+    "C82044": (0, -0.000, -0.000),   # D_SOD-523: 2 pads within 0.014 mm
+    "C158012": (180, 1.250, -0.000),   # JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical: 2 pads within 0.000 mm
+    "C17414": (0, -0.000, -0.000),   # R_0805_2012Metric_Pad1.20x1.40mm_HandSolder: 2 pads within 0.000 mm
+    "C17513": (0, -0.000, -0.000),   # R_0805_2012Metric_Pad1.20x1.40mm_HandSolder: 2 pads within 0.000 mm
+    "C17539": (0, -0.000, -0.000),   # R_0805_2012Metric_Pad1.20x1.40mm_HandSolder: 2 pads within 0.000 mm
+    "C202388": (0, -0.000, -0.000),   # SW_Push_SPST_NO_Alps_SKRK: 2 pads within 0.200 mm
+    "C202288": (270, -0.000, -0.000),   # TSSOP-14_4.4x5mm_P0.65mm: 14 pads within 0.062 mm
+}
 
 POWER_FLAGS = ["GND", "+5V", "+3V3", "CASS_5V", "LSF_BIAS"]
 
@@ -510,6 +530,15 @@ def module_courtyard(fp, pcbnew, mm, gone, stable_id):
         stable_id(s)
         fp.Add(s)
 
+def rotcheck(cache):
+    """Each assembled footprint on the board against JLCPCB's for its part number
+    (tools/jlc_rotcheck.py): prints the lines JLC_CORRECTION holds, and any part it could not check."""
+    items, board = jlc_rotcheck.board_parts(os.path.join(HERE, "..", "hardware", "fujinet-c64", "fujinet-c64.kicad_pcb"),
+                                            {ref: v[0] for ref, v in LCSC.items() if v[2].startswith("assembled")})
+    jlc_rotcheck.check(items, cache)
+    sys.stdout.flush()
+    os._exit(0)
+
 def write_fab(out):
     """JLCPCB's files, in fab/ beside the board: Gerbers and drill file from kicad-cli with their
     dates taken out (so they are the same bytes on every run), and the BOM and placement lists
@@ -548,8 +577,11 @@ def write_fab(out):
         wanted = {r for refs in fitted for r in refs}
         for r in sorted(rows, key=lambda r: key(r["Ref"])):
             if r["Ref"] not in wanted: continue
-            w.writerow([r["Ref"], "%.3fmm" % float(r["PosX"]), "%.3fmm" % float(r["PosY"]),
-                        "Top" if r["Side"] == "top" else "Bottom", "%g" % (float(r["Rot"]) % 360)])
+            if r["Side"] != "top": sys.exit("%s: on the back; the JLCPCB corrections are worked out for the front" % r["Ref"])
+            c = LCSC[r["Ref"]][0]
+            if c not in JLC_CORRECTION: sys.exit("%s: part %s has no JLCPCB rotation check (run rotcheck)" % (r["Ref"], c))
+            mx, my, rot = jlc_rotcheck.placement(float(r["PosX"]), float(r["PosY"]), float(r["Rot"]), JLC_CORRECTION[c])
+            w.writerow([r["Ref"], "%.3fmm" % mx, "%.3fmm" % my, "Top", "%g" % rot])
     with open(os.path.join(fab, name + "-hand-assembled.csv"), "w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["Designator", "Part", "LCSC Part #", "Why"])
@@ -753,6 +785,7 @@ def make_board(out, routed=True):
     os._exit(0)                                 # skip the library's teardown of the removed items
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "placed"): sys.exit(__doc__)
+    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "placed", "rotcheck"): sys.exit(__doc__)
     if sys.argv[1] == "sch": make_schematic(sys.argv[2])
+    elif sys.argv[1] == "rotcheck": rotcheck(sys.argv[2])
     else: make_board(sys.argv[2], routed=sys.argv[1] == "pcb")
