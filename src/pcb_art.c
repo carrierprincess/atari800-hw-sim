@@ -890,16 +890,19 @@ typedef struct { const char **key; int *val; int cap; } netmap_t;
 
 static uint32_t str_hash(const char *s) { uint32_t h = 2166136261u; while (*s) h = (h ^ (unsigned char)*s++) * 16777619u; return h; }
 
-static bool netmap_init(netmap_t *m, const board_data_t *bd, int base) {
+static bool netmap_init(netmap_t *m, const board_data_t *bd, int base, const char *prefix) {
+    size_t skip = prefix ? strlen(prefix) : 0;
     m->cap = 64;
     while (m->cap < bd->nnets * 2) m->cap *= 2;
     m->key = calloc((size_t)m->cap, sizeof *m->key);
     m->val = calloc((size_t)m->cap, sizeof *m->val);
     if (!m->key || !m->val) return false;
     for (int i = 0; i < bd->nnets; i++) {
-        uint32_t h = str_hash(bd->nets[i]) & (uint32_t)(m->cap - 1);
+        const char *name = bd->nets[i];
+        if (skip && !strncmp(name, prefix, skip)) name += skip;     /* the file has the bare name */
+        uint32_t h = str_hash(name) & (uint32_t)(m->cap - 1);
         while (m->key[h]) h = (h + 1) & (uint32_t)(m->cap - 1);
-        m->key[h] = bd->nets[i]; m->val[h] = base + i;
+        m->key[h] = name; m->val[h] = base + i;
     }
     return true;
 }
@@ -1002,7 +1005,7 @@ static bool load_one(art_build_t *b, const pcb_art_src_t *src, float box[4]) {
     free(text);
     double ob[4] = { 0 };
     netmap_t nets = { 0 };
-    ok = board && is_list(board, "kicad_pcb") && outline_box(board, ob) && netmap_init(&nets, src->bd, src->net_base);
+    ok = board && is_list(board, "kicad_pcb") && outline_box(board, ob) && netmap_init(&nets, src->bd, src->net_base, src->net_prefix);
     if (ok) {
         bool two = false;
         for (int i = 1; i < board->n && !two; i++)

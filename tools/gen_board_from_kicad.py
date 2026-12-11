@@ -122,6 +122,10 @@ def read_parts(board, ref_prefix):
                          "through": pad[2] in ("thru_hole", "np_thru_hole"), "net": net_name(pad)})
         if not pads:
             continue                        # mounting holes and artwork
+        attr = kid(fp, "attr")
+        if attr is not None and "dnp" in attr[1:]:
+            for q in pads:                  # a part that is not fitted connects nothing
+                q["net"] = ""
         parts.append({"ref": ref_prefix + props.get("Reference", "?"), "value": props.get("Value", ""),
                       "footprint": fp[1].split(":")[-1], "side": side, "pads": pads})
     return parts
@@ -133,6 +137,7 @@ def main():
     ap.add_argument("symbol", help="name of the generated board_data_t, e.g. bd_vbxe")
     ap.add_argument("--title", required=True, help="panel title")
     ap.add_argument("--ref-prefix", default="", help="prefix added to every reference designator")
+    ap.add_argument("--net-prefix", default="", help="prefix added to every net name")
     ap.add_argument("--no-net-ref", action="append", default=[],
                     help="a part whose pads are drawn but not connected (empty footprints)")
     ap.add_argument("--y0", type=float, default=0.0, help="y of the board's top edge on the bench (mm)")
@@ -147,9 +152,9 @@ def main():
 
     B = g.BoardBuilder()
     x_bot = W + PANEL_GAP
-    z_top = B.add_zone(args.title + (" - TOP" if two_sided else ""), 0.0, args.y0, W, args.y0 + H, net_prefix="")
+    z_top = B.add_zone(args.title + (" - TOP" if two_sided else ""), 0.0, args.y0, W, args.y0 + H, net_prefix=args.net_prefix)
     if two_sided:
-        B.add_zone(args.title + " - BOTTOM", x_bot, args.y0, x_bot + W, args.y0 + H, net_prefix="")
+        B.add_zone(args.title + " - BOTTOM", x_bot, args.y0, x_bot + W, args.y0 + H, net_prefix=args.net_prefix)
     B.cur_zone = z_top
     top_xy = lambda x, y: (x - ox, y - oy + args.y0)
     bot_xy = (lambda x, y: (x_bot + (W - (x - ox)), y - oy + args.y0)) if two_sided else top_xy

@@ -543,6 +543,7 @@ def write_kicad(b, out):
     tb.SetComment(1, "KiCad conversion: fujibench.com")
     board.BuildListOfNets()
     apply_schematic(board)
+    finish_pins(board)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(out, board)
     import stamp_fujibench                  # beside this script
@@ -596,6 +597,73 @@ PAIRS = {
     "D1": ("3V3", "Net-(D1-1)"), "D2": ("3V3", "Net-(D2-1)"), "D3": ("3V3", "Net-(D3-1)"),
     "D4": ("USB_D+", "GND"), "D5": ("USB_D-", "GND"), "D6": ("USB_5V", "GND"), "D7": ("USB_5V", "VCC"), "D8": ("SIO_5V", "VCC"),
 }
+
+
+def finish_pins(board):
+    """Numbers the pads the library patterns left with place-holder names, from the parts' own
+    geometry, and gives back to the switches the mounting lugs that were filed under the module.
+
+    ESP32-WROVER: 19 pads a side on a 1.27 mm pitch, pin 1 at the antenna end of one side and
+    numbered around, pin 39 the ground pad under the can. USB-C socket: the twelve signal pads
+    in a row are 1 to 12, the shell lugs are S1. Switches: the contacts are numbered in order,
+    the lugs are MP. A part whose value says it is not fitted is marked so.
+    """
+    import pcbnew
+    mm = pcbnew.ToMM
+    fps = {f.GetReference(): f for f in board.GetFootprints()}
+
+    def rel(fp, pad):
+        return mm(pad.GetPosition().x - fp.GetPosition().x), mm(pad.GetPosition().y - fp.GetPosition().y)
+
+    u1 = fps["U1"]
+    switches = [f for r, f in fps.items() if r[0] == "S" and r[1:].isdigit()]
+    rows = [rel(u1, p)[1] for p in u1.Pads() if not p.HasHole()]
+    top = min(rows)
+    for pad in list(u1.Pads()):
+        x, y = rel(u1, pad)
+        if pad.HasHole() and (y < top - 1.0 or y > max(rows) + 1.0):       # a switch's lug, beyond the module
+            near = min(switches, key=lambda f: (f.GetPosition() - pad.GetPosition()).EuclideanNorm())
+            u1.Remove(pad)
+            pad.SetParent(near)
+            near.Add(pad)
+            pad.SetNumber("P0")
+            continue
+        if pad.HasHole():
+            pad.SetNumber("39")
+            continue
+        k = round((y - top) / 1.27)
+        pin = str(1 + k if x > 0 else 38 - k)
+        was = pad.GetNumber()
+        if was.isdigit() and was != pin:
+            raise SystemExit(f"U1: the pad numbered {was} by the library pattern is pin {pin} by position")
+        pad.SetNumber(pin)
+
+    j2 = fps["J2"]
+    row = sorted((p for p in j2.Pads() if mm(p.GetSize().y) < 0.7), key=lambda p: -rel(j2, p)[1])
+    if len(row) != 12:
+        raise SystemExit(f"J2: {len(row)} signal pads, 12 expected")
+    for n, pad in enumerate(row, 1):
+        was = pad.GetNumber()
+        if was.isdigit() and int(was) != n:
+            raise SystemExit(f"J2: the pad numbered {was} by the library pattern is pin {n} by position")
+        pad.SetNumber(str(n))
+    for pad in j2.Pads():
+        if not pad.GetNumber().isdigit():
+            pad.SetNumber("S1")
+
+    for fp in switches:
+        pads = list(fp.Pads())
+        small = min(mm(p.GetSize().x) * mm(p.GetSize().y) for p in pads)
+        contacts = sorted((p for p in pads if mm(p.GetSize().x) * mm(p.GetSize().y) < small * 1.2),
+                          key=lambda p: (round(rel(fp, p)[1], 1), rel(fp, p)[0]))
+        for pad in pads:
+            pad.SetNumber("MP")
+        for n, pad in enumerate(contacts, 1):
+            pad.SetNumber(str(n))
+
+    for fp in fps.values():
+        if fp.GetValue().upper() == "NOSTUFF":
+            fp.SetDNP(True)
 
 
 def apply_schematic(board):

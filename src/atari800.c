@@ -2037,6 +2037,18 @@ static void peripheral_joins(atari800_t *a) {
                 net_sim_join(s, n0, n1);
         }
     }
+
+    /* 0e. FujiNet: the power slide switch S5, on: its contact 1 (VCC) closes to the common 2, the
+     *     regulator's enable. */
+    {
+        int ps = net_sim_find_part(s, "FN_S5");
+        if (ps >= 0 && !s->parts[ps].removed) {
+            int pa = atari800_pad_pin(a, ps, "1"), pb = atari800_pad_pin(a, ps, "2");
+            if (pa >= 0 && pb >= 0 && s->pins[pa].net >= 0 && s->pins[pb].net >= 0 &&
+                s->pins[pa].fault != PF_OPEN && s->pins[pb].fault != PF_OPEN)
+                net_sim_join(s, s->pins[pa].net, s->pins[pb].net);
+        }
+    }
 }
 
 void atari800_rebuild(atari800_t *a) {

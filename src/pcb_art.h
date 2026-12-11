@@ -73,6 +73,7 @@ typedef struct {
     int net_base;               /* bench index of the board's first net */
     float dx, dy;               /* where the board lies on the bench */
     float y0;                   /* y of the board's top edge at its own origin */
+    const char *net_prefix;     /* what the bench puts before this board's net names, or NULL */
 } pcb_art_src_t;
 
 /* Reads the boards. A board whose file cannot be read is left out and named in err; NULL only when

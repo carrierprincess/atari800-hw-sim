@@ -279,7 +279,7 @@ static void fit_view(struct nk_rect area) {
 
 /* What a board on the bench is: the 800's plug-in cards are its first zones, its left cartridge
  * PCB is zone 7; the devices are known by their silkscreen titles on either machine. */
-enum { ZK_BOARD, ZK_CARD, ZK_LCART, ZK_D810_SIDE, ZK_D810_REAR, ZK_FUJINET };
+enum { ZK_BOARD, ZK_CARD, ZK_LCART, ZK_D810_SIDE, ZK_D810_REAR, ZK_FUJINET, ZK_VBXE };
 static int machine_index(const atari800_t *a) { return a->xe ? 2 : a->xl ? 1 : 0; }
 
 static int zone_kind(int z) {
@@ -287,6 +287,7 @@ static int zone_kind(int z) {
     if (!strncmp(t, "ATARI 810 SIDE", 14)) return ZK_D810_SIDE;
     if (!strncmp(t, "ATARI 810 REAR", 14)) return ZK_D810_REAR;
     if (!strncmp(t, "FUJINET", 7)) return ZK_FUJINET;
+    if (!strncmp(t, "VIDEOBOARD", 10)) return ZK_VBXE;
     if (U.a->xl) return ZK_BOARD;
     if (z < CARD_COUNT) return ZK_CARD;
     if (z == 7) return ZK_LCART;
@@ -299,15 +300,17 @@ static bool zone_hidden(int z) {
     int zk = zone_kind(z);
     if (zk == ZK_D810_SIDE || zk == ZK_D810_REAR) return !atari800_drive_attached(U.a);
     if (zk == ZK_FUJINET) return !atari800_fujinet_attached(U.a);
+    if (zk == ZK_VBXE) return !atari800_vbxe_fitted(U.a);
     return false;
 }
 
-static struct { float box[4][4]; int n; int key; const board_data_t *bd; } HID;
+static struct { float box[8][4]; int n; int key; const board_data_t *bd; } HID;
 static bool art_stale;          /* the boards moved on the bench: the drawn boards are read again */
 
 static void hidden_update(void) {
     /* what is on the bench changed: close the boards up and frame them again */
-    int key = machine_index(U.a) * 4 + (atari800_drive_attached(U.a) ? 1 : 0) + (atari800_fujinet_attached(U.a) ? 2 : 0);
+    int key = machine_index(U.a) * 4 + (atari800_drive_attached(U.a) ? 1 : 0) + (atari800_fujinet_attached(U.a) ? 2 : 0) +
+              (atari800_vbxe_fitted(U.a) ? 16 : 0);
     if (key != HID.key || HID.bd != BD()) {
         HID.key = key; HID.bd = BD();
         U.fitted = false;
@@ -320,7 +323,7 @@ static void hidden_update(void) {
         }
     }
     HID.n = 0;
-    for (int z = 0; z < BD()->nzones && HID.n < 4; z++)
+    for (int z = 0; z < BD()->nzones && HID.n < 8; z++)
         if (zone_hidden(z)) memcpy(HID.box[HID.n++], BD()->zones[z].box, sizeof(HID.box[0]));
 }
 
@@ -1623,8 +1626,32 @@ static void board_window(struct nk_context *ctx, float w, float h) {
             } else {
                 snprintf(ztitle, sizeof(ztitle), "%s", zn->title);
             }
-            text_at(cv, ctx, zr.x + 4, zr.y - 9, 0, ztitle,
-                    card_out ? COL_SOCKET : ((is_lcart || is_drive) ? COL_GOLD : COL_SILK));
+            /* The title sits above the board, no wider than it: a long one on a narrow board is
+             * broken at spaces into lines stacked upward. */
+            struct nk_color tc = card_out ? COL_SOCKET : ((is_lcart || is_drive) ? COL_GOLD : COL_SILK);
+            float lh = ctx->style.font->height + 1, room = fmaxf(zr.w - 6, 20.0f);
+            char *line[6];
+            int nl = 0;
+            line[nl++] = ztitle;
+            for (char *q = ztitle, *sp = NULL; *q; q++) {
+                if (*q == ' ') sp = q;
+                char keep = q[1];
+                q[1] = 0;
+                bool over = text_width(ctx, line[nl - 1]) > room;
+                q[1] = keep;
+                if (over && sp && sp > line[nl - 1] && nl < 6) {
+                    *sp = 0;
+                    char *next = sp + 1;
+                    while (*next == ' ' || *next == '-') next++;      /* a line does not start with the dash */
+                    line[nl++] = next;
+                    sp = NULL;
+                }
+            }
+            for (int k = 0; k < nl; k++) {
+                char *e = line[k] + strlen(line[k]);
+                while (e > line[k] && (e[-1] == ' ' || e[-1] == '-')) *--e = 0;
+                text_at(cv, ctx, zr.x + 4, zr.y - 9 - (nl - 1 - k) * lh, 0, line[k], tc);
+            }
         }
 
         draw_art(cv, area);

@@ -36,6 +36,8 @@ static const part_meta_t periph_parts[] = {
     { "FN_U5", &IC_XC6220,    "3V3",     ROLE_GLUE,   "3.3V\nregulator",            "XC6220 3.3 V LDO for the ESP32 module" },
     { "FN_Q3", &IC_NFET,      "Q3",      ROLE_GLUE,   "DMG2302\nbuffer enable",     "N-channel FET: turns Q2 on once 3.3 V is up" },
     { "FN_Q2", &IC_PFET,      "Q2",      ROLE_GLUE,   "DMP2035\nbuffer power",      "P-channel FET: switches VCC onto the SIO buffers (VCC_BUF)" },
+    { "FN_U2", NULL,          "USB",     ROLE_GLUE,   "CP2102N\nUSB serial",        "USB to serial bridge to the module's console port (on the board; no model, it drives nothing)" },
+    { "FN_Q1", NULL,          "Q1",      ROLE_GLUE,   "auto reset\nDTR/RTS",        "Transistor pair that lets the USB bridge reset the module for flashing (no model)" },
 };
 #define N_PERIPH_PARTS ((int)(sizeof(periph_parts) / sizeof(periph_parts[0])))
 
@@ -87,18 +89,19 @@ static const board_data_t *bench_load(atari800_t *a, const board_data_t *machine
         z += pl[i].bd->nzones; pa += pl[i].bd->npads; tr += pl[i].bd->ntraces; vi += pl[i].bd->nvias;
     }
     /* the boards that are KiCad files, for the window to draw from */
-    static const struct { const board_data_t *bd; const char *path; float y0; } files[] = {
-        { &bd_atari800xl, "hardware/atari800xl/atari800xl.kicad_pcb", 40.0f },
-        { &bd_atari130xe, "hardware/atari130xe/atari130xe.kicad_pcb", 40.0f },
+    static const struct { const board_data_t *bd; const char *path; float y0; const char *prefix; } files[] = {
+        { &bd_atari800xl, "hardware/atari800xl/atari800xl.kicad_pcb", 40.0f, NULL },
+        { &bd_fujinet, "hardware/fujinet/fujinet.kicad_pcb", 0.0f, "FN$" },
+        { &bd_atari130xe, "hardware/atari130xe/atari130xe.kicad_pcb", 40.0f, NULL },
 #ifdef HAVE_VBXE
-        { &bd_vbxe, "hardware/vbxe21/vbxe21.kicad_pcb", 0.0f },
+        { &bd_vbxe, "hardware/vbxe21/vbxe21.kicad_pcb", 0.0f, NULL },
 #endif
     };
     a->n_art_src = 0;
     for (int i = 0, base = 0; i < n; base += pl[i].bd->nnets, i++)
         for (size_t k = 0; k < sizeof files / sizeof files[0]; k++)
             if (pl[i].bd == files[k].bd)
-                a->art_src[a->n_art_src++] = (pcb_art_src_t){ files[k].path, pl[i].bd, base, pl[i].dx, pl[i].dy, files[k].y0 };
+                a->art_src[a->n_art_src++] = (pcb_art_src_t){ files[k].path, pl[i].bd, base, pl[i].dx, pl[i].dy, files[k].y0, files[k].prefix };
     return a->bench_bd;
 }
 
