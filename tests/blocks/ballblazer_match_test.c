@@ -26,6 +26,11 @@
  * BB_PROXY_MS: when set, both consoles reach the relay through a proxy in this process that
  * holds every byte that many milliseconds in each direction.
  * BB_HOST_NAME, BB_GUEST_NAME: the Lobby usernames (2-8 letters or digits; Roxxi and Candi).
+ * BB_HOST_ADDR, BB_GUEST_ADDR: each cart's address on its network (its ESP32-S3's "address"; a
+ * 127.0.0.x on this machine), as two homes reach the relay from two addresses; unset, both go out
+ * from the host's own. Through the proxy, each console's bytes go on from its own address.
+ * BB_TV: "off" leaves the sets out: the consoles' RF leads go to nothing, as on a bench with no
+ * television, and no pictures are taken (the players read the consoles' RAM, never the picture).
  *
  * Prints SIM lines, STAT lines and a VERDICT; the script compares with the relay's log. */
 #include <arpa/inet.h>
@@ -129,6 +134,7 @@ static void probe(void *ctx, uint16_t addr, uint8_t data) {
 
 /* What the console's set shows. */
 static void save_frame(console_t *c, const char *tag) {
+    if (!c->tv) return;
     char p[1024];
     snprintf(p, sizeof p, "%s/%s-%s.png", out_dir, c->name, tag);
     png_write_rgba(p, monitor_image(c->tv), TV_W, monitor_rows(c->tv));
@@ -188,20 +194,24 @@ static void play(console_t *c, bool host) {
 }
 
 static const char *make_console(console_t *c, const char *name, const char *bios, const uint8_t *flash, size_t n,
-                                const char *sd, uint32_t seed, graph_t *g) {
+                                const char *sd, const char *addr, bool tv, uint32_t seed, graph_t *g) {
     c->name = name;
     c->con = atari5200_create(); c->cart = fujinet5200_create(); c->pad = cx52_create();
-    c->tv = monitor_create(TV_STD_NTSC);
-    if (!c->con || !c->cart || !c->pad || !c->tv) return "out of memory";
-    snprintf(c->tv->name, sizeof c->tv->name, "TV %s", name);
+    c->tv = tv ? monitor_create(TV_STD_NTSC) : NULL;
+    if (!c->con || !c->cart || !c->pad || (tv && !c->tv)) return "out of memory";
+    if (tv) snprintf(c->tv->name, sizeof c->tv->name, "TV %s", name);
     const char *why = block_set(c->con, "bios", bios);
     if (!why) why = fujinet5200_program(c->cart, flash, n);
     if (!why) why = block_set(c->cart, "sd", sd);
+    if (!why && addr) why = block_set(c->cart, "address", addr);
     if (why) return why;
-    graph_add(g, c->con); graph_add(g, c->cart); graph_add(g, c->pad); graph_add(g, c->tv);
-    if (!graph_link(g, atari5200_rf_port(c->con), block_port(c->tv, "ANTENNA"))) return "RF lead";
-    monitor_tv(c->tv)->input = TV_IN_RF;
-    monitor_tv(c->tv)->channel_hz = 61.25e6;
+    graph_add(g, c->con); graph_add(g, c->cart); graph_add(g, c->pad);
+    if (tv) {
+        graph_add(g, c->tv);
+        if (!graph_link(g, atari5200_rf_port(c->con), block_port(c->tv, "ANTENNA"))) return "RF lead";
+        monitor_tv(c->tv)->input = TV_IN_RF;
+        monitor_tv(c->tv)->channel_hz = 61.25e6;
+    }
     if (!graph_link(g, atari5200_cart_port(c->con), &c->cart->ports[0])) return "cart link";
     link_t *cab = graph_link(g, atari5200_controller_port(c->con, 0), &c->pad->ports[0]);
     if (!cab || !a5200_cable_link_attach(cab)) return "controller cable";
@@ -275,9 +285,13 @@ static struct { int lfd, relay_port, ms; } proxy;
 static void *proxy_accept(void *arg) {
     (void)arg;
     for (;;) {
-        int a = accept(proxy.lfd, NULL, NULL);
+        struct sockaddr_in from;
+        socklen_t fl = sizeof from;
+        int a = accept(proxy.lfd, (struct sockaddr *)&from, &fl);
         if (a < 0) { if (errno == EINTR) continue; return NULL; }
         int b = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+        from.sin_port = 0;                  /* on from the console's own address */
+        if (bind(b, (struct sockaddr *)&from, sizeof from) < 0) { close(a); close(b); continue; }
         struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons((uint16_t)proxy.relay_port) };
         sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         if (connect(b, (struct sockaddr *)&sa, sizeof sa) < 0) { close(a); close(b); continue; }
@@ -370,8 +384,9 @@ int main(void) {
     static console_t host, guest;
     graph_t g;
     graph_init(&g);
-    const char *why = make_console(&host, "host", bios, img, n, sd_host, 0x524F5858u, &g);
-    if (!why) why = make_console(&guest, "guest", bios, img, n, sd_guest, 0x43414E44u, &g);
+    bool tv = !(getenv("BB_TV") && !strcmp(getenv("BB_TV"), "off"));
+    const char *why = make_console(&host, "host", bios, img, n, sd_host, getenv("BB_HOST_ADDR"), tv, 0x524F5858u, &g);
+    if (!why) why = make_console(&guest, "guest", bios, img, n, sd_guest, getenv("BB_GUEST_ADDR"), tv, 0x43414E44u, &g);
     if (why) { printf("FAIL: %s\n", why); return 1; }
     char au[200] = "";
     CHECK(graph_audit(&g, au, sizeof au) == 0, "graph audit: %s", au);
@@ -386,8 +401,7 @@ int main(void) {
         if (frames == guest_on_at) power(&guest, true);
         t += FRAME_PS;
         graph_run(&g, t);
-        monitor_run(host.tv, 0, 0);
-        monitor_run(guest.tv, 0, 0);
+        if (tv) { monitor_run(host.tv, 0, 0); monitor_run(guest.tv, 0, 0); }
         frames++;
         /* pace: never run ahead of the wall clock (the relay and the network are real) */
         double ahead = (double)t / 1e12 - (now_s() - w0);

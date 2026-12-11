@@ -161,6 +161,8 @@ int netio_connect(const char *host, int port, uint8_t *err) {
     return h;
 }
 
+void netio_set_source(const char *addr) { (void)addr; }     /* the relay's helper picks the route */
+
 int netio_listen(int p, uint8_t *err) { (void)p; *err = FNE_GENERAL; return -1; }
 bool netio_pending(int lh) { (void)lh; return false; }
 int  netio_accept(int lh) { (void)lh; return -1; }
@@ -329,6 +331,26 @@ static uint8_t map_errno(int e) {
     }
 }
 
+static _Thread_local char source_addr[64];
+
+void netio_set_source(const char *addr) {
+    snprintf(source_addr, sizeof source_addr, "%s", addr ? addr : "");
+}
+
+/* Bind s to the source address set on this thread, in the family of the far end. */
+static bool bind_source(sock_t s, int family) {
+    if (!source_addr[0]) return true;
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = family;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_NUMERICHOST | AI_PASSIVE;
+    if (getaddrinfo(source_addr, "0", &hints, &res) != 0 || !res) return false;
+    int rc = bind(s, res->ai_addr, (int)res->ai_addrlen);
+    freeaddrinfo(res);
+    return rc == 0;
+}
+
 int netio_connect(const char *host, int port, uint8_t *err) {
     *err = FNE_GENERAL;
     if (!net_ready()) return -1;
@@ -341,6 +363,12 @@ int netio_connect(const char *host, int port, uint8_t *err) {
     if (getaddrinfo(host, ps, &hints, &res) != 0 || !res) return -1;     /* DNS failure: 144 */
     sock_t s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (s == SOCK_BAD) { freeaddrinfo(res); return -1; }
+    if (!bind_source(s, res->ai_family)) {
+        *err = map_errno(sock_err());
+        sock_close(s);
+        freeaddrinfo(res);
+        return -1;
+    }
     set_nonblocking(s);
     int rc = connect(s, res->ai_addr, (int)res->ai_addrlen);
     freeaddrinfo(res);

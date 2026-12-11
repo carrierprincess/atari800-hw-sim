@@ -18,7 +18,7 @@
  * the microSD's /FujiNet folder.
  *
  * Parameters: "u1", a chip record file (part RP2354B) to seat as the RP; "sd", the folder the
- * S3's microSD holds. */
+ * S3's microSD holds; "address", the S3's address on its network (esp32s3.h). */
 #ifndef BLOCKS_FUJINET5200_H
 #define BLOCKS_FUJINET5200_H
 

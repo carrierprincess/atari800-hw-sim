@@ -9,13 +9,17 @@
 # once the relay has matched pair k-1, so each guest finds only its own host waiting in the lobby
 # and challenges it. Player names come from the bot-names list in order (BB_NAMES, default
 # ~/dev/projects/fuji-plans/bot-names.md): pair 1 is Roxxi vs Candi, pair 2 Destinee vs Starla, ...
+# Each console's FujiNet has its own address, as in its own home: pair k's host is 127.0.0.<2k>
+# and its guest 127.0.0.<2k+1> (the relay allows 8 connections from one address). The consoles'
+# sets are left out (BB_TV=off): the players read the consoles' RAM, not the picture.
 #
 # Same inputs as tests/ballblazer_match.sh (A5200_BIOS, BB_IMAGE, FN5200_FLASH or FN5200_FW,
 # BB_PROJECT), and:
 #   BB_OUT         logs and pictures, one folder per pair (default /tmp/ballblazer-stress)
 #   BB_DELAY       the relay's input delay in ticks (default 15, as fujinet.online)
 #   BB_PROXY_MS    a delay each way for every pair (default none)
-#   BB_SECS        the most any pair runs (default 300)
+#   BB_SECS        the most any pair runs (default: the match test's own, 900 s)
+#   BB_TV          "on" puts a set on every console's RF lead, as tests/ballblazer_match.sh does
 #   BB_MATCH_WAIT  seconds to wait for a pair to be matched before starting the next (default 120)
 # A pair passes when its consoles' sim hashes agree at every tick compared, both reach GAME OVER at
 # the same tick with the same score, and their diagnostic counters are zero. The run passes when
@@ -51,8 +55,8 @@ for k in $(seq 1 "$N"); do
     ln -s "$(realpath "$BB_IMAGE")" "$d/sd-guest/Ballblazer.a52"
     h=$(name $((2 * k - 2))); g=$(name $((2 * k - 1)))
     echo "$h vs $g" > "$d/names"
-    env BB_LEAVE=none BB_SECS="${BB_SECS:-300}" BB_PORT=$port BB_OUT="$d" BB_SD_HOST="$d/sd-host" BB_SD_GUEST="$d/sd-guest" \
-        BB_HOST_NAME="$h" BB_GUEST_NAME="$g" FN5200_FLASH="$FN5200_FLASH" BB_SIMCELLS="$PROJ/src/gen/simcells.inc" \
+    env BB_LEAVE=none ${BB_SECS:+BB_SECS=$BB_SECS} BB_TV="${BB_TV:-off}" BB_PORT=$port BB_OUT="$d" BB_SD_HOST="$d/sd-host" BB_SD_GUEST="$d/sd-guest" \
+        BB_HOST_NAME="$h" BB_GUEST_NAME="$g" BB_HOST_ADDR="127.0.0.$((2 * k))" BB_GUEST_ADDR="127.0.0.$((2 * k + 1))" FN5200_FLASH="$FN5200_FLASH" BB_SIMCELLS="$PROJ/src/gen/simcells.inc" \
         ${BB_PROXY_MS:+BB_PROXY_MS=$BB_PROXY_MS} "$OUT/match_test" > "$d/console.log" 2>&1 &
     pids+=($!)
     # the next pair boots once this one is matched

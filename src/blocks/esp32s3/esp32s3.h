@@ -22,8 +22,11 @@
  * What it runs is the firmware the module was flashed with, the block's parameter "firmware":
  *   "fujinet-kim1"   the FujiNet for the KIM-1 (fw_fujinet_kim1.h).
  *   "fujinet-2600"   the FujiNet 2600 cartridge's FujiBus side (fw_fujinet_2600.h).
- * A module with no firmware runs nothing and drives nothing. Other parameters are the
- * firmware's own (passed on to it): the user's hands on the FujiNet and its SD card. */
+ * A module with no firmware runs nothing and drives nothing. "address" is the module's own
+ * address on its network: the TCP connections its firmware opens go out from it (fn_netio's
+ * netio_set_source), as two FujiNets in two homes reach a server from two addresses. Unset, they
+ * go out from the host's own. Other parameters are the firmware's own (passed on to it): the
+ * user's hands on the FujiNet and its SD card. */
 #ifndef BLOCKS_ESP32S3_H
 #define BLOCKS_ESP32S3_H
 

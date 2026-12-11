@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fn_netio.h"
 #include "graph/state.h"
 #include "links/chip_pins.h"
 #include "fw_fujinet_2600.h"
@@ -36,6 +37,7 @@ typedef struct {
     void   *fw_state;
     bool    running;
     drive_t gin[ESP32S3_NGPIO], gout[ESP32S3_NGPIO];
+    char    address[64];                /* its address on its network; "" for the host's own */
 } mod_t;
 
 static mod_t *self(const block_t *b) { return b->self; }
@@ -69,7 +71,9 @@ static void mod_settle(block_t *b) {
     bool on = supplied(PINS(m)) && m->fw;
     if (on && !m->running) {
         memset(m->gout, DRV_Z, sizeof m->gout);
+        netio_set_source(m->address);
         m->fw->boot(m->fw_state, b->now, &m->usb);
+        netio_set_source(NULL);
     }
     m->running = on;
     put_pins(m);
@@ -82,7 +86,9 @@ static ps_t mod_step(block_t *b) {
     if (m->running) {
         port_t *p = PINS(m);
         for (int k = 1; k <= ESP32S3_NPADS; k++) if (pad_gpio[k] >= 0) m->gin[pad_gpio[k]] = p->in[k];
+        netio_set_source(m->address);       /* what it connects goes out from its own address */
         m->fw->run(m->fw_state, t, m->gin, m->gout, &m->usb);
+        netio_set_source(NULL);
         put_pins(m);
     }
     return t;
@@ -100,6 +106,11 @@ static const char *mod_set(block_t *b, const char *key, const char *value) {
         m->fw_state = fw ? fw->create() : NULL;
         m->running = false;
         put_pins(m);
+        return NULL;
+    }
+    if (!strcmp(key, "address")) {
+        if (strlen(value) >= sizeof m->address) return "address too long";
+        snprintf(m->address, sizeof m->address, "%s", value);
         return NULL;
     }
     if (!m->fw) return "unknown parameter";
@@ -185,5 +196,5 @@ static const char *mod_load(block_t *b, state_in_t *in) {
 const block_class_t ESP32S3_BLOCK = {
     .type = "esp32s3-wroom1", .title = "ESP32-S3-WROOM-1 module",
     .create = create_default, .destroy = mod_destroy, .step = mod_step, .settle = mod_settle, .set = mod_set,
-    .state_version = 1, .save = mod_save, .load = mod_load,
+    .state_version = 2, .save = mod_save, .load = mod_load,
 };

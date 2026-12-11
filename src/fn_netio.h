@@ -29,6 +29,11 @@
 void netio_init(void);
 
 int  netio_connect(const char *host, int port, uint8_t *err);
+/* The local address this thread's next connects go out from, as a FujiNet on its own network
+ * has its own address: a numeric IPv4 or IPv6 address, or NULL or "" for the host's choice. An
+ * address the host does not have fails the connect with the host's error. The browser build
+ * has no say in the route and ignores it. */
+void netio_set_source(const char *addr);
 /* Listen on port on all interfaces. Returns a handle, or -1 with *err set. */
 int  netio_listen(int port, uint8_t *err);
 /* True when a caller is waiting on a listen handle. */

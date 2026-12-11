@@ -80,7 +80,7 @@ const char *fujinet5200_program(block_t *b, const uint8_t *flash, size_t len) {
 static const char *fn_set(block_t *b, const char *key, const char *value) {
     fn_t *f = self(b);
     if (!strcmp(key, "u1")) return block_set(f->rp, "record", value);
-    if (!strcmp(key, "sd")) return block_set(f->esp, key, value);
+    if (!strcmp(key, "sd") || !strcmp(key, "address")) return block_set(f->esp, key, value);
     return "unknown parameter";
 }
 
