@@ -46,6 +46,13 @@ REV = "0.1"
 # Supplier numbers, as a search of JLCPCB's parts list showed on 2026-12-11 (stock is that day's)
 # ------------------------------------------------------------------------------------------
 LCSC = {
+    "39281243": ("C114088", 1265),                # Molex Mini-Fit Jr 2x12 header, the ATX main power connector
+    "JFC2410-2150TS": ("C136393", 56379),         # 15 A 125 V fuse, 2410
+    "R 2mR": ("C2994640", 161886),                # 2 milliohm 3 W 2512
+    "SATA-004-M07S1BY-B": ("C49568033", 6191),    # 7-contact SATA data connector, through-hole
+    "SMD1812P110TF/33": ("C21000", 32778),
+    "SMD1812P050TF/30": ("C12559", 191656),
+    "INA226AIDGSR": ("C49851", 33589),
     "AXK6A2337YG":       ("C2843222", 3298),
     "SN74LVC245APWR":    ("C7848",    47133),
     "SN74LVC8T245PWR":   ("C27643",   50660),
@@ -102,6 +109,12 @@ LCSC = {
 }
 UNCONFIRMED = {
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
+    "39281083": "the 8-pin 12 V header (Molex Mini-Fit Jr 2x4): a search for 39281083 found nothing; pinout from memory of the EPS12V specification",
+    "ATX connectors": "the 24-pin and 8-pin pinouts are from memory of the ATX12V and EPS12V specifications, not re-read; 6 A per contact is assumed",
+    "R 0R5": "0.5 ohm sense resistor in the -12 V line, not looked up",
+    "box header 2x20": "2.54 mm shrouded 2x20 header for the cartridge cable: DS1013-40SSiB1-B-0 C7430317 shows 9 in stock; a stocked part is still to be found. The cable's ground pins are from memory of the ATA pin list",
+    "box header 2x10": "2.54 mm shrouded 2x10 header for the front controller cable: RA-H201TD-1190 C160781 shows 161 in stock, drawing not read",
+    "DE-9 plug": "the two rear controller plugs stay single right-angle DE-9 parts side by side: searches for a stacked dual DE-9 found nothing. Two fit the ATX rear window by width (about 31 mm each, from memory)",
     "DIP-40 socket": "not looked up",
     "XT60PW-M": "searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801)",
     "oscillator 50MHz": "searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found",
@@ -288,8 +301,40 @@ def resolve(ref, sdef, pins):
 # ------------------------------------------------------------------------------------------
 # The circuit
 # ------------------------------------------------------------------------------------------
-SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA"), ("power", "Power"),
-          ("svc", "Service controller")]
+# Two builds. The default is the ATX main board (the owner's decision of 2026-12-11, section 3.2b of the plan):
+# the Atari core, both FPGAs, the service controller, storage, the USB host side, HDMI out, the compute
+# sockets, seven card slots, the PC case headers and a PC power supply. "--all" builds the earlier
+# everything-on-one-board schematic, with every sheet module and the XT60, jack and USB-C input.
+ALL_IN_ONE = "--all" in sys.argv
+if ALL_IN_ONE: sys.argv.remove("--all")
+MAIN = not ALL_IN_ONE
+SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA"),
+          ("power", "Power (PC supply)" if MAIN else "Power"), ("svc", "Service controller")]
+# Sheet modules built for the main board, and what each is cut down to there. A rule keeps or drops a part by
+# the nets on its pins: "only" keeps parts with a net starting with one of the prefixes, "drop" drops them;
+# a part on supply nets alone follows the part before it (a chip's decoupling follows the chip). "keep" names
+# parts kept whatever their nets, with replacements for the nets (by prefix, or "pin:NAME" for one pin) that
+# lead to dropped parts. "rename" renames a net. "rails" replaces the module's own load estimate.
+MAIN_MODULES = ("compute", "panel", "slots", "store", "usb", "video")
+MAIN_RULES = {
+    # the second radio (ESP32-C6) leaves for the wireless card; hub port 4 feeds the front USB hub instead of a socket
+    "usb": {"drop": ("RAD_C6_", "USB_P4_VBUS"),
+            "keep": {"U4020": {"RAD_C6_": None}, "U4051": {"pin:IN+3": None, "pin:IN-3": "USB_P4_5V"}, "U4052": {"RAD_C6_": None}},
+            "rails": {"+5V": 3.6, "+3V3": 0.4, "+1V8": 0.06, "+3V3_AON": 0.005}},
+    # HDMI out only; the rest of the sheet is the video card
+    "video": {"only": ("VID_HDO",),
+              "keep": {"R5001": {}, "U5011": {"pin:IN+2": None, "pin:IN-2": "VID_5V_EXT", "pin:IN+3": None, "pin:IN-3": "VID_5V_EXT"},
+                       "U5012": {"VID_RGBO": None, "VID_LCD": None, "VID_BL": None}},
+              "rails": {"+5V": 0.1, "+3V3": 0.05, "+3V3_AON": 0.005}},
+    # the drive takes its power from the PC supply's own cable: the 22-contact socket and its 5 V switch go,
+    # and a 7-contact data connector is added below
+    "store": {"drop": ("STO_SATA_SW", "STO_SATA_5V", "STO_SATA_EN", "STO_SATA_ILIM", "STO_SATA_HOLD", "STO_SATA_FLTn"),
+              "keep": {"U9010": {"pin:IN+3": None, "pin:IN-3": "STO_SD2_VDD"}, "U9011": {"STO_SATA": None}},
+              "rails": {"+3V3": 0.45, "+3V3_AON": 0.002}},
+    # the two module supplies run from the 24-pin connector's +12 V, with the fans; the slots have the 8-pin connector
+    "compute": {"rename": {"VIN": "+12V"}},
+}
+RAIL_NETS = {"GND", "+5V", "+3V3", "+3V3_AON", "+1V8", "+2V5", "+1V2", "+1V0", "+12V", "-12V"}
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
 NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0, "guard": []}
 
@@ -311,6 +356,43 @@ TSSOP14 = "Package_SO:TSSOP-14_4.4x5mm_P0.65mm"
 TSSOP20 = "Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm"
 TSSOP24 = "Package_SO:TSSOP-24_4.4x7.8mm_P0.65mm"
 DIP40 = "Package_DIP:DIP-40_W15.24mm_Socket"
+JOY = {}
+# The cartridge port goes to a front drive-bay board over a standard 80-wire, 40-pin drive cable. The cable fixes
+# some pins: 2, 19, 22, 24, 26, 30 and 40 are ground in it (the ATA pin list, from memory, not re-read), 20 is the
+# key (no pin), and 28 and 34 are cut or grounded in some cables, so nothing is put on them.
+CART_GND = (2, 19, 22, 24, 26, 30, 40)
+CART_SKIP = (20, 28, 34)
+CART_5V = (1, 39, 37)
+CART_DRIVEN = ("A", "Bphi2", "R//W", "S4", "S5", "/CCTL")     # prefixes of the nets the main board drives
+CART_PINS = []                                                         # (header pin, net, 33 ohm or not) for the README
+
+def cart_header(pins):
+    """The cartridge port's nets on a 2x20 shrouded header. Not a drive port."""
+    nets = []
+    for k in sorted(pins, key=lambda k: (len(k), k)):
+        n = pins[k]
+        if n and n not in nets and n not in ("GND", "+5V", "+5A"): nets.append(n)
+    v5 = "+5A" if "+5A" in pins.values() else "+5V"            # the 130XE's own name for the cartridge port's 5 V
+    five = list(CART_5V)
+    free = [i for i in range(1, 41) if i not in CART_GND + CART_SKIP + CART_5V]
+    while len(nets) > len(free) and len(five) > 1: free.append(five.pop()); free.sort()     # a 5 V pin gives way
+    if len(nets) > len(free): sys.exit("cartridge header: %d signals, %d pins" % (len(nets), len(free)))
+    hp = {str(i): "GND" for i in CART_GND}
+    for i in CART_SKIP: hp[str(i)] = None
+    for i in five: hp[str(i)] = v5
+    n33 = 0
+    for i, n in zip(free, nets):
+        driven = n.startswith(CART_DRIVEN) and not n.startswith(("D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"))
+        if driven:
+            hp[str(i)] = "CH_" + n.strip("/").replace("//", "_"); n33 += 1
+            part("core", "R%d" % (9900 + n33), "Device:R", "33R", R0603, {"1": n, "2": hp[str(i)]}, bom="R 33R")
+        else: hp[str(i)] = n
+        CART_PINS.append((i, n, driven))
+    for i in free[len(nets):]: hp[str(i)] = None
+    CART_PINS.extend((i, "+5V", False) for i in five)
+    CART_PINS.extend((i, "not used (spare)", False) for i in free[len(nets):])
+    part("core", "JA4", "Connector_Generic:Conn_02x20_Odd_Even", "CARTRIDGE (NOT A DRIVE PORT)", "Connector_IDC:IDC-Header_2x20_P2.54mm_Vertical", hp, bom="box header 2x20")
+
 DSUB9 = "Connector_Dsub:DSUB-9_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset9.90mm_Housed_MountingHolesOffset11.32mm"
 # Footprints still to be drawn for the board stage are named in this project's own library.
 OWN = NAME + ":"
@@ -434,7 +516,9 @@ def core():
         elif r == "U19": part("core", r, "Timer:NE555D", "NE555", SOIC8, pins, bom="NE555DR")
         elif r == "U20": part("core", r, "4xxx:4050", "CD4050B", SOIC16, {k: v for k, v in pins.items() if k not in SKIP_PINS[r]}, bom="CD4050BDR")
         elif r in ("U24", "U25"): part("core", r, "4xxx:4051", "CD4051B", SOIC16, pins, bom="CD4051BM96")
-        elif r in ("J5", "J6"): part("core", r, "Connector:DE9_Pins", "Controller", DSUB9, pins, bom="DE-9 plug")
+        elif r in ("J5", "J6"):
+            part("core", r, "Connector:DE9_Pins", "Controller", DSUB9, pins, bom="DE-9 plug")
+            if MAIN: JOY[r] = dict(pins)
         elif r == "J8": part("core", r, "Connector_Generic:Conn_01x24", "Keyboard", OWN + "Keyboard_1x24", pins, bom="keyboard connector")
         elif r == "J1":
             names = ["CLOCK_IN", "CLOCK_OUT", "DATA_IN", "GND", "DATA_OUT", "GND", "COMMAND", "MOTOR", "PROCEED",
@@ -444,6 +528,7 @@ def core():
         elif r == "J2":
             names = [("1", "LUMA"), ("2", "GND"), ("3", "AUDIO"), ("4", "COMPOSITE"), ("5", "CHROMA"), ("E1", "SHIELD")]
             part("core", r, box_symbol("MONITOR", names, ref="J"), "Monitor", OWN + "DIN-5_Monitor", pins, bom="monitor jack")
+        elif r == "JA4" and MAIN: cart_header(pins)
         elif r in ("JA4", "JB4"):                   # the pin names are the 130XE's net names
             cname = "CARTRIDGE" if r == "JA4" else "ECI"
             names = [(q["pin"], RENAME.get(q["net"], q["net"]) or "NC") for q in p["pads"]]
@@ -455,6 +540,12 @@ def core():
     # J9: the modulator's pins on a header, for an external modulator
     part("core", "J9", "Connector_Generic:Conn_01x06", "RF modulator", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
          {"1": "A1_1", "2": "Q3_E", "3": "A1_3", "4": "A1_Vcc", "5": "A1_5", "6": "GND"}, bom="header 1x6")
+    if MAIN and len(JOY) == 2:
+        # both controller ports again on a 2x10 header for the front bay board, in parallel with the rear plugs:
+        # odd pins 1 to 17 are port 1's pins 1 to 9, even pins 2 to 18 are port 2's, 19 and 20 are ground
+        jp = {"19": "GND", "20": "GND"}
+        for k in range(1, 10): jp[str(2 * k - 1)], jp[str(2 * k)] = JOY["J5"].get(str(k)), JOY["J6"].get(str(k))
+        part("core", "J12", "Connector_Generic:Conn_02x10_Odd_Even", "FRONT CONTROLLERS", "Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical", jp, bom="box header 2x10")
     mixer()
     protect()
     sense()
@@ -542,6 +633,7 @@ def venus():
             m = re.match(r"IO35_L(\d+)([PN])/", e)
             if m and int(m.group(1)) in LINK_SOM: pins[str(i + 1)] = "%s_%s" % (LINK_SOM[int(m.group(1))], m.group(2))
             if e in SOM_SERVICE: pins[str(i + 1)] = SOM_SERVICE[e]; found.add(e)
+        SOMP[ref] = (pins, ent)
         part("venus", ref, box_symbol("AC7Z020_" + key, names, ref="J", rows="pairs"), "AC7Z020 " + key,
              OWN + "Panasonic_AXK6A2337YG_2x60_P0.5mm", pins, bom="AXK6A2337YG")
     if found != set(SOM_SERVICE): sys.exit("module pins not found: %s" % sorted(set(SOM_SERVICE) - found))
@@ -631,6 +723,16 @@ BANK_SUPPLY = {"0": "+3V3", "13": "+3V3", "14": "+3V3", "15": "+3V3", "16": "+2V
 BANK_USE = {"13": "bus bridge overflow, service controller (console, heartbeats); the rest free", "14": "configuration flash, 50 MHz clock; the rest free",
             "15": "bus bridge", "16": "link to the module (LVDS_25); the rest free", "34": "free", "35": "free"}
 FPGA_SYM = "FPGA_Xilinx_Artix7:XC7A100T-FGG676"
+if MAIN:
+    # Banks 34 and 35 become 2.5 V banks beside bank 16: the seven slots' packet links and direct lines are
+    # 63 LVDS-capable pairs, and LVDS_25 outputs need a 2.5 V bank. The link's clock to the module moves from pair 14 to pair 7 (an output needs no
+    # clock-capable pin), which leaves bank 16 three clock-capable pairs for clocks coming in from cards.
+    BANK_SUPPLY["35"] = "+2V5"; BANK_SUPPLY["34"] = "+2V5"
+    LINK_FPGA = {7: "ZL_A2Z_CLK", 1: "ZL_A2Z_D0", 2: "ZL_A2Z_D1", 3: "ZL_A2Z_D2", 12: "ZL_Z2A_CLK", 4: "ZL_Z2A_D0", 5: "ZL_Z2A_D1", 6: "ZL_Z2A_D2"}
+    BANK_USE = {"13": "bus bridge overflow, service controller; then single-ended lines", "14": "configuration flash, 50 MHz clock; then single-ended lines and HDMI out",
+                "15": "bus bridge; then single-ended lines", "16": "link to the module; slot links and direct pairs (2.5 V)", "34": "slot links and direct pairs (2.5 V)", "35": "slot links and direct pairs (2.5 V)"}
+FP = {}             # the board FPGA's pin tables, kept for assign_pins()
+SOMP = {}           # the module connectors' pin tables, kept for assign_som()
 
 def bridge_nets():
     return ([vname(n) for n in READ] + ["VD%d" % i for i in range(8)] + ["VD_DIR", "VD_OEn"]
@@ -684,6 +786,7 @@ def fpga():
     part("fpga", "U60", FPGA_SYM, "XC7A100T-2FGG676I", "Package_BGA:Xilinx_FGG676", pins, bom="XC7A100T-2FGG676I")
     NOTES["budget"] = [(b, len(io[b]), len(used[b]), BANK_SUPPLY[b], BANK_USE[b]) for b in sorted(io, key=int)]
     NOTES["gtp"] = sum(1 for u, nb, nm, *_ in sp if nm.startswith("MGTPTXP"))
+    FP.update(io=io, pins=pins, sp=sp, fixed={n for n, v in pins.items() if v is not None})
 
     n = {"R": 800, "C": 800}
     def r(value, a, b): part("fpga", "R%d" % n["R"], "Device:R", value, R0603, {"1": a, "2": b}, bom="R " + value); n["R"] += 1
@@ -766,6 +869,58 @@ POWER_SOURCES = [
     ("D51, D53 SMBJ28A, D52 SMBJ20A", "28 V and 20 V stand-off; 45.4 V and 32.4 V clamp at full pulse current", "the JLCPCB stock listing, not a data sheet"),
 ]
 
+ATX24 = ["+3V3", "+3V3", "COM", "+5V", "COM", "+5V", "COM", "PWR_OK", "+5VSB", "+12V", "+12V", "+3V3",
+         "+3V3", "-12V", "COM", "PS_ON#", "COM", "COM", "COM", "NC", "+5V", "+5V", "+5V", "COM"]
+EPS8 = ["COM", "COM", "COM", "COM", "+12V", "+12V", "+12V", "+12V"]
+ATX_AMPS = 6.0      # per contact, assumed: the stocked header's listing says 9 A, PC supply cables are usually held to 6 A
+
+def power_atx(r, c, C1206, R2512):
+    """The PC supply. Both connector pinouts are FROM MEMORY of the ATX12V and EPS12V specifications (24-pin
+    main connector: 1, 2, 12, 13 +3.3 V; 4, 6, 21, 22, 23 +5 V; 10, 11 +12 V; 14 -12 V; 9 standby 5 V; 8
+    PWR_OK; 16 PS_ON#; 20 unused; the rest common. 8-pin: 1 to 4 common, 5 to 8 +12 V); not re-read.
+    Every rail goes through a fuse and a 2 milliohm shunt read by an INA3221 (40 uV a step is 20 mA; the
+    163.8 mV range is far above the fuse). The supply is asked to start by a transistor on PS_ON# whose gate
+    is pulled up from the standby rail: with no service controller, a blank one or one in reset the board
+    starts as soon as the supply's switch is on. The controller's HOLD_VIN line pulls that gate low and
+    stops the supply; the case's power switch is only an input to the controller."""
+    net = {"+3V3": "ATX_3V3", "+5V": "ATX_5V", "+12V": "ATX_12V", "-12V": "ATX_N12", "+5VSB": "ATX_5VSB", "PWR_OK": "ATX_PWR_OK",
+           "PS_ON#": "ATX_PS_ONn", "COM": "GND", "NC": None}
+    part("power", "J50", box_symbol("ATX_24", [(i + 1, "%d %s" % (i + 1, nm)) for i, nm in enumerate(ATX24)], ref="J"), "ATX 24-pin",
+         OWN + "Molex_MiniFit-Jr_5566-24A_2x12_P4.20mm_Vertical", {str(i + 1): net[nm] for i, nm in enumerate(ATX24)}, bom="39281243")
+    part("power", "J53", box_symbol("EPS_8", [(i + 1, "%d %s" % (i + 1, nm)) for i, nm in enumerate(EPS8)], ref="J"), "12 V 8-pin",
+         OWN + "Molex_MiniFit-Jr_5566-08A_2x04_P4.20mm_Vertical", {str(i + 1): {"COM": "GND", "+12V": "EPS_12V"}[nm] for i, nm in enumerate(EPS8)},
+         bom="39281083")
+    # standby 5 V to the always-on converter, through a 1.1 A resettable fuse
+    part("power", "F50", "Device:Polyfuse", "1.1A", "Fuse:Fuse_1812_4532Metric", {"1": "ATX_5VSB", "2": "VIN_OR"}, bom="SMD1812P110TF/33")
+    c("10uF", "VIN_OR"); c("100nF", "VIN_OR")
+    # PS_ON#: low starts the supply
+    r("100k", "VIN_OR", "PSON_G")
+    part("power", "Q50", "Transistor_FET:2N7002", "2N7002", SOT23, {"G": "PSON_G", "S": "GND", "D": "ATX_PS_ONn"}, bom="2N7002")
+    # PWR_OK is a 5 V signal: 10k over 20k makes 3.3 V for the port expander (the net keeps its earlier name)
+    r("10k", "ATX_PWR_OK", "VIN_PG"); r("20k", "VIN_PG", "GND")
+    r("100k", "VIN_IMON", "GND")                         # the controller's converter input 2 has nothing to read on this board
+    for i, (src, out) in enumerate((("ATX_12V", "+12V"), ("ATX_5V", "+5V"), ("ATX_3V3", "+3V3_PC"), ("EPS_12V", "+12V_SL"))):
+        mid = (src if src != "EPS_12V" else "ATX_12VC") + "_F"
+        part("power", "F%d" % (51 + i), "Device:Fuse", "15A", "Fuse:Fuse_2410_6125Metric", {"1": src, "2": mid}, bom="JFC2410-2150TS")
+        r("2mR", mid, out, R2512); c("22uF 25V", out, count=2, fp=C1206); c("100nF 50V", out)
+    # the 8-pin connector's 12 V has its own monitor on the bus itself: INA226, A1 and A0 to SCL is 0x4F (TI data sheet, table 6-2)
+    part("power", "U84", "Sensor_Energy:INA226", "INA226", "Package_SO:MSOP-10_3x3mm_P0.5mm",
+         {"A1": "SVC_SCL", "A0": "SVC_SCL", "~{Alert}": None, "SDA": "SVC_SDA", "SCL": "SVC_SCL", "VS": "+3V3_AON", "GND": "GND",
+          "Vbus": "+12V_SL", "Vin-": "+12V_SL", "Vin+": "ATX_12VC_F"}, bom="INA226AIDGSR")
+    c("100nF", "+3V3_AON")
+    # -12 V: a 0.5 A resettable fuse, then 0.5 ohm. Its voltage is lifted to the always-on 3.3 V by 10k over 47k
+    # (0.62 V at -12 V) and its current is made 5 V per amp by an LM358 section run from +3V3_AON and -12 V (the
+    # Card slots sheet's circuit); both go to spare inputs of the socket current converter U112.
+    part("power", "F55", "Device:Polyfuse", "0.5A", "Fuse:Fuse_1812_4532Metric", {"1": "ATX_N12", "2": "ATX_N12_F"}, bom="SMD1812P050TF/30")
+    r("0R5", "ATX_N12_F", "-12V", R2512); c("10uF 25V", "GND", "-12V", fp=C1206)
+    part("power", "R498", "Device:R", "10k", R0603, {"1": "+3V3_AON", "2": "N12_VS"}, bom="R 10k 0.1%")
+    part("power", "R499", "Device:R", "47k", R0603, {"1": "N12_VS", "2": "-12V"}, bom="R 47k 0.1%"); c("100nF", "N12_VS")
+    for k, (a, b) in enumerate((("ATX_N12_F", "N12_IN"), ("N12_IN", "N12_IA"), ("-12V", "N12_IP"), ("N12_IP", "GND"))):
+        part("power", "R%d" % (494 + k), "Device:R", "10k" if k % 2 == 0 else "100k", R0603, {"1": a, "2": b}, bom="R %s 0.1%%" % ("10k" if k % 2 == 0 else "100k"))
+    part("power", "U85", "Amplifier_Operational:LM358", "LM358", SOIC8,
+         {"8": "+3V3_AON", "4": "-12V", "1": "N12_IA", "2": "N12_IN", "3": "N12_IP", "5": "GND", "6": "N12_SPARE", "7": "N12_SPARE"}, bom="LM358")
+    r("10k", "N12_IA", "N12_IS"); c("100nF", "N12_IS"); c("100nF", "+3V3_AON"); c("100nF", "GND", "-12V")
+
 def power():
     n = {"R": 500, "C": 500}
     def r(value, a, b, fp=R0603): part("power", "R%d" % n["R"], "Device:R", value, fp, {"1": a, "2": b}, bom="R " + value); n["R"] += 1
@@ -774,88 +929,90 @@ def power():
             part("power", "C%d" % n["C"], "Device:C", value, fp or (C0805 if "u" in value else C0603), {"1": a, "2": b}, bom="C " + value); n["C"] += 1
     C1206 = "Capacitor_SMD:C_1206_3216Metric"
     R2512 = "Resistor_SMD:R_2512_6332Metric"
-    # inputs
-    part("power", "J50", box_symbol("XT60", [(1, "+"), (2, "-")], ref="J"), "XT60 male", OWN + "XT60PW-M", {"1": "VBAT", "2": "GND"}, bom="XT60PW-M")
-    # DC barrel jack, center positive: Same Sky (CUI) PJ-002BH, through-hole, 2.5 mm center pin (a 2.1 mm
-    # plug also seats on it, loosely), rated 24 V and 5 A (data sheet). The reference supply is a 24 V 5 A
-    # brick (Mean Well GST120A24-P1M). It has its own net (VJACK), surge diode and ideal diode, so a pack on
-    # the XT60 and a brick here can be plugged in together: the higher one feeds the board and no current
-    # runs from one into the other. Terminals: 1 center pin, 2 sleeve, 3 the switched contact (left open).
-    part("power", "J52", box_symbol("BARREL", [(1, "+"), (2, "-"), (3, "SW")], ref="J"), "DC jack 5.5/2.5", OWN + "PJ-002BH",
-         {"1": "VJACK", "2": "GND", "3": None}, bom="PJ-002BH")
-    part("power", "J51", "Connector:USB_C_Receptacle_USB2.0_16P", "USB-C", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
-         {"GND": "GND", "VBUS": "VBUS_C", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "D+": "USBC_DP", "D-": "USBC_DM",
-          "SBU1": None, "SBU2": None, "SHIELD": "GND"}, bom="TYPE-C 16PIN 2MD(073)")
-    # USB-C sink controller, set by resistors (Hynetek HUSB238A data sheet rev 1.2, read 2026-12-11).
-    # ADDR/ORIENT left open selects resistor ("GPIO") mode. Table 8: 11k on SNK_VSET asks for 15 V.
-    # Table 9 and the electrical table: 21k on SNK_ISET asks for 3 A. The part takes the highest source
-    # offer that is not above 15 V and gives at least 3 A; what it does when none fits (the next lower
-    # voltage, or 5 V at once) is a factory option the data sheet does not give for this order code.
-    # DEBUG_N and EN_HVDCP each take the 900k to ground the pin table asks for (910k, the nearest
-    # standard value; EN_HVDCP low: no HVDCP). FLGIN is an input and is grounded; GATE (for an
-    # outside switch) is not used: the ideal diode and the fuse follow.
-    part("power", "U70", "Interface_USB:HUSB238A-xxxxx-QN16R", "HUSB238A", "Package_DFN_QFN:WQFN-16-1EP_3x3mm_P0.5mm_EP1.75x1.75mm",
-         {"D+": "USBC_DP", "D-": "USBC_DM", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "VDD": "HUSB_VDD", "~{DEBUG}": "HUSB_DEBUG",
-          "EN_HVDCP/OUT1": "HUSB_HVDCP", "ADDR/ORIENT": None, "SDA/SNK_VSET": "HUSB_VSET", "SCL/SNK_ISET": "HUSB_ISET", "~{INT}": None,
-          "~{EN}": "GND", "FAULT/OUT2": "USBC_FAULT", "FLGIN": "GND", "GATE": None, "VBUS": "VBUS_C", "GND": "GND"}, bom="HUSB238A-BB001-QN16R")
-    c("1uF", "HUSB_VDD"); c("10uF", "VBUS_C", fp=C1206)
-    r("11k", "HUSB_VSET", "GND"); r("21k", "HUSB_ISET", "GND"); r("910k", "HUSB_DEBUG", "GND"); r("910k", "HUSB_HVDCP", "GND")
-    r("100k", "USBC_FAULT", "GND")
-    # Surge diodes at both inputs, ahead of the ideal diodes. SMBJ28A at the battery input: 28 V
-    # stand-off, above the 27 V the fuse lets through, clamping at 45.4 V, under the 60 V and more of
-    # the ideal diode, its FET, the fuse and the 5 V converter. SMBJ20A at USB-C: 20 V stand-off,
-    # clamping at 32.4 V, under the sink controller's 33 V limit (figures from the stock listing).
-    part("power", "D51", "Device:D_TVS", "SMBJ28A", "Diode_SMD:D_SMB", {"A1": "VBAT", "A2": "GND"}, bom="SMBJ28A")
-    part("power", "D52", "Device:D_TVS", "SMBJ20A", "Diode_SMD:D_SMB", {"A1": "VBUS_C", "A2": "GND"}, bom="SMBJ20A")
-    part("power", "D53", "Device:D_TVS", "SMBJ28A", "Diode_SMD:D_SMB", {"A1": "VJACK", "A2": "GND"}, bom="SMBJ28A")
-    # an ideal diode on each input: LM74700 driving an N-channel FET, source at the input
-    fet = box_symbol("AON7264E", [(1, "S"), (2, "S"), (3, "S"), (4, "G"), (5, "D"), (6, "D"), (7, "D"), (8, "D"), (9, "D")], ref="Q")
-    for u, q, src in (("U71", "Q50", "VBAT"), ("U72", "Q51", "VBUS_C"), ("U83", "Q61", "VJACK")):
-        gate, cap = "%s_GATE" % u, "%s_VCAP" % u
-        part("power", u, "Power_Management:LM74700", "LM74700-Q1", "Package_TO_SOT_SMD:SOT-23-6",
-             {"VCAP": cap, "GND": "GND", "EN": src, "CATHODE": "VIN_OR", "GATE": gate, "ANODE": src}, bom="LM74700QDBVRQ1")
-        # AON7264E (60 V; data sheet): source on pins 1-3, gate on 4, drain on 5-8 and the pad
-        part("power", q, fet, "AON7264E", "Package_DFN_QFN:DFN-8-1EP_3x3mm_P0.65mm_EP1.55x2.4mm",
-             {"S": src, "G": gate, "D": "VIN_OR"}, bom="AON7264E")
-        c("100nF", cap, src)                                    # charge pump capacitor, VCAP to ANODE (data sheet: 0.1 uF)
-    c("10uF 50V", "VBAT", fp=C1206); c("10uF 50V", "VIN_OR", fp=C1206); c("10uF 50V", "VJACK", fp=C1206)
-    # Electronic fuse: TPS16630 in the 20-pin HTSSOP (TI data sheet SLVSET9G, read 2026-12-11). 4.5 to
-    # 60 V, 67 V absolute. UVLO and OVP switch at 1.20 V rising (1.176 to 1.224 V) and 1.122 V falling:
-    # on above 1.20 x 530k/100k = 6.36 V; off above 1.20 x 1046.4k/46.4k = 27.1 V (26.5 V at the low end
-    # of the threshold), so a full six-cell pack at 25.2 V runs; back on under 25.3 V. Equation 6,
-    # I(OL) = 18 / R(ILIM) in kilohms: 4.02k is the table's 4.5 A. Equation 2, t(dVdT) = 20.8e3 x VIN x C:
-    # 82 nF gives 0.59 V/ms (20 ms at 12 V). MODE open: latch off after a fault, as the part before
-    # did; taking UVLO low and high again (the HOLD_VIN transistor) resets it. SHDN open: on (it has
-    # its own pull-up). PGOOD is open drain, pulled up on the service sheet. IMON gives 27.9 uA per
-    # amp: 20k makes 0.558 V/A, 2.5 V at the limit. FLT is not used.
-    part("power", "U73", box_symbol("TPS16630", [(1, "IN"), (2, "IN"), (3, "IN"), (4, "NC"), (5, "NC"), (6, "P_IN"), (7, "UVLO"), (8, "OVP"),
-                                                (9, "GND"), (10, "dVdT"), (11, "ILIM"), (12, "MODE"), (13, "SHDN"), (14, "IMON"),
-                                                (15, "FLT"), (16, "PGOOD"), (17, "NC"), (18, "OUT"), (19, "OUT"), (20, "OUT"), (21, "PAD")]),
-         "TPS16630", "Package_SO:HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm_ThermalVias",
-         {"1": "VIN_OR", "2": "VIN_OR", "3": "VIN_OR", "4": None, "5": None, "6": "VIN_OR", "7": "EF_UV", "8": "EF_OV", "9": "GND",
-          "10": "EF_DVDT", "11": "EF_ILM", "12": None, "13": None, "14": "VIN_IMON", "15": None, "16": "VIN_PG", "17": None,
-          "18": "VIN_FUSED", "19": "VIN_FUSED", "20": "VIN_FUSED", "21": "GND"}, bom="TPS16630PWPR")
-    r("430k", "VIN_OR", "EF_UV"); r("100k", "EF_UV", "GND")
-    r("1M", "VIN_OR", "EF_OV"); r("46k4", "EF_OV", "GND")
-    r("4k02", "EF_ILM", "GND"); c("82nF", "EF_DVDT"); r("20k", "VIN_IMON", "GND"); c("100nF", "VIN_IMON")
-    c("100nF 50V", "VIN_OR"); c("100nF 50V", "VIN_FUSED")
-    # A link where the input shunt was: the INA3221's inputs are rated 26 V, under this input's 27 V,
-    # so the input current is no longer measured there. The fuse's IMON pin gives 27.9 uA per amp; into
-    # 20k that is 0.558 V per amp on VIN_IMON, 2.5 V at the 4.5 A limit, read by the service controller's
-    # converter input 2 (GPIO28). The controller-alive light moved to the port expander to free that pin.
-    r("0R", "VIN_FUSED", "VIN", R2512)
-    # 5 V: the TPS54560 data sheet's own example (7 to 60 V in, 5 V at 5 A, 400 kHz), part for part
-    part("power", "U74", "Regulator_Switching:TPS54560BDDA", "TPS54560B", "Package_SO:Texas_R-PDSO-G8_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias",
-         {"BOOT": "BUCK_BOOT", "VIN": "VIN", "EN": "BUCK_EN", "RT/CLK": "BUCK_RT", "FB": "BUCK_FB", "COMP": "BUCK_COMP", "GND": "GND", "SW": "BUCK_SW"},
-         bom="TPS54560BDDAR")
-    c("2.2uF 50V", "VIN", count=4, fp=C1206); c("100nF", "BUCK_BOOT", "BUCK_SW")
-    r("442k", "VIN", "BUCK_EN"); r("90k9", "BUCK_EN", "GND"); r("243k", "BUCK_RT", "GND")
-    r("16k9", "BUCK_COMP", "BUCK_COMP_C"); c("4.7nF", "BUCK_COMP_C"); c("47pF", "BUCK_COMP")
-    r("53k6", "+5V_REG", "BUCK_FB"); r("10k2", "BUCK_FB", "GND")
-    part("power", "D50", "Device:D_Schottky", "B560C", "Diode_SMD:D_SMC", {"K": "BUCK_SW", "A": "GND"}, bom="B560C-13-F")
-    part("power", "L50", "Device:L", "7.2uH", "Inductor_SMD:L_Bourns_SRP1038C_10.0x10.0mm", {"1": "BUCK_SW", "2": "+5V_REG"}, bom="L 7.2uH")
-    c("47uF", "+5V_REG", count=3, fp=C1206)
-    r("10mR", "+5V_REG", "+5V", R2512)
+    if MAIN: power_atx(r, c, C1206, R2512)
+    else:
+        # inputs
+        part("power", "J50", box_symbol("XT60", [(1, "+"), (2, "-")], ref="J"), "XT60 male", OWN + "XT60PW-M", {"1": "VBAT", "2": "GND"}, bom="XT60PW-M")
+        # DC barrel jack, center positive: Same Sky (CUI) PJ-002BH, through-hole, 2.5 mm center pin (a 2.1 mm
+        # plug also seats on it, loosely), rated 24 V and 5 A (data sheet). The reference supply is a 24 V 5 A
+        # brick (Mean Well GST120A24-P1M). It has its own net (VJACK), surge diode and ideal diode, so a pack on
+        # the XT60 and a brick here can be plugged in together: the higher one feeds the board and no current
+        # runs from one into the other. Terminals: 1 center pin, 2 sleeve, 3 the switched contact (left open).
+        part("power", "J52", box_symbol("BARREL", [(1, "+"), (2, "-"), (3, "SW")], ref="J"), "DC jack 5.5/2.5", OWN + "PJ-002BH",
+             {"1": "VJACK", "2": "GND", "3": None}, bom="PJ-002BH")
+        part("power", "J51", "Connector:USB_C_Receptacle_USB2.0_16P", "USB-C", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+             {"GND": "GND", "VBUS": "VBUS_C", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "D+": "USBC_DP", "D-": "USBC_DM",
+              "SBU1": None, "SBU2": None, "SHIELD": "GND"}, bom="TYPE-C 16PIN 2MD(073)")
+        # USB-C sink controller, set by resistors (Hynetek HUSB238A data sheet rev 1.2, read 2026-12-11).
+        # ADDR/ORIENT left open selects resistor ("GPIO") mode. Table 8: 11k on SNK_VSET asks for 15 V.
+        # Table 9 and the electrical table: 21k on SNK_ISET asks for 3 A. The part takes the highest source
+        # offer that is not above 15 V and gives at least 3 A; what it does when none fits (the next lower
+        # voltage, or 5 V at once) is a factory option the data sheet does not give for this order code.
+        # DEBUG_N and EN_HVDCP each take the 900k to ground the pin table asks for (910k, the nearest
+        # standard value; EN_HVDCP low: no HVDCP). FLGIN is an input and is grounded; GATE (for an
+        # outside switch) is not used: the ideal diode and the fuse follow.
+        part("power", "U70", "Interface_USB:HUSB238A-xxxxx-QN16R", "HUSB238A", "Package_DFN_QFN:WQFN-16-1EP_3x3mm_P0.5mm_EP1.75x1.75mm",
+             {"D+": "USBC_DP", "D-": "USBC_DM", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "VDD": "HUSB_VDD", "~{DEBUG}": "HUSB_DEBUG",
+              "EN_HVDCP/OUT1": "HUSB_HVDCP", "ADDR/ORIENT": None, "SDA/SNK_VSET": "HUSB_VSET", "SCL/SNK_ISET": "HUSB_ISET", "~{INT}": None,
+              "~{EN}": "GND", "FAULT/OUT2": "USBC_FAULT", "FLGIN": "GND", "GATE": None, "VBUS": "VBUS_C", "GND": "GND"}, bom="HUSB238A-BB001-QN16R")
+        c("1uF", "HUSB_VDD"); c("10uF", "VBUS_C", fp=C1206)
+        r("11k", "HUSB_VSET", "GND"); r("21k", "HUSB_ISET", "GND"); r("910k", "HUSB_DEBUG", "GND"); r("910k", "HUSB_HVDCP", "GND")
+        r("100k", "USBC_FAULT", "GND")
+        # Surge diodes at both inputs, ahead of the ideal diodes. SMBJ28A at the battery input: 28 V
+        # stand-off, above the 27 V the fuse lets through, clamping at 45.4 V, under the 60 V and more of
+        # the ideal diode, its FET, the fuse and the 5 V converter. SMBJ20A at USB-C: 20 V stand-off,
+        # clamping at 32.4 V, under the sink controller's 33 V limit (figures from the stock listing).
+        part("power", "D51", "Device:D_TVS", "SMBJ28A", "Diode_SMD:D_SMB", {"A1": "VBAT", "A2": "GND"}, bom="SMBJ28A")
+        part("power", "D52", "Device:D_TVS", "SMBJ20A", "Diode_SMD:D_SMB", {"A1": "VBUS_C", "A2": "GND"}, bom="SMBJ20A")
+        part("power", "D53", "Device:D_TVS", "SMBJ28A", "Diode_SMD:D_SMB", {"A1": "VJACK", "A2": "GND"}, bom="SMBJ28A")
+        # an ideal diode on each input: LM74700 driving an N-channel FET, source at the input
+        fet = box_symbol("AON7264E", [(1, "S"), (2, "S"), (3, "S"), (4, "G"), (5, "D"), (6, "D"), (7, "D"), (8, "D"), (9, "D")], ref="Q")
+        for u, q, src in (("U71", "Q50", "VBAT"), ("U72", "Q51", "VBUS_C"), ("U83", "Q61", "VJACK")):
+            gate, cap = "%s_GATE" % u, "%s_VCAP" % u
+            part("power", u, "Power_Management:LM74700", "LM74700-Q1", "Package_TO_SOT_SMD:SOT-23-6",
+                 {"VCAP": cap, "GND": "GND", "EN": src, "CATHODE": "VIN_OR", "GATE": gate, "ANODE": src}, bom="LM74700QDBVRQ1")
+            # AON7264E (60 V; data sheet): source on pins 1-3, gate on 4, drain on 5-8 and the pad
+            part("power", q, fet, "AON7264E", "Package_DFN_QFN:DFN-8-1EP_3x3mm_P0.65mm_EP1.55x2.4mm",
+                 {"S": src, "G": gate, "D": "VIN_OR"}, bom="AON7264E")
+            c("100nF", cap, src)                                    # charge pump capacitor, VCAP to ANODE (data sheet: 0.1 uF)
+        c("10uF 50V", "VBAT", fp=C1206); c("10uF 50V", "VIN_OR", fp=C1206); c("10uF 50V", "VJACK", fp=C1206)
+        # Electronic fuse: TPS16630 in the 20-pin HTSSOP (TI data sheet SLVSET9G, read 2026-12-11). 4.5 to
+        # 60 V, 67 V absolute. UVLO and OVP switch at 1.20 V rising (1.176 to 1.224 V) and 1.122 V falling:
+        # on above 1.20 x 530k/100k = 6.36 V; off above 1.20 x 1046.4k/46.4k = 27.1 V (26.5 V at the low end
+        # of the threshold), so a full six-cell pack at 25.2 V runs; back on under 25.3 V. Equation 6,
+        # I(OL) = 18 / R(ILIM) in kilohms: 4.02k is the table's 4.5 A. Equation 2, t(dVdT) = 20.8e3 x VIN x C:
+        # 82 nF gives 0.59 V/ms (20 ms at 12 V). MODE open: latch off after a fault, as the part before
+        # did; taking UVLO low and high again (the HOLD_VIN transistor) resets it. SHDN open: on (it has
+        # its own pull-up). PGOOD is open drain, pulled up on the service sheet. IMON gives 27.9 uA per
+        # amp: 20k makes 0.558 V/A, 2.5 V at the limit. FLT is not used.
+        part("power", "U73", box_symbol("TPS16630", [(1, "IN"), (2, "IN"), (3, "IN"), (4, "NC"), (5, "NC"), (6, "P_IN"), (7, "UVLO"), (8, "OVP"),
+                                                    (9, "GND"), (10, "dVdT"), (11, "ILIM"), (12, "MODE"), (13, "SHDN"), (14, "IMON"),
+                                                    (15, "FLT"), (16, "PGOOD"), (17, "NC"), (18, "OUT"), (19, "OUT"), (20, "OUT"), (21, "PAD")]),
+             "TPS16630", "Package_SO:HTSSOP-20-1EP_4.4x6.5mm_P0.65mm_EP3.4x6.5mm_Mask2.75x3.43mm_ThermalVias",
+             {"1": "VIN_OR", "2": "VIN_OR", "3": "VIN_OR", "4": None, "5": None, "6": "VIN_OR", "7": "EF_UV", "8": "EF_OV", "9": "GND",
+              "10": "EF_DVDT", "11": "EF_ILM", "12": None, "13": None, "14": "VIN_IMON", "15": None, "16": "VIN_PG", "17": None,
+              "18": "VIN_FUSED", "19": "VIN_FUSED", "20": "VIN_FUSED", "21": "GND"}, bom="TPS16630PWPR")
+        r("430k", "VIN_OR", "EF_UV"); r("100k", "EF_UV", "GND")
+        r("1M", "VIN_OR", "EF_OV"); r("46k4", "EF_OV", "GND")
+        r("4k02", "EF_ILM", "GND"); c("82nF", "EF_DVDT"); r("20k", "VIN_IMON", "GND"); c("100nF", "VIN_IMON")
+        c("100nF 50V", "VIN_OR"); c("100nF 50V", "VIN_FUSED")
+        # A link where the input shunt was: the INA3221's inputs are rated 26 V, under this input's 27 V,
+        # so the input current is no longer measured there. The fuse's IMON pin gives 27.9 uA per amp; into
+        # 20k that is 0.558 V per amp on VIN_IMON, 2.5 V at the 4.5 A limit, read by the service controller's
+        # converter input 2 (GPIO28). The controller-alive light moved to the port expander to free that pin.
+        r("0R", "VIN_FUSED", "VIN", R2512)
+        # 5 V: the TPS54560 data sheet's own example (7 to 60 V in, 5 V at 5 A, 400 kHz), part for part
+        part("power", "U74", "Regulator_Switching:TPS54560BDDA", "TPS54560B", "Package_SO:Texas_R-PDSO-G8_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias",
+             {"BOOT": "BUCK_BOOT", "VIN": "VIN", "EN": "BUCK_EN", "RT/CLK": "BUCK_RT", "FB": "BUCK_FB", "COMP": "BUCK_COMP", "GND": "GND", "SW": "BUCK_SW"},
+             bom="TPS54560BDDAR")
+        c("2.2uF 50V", "VIN", count=4, fp=C1206); c("100nF", "BUCK_BOOT", "BUCK_SW")
+        r("442k", "VIN", "BUCK_EN"); r("90k9", "BUCK_EN", "GND"); r("243k", "BUCK_RT", "GND")
+        r("16k9", "BUCK_COMP", "BUCK_COMP_C"); c("4.7nF", "BUCK_COMP_C"); c("47pF", "BUCK_COMP")
+        r("53k6", "+5V_REG", "BUCK_FB"); r("10k2", "BUCK_FB", "GND")
+        part("power", "D50", "Device:D_Schottky", "B560C", "Diode_SMD:D_SMC", {"K": "BUCK_SW", "A": "GND"}, bom="B560C-13-F")
+        part("power", "L50", "Device:L", "7.2uH", "Inductor_SMD:L_Bourns_SRP1038C_10.0x10.0mm", {"1": "BUCK_SW", "2": "+5V_REG"}, bom="L 7.2uH")
+        c("47uF", "+5V_REG", count=3, fp=C1206)
+        r("10mR", "+5V_REG", "+5V", R2512)
     # Low rails: SY8089A1 (Silergy data sheet AN_SY8089A1 rev 0.0). Pins: 1 EN, 2 GND, 3 LX, 4 IN, 5 FB.
     # 0.6 V reference (591 to 609 mV). Its selection table gives 1.0 uH with 22 uF or 2 x 22 uF for
     # 1.2, 1.8 and 3.3 V out; the formula L = Vout (1 - Vout/Vin) / (1.5 MHz x 2 A x 40 %) gives 0.67 uH
@@ -881,6 +1038,11 @@ def power():
     # open (no controller, a blank one, one in reset) the FET is off and the chain above starts the
     # rails by itself in the same order as before. A high on a hold net stops that rail.
     for i, (hold, node, what) in enumerate(HOLDS):
+        if MAIN:
+            # on the main board the first hold stops the PC supply (it pulls the PS_ON driver's gate low);
+            # the 5 V hold has nothing to stop, since +5V is the PC supply's own rail
+            if hold == "HOLD_5V": r("100k", hold, "GND"); continue
+            if hold == "HOLD_VIN": node = "PSON_G"
         part("power", "Q%d" % (54 + i), "Transistor_FET:2N7002", "2N7002", SOT23, {"G": hold, "S": "GND", "D": node}, bom="2N7002")
         r("100k", hold, "GND")
     # supervisor: holds the FPGA unconfigured (and so the bus bridge off) until 3.3 V is good. TPS3839L30
@@ -891,8 +1053,11 @@ def power():
     # Current and voltage monitors on the service bus. U81's first channel is unused: its inputs are
     # rated 26 V, under the 27 V input. As the data sheet asks for an unused channel, IN- goes to a
     # used rail (so the power-valid output still works) and IN+ is left open.
-    for u, a0, chans in (("U81", "GND", [(None, "+5V"), ("+5V_REG", "+5V"), ("+3V3_REG", "+3V3")]),
-                         ("U82", "+3V3_AON", [("+1V0_REG", "+1V0"), ("+1V8_REG", "+1V8"), ("+2V5_REG", "+2V5")])):
+    mon = ((("U81", "GND", [("ATX_12V_F", "+12V"), ("ATX_5V_F", "+5V"), ("ATX_3V3_F", "+3V3_PC")]),
+            ("U82", "+3V3_AON", [("+1V0_REG", "+1V0"), ("+1V8_REG", "+1V8"), ("+3V3_REG", "+3V3")])) if MAIN else
+           (("U81", "GND", [(None, "+5V"), ("+5V_REG", "+5V"), ("+3V3_REG", "+3V3")]),
+            ("U82", "+3V3_AON", [("+1V0_REG", "+1V0"), ("+1V8_REG", "+1V8"), ("+2V5_REG", "+2V5")])))
+    for u, a0, chans in mon:
         pins = {"GND": "GND", "VS": "+3V3_AON", "A0": a0, "SCL": "SVC_SCL", "SDA": "SVC_SDA", "WARNING": None, "CRITICAL": None,
                 "PV": "PV_A" if u == "U81" else "PV_B", "TC": None, "VPU": "+3V3_AON", "EP": "GND"}
         for i, (hi, lo) in enumerate(chans): pins["IN+%d" % (i + 1)], pins["IN-%d" % (i + 1)] = hi, lo
@@ -945,6 +1110,15 @@ SVC_BUS = [("0x20", "U93 TCA9535", "holds, power-good lines, card detect, consol
            ("0x68", "U95 DS3231M", "clock, coin cell"),
            ("0x74", "U99 PCA9539", "bus stretch switches, buttons, board FPGA DONE, service network interrupt and reset")]
 SVC_LIGHTS = ["VIN", "+5V", "+3V3", "+2V5", "+1V8", "+1V2", "+1V0"]
+if MAIN:
+    SVC_LIGHTS = ["+12V", "+5V", "+3V3", "+2V5", "+1V8", "+1V2", "+1V0"]
+    SVC_EXP = [(p, {"USBC_FAULT_R": "BTN_POWER"}.get(net, net)) for p, net in SVC_EXP]
+    SVC_GPIO = [(g, net, {"VIN_IMON": "not used on the main board (100k to ground)",
+                          "SENSE_VIN": "standby 5 V from the PC supply, 1/11 (converter input 3)",
+                          "SVC_BEEP": "tone for the case speaker header",
+                          "IO_LED_SVC": "light chain data (no chain is drawn on the main board yet)"}.get(net, use)) for g, net, use in SVC_GPIO]
+    SVC_BUS = SVC_BUS[:2] + [("0x40", "U81 INA3221", "the PC supply's +12 V, +5 V and +3.3 V"), ("0x41", "U82 INA3221", "+1V0, +1V8, +3V3"),
+                             ("0x4F", "U84 INA226", "the 8-pin connector's +12 V (the slots)")] + SVC_BUS[4:]
 
 def svc():
     AON = "+3V3_AON"
@@ -1032,7 +1206,8 @@ def svc():
     part("svc", "U93", "Interface_Expansion:TCA9535DBR", "TCA9535", TSSOP24, pins, bom="TCA9535PWR")
     c("100nF", AON); r("10k", AON, "SVC_XINT")
     for net in ("VIN_PG", "PV_A", "PV_B"): r("100k", AON, net)
-    r("10k", "USBC_FAULT", "USBC_FAULT_R"); r("10k", "ZQ_DONE", "ZQ_DONE_R"); r("100k", "ZQ_DONE_R", "GND")
+    if not MAIN: r("10k", "USBC_FAULT", "USBC_FAULT_R")
+    r("10k", "ZQ_DONE", "ZQ_DONE_R"); r("100k", "ZQ_DONE_R", "GND")
     part("svc", "U94", "Memory_NVRAM:FM24C64B", "MB85RC64TA", SOIC8,
          {"A0": AON, "A1": AON, "A2": AON, "VSS": "GND", "SDA": "SVC_SDA", "SCL": "SVC_SCL", "WP": "GND", "VDD": AON},
          bom="MB85RC64TAPNF-G-BDERE1")
@@ -1094,6 +1269,7 @@ def svc():
     # 10010 A1 A0, both low: 0x48) on its own stretch, because 0x48 to 0x4B are taken on other stretches.
     spins = {"CH%d" % i: "GND" for i in range(8)}
     for i, (ref, chip, rail) in enumerate(SENSE): spins["CH%d" % i] = "SNS_%s" % ref
+    if MAIN: spins["CH%d" % len(SENSE)], spins["CH%d" % (len(SENSE) + 1)] = "N12_VS", "N12_IS"      # the -12 V rail's voltage and current
     spins.update({"GND": "GND", "REFin/REFout": "SNS_REF", "COM": "GND", "A0": "GND", "A1": "GND", "SCL": "SB_SNS_SCL", "SDA": "SB_SNS_SDA", "VDD": AON})
     part("svc", "U112", "Analog_DAC:ADS7830", "ADS7830", "Package_SO:TSSOP-16_4.4x5mm_P0.65mm", spins, bom="ADS7830IPWR")
     c("100nF", AON); c("100nF", "SNS_REF")
@@ -1132,7 +1308,8 @@ def svc():
 
 XINT_JOIN = []      # other sheets' own interrupt nets, filled as the sheet modules load
 
-POWER_FLAGS = [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"), ("core", "U20G_VCC"),
+POWER_FLAGS = [("power", n) for n in ("+12V", "+12V_SL", "+3V3_PC", "-12V")] if MAIN else []
+POWER_FLAGS += [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"), ("core", "U20G_VCC"),
                ("core", "U22_VCC"), ("venus", "VCCIO_34"), ("venus", "VCCIO_35"),
                ("fpga", "MGTAVCC"), ("fpga", "MGTAVTT"), ("fpga", "VCCADC"), ("fpga", "MGTRREF_213"), ("fpga", "MGTRREF_216"),
                ("power", "HUSB_VDD"), ("svc", "+3V3_AON"), ("svc", "VBUS_DBG"), ("svc", "RTC_VBAT"),
@@ -1145,15 +1322,36 @@ POWER_FLAGS = [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"
 # one of them is called io.py) in name order. Each gives KEY, TITLE, build(g) and the tables merged here.
 # ------------------------------------------------------------------------------------------
 MODULES, NOT_FITTED, MODULE_README, LCSC_CLASH = [], set(), [], []
+CARD_MODULES = []   # loaded but not built in this mode
 BUDGET_OUT = os.path.join(os.path.dirname(os.path.dirname(ROOT)), "temp", "jezebel", "budget.md")
 
 class SheetAccess:
     """What a sheet module's build() is handed: this generator, with one change. The sheet's parts on the
     service bus are put on the sheet's own stretch of it (SB_<KEY>_SDA and _SCL, behind a switch on the
     Service controller sheet), so equal addresses on different sheets never share a wire."""
-    def __init__(self, mod): self._mod = mod
+    def __init__(self, mod): self._mod = mod; self._last = True; self.dropped = 0
     def __getattr__(self, name): return globals()[name]
     def part(self, sheet, ref, sym, value, fp, pins, bom=None):
+        rule = MAIN_RULES.get(self._mod.KEY) if MAIN else None
+        if rule:
+            if ref in rule.get("keep", {}):
+                m, keep = rule["keep"][ref], True
+                def swap_net(k, v):
+                    if "pin:" + k in m: return m["pin:" + k]
+                    for pre, to in m.items():
+                        if v and not pre.startswith("pin:") and v.startswith(pre): return to
+                    return v
+                pins = {k: swap_net(k, v) for k, v in pins.items()}
+            else:
+                sig = [v for v in pins.values() if v and v not in RAIL_NETS and not v.startswith("SVC_")]
+                if not sig: keep = self._last
+                elif "only" in rule: keep = any(v.startswith(rule["only"]) for v in sig)
+                elif "drop" in rule: keep = not any(v.startswith(rule["drop"]) for v in sig)
+                else: keep = True
+            self._last = keep
+            if not keep: self.dropped += 1; return
+            ren = rule.get("rename", {})
+            pins = {k: ren.get(v, v) for k, v in pins.items()}
         seg = self._mod.KEY.upper()
         swap = {"SVC_SDA": "SB_%s_SDA" % seg, "SVC_SCL": "SB_%s_SCL" % seg}
         if any(v in swap for v in pins.values()) and seg not in dict(SEGMENTS):
@@ -1168,11 +1366,13 @@ def load_sheets():
         spec = importlib.util.spec_from_file_location("jezebel_sheet_" + fn[:-3], os.path.join(d, fn))
         m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
         if m.KEY in dict(SHEETS): sys.exit("two sheets called %s" % m.KEY)
-        MODULES.append(m); SHEETS.append((m.KEY, m.TITLE))
-        for k, v in getattr(m, "LCSC", {}).items():
+        for k, v in getattr(m, "LCSC", {}).items():              # part numbers are taken from every module, built or not
             v = (v, None) if isinstance(v, str) else (v[0], v[1])
             if k in LCSC and LCSC[k][0] != v[0]: LCSC_CLASH.append((k, LCSC[k][0], v[0], m.TITLE)); continue    # the first one named is used
             if k not in LCSC or LCSC[k][1] is None: LCSC[k] = v
+        main_only = getattr(m, "BOARD", "") == "main"
+        if (MAIN and m.KEY not in MAIN_MODULES) or (not MAIN and main_only): CARD_MODULES.append(m); continue
+        MODULES.append(m); SHEETS.append((m.KEY, m.TITLE))
         for k, v in getattr(m, "UNCONFIRMED", {}).items():
             if k not in LCSC: UNCONFIRMED.setdefault(k, v)
         for net in getattr(m, "POWER_FLAGS", []):
@@ -1183,6 +1383,7 @@ def load_sheets():
             if net.endswith(("XINT", "XINTn", "INTn")) and net != "SVC_XINT": XINT_JOIN.append(net)
         MODULE_README.append((m.TITLE, list(getattr(m, "README", []))))
 load_sheets()
+if MAIN and any(m.KEY == "compute" for m in MODULES): SVC_EXP2_FIXED += ["CM_FAULT", "CM_HDMI_SEL"]
 for _k in list(UNCONFIRMED):
     if _k in LCSC: del UNCONFIRMED[_k]
 
@@ -1210,6 +1411,15 @@ STRETCH_MAP = {
     "STORE": [("0x43", "U9010 INA3221", "card and SATA supplies"), ("0x21", "U9011 TCA9535", "holds, faults, card detect (moved from 0x27, the display's)")],
     "USB": [("0x42", "U4050 INA3221", "port supplies"), ("0x43", "U4051 INA3221", "port supplies"), ("0x21", "U4052 TCA9535", "port control")],
     "VIDEO": [("0x42", "INA3221", "video supplies"), ("0x21", "TCA9535", "video port control")],
+    "COMPUTE": [("0x44, 0x45", "INA226", "compute socket supplies"), ("0x21", "TCA9535", "compute socket control")],
+    "PANEL": [("0x21", "TCA9535", "fan selector, front audio presence"), ("0x42, 0x43", "INA3221", "fan and front USB supplies"),
+              ("0x4C", "EMC2101", "behind the fan selector, one position at a time: four fan controllers")],
+    "SLOTS": [("0x21, 0x22, 0x23", "TCA9535", "managers of slots 1, 2 and 3"), ("0x75, 0x76", "PCA9539", "managers of slots 4 and 5"),
+              ("0x77", "PCA9539", "M.2 sockets"), ("0x44, 0x45", "INA226", "M.2 supplies"),
+              ("0x42", "INA3221", "behind each slot's monitor switch: that slot's +12 V, +5 V and +3.3 V"),
+              ("0x50", "a card's ID chip", "behind each slot's ID switch, with the card's own parts")],
+    "SLOTB": [("0x21, 0x22", "TCA9535", "managers of slots 6 and 7"),
+              ("0x42", "INA3221", "behind each slot's monitor switch"), ("0x50", "a card's ID chip", "behind each slot's ID switch")],
 }
 
 def _addresses(text):
@@ -1248,6 +1458,7 @@ RATINGS = [("VIN", 4.5, "U73 fuse limit"), ("+5V", 5.0, "U74 TPS54560B"), ("+3V3
 def budget_tables():
     """The three tables: pins asked of the two FPGAs, amps asked of each rail, the service bus addresses."""
     w = []
+    if MAIN: return main_budget() + bus_table()
     kinds, soms = [], []
     for m in MODULES:
         for sig in getattr(m, "FPGA_SIGNALS", []):
@@ -1303,6 +1514,10 @@ def budget_tables():
         verdict = "not known" if a is None else ("over" if total > a else "within")
         w.append("| %s | %s | %.2f | %s | %s | %s |" % (r, " | ".join("%.2f" % v if v else "" for v in vals), total, src,
                                                         "%.1f A" % a if a is not None else "not known", verdict))
+    return w + bus_table()
+
+def bus_table():
+    w = []
     w.append("\n### Service bus addresses\n")
     w.append("On the bus itself, always answering:\n\n| Address | Part | Use |\n| --- | --- | --- |")
     for row in SVC_BUS: w.append("| %s | %s | %s |" % row)
@@ -1312,6 +1527,159 @@ def budget_tables():
     for i, (key, what) in enumerate(SEGMENTS):
         for a, part_, use in STRETCH_MAP[key]:
             w.append("| %s | %s | U%d | %s | %s | %s |" % (key, exp2_pin(i), 113 + i, a, part_, use))
+    return w
+
+DIFF33 = {}                 # net -> "TMDS" for the 3.3 V differential requests
+CUT = {}                    # sheet key -> parts its main-board rule left out
+ASSIGNED = []               # (sheet title, net, ball, pin name, bank) on the board FPGA
+LANES = []                  # (quad, channel, use)
+SOM_ASSIGNED, SOM_UNASSIGNED = [], []
+
+def main_extras():
+    """Main-board parts that belong on a module's sheet but are not in the module."""
+    # SATA: the 7-contact data connector (S1 ground, S2 and S3 the pair the host transmits on, S4 ground, S5 and
+    # S6 the pair it receives on, S7 ground: the Storage sheet's order). The drive's power comes from the PC
+    # supply's own drive cable, so 12 V drives work and nothing here limits or reads the drive's current.
+    part("store", "J9004", box_symbol("SATA_7P", [(i, "S%d" % i) for i in range(1, 8)], ref="J"), "SATA data", OWN + "SATA_7P_SATA-004-M07S1BY-B",
+         {"S1": "GND", "S2": "STO_SATA_TXP_C", "S3": "STO_SATA_TXN_C", "S4": "GND", "S5": "STO_SATA_RXN_C", "S6": "STO_SATA_RXP_C", "S7": "GND"},
+         bom="SATA-004-M07S1BY-B")
+
+def assign_pins(nets):
+    """Give every FPGA request that exists on this board a real ball. Differential requests go to whole pairs
+    in a bank of the right supply (LVDS_25 in the 2.5 V banks, TMDS_33 in a 3.3 V bank), clocks coming in go to
+    clock-capable pins, and the build stops if a bank group has no pin left."""
+    io, pins, sp = FP["io"], FP["pins"], FP["sp"]
+    cc = lambda name: "MRCC" in name or "SRCC" in name
+    banks = lambda supply: [b for b in ("13", "14", "34", "16", "35", "15") if b in io and BANK_SUPPLY[b] == supply]
+    def pair(base, title, supply, clock):
+        for want in ((True,) if clock else (False, True)):
+            for b in banks(supply):
+                byn = {}
+                for e in io[b]:
+                    if e[0] and pins[e[3]] is None: byn.setdefault(e[0], {})[e[1]] = e
+                for k in sorted(byn):
+                    if "P" in byn[k] and "N" in byn[k] and cc(byn[k]["P"][2]) == want:
+                        for q in "PN":
+                            pins[byn[k][q][3]] = "%s_%s" % (base, q); ASSIGNED.append((title, "%s_%s" % (base, q), byn[k][q][3], byn[k][q][2], b))
+                        return
+        sys.exit("board FPGA: no %s%s pair left for %s: the %s banks are overcommitted" % ("clock-capable " if clock else "", "differential", base, supply))
+    def single(net, title, clock):
+        for want in ((True,) if clock else (False, True)):
+            for b in banks("+3V3"):
+                for e in io[b]:
+                    if pins[e[3]] is None and cc(e[2]) == want and (not clock or e[1] == "P"):
+                        pins[e[3]] = net; ASSIGNED.append((title, net, e[3], e[2], b)); return
+        sys.exit("board FPGA: no %s3.3 V pin left for %s: the 3.3 V banks are overcommitted" % ("clock-capable " if clock else "", net))
+    diff, one, lane_nets = [], [], set()
+    for m in MODULES:
+        for sig in getattr(m, "FPGA_SIGNALS", []):
+            name, kind, direction = sig[0], sig[1], sig[2]
+            if name not in nets: continue                      # not on this board (a cut part), or not a net at all
+            if kind.startswith(("transceiver", "GTP", "MGT")): lane_nets.add(name); continue
+            if "LVDS" in kind or "TMDS" in kind:
+                base = name[:-2]
+                if "TMDS" in kind: DIFF33[name] = "TMDS"
+                if name.endswith("_P"): diff.append(("clock" not in direction, base, m.TITLE, "+2V5" if "LVDS" in kind else "+3V3"))
+            else: one.append((not (direction == "in" and name.endswith("_CLK")), name, m.TITLE))
+    for plain, base, title, supply in sorted(diff, key=lambda d: d[0]): pair(base, title, supply, not plain)
+    for plain, name, title in sorted(one, key=lambda d: d[0]): single(name, title, not plain)
+    # Transceivers: eight lanes in two quads. (quad, channel, use, the FPGA transmits on, the FPGA receives on)
+    plan = [("213", 0, "M.2 drive", "CARD_M2M_TX", "CARD_M2M_RX"), ("213", 1, "SATA", "STO_SATA_TX", "STO_SATA_RX"),
+            ("213", 2, "compute socket 1", "CM1_PCIE_RX_", "CM1_PCIE_TX_"), ("213", 3, "slot 1", "SL1_TX_", "SL1_RX_"),
+            ("216", 0, "compute socket 2", "CM2_PCIE_RX_", "CM2_PCIE_TX_"), ("216", 1, "slot 2", "SL2_TX_", "SL2_RX_"),
+            ("216", 2, "slot 3", "SL3_TX_", "SL3_RX_"), ("216", 3, "slot 4", "SL4_TX_", "SL4_RX_")]
+    ball = {name: number for unit, number, name, *_ in sp}
+    def join(pin_name, net):
+        if net not in nets: return False
+        pins[ball[pin_name]] = net; lane_nets.discard(net); return True
+    def lane_net(base, q):
+        for cand in (base + q, base + "_" + q):                     # SL1_TX_P, STO_SATA_TXP, CARD_M2M_TX_P, CM1_PCIE_RX_P
+            if cand in nets: return cand
+        return base + q
+    for quad, ch, use, tx, rx in plan:
+        ok = [join("MGTP%s%s%d_%s" % (d, q, ch, quad), lane_net(base.rstrip("_"), q)) for d, base in (("TX", tx), ("RX", rx)) for q in "PN"]
+        LANES.append((quad, ch, use if all(ok) else "free (%s is not on this board)" % use))
+    for quad, n in (("213", 1), ("216", 2)):
+        for q in "PN": join("MGTREFCLK0%s_%s" % (q, quad), "CM%d_PCIE_CLK_%s" % (n, q))
+    if lane_nets: sys.exit("board FPGA: transceiver nets with no lane: %s" % sorted(lane_nets))
+    NOTES["budget"] = [(b, len(io[b]), sum(1 for e in io[b] if pins[e[3]] is not None), BANK_SUPPLY[b], BANK_USE[b]) for b in sorted(io, key=int)]
+
+def assign_som(nets):
+    """The module's pins: 3.3 V requests go to its bank 34 and then bank 13 FPGA pins, the USB host
+    transceiver to the processor pins its ULPI port is fixed to. Anything else is listed as not assigned."""
+    free, mio = [], {}
+    for ref in sorted(SOMP):
+        p, ent = SOMP[ref]
+        for i, e in enumerate(ent):
+            m = re.match(r"IO(13|34)_", e)
+            if m and p[str(i + 1)] is None: free.append((0 if m.group(1) == "34" else 1, ref, i + 1, e))
+            m = re.match(r"PS_MIO(\d+)/", e)
+            if m: mio[int(m.group(1))] = (ref, i + 1, e)
+    free.sort()
+    for m in MODULES:
+        ulpi = getattr(m, "_ULPI_MIO", {})
+        for sig in getattr(m, "SOM_SIGNALS", []):
+            name, kind = sig[0], sig[1]
+            if name not in nets: continue
+            if name.startswith("USB_HOST_") and name[9:] in ulpi and ulpi[name[9:]] in mio:
+                ref, n, e = mio[ulpi[name[9:]]]
+            elif kind.startswith("3V3"):
+                if not free: sys.exit("module: no 3.3 V FPGA pin left for %s: banks 34 and 13 are overcommitted" % name)
+                _, ref, n, e = free.pop(0)
+            else: SOM_UNASSIGNED.append((m.TITLE, name, kind)); continue
+            SOMP[ref][0][str(n)] = name; SOM_ASSIGNED.append((m.TITLE, name, ref, n, e))
+    NOTES["som_free"] = len(free)
+
+RATINGS_MAIN = [("+12V", 12.0, "two 24-pin contacts at 6 A (assumed); fuse F51 is 15 A"), ("+12V_SL", 15.0, "fuse F54; four 8-pin contacts at 6 A (assumed)"),
+                ("+5V", 15.0, "fuse F52; five 24-pin contacts"), ("+3V3_PC", 15.0, "fuse F53; four 24-pin contacts"),
+                ("-12V", 0.3, "a PC supply's usual -12 V rating (from memory); fuse F55 is 0.5 A"),
+                ("+3V3", 2.0, "U77 SY8089A1 from +5V"), ("+1V8", 2.0, "U76 SY8089A1"), ("+2V5", 2.0, "U78 SY8089A1"), ("+1V2", 2.0, "U79 SY8089A1"),
+                ("+1V0", 2.0, "U75 SY8089A1"), ("+3V3_AON", 1.0, "U97 LMR38010 from the standby 5 V")]
+
+def main_budget():
+    w = ["### Board FPGA pins, by bank\n", "Every request of a sheet on this board has a ball. The build stops if a bank group runs out.\n",
+         "| Bank | Supply | Pins | Used | Free | Use |\n| --- | --- | --- | --- | --- | --- |"]
+    for b, total, used, supply, use in NOTES["budget"]: w.append("| %s | %s | %d | %d | %d | %s |" % (b, supply, total, used, total - used, use))
+    w.append("| all | | %d | %d | %d | |" % (sum(b[1] for b in NOTES["budget"]), sum(b[2] for b in NOTES["budget"]), sum(b[1] - b[2] for b in NOTES["budget"])))
+    w.append("\n### Board FPGA pins, by sheet\n\n| Sheet | 2.5 V pairs (pins) | 3.3 V pairs (pins) | 3.3 V single | All |\n| --- | --- | --- | --- | --- |")
+    titles = []
+    for t, *_ in ASSIGNED:
+        if t not in titles: titles.append(t)
+    lv = lambda t: sum(1 for a in ASSIGNED if a[0] == t and BANK_SUPPLY[a[4]] == "+2V5")
+    td = lambda t: sum(1 for a in ASSIGNED if a[0] == t and BANK_SUPPLY[a[4]] == "+3V3" and "TMDS" in DIFF33.get(a[1], ""))
+    for t in titles:
+        n = sum(1 for a in ASSIGNED if a[0] == t)
+        w.append("| %s | %d | %d | %d | %d |" % (t, lv(t), td(t), n - lv(t) - td(t), n))
+    w.append("| all sheets | %d | %d | %d | %d |" % (sum(lv(t) for t in titles), sum(td(t) for t in titles),
+                                                    len(ASSIGNED) - sum(lv(t) + td(t) for t in titles), len(ASSIGNED)))
+    w.append("\nBefore these, the bus bridge, configuration, service and module link pins take %d.\n" % (sum(b[2] for b in NOTES["budget"]) - len(ASSIGNED)))
+    w.append("### Transceiver lanes\n\n| Quad | Lane | Use |\n| --- | --- | --- |")
+    for quad, ch, use in LANES: w.append("| %s | %d | %s |" % (quad, ch, use))
+    w.append("\nSlots 5, 6 and 7 have no lane. Reference clocks: each compute socket's own PCI Express clock goes to input 0 of the\n"
+             "quad its lane is in; input 1 of both quads is free. No reference clock generator is drawn for the drive, SATA or the slots.\n")
+    w.append("### Module pins\n")
+    by = {}
+    for t, name, ref, n, e in SOM_ASSIGNED: by.setdefault(t, []).append(e)
+    w.append("| Sheet | Pins given | Of which processor (MIO) |\n| --- | --- | --- |")
+    for t in by: w.append("| %s | %d | %d |" % (t, len(by[t]), sum(1 for e in by[t] if "MIO" in e)))
+    w.append("\n%d of the module's bank 34 and bank 13 FPGA pins are left free. Bank 13's supply is fixed on the module and is taken\n"
+             "to be 3.3 V (from memory of the maker's manual, not checked).\n" % NOTES.get("som_free", 0))
+    if SOM_UNASSIGNED:
+        w.append("Not assigned (a 1.8 V request, or one that needs a fixed processor pin not chosen yet): "
+                 + ", ".join("`%s`" % n for _, n, _ in SOM_UNASSIGNED) + ".\n")
+    w.append("### Amps asked of each rail\n")
+    w.append("Each sheet's own estimate at the limits it sets, not a measurement, and not the expected load: the slot figures are\n"
+             "all seven slots at their switch limits at once. The first six sheets' own load is not in the sum.\n")
+    def rails_of(m):
+        rule = MAIN_RULES.get(m.KEY, {})
+        r = dict(rule.get("rails", getattr(m, "RAILS", {})))
+        return {rule.get("rename", {}).get(k, k): v for k, v in r.items()}
+    rails = [r for r, _, _ in RATINGS_MAIN]
+    w.append("| Rail | " + " | ".join(m.TITLE for m in MODULES) + " | Asked | Rating | From | |\n| --- |" + " --- |" * (len(MODULES) + 4))
+    for r, a, src in RATINGS_MAIN:
+        vals = [rails_of(m).get(r) for m in MODULES]
+        total = sum(v for v in vals if v)
+        w.append("| %s | %s | %.2f | %.1f A | %s | %s |" % (r, " | ".join("%.2f" % v if v else "" for v in vals), total, a, src, "over" if total > a else "within"))
     return w
 
 def netlist():
@@ -1423,10 +1791,19 @@ def make_sheet(out, key, page_title, root, sheet_uuid, resolved, WIDTH=900.0):
 
 def make_schematic(out):
     core(); venus(); bridge(); fpga(); power()
-    for m in MODULES: m.build(SheetAccess(m))
+    for m in MODULES:
+        acc = SheetAccess(m); m.build(acc)
+        if acc.dropped: CUT[m.KEY] = acc.dropped
+    if MAIN: main_extras()
     check_bus()
     svc()
     nets, resolved = netlist()
+    if MAIN:
+        assign_pins(nets); assign_som(nets)
+        nets, resolved = netlist()
+        open(os.path.join(os.path.dirname(os.path.abspath(out)), "SLOTS.md"), "w").write(
+            next(m for m in MODULES if m.KEY == "slots").slots_md())
+    POWER_FLAGS[:] = [(sh, n) for sh, n in POWER_FLAGS if n in nets and sh in dict(SHEETS)]
     d = os.path.dirname(os.path.abspath(out))
     root = str(uuid.uuid5(NS, "root"))
     hidden_no = ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", "left", "bottom"]]
@@ -1474,6 +1851,17 @@ def write_readme(path, counts, nets):
              "controller, SIO, cartridge and ECI circuits, and an FPGA module in place of the RAM, ROM, decoding\n"
              "and clock parts. This file is written by `tools/make_jezebel.py`; do not edit it by hand.\n")
     w.append("Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). There is no board yet.\n")
+    if MAIN:
+        w.append("**This is the ATX main board** (305 x 244 mm, a PC case and a PC power supply): the Atari core, the board\n"
+                 "FPGA, the Zynq module, the service controller, storage, the USB host side with the on-board FujiNet, HDMI\n"
+                 "out, the two compute sockets, seven card slots (`SLOTS.md` defines them) and the headers a PC case plugs\n"
+                 "into. Sound, serial ports, the instrument network, video in, the radios, the cellular socket and the\n"
+                 "prototype area are cards: their sheet modules (%s) stay in `tools/jezebel_sheets/` and are not built here.\n"
+                 "`python3 tools/make_jezebel.py sch <file> --all` still builds the earlier everything-on-one-board\n"
+                 "schematic with its own DC inputs, kept so that nothing is deleted. **This board is a PC motherboard: its\n"
+                 "only power input is the PC supply** (the 24-pin connector and the 8-pin 12 V connector).\n" % ", ".join(sorted(m.KEY for m in CARD_MODULES)))
+        if CUT: w.append("Sheet modules cut down for the main board (parts left out): %s. The rules are `MAIN_RULES` in the generator.\n"
+                         % ", ".join("%s %d" % (k, CUT[k]) for k in sorted(CUT)))
     w.append("## Sheets\n\n| Sheet | File | Parts | Nets |\n| --- | --- | --- | --- |")
     for t, f, n, m in counts: w.append("| %s | `%s` | %d | %d |" % (t, f, n, m))
     w.append("\n## 130XE parts left out\n\nThe netlist is `data/atari130xe_board.json` (C070067).\n\n| Parts | Why |\n| --- | --- |")
@@ -1518,24 +1906,50 @@ def write_readme(path, counts, nets):
     w.append("Reset: `RST_TRIG` recharges the 130XE's own reset timer through D700, so the NE555 resets the machine and\n"
              "lets it go on its usual timing.\n")
     w.append("## Power rails\n\n| Rail | Voltage | Source | Limit | Load |\n| --- | --- | --- | --- | --- |")
-    for row in RAILS_NOTE: w.append("| `%s` | %s | %s | %s | %s |" % row)
+    rows = RAILS_NOTE
+    if MAIN:
+        rows = [("+12V", "12 V", "the PC supply's 24-pin connector, fuse F51 (15 A), 2 milliohm shunt", "12 A: two contacts at 6 A (assumed)", "the two compute sockets' converters, fans"),
+                ("+12V_SL", "12 V", "the PC supply's 8-pin 12 V connector, fuse F54 (15 A), 2 milliohm shunt", "15 A fuse", "the seven slots' +12 V"),
+                ("+5V", "5.0 V", "the 24-pin connector, fuse F52 (15 A), 2 milliohm shunt", "15 A fuse", "the Atari chips, the module, the five low rails, USB, slots"),
+                ("+3V3_PC", "3.3 V", "the 24-pin connector, fuse F53 (15 A), 2 milliohm shunt", "15 A fuse", "slots and the M.2 sockets only"),
+                ("-12V", "-12 V", "the 24-pin connector, 0.5 A resettable fuse, 0.5 ohm sense", "about 0.3 A from a PC supply (from memory)", "slots"),
+                ("+3V3_AON", "3.3 V", "LMR38010 from the standby 5 V through a 1.1 A resettable fuse", "1 A converter rating", "service controller and everything it watches with")] + RAILS_NOTE[2:]
+    for row in rows: w.append("| `%s` | %s | %s | %s | %s |" % row)
     w.append("\nOrder: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together.\n")
     w.append("### Where the power sheet's values come from\n\nData sheets read on 2026-12-11.\n\n| Part | Values | Source |\n| --- | --- | --- |")
-    for row in POWER_SOURCES: w.append("| %s | %s | %s |" % row)
-    w.append("\n**Input range.** 6.4 to 27 V: on above 6.36 V, off above 27.1 V (26.5 V at the low end of the fuse's\n"
+    for row in POWER_SOURCES:
+        if MAIN and row[0].startswith(("U70", "U71", "Q50", "U73", "U74", "D51", "U81")): continue
+        w.append("| %s | %s | %s |" % row)
+    if MAIN:
+        w.append("| J50, J53 | the 24-pin and 8-pin pinouts; 6 A a contact | **from memory** of the ATX12V and EPS12V specifications |")
+        w.append("| U84 INA226 | A1 and A0 to SCL: address 0x4F | TI INA226 data sheet, table 6-2, as remembered |")
+        w.append("\n**PC supply.** The board's own +3V3 (FPGA banks and logic) is still made here from +5V, after +1V0 and +1V8, so\n"
+                 "the FPGA's supply order does not depend on the PC supply's; the PC supply's 3.3 V (`+3V3_PC`) feeds only the slots\n"
+                 "and the M.2 sockets. The supply is started by Q50 on PS_ON#, whose gate is pulled up from the standby rail: with no\n"
+                 "service controller the board starts when the supply's own switch is on. `HOLD_VIN` high stops the supply;\n"
+                 "`HOLD_5V` does nothing on this board. PWR_OK is read on U93 (`VIN_PG`). The case's power switch is an input to the\n"
+                 "controller (`BTN_POWER`, U93 P13) and does nothing by itself. Read back: +12 V, +5 V and +3.3 V at the connector\n"
+                 "(U81), +1V0, +1V8 and +3V3 (U82), the 8-pin 12 V (U84), -12 V voltage and current (U112 inputs 5 and 6).\n"
+                 "**Not read: +2V5 and +1V2 currents.** There is no -5 V: a card that needs it makes it.\n")
+        w.append("**12 V budget.** The 24-pin connector's two +12 V contacts (12 A at the assumed 6 A each) carry the two compute\n"
+                 "sockets (about 7.4 A with both at 40 W) and the four fans (3.2 A at their fuses): 10.6 A. The slots' +12 V is\n"
+                 "the 8-pin connector's, through one 15 A fuse: each slot may take 5 A, so three slots at full load use all of\n"
+                 "it. The limits are ceilings, not expected loads; the service controller must refuse a set of cards whose ID\n"
+                 "records ask for more than the fuse gives. A larger fuse or a second 8-pin connector is an open choice.\n")
+    if not MAIN: w.append("\n**Input range.** 6.4 to 27 V: on above 6.36 V, off above 27.1 V (26.5 V at the low end of the fuse's\n"
              "threshold), back on under 25.3 V. A full six-cell pack (25.2 V) runs, which meets the specification's 26 V.\n"
              "The fuse (TPS16630), the ideal diodes and their FETs and the 5 V converter are 60 V parts or better, above the\n"
              "battery surge diode's 45.4 V clamp, and so is the always-on converter (LMR38010, 80 V).\n")
-    w.append("**Inputs.** J50 (XT60, `VBAT`), J52 (a 5.5 mm barrel jack with a 2.5 mm pin, center positive, PJ-002BH, `VJACK`)\n"
+    if not MAIN: w.append("**Inputs.** J50 (XT60, `VBAT`), J52 (a 5.5 mm barrel jack with a 2.5 mm pin, center positive, PJ-002BH, `VJACK`)\n"
              "and J51 (USB-C) each have their own surge diode and ideal diode (LM74700 with an AON7264E) into `VIN_OR`, so\n"
              "any of them may be plugged in together: the highest feeds the board and none feeds another. The reference\n"
              "supply is a 24 V 5 A brick (Mean Well GST120A24-P1M, 2.5 mm plug). The jack is rated 24 V and 5 A, so inputs\n"
              "above 24 V belong on the XT60.\n")
-    w.append("**Input current.** The INA3221's inputs are rated 26 V, under this input's range, so the input shunt is gone\n"
+    if not MAIN: w.append("**Input current.** The INA3221's inputs are rated 26 V, under this input's range, so the input shunt is gone\n"
              "(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.558 V per amp on\n"
              "`VIN_IMON` (27.9 uA per amp into 20k; 2.5 V at the 4.5 A limit), read by the service controller's GPIO28.\n"
              "It reads nothing while the fuse is off.\n")
-    w.append("**USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's\n"
+    if not MAIN: w.append("**USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's\n"
              "6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.\n")
     w.append("Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the 50 V rating written on the input capacitors (chosen for 27 V working, not taken from a part); the two-transistor\n"
              "sequencer's resistor values; the decoupling counts at the FPGA.\n")
@@ -1545,6 +1959,26 @@ def write_readme(path, counts, nets):
     by = {}
     for ref, pin, net in NOTES["guard"]: by.setdefault(ref, []).append("%s (`%s`)" % (pin, net))
     for ref in GUARDED: w.append("- %s: pins %s" % (ref, ", ".join(by.get(ref, []))))
+    if MAIN and CART_PINS:
+        w.append("**The cartridge port is a cable header, JA4, and it is not a drive port.** The cartridge socket itself is on a\n"
+                 "front drive-bay board (a separate board, not drawn), joined by a standard 80-wire, 40-pin drive cable. The\n"
+                 "pins follow what the cable fixes: 2, 19, 22, 24, 26, 30 and 40 are ground (the ATA pin list, **from memory, not\n"
+                 "re-read**), 20 is the key, 28 and 34 carry nothing because some cables cut or ground them. The lines the main\n"
+                 "board drives have 33 ohm in series at the header; the data lines and the lines the cartridge drives are\n"
+                 "direct, as on the cartridge port before, and want their series resistors on the front board. Nothing detects\n"
+                 "what is plugged in: a disk drive on this cable, or this cable on a PC, is simply wrong and is not protected.\n")
+        w.append("| Pin | Signal | 33 ohm | Pin | Signal | 33 ohm |\n| --- | --- | --- | --- | --- | --- |")
+        cp = {i: (n, d) for i, n, d in CART_PINS}
+        for i in CART_GND: cp[i] = ("GND", False)
+        for i in CART_SKIP: cp[i] = ("no pin (key)" if i == 20 else "not used", False)
+        for i in range(1, 40, 2):
+            a_, b_ = cp.get(i, ("not used", False)), cp.get(i + 1, ("not used", False))
+            w.append("| %d | %s | %s | %d | %s | %s |" % (i, a_[0], "yes" if a_[1] else "", i + 1, b_[0], "yes" if b_[1] else ""))
+        w.append("\nThe cartridge port has 28 signals and the cable leaves 29 pins, so +5 V has the pins left over.")
+        w.append("%d pins carry +5 V. **The front controller header, J12** (2x10), carries both controller ports for the same\n"
+                 "front board, wired straight across the rear plugs: odd pins 1 to 17 are port 1's pins 1 to 9, even pins 2 to\n"
+                 "18 are port 2's, 19 and 20 are ground. Two sticks plugged into the same port front and rear fight each other,\n"
+                 "as they would on any machine wired this way.\n" % sum(1 for _, n, _ in CART_PINS if n == "+5V"))
     w.append("\nWhy a real peripheral cannot tell: nothing is in series, and nothing clamps to a supply, so the diodes do\n"
              "nothing between 0 and 15 V except add 85 pF and their leakage. On the paddle pins (5 and 9 of J5 and J6) 85 pF\n"
              "sits beside the 130XE's 47 nF timing capacitor, under 0.2 %; the leakage at 5 V is below the listed 100 nA at\n"
@@ -1622,7 +2056,11 @@ def write_readme(path, counts, nets):
         w.append("\n## Sheet: %s\n" % title)
         w += lines
     w.append("\n## Open points\n")
-    for line in OPEN_POINTS: w.append("- " + line)
+    old_input = ("USB-C: when the source", "VIN_IMON", "barrel jack", "A source between 5 V and 6.4 V", "USB-C receptacle's supplier", "Surge diode figures")
+    for line in OPEN_POINTS:
+        if MAIN and any(k in line for k in old_input): continue          # the DC inputs exist only in the --all build
+        if MAIN: line = line.replace("a male XT60, ", "").replace(", XT60, barrel jack)", ")")
+        w.append("- " + line)
     w.append("\n## Supplier numbers\n\nFrom a search of JLCPCB's parts list on 2026-12-11.\n\n| Part | LCSC | Stock that day |\n| --- | --- | --- |")
     for k in sorted(LCSC): w.append("| %s | %s | %s |" % (k, LCSC[k][0], "not recorded" if LCSC[k][1] is None else "%d" % LCSC[k][1]))
     for k in sorted(UNCONFIRMED): w.append("| %s | unconfirmed | %s |" % (k, UNCONFIRMED[k]))
