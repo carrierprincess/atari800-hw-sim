@@ -9,19 +9,19 @@
 
 enum {
     P_RAS = 1, P_CAS = 2, P_RW = 11, P_VSS = 12, P_MODE = 13, P_CSW = 14, P_CSR = 15, P_INT = 16,
-    P_VCC = 33, P_RESET = 34, P_BY = 35, P_Y = 36, P_GROMCLK = 37, P_RY = 38, P_XTAL1 = 39,
+    P_VCC = 33, P_RESET = 34, P_BY = 35, P_Y = 36, P_GROMCLK = 37, P_RY = 38, P_XTAL1 = 39, P_XTAL2 = 40,
 };
 /* least significant bit first */
 static const int ad_pins[8] = { 3, 4, 5, 6, 7, 8, 9, 10 };      /* AD7 .. AD0 */
 static const int cd_pins[8] = { 17, 18, 19, 20, 21, 22, 23, 24 }; /* CD7 .. CD0 */
 static const int rd_pins[8] = { 25, 26, 27, 28, 29, 30, 31, 32 }; /* RD7 .. RD0 */
 
-/* XTAL1, the strobes and RESET wake it; MODE, the data buses and RD are read when it comes to
+/* XTAL1, XTAL2, the strobes and RESET wake it; MODE, the data buses and RD are read when it comes to
  * them. */
 const char TMS9928A_PIN_LIST[] =
     "/RAS:O /CAS:O AD7:O AD6:O AD5:O AD4:O AD3:O AD2:O AD1:O AD0:O R/W:O VSS:P MODE:t /CSW:T /CSR:T "
     "/INT:O CD7:B CD6:B CD5:B CD4:B CD3:B CD2:B CD1:B CD0:B RD7:t RD6:t RD5:t RD4:t RD3:t RD2:t "
-    "RD1:t RD0:t VCC:P /RESET:T B-Y:O Y:O GROMCLK:O R-Y:O XTAL1:M XTAL2:m";
+    "RD1:t RD0:t VCC:P /RESET:T B-Y:O Y:O GROMCLK:O R-Y:O XTAL1:M XTAL2:M";
 
 typedef struct {
     block_t    blk;
@@ -29,7 +29,7 @@ typedef struct {
     int        model;
     tms9928a_t *chip;
     bool       was_off;
-    bool       xtal, csw, csr, reset;
+    bool       xtal, xtal2, csw, csr, reset;
     bool       cd_driven;
     uint32_t   bus_seen;
     uint8_t    video_seen;
@@ -69,9 +69,12 @@ static void tms_settle(block_t *b) {
     bool reset = chip_in(p, P_RESET);
     if (reset != t->reset) { t->reset = reset; tms9928a_reset(c, !reset); }
 
-    bool xtal = chip_in(p, P_XTAL1);
-    if (xtal != t->xtal) {
-        t->xtal = xtal;
+    /* the oscillator's amplifier sits between XTAL1 and XTAL2: a clock driven onto either pin (the
+     * ColecoVision drives XTAL2, pin 40) moves it; an edge on both at once is one edge */
+    bool x1 = chip_in(p, P_XTAL1), x2 = chip_in(p, P_XTAL2);
+    if (x1 != t->xtal || x2 != t->xtal2) {
+        t->xtal = x1;
+        t->xtal2 = x2;
         uint8_t rd = (c->edge & 7) == 7 ? (uint8_t)chip_in_bus(p, rd_pins, 8) : 0;
         tms9928a_edge(c, rd);
         p->out[P_GROMCLK] = DRV_BIT(c->gromclk);
@@ -102,7 +105,7 @@ static void tms_settle(block_t *b) {
         p->out[P_CAS] = DRV_BIT(c->cas);
         p->out[P_RW] = DRV_BIT(c->rw);
     }
-    p->out[P_INT] = tms9928a_int(c) ? DRV_LO : DRV_Z;
+    p->out[P_INT] = DRV_BIT(!tms9928a_int(c));
     if (c->pixel != t->video_seen || t->fresh) drive_video(t);
     if (t->fresh) { p->out[P_GROMCLK] = DRV_BIT(c->gromclk); t->fresh = false; }
 }

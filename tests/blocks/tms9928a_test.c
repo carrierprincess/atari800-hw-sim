@@ -187,7 +187,7 @@ int main(void) {
 
     /* F and INT at the end of the active display */
     (void)cpu_read(true);
-    CHECK(pins->out[P_INT] == DRV_Z, "INT released after status read");
+    CHECK(pins->out[P_INT] == DRV_HI, "INT high after status read");
     int f_line = -1, f_col = -1;
     for (long i = 0; i < 262 * 1368 && f_line < 0; i++) {
         edges(1);
@@ -196,14 +196,14 @@ int main(void) {
     CHECK(f_line == as + 191 && f_col >= 293 && f_col <= 294, "INT fell at line %d column %d", f_line, f_col);
     uint8_t st = cpu_read(true);
     CHECK(st & 0x80, "status F set: %02x", st);
-    CHECK(pins->out[P_INT] == DRV_Z, "INT released by the read");
+    CHECK(pins->out[P_INT] == DRV_HI, "INT high by the read");
     st = cpu_read(true);
     CHECK(!(st & 0x80), "F cleared by the read: %02x", st);
 
     /* IE off: F set but INT stays high */
     reg(1, 0xC0);
     run_frames(2);
-    CHECK(pins->out[P_INT] == DRV_Z, "INT stays released with IE clear");
+    CHECK(pins->out[P_INT] == DRV_HI, "INT stays high with IE clear");
     st = cpu_read(true);
     CHECK(st & 0x80, "F set with IE clear: %02x", st);
 

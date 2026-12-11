@@ -10,7 +10,7 @@
  *
  * The logic is src/chips/tms9928a.c, whose header gives the line and frame timing and the VRAM
  * access slot pattern. XTAL1 is the clock: the board drives the 10.738635 MHz crystal clock onto
- * it as edges, and the chip steps on each edge, rising and falling (XTAL2 is not read). The
+ * it (or onto XTAL2, as the ColecoVision does) as edges, and the chip steps on each edge, rising and falling. The
  * pixel clock is XTAL/2. GROMCLK is XTAL/24. The 9928A and 9929A have no CPUCLK pin: pin 38,
  * CPUCLK on the 9918A, is R-Y on these parts.
  *
@@ -18,7 +18,9 @@
  * they stand. While /CSR is low the chip drives CD0-CD7 (status with MODE high, the read-ahead
  * buffer with MODE low); the read takes effect at /CSR's rising edge (status flags and interrupt
  * cleared, or the next VRAM read started and the address incremented; the control-byte latch
- * reset either way). /INT is open drain, low while F and IE are set. /RESET low clears registers
+ * reset either way). /INT is low while F and IE are set and high otherwise (a driven output: the
+ * data manual gives every output but CD0-CD7 a high level, 2.4 V at 400 uA, section 6.3; the
+ * ColecoVision has no pull-up on it). /RESET low clears registers
  * 0 and 1 and holds the counters and the VRAM interface still.
  *
  * VRAM side: /RAS, /CAS, R/W and AD0-AD7 are driven; RD0-RD7 are read at the end of each read
