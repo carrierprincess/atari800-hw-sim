@@ -58,29 +58,62 @@ void fniec_logf(fniec_t *f, const char *fmt, ...) {
 /* Setup (iecFuji::setup) and parameters                                     */
 /* ------------------------------------------------------------------------ */
 
-/* The fork: [IEC] drives= in the flash's fnconfig.ini, "8-15" when it is not there. */
-static void fork_drives(fniec_t *f, int *lo, int *hi) {
-    *lo = 8; *hi = 15;
-    char path[600], line[256];
+/* fnConfig::load's view of the flash's /fnconfig.ini: calls back for each key = value with its
+ * section's name. */
+static void read_fnconfig(fniec_t *f, void (*cb)(fniec_t *, const char *, const char *, const char *, void *), void *ctx) {
+    char path[600], line[512], section[64] = "";
     snprintf(path, sizeof path, "%s/fnconfig.ini", f->flash);
     FILE *fp = f->flash[0] ? fopen(path, "r") : NULL;
     if (!fp) return;
-    bool in_iec = false;
     while (fgets(line, sizeof line, fp)) {
-        char *s = line;
+        char *s = line, *e;
         while (*s == ' ' || *s == '\t') s++;
-        if (*s == '[') { in_iec = !strncmp(s, "[IEC]", 5); continue; }
-        if (in_iec && !strncmp(s, "drives", 6)) {
-            char *eq = strchr(s, '=');
-            int a, b;
-            if (eq) {
-                int n = sscanf(eq + 1, "%d-%d", &a, &b);
-                if (n == 1) b = a;
-                if (n >= 1 && a >= 8 && b <= 15 && a <= b) { *lo = a; *hi = b; }
-            }
+        for (e = s + strlen(s); e > s && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t'); ) *--e = 0;
+        if (*s == '[') {
+            char *r = strchr(s, ']');
+            if (r) { *r = 0; snprintf(section, sizeof section, "%s", s + 1); }
+            continue;
         }
+        char *eq = strchr(s, '=');
+        if (!eq || !section[0]) continue;
+        char *k = s, *v = eq + 1;
+        for (e = eq; e > k && (e[-1] == ' ' || e[-1] == '\t'); ) e--;
+        *e = 0;
+        while (*v == ' ' || *v == '\t') v++;
+        cb(f, section, k, v, ctx);
     }
     fclose(fp);
+}
+
+/* The fork: [IEC] drives= in the flash's fnconfig.ini, "8-15" when it is not there. */
+static void drives_key(fniec_t *f, const char *sec, const char *k, const char *v, void *ctx) {
+    (void)f;
+    int *r = ctx, a, b;
+    if (strcmp(sec, "IEC") || strcmp(k, "drives")) return;
+    int n = sscanf(v, "%d-%d", &a, &b);
+    if (n == 1) b = a;
+    if (n >= 1 && a >= 8 && b <= 15 && a <= b) { r[0] = a; r[1] = b; }
+}
+static void fork_drives(fniec_t *f, int *lo, int *hi) {
+    int r[2] = { 8, 15 };
+    read_fnconfig(f, drives_key, r);
+    *lo = r[0]; *hi = r[1];
+}
+
+/* fnConfig's [HostN] (N 1-8): name= is host slot N-1's name */
+static void hosts_key(fniec_t *f, const char *sec, const char *k, const char *v, void *ctx) {
+    (void)ctx;
+    int n;
+    if (strncmp(sec, "Host", 4) || strcmp(k, "name") || sscanf(sec + 4, "%d", &n) != 1 || n < 1 || n > FNIEC_HOSTS) return;
+    snprintf(f->hosts[n - 1], sizeof f->hosts[n - 1], "%s", v);
+}
+static void load_hosts(fniec_t *f) {
+    for (int i = 0; i < FNIEC_HOSTS; i++) {
+        if (f->tnfs[i]) { tnfs_umount(f->tnfs[i]); f->tnfs[i] = NULL; }
+        f->hosts[i][0] = 0;
+    }
+    read_fnconfig(f, hosts_key, NULL);
+    for (int i = 0; i < FNIEC_HOSTS; i++) if (f->host_set[i]) snprintf(f->hosts[i], sizeof f->hosts[i], "%s", f->host_param[i]);
 }
 
 static void apply_drives(fniec_t *f) {
@@ -104,13 +137,13 @@ void fniec_setup(fniec_t *f) {
     d = &f->dev[f->ndev++]; d->kind = DEV_FUJI; d->devnr = 30;
     for (int i = 0; i < f->ndev; i++) { f->dev[i].active = true; f->dev[i].channel = 0xFF; }
     for (int i = 0; i < FNIEC_SLOTS; i++) f->slots[i].host_slot = 0xFF;
-    strcpy(f->hosts[0], "SD");
-    strcpy(f->hosts[1], "tnfs.fujibench.com");
+    f->net_sock = -1;
 }
 
 static void drive_close_all(fniec_t *f, fniec_dev_t *d);
 
 void fniec_teardown(fniec_t *f) {
+    fniec_net_close(f);
     for (int i = 0; i < f->ndev; i++) {
         if (f->dev[i].kind != DEV_DRIVE) continue;
         drive_close_all(f, &f->dev[i]);
@@ -127,7 +160,9 @@ void fniec_teardown(fniec_t *f) {
 /* Power-up: every device as setup() leaves it, the drives at the flash root. */
 void fniec_power_on(fniec_t *f) {
     f->resp_len = 0;
+    fniec_net_close(f);
     apply_drives(f);
+    load_hosts(f);
     for (int i = 0; i < f->ndev; i++) dev_reset(f, &f->dev[i]);
     for (int i = 0; i < f->ndev; i++) {
         fniec_dev_t *d = &f->dev[i];
@@ -151,7 +186,9 @@ const char *fniec_set(fniec_t *f, const char *key, const char *value) {
         int h = atoi(key + 5);
         if (h < 0 || h >= FNIEC_HOSTS) return "host 0-7";
         if (f->tnfs[h]) { tnfs_umount(f->tnfs[h]); f->tnfs[h] = NULL; }
+        snprintf(f->host_param[h], sizeof f->host_param[h], "%s", value);
         snprintf(f->hosts[h], sizeof f->hosts[h], "%s", value);
+        f->host_set[h] = true;
         return NULL;
     }
     if (!strcmp(key, "mount")) {

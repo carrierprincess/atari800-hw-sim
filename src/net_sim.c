@@ -625,6 +625,8 @@ static double part_value(const char *v, bool cap) {
     return x;
 }
 
+double net_sim_part_value(const char *value, bool cap) { return part_value(value, cap); }
+
 static bool net_is_vcc(const net_sim_t *s, int net) {
     if (net < 0) return false;
     const char *nm = s->nets[net].name;

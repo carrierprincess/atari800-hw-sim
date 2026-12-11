@@ -34,7 +34,9 @@
  *   "flash"   the folder holding the firmware's flash file system (what build_webui.py makes for
  *             BUILD_IEC: config.prg and the rest). Empty: a blank flash.
  *   "sd"      the SD card's folder; empty for no card.
- *   "host N"  host slot N's name (0-7), as CONFIG would set it.
+ *   "host N"  host slot N's name (0-7), over what the flash's fnconfig.ini ([Host1]-[Host8],
+ *             name=) gives it at each start. Host slots come from fnconfig.ini, as the firmware
+ *             loads them; with no fnconfig.ini on the flash they are empty.
  *   "mount"   "<drive number> <host slot> <path>": mount an image as CONFIG's MOUNT does.
  *
  * The fork's changes: the drives answer only to the device numbers in fnconfig.ini (where the

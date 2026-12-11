@@ -161,7 +161,7 @@ block_t *mos6581_create(void) {
     s->blk.cls = &MOS6581_BLOCK;
     s->blk.self = s;
     snprintf(s->blk.name, sizeof s->blk.name, "6581");
-    if (!port_init_wires(&s->pins, &s->blk, "PINS", "pins-dip28", 28) || !port_init_runs(&s->pins)) {
+    if (!port_init_wires(&s->pins, &s->blk, "PINS", SOCKET_DIP28_FAMILY, 28) || !port_init_runs(&s->pins)) {
         free(s);
         return NULL;
     }

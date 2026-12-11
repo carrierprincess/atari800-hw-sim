@@ -35,7 +35,7 @@
  * The magic picks the firmware model that runs (rp2350_fw_t): "FB2354A-FN2600" the FujiNet 2600
  * cartridge (fn2600/fw_fn2600.h), "FB2350-FNCOLECO" the FujiNet-ColecoVision cartridge
  * (coleco/fw_fujicoleco.h), "FB2354B-KIMCARD" the FujiNet KIM-1 expansion card (kim1card/
- * fw_kim1card.h). The firmware reads its sections from the copy the chip booted from.
+ * fw_kim1card.h), "FB2350B-FUJISID" the FujiSID cartridge (fujisid/fw_fujisid.h). The firmware reads its sections from the copy the chip booted from.
  *
  * Parameters: "part" (RP2350A, RP2354A, RP2350B, RP2354B; a new chip is an RP2354A when made by
  * rp2354a_create, an RP2354B by rp2354b_create; the package changes its PINS port, so a part is
@@ -87,6 +87,9 @@ typedef struct rp2350_fw {
     bool        (*run)(void *fw, ps_t now, usb_cdc_end_t *usb);
     /* Optional: the PIO eMMC host's end (QFN-80 parts; NULL on the others), given before start. */
     void        (*emmc)(void *fw, emmc_end_t *emmc);
+    /* Optional: when core0 is next to run, for a firmware whose loop keeps exact times (a PIO
+     * clock); without it, every step_ps. */
+    ps_t        (*next)(void *fw, ps_t now);
     /* Optional: save states (graph/state.h). A chip whose running firmware has no save refuses
      * to be saved, naming it. state_version is bumped whenever what save writes changes; a
      * state saved by another version is refused. save writes everything the running firmware

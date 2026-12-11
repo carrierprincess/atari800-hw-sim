@@ -49,7 +49,7 @@ run kim1 tests/blocks/savestate_kim1_test.c "$KIM_SRC"
 FN_FW=${FN2600_FW:-/home/user/dev/vendor/fujinet/fujinet-firmware/pico/atari-2600/firmware}
 FN_GAME=${VCS_ROMS:-/home/user/dev/research/references/atari2600/roms}/kibalchish/kibalchish_NTSC.bin
 FN_SRC="$(sed -n '/^VCS_SRC="/,/"$/p' tests/atari2600.sh | tr -d '"' | sed 's/^VCS_SRC=//')
-  src/blocks/fujinet2600/fujinet2600.c src/blocks/rp2350/rp2350.c src/blocks/rp2350/fn2600/fw_fn2600.c
+  src/blocks/fujinet2600/fujinet2600.c src/blocks/rp2350/rp2350.c src/blocks/rp2350/fujisid/fw_fujisid.c firmware/fujisid/slightsid.c src/blocks/rp2350/fn2600/fw_fn2600.c
   src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c src/chips/chip_record.c
   src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c src/blocks/rp2350/common/fujibus.c
   src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/kim1card/fw_kim1card.c src/blocks/rp2350/fn5200/fw_fn5200.c

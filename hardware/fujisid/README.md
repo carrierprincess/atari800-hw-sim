@@ -199,14 +199,37 @@ Run on the committed files, 2026-12-11:
 - fujibench.com and the code name "Siren" are on the front silkscreen (tools/stamp_fujibench.py).
 - Renders: `python3 tools/make_fujisid.py render <folder>` (Fujibench Dark); not kept in the repo.
 
-Not checked: the EBC15DCAN fit, any simulation of the analog parts, and firmware (there is none).
+Not checked: the EBC15DCAN fit, and the analog parts beyond what the bench block below models.
+
+## In fujibench
+
+- `src/blocks/fujisid/`: the board as a block, its table generated from `fujisid.kicad_pcb`
+  (`tests/fujisid.sh` checks it is the generator's). U1 (RP2350B) and U2 (W25Q128JV) are seated
+  chip blocks; U3 is a `dip-28` socket port that a `mos6581` block plugs into. J5 and J6 are the
+  block's parameters: the socket's pin 28 carries the chosen rail's voltage, and the filter
+  capacitance the chip sees is worked out from C5-C8 and J6's shunts. The supplies, the dividers
+  and pull-downs, and the left channel's analog path to J3 are modeled (the header says how);
+  LINE L and LINE R are its audio ports. J4 is not a port yet.
+- `firmware/fujisid/slightsid.c`: the firmware's register logic (the Slight SID map above), built
+  into the firmware model `src/blocks/rp2350/fujisid/` that U1 runs. It replays each SID1 write
+  on the SID's own bus at 985248 Hz or 1022727 Hz and fetches $D540's register from the chip.
+- Not written yet: SID2's emulation and the DAC (the DAC stays muted, LINE R is silent), playing
+  SID1 on the DAC with the socket empty, and the real firmware build for the RP2350B (only its
+  register logic exists, with the bench's model around it).
+- Checked (`tests/fujisid.sh`, on wetlab, 2026-12-11): rails 4.70 / 12.06 / 9.00 / 3.30 V, the SID
+  clock at 985247.9 Hz, the map's reads, a note through a socketed 6581 on LINE L inside the 6581
+  data sheet's range, OSC3 through $D540, J6 22n and none changing the filter, J5 9V changing the
+  sound and none silencing it, a cartridge in the pass-through slot answering, and the computer's
+  5 V gone. Not checked: a real SID player on the 800XL (none is on disk).
 
 ## Open items
 
 - The EBC15DCAN footprint's fit (above), and the pass-through height: the plugged cartridge's
   center is 6.98 mm above FujiSID.
-- Firmware: none yet. The bench block (`src/blocks/fujisid/`) follows the SID chip block
-  (`src/blocks/mos6581/`).
+- Firmware: the register logic only (above); SID2's emulation must fit the RP2350B (reSID's
+  tables are about 20 MB, so not reSID as the bench's chip block runs it).
+- A Slight SID player on the 800XL in fujibench: needs a real player file (atariki lists
+  SidPlayer 1.0beta fix, SlightSidPlayer 1.0 and mono's SID Hardware Player); none is on disk.
 - The computer side of the SIO pin 11 lead in fujibench: pin 11 carries a per-pin analog sample
   run across the SIO cable, and the XL/XE mixer reads it off the AUDIO IN net. That belongs to the
   graph and computer files' owners; the mixer lines were sent through the main session.

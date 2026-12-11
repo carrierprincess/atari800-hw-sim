@@ -31,12 +31,16 @@
 #include "graph/block.h"
 
 #define W25Q16_SIZE (2u << 20)
+#define W25Q128_SIZE (16u << 20)
 enum { W25Q16_PINS = 8, W25Q16_GND = 4, W25Q16_VCC = 8 };
 
 extern const block_class_t W25Q16_BLOCK;
 extern const char W25Q16_PIN_LIST[];
 
 block_t *w25q16_create(void);
+/* The W25Q128JV (16 MB, here in SOIC-8, the same pinout): the same block with its size and IDs
+ * (JEDEC ID EF 40 18, device ID 17h), part name "W25Q128JV" in records. */
+block_t *w25q128_create(void);
 /* Seats a chip record (part W25Q16JV): NULL when done, or why not. */
 const char *w25q16_seat_record(block_t *b, const uint8_t *rec, size_t len);
 /* The chip as a collection record. */

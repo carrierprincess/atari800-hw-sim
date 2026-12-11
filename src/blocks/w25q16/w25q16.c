@@ -15,10 +15,18 @@
 
 const char W25Q16_PIN_LIST[] = "/CS:M DO:X /WP:M GND:P DI:M CLK:M /HOLD:M VCC:M";
 
+/* The parts this block can be: the W25Q16JV (datasheet rev H), and the W25Q128JV, the same
+ * instructions with 16 MB, JEDEC ID EF 40 18 and device ID 17h (Winbond's published IDs; no
+ * W25Q128JV datasheet is on disk here). */
+typedef struct { const char *name; uint32_t size; uint8_t jedec_cap, dev_id; } fl_part_t;
+static const fl_part_t PART_16 = { "W25Q16JV", W25Q16_SIZE, 0x15, 0x14 };
+static const fl_part_t PART_128 = { "W25Q128JV", W25Q128_SIZE, 0x18, 0x17 };
+
 typedef struct {
     block_t    blk;
     port_t     ports[2];                /* PINS, QSPI */
     qspi_end_t end;
+    const fl_part_t *part;
     uint8_t   *cells;
     bool       powered, wel, power_down, reset_enable;
     ps_t       busy_until;
@@ -47,7 +55,7 @@ static void start_busy(fl_t *f, ps_t t) {
 
 static void erase(fl_t *f, uint32_t size, ps_t t) {
     if (!f->wel) return;
-    uint32_t a = f->addr & (W25Q16_SIZE - 1) & ~(size - 1);
+    uint32_t a = f->addr & (f->part->size - 1) & ~(size - 1);
     memset(f->cells + a, 0xFF, size);
     start_busy(f, t);
 }
@@ -71,7 +79,7 @@ static void deselect(fl_t *f) {
         case 0x06: if (!busy(f)) f->wel = true; break;
         case 0x04: if (!busy(f)) f->wel = false; break;
         case 0xC7: case 0x60:
-            if (f->wel) { memset(f->cells, 0xFF, W25Q16_SIZE); start_busy(f, 5000 * MS); }
+            if (f->wel) { memset(f->cells, 0xFF, f->part->size); start_busy(f, 5000 * MS); }
             break;
         case 0xB9: f->power_down = true; break;
         case 0x66: f->reset_enable = true; break;
@@ -113,13 +121,13 @@ static uint8_t clock_byte(fl_t *f, uint8_t in) {
     switch (f->cmd) {
     case 0x05: return (uint8_t)((busy(f) ? 1 : 0) | (f->wel ? 2 : 0));
     case 0x35: case 0x15: return 0x00;
-    case 0x9F: { static const uint8_t id[3] = { 0xEF, 0x40, 0x15 }; return k < 3 ? id[k] : 0xFF; }
+    case 0x9F: { const uint8_t id[3] = { 0xEF, 0x40, f->part->jedec_cap }; return k < 3 ? id[k] : 0xFF; }
     case 0xAB:
         f->power_down = false;
-        return k >= 3 ? 0x14 : 0xFF;
+        return k >= 3 ? f->part->dev_id : 0xFF;
     case 0x90:
         if (k < 3) return 0xFF;
-        return ((k - 3) & 1) ? 0x14 : 0xEF;
+        return ((k - 3) & 1) ? f->part->dev_id : 0xEF;
     case 0x4B: {
         static const uint8_t uid[8] = { 0xE6, 0x60, 0x58, 0x38, 0x83, 0x4A, 0x21, 0x2B };
         return k >= 4 && k < 12 ? uid[k - 4] : 0xFF;
@@ -127,7 +135,7 @@ static uint8_t clock_byte(fl_t *f, uint8_t in) {
     case 0x03: case 0x0B: {
         if (k < 3) { f->addr = f->addr << 8 | in; return 0xFF; }
         if (f->cmd == 0x0B && k == 3) return 0xFF;
-        uint8_t v = f->cells[f->addr & (W25Q16_SIZE - 1)];
+        uint8_t v = f->cells[f->addr & (f->part->size - 1)];
         f->addr++;
         return v;
     }
@@ -179,15 +187,15 @@ const char *w25q16_seat_record(block_t *b, const uint8_t *rec, size_t len) {
     fl_t *f = self(b);
     chip_record_t c;
     if (!chip_record_parse(rec, len, &c)) return "not a chip record, or its contents do not match its hash";
-    if (strcmp(c.part, "W25Q16JV")) return "the record is not a W25Q16JV";
-    if (c.size > W25Q16_SIZE) return "more than the W25Q16JV's 2 MB";
-    memset(f->cells, 0xFF, W25Q16_SIZE);
+    if (strcmp(c.part, f->part->name)) return f->part == &PART_16 ? "the record is not a W25Q16JV" : "the record is not a W25Q128JV";
+    if (c.size > f->part->size) return f->part == &PART_16 ? "more than the W25Q16JV's 2 MB" : "more than the W25Q128JV's 16 MB";
+    memset(f->cells, 0xFF, f->part->size);
     memcpy(f->cells, c.contents, c.size);
     return NULL;
 }
 
 uint8_t *w25q16_record(block_t *b, const char *label, const char *origin_json, size_t *len) {
-    return chip_record_make(NULL, "W25Q16JV", label, origin_json, self(b)->cells, W25Q16_SIZE, NULL, 0, 0, false, len);
+    return chip_record_make(NULL, self(b)->part->name, label, origin_json, self(b)->cells, self(b)->part->size, NULL, 0, 0, false, len);
 }
 
 const uint8_t *w25q16_contents(const block_t *b) { return self(b)->cells; }
@@ -195,7 +203,7 @@ const uint8_t *w25q16_contents(const block_t *b) { return self(b)->cells; }
 static const char *seat_file(block_t *b, const char *path) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return "cannot open the chip record";
-    size_t cap = W25Q16_SIZE + 65536;
+    size_t cap = self(b)->part->size + 65536;
     uint8_t *buf = malloc(cap);
     size_t n = buf ? fread(buf, 1, cap, fp) : 0;
     fclose(fp);
@@ -217,23 +225,27 @@ static void fl_destroy(block_t *b) {
     free(f);
 }
 
-block_t *w25q16_create(void) {
+static block_t *create_part(const fl_part_t *part, const char *family) {
     fl_t *f = calloc(1, sizeof *f);
     if (!f) return NULL;
-    f->cells = malloc(W25Q16_SIZE);
+    f->part = part;
+    f->cells = malloc(part->size);
     if (!f->cells) { free(f); return NULL; }
-    memset(f->cells, 0xFF, W25Q16_SIZE);        /* a new part is erased */
+    memset(f->cells, 0xFF, part->size);         /* a new part is erased */
     f->blk.cls = &W25Q16_BLOCK;
     f->blk.self = f;
     f->cmd = -1;
-    snprintf(f->blk.name, sizeof f->blk.name, "W25Q16JV");
-    if (!port_init_wires(PINS(f), &f->blk, "PINS", "pins-uson8", W25Q16_PINS) ||
+    snprintf(f->blk.name, sizeof f->blk.name, "%s", part->name);
+    if (!port_init_wires(PINS(f), &f->blk, "PINS", family, W25Q16_PINS) ||
         !port_init_wires(QSPI(f), &f->blk, "QSPI", QSPI_FAMILY, QSPI_PINS)) { free(f->cells); free(f); return NULL; }
     QSPI(f)->media = &f->end;
     f->blk.ports = f->ports;
     f->blk.nports = 2;
     return &f->blk;
 }
+
+block_t *w25q16_create(void) { return create_part(&PART_16, "pins-uson8"); }
+block_t *w25q128_create(void) { return create_part(&PART_128, "pins-soic8"); }
 
 const block_class_t W25Q16_BLOCK = {
     .type = "w25q16", .title = "W25Q16JV serial flash",

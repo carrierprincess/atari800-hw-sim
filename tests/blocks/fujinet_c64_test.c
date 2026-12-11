@@ -10,18 +10,32 @@
  *   2. LOAD"FB64",8: the bytes in the C64's memory from the load address on are the file's.
  *   3. With the cable unplugged, LOAD"$",8 shows ?DEVICE NOT PRESENT, as with no drive at all.
  *
+ * With "config" as the second argument it instead loads and runs CONFIG (LOAD"CONFIG.PRG",8 and
+ * RUN): CONFIG asks the Fuji device (30) for the WiFi state and the host slots and shows them;
+ * the flash's fnconfig.ini names the hosts. A monitor cabled to the C64's A/V jack takes the
+ * picture (config.png in C64_SHOTS).
+ *
+ * With "tnfs <server>" it loads over TNFS through Meatloaf's URL names: LOAD"TNFS://<server>",8
+ * lists the server's root (the drive moves there) and LOAD"FB64",8 then loads FB64 from it; the
+ * server must hold the same fb64 as the flash folder.
+ *
  * C64_SHOTS, if set, is a folder for text dumps of the screen after each step. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+#include <math.h>
 #include <time.h>
 
 #include "blocks/c64/c64.h"
 #include "blocks/c64_keyboard/c64_keyboard.h"
 #include "blocks/fujinet_c64/fujinet_c64.h"
+#include "blocks/monitor/monitor.h"
 #include "blocks/mos6510/mos6510.h"
 #include "blocks/usb_power/usb_power.h"
 #include "links/iec.h"
+#include "png_out.h"
+#include "tv.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -84,6 +98,40 @@ static int run_line(graph_t *g, block_t *c, block_t *kb, const char *text, int l
     return ms;
 }
 
+/* the set's knobs as the C64 video test turns them for VICE's colodore palette */
+static void set_knobs(tv_t *t) {
+    const double k = 1.01 + 0.2;
+    t->contrast = (float)(256.0 / 255.0 * k);
+    t->brightness = (float)(-3.0 * k / 255.0);
+    t->color = (float)((0.8 * 70.0 * k / 255.0) / (40.0 / 256.0 * t->contrast * (20.0 / (150.0 / 700.0 * 100.0))));
+}
+
+/* runs ms of emulated time a PAL frame at a time, the monitor taking each */
+static void frames(graph_t *g, block_t *tv, int ms) {
+    for (int t = 0; t < ms; t += 20) {
+        graph_run(g, g->now + 20 * MS);
+        if (!monitor_run(tv, 0, 0)) monitor_run_dead(tv, 0.02);
+    }
+}
+
+static void picture(block_t *tv, const char *name) {
+    const char *dir = getenv("C64_SHOTS");
+    if (!dir) return;
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s.png", dir, name);
+    int w = TV_W, h = monitor_rows(tv);
+    const uint32_t *img = monitor_image(tv);
+    uint32_t *o = malloc((size_t)w * h * 4);
+    for (int i = 0; i < w * h; i++) {
+        uint32_t px = img[i], q = 0xFF000000u;
+        for (int c = 0; c < 3; c++) q |= (uint32_t)lround(255.0 * pow((px >> (8 * c) & 255) / 255.0, 2.8 / 2.2)) << (8 * c);
+        o[i] = q;
+    }
+    png_write_rgba(p, o, w, h);
+    free(o);
+    printf("picture: %s\n", p);
+}
+
 static bool screen_has(block_t *c, const char *s) {
     for (int row = 0; row < 25; row++) {
         char line[41];
@@ -118,6 +166,15 @@ int main(int argc, char **argv) {
     link_t *cable = graph_link(&g, c64_serial_port(c), block_port(fn, "SERIAL"));
     CHECK(cable != NULL);
     CHECK(graph_link(&g, block_port(psu, "USB"), block_port(fn, "USB")) != NULL);
+    bool config = argc > 2 && !strcmp(argv[2], "config");
+    block_t *tv = NULL;
+    if (config) {
+        tv = monitor_create(TV_STD_PAL);
+        graph_add(&g, tv);
+        CHECK(graph_link(&g, c64_av_port(c), block_port(tv, "VIDEO IN")) != NULL);
+        monitor_tv(tv)->input = TV_IN_MONITOR;
+        set_knobs(monitor_tv(tv));
+    }
     double t0 = now_s();
 
     int ms = 0;
@@ -126,6 +183,63 @@ int main(int argc, char **argv) {
     graph_run(&g, g.now + 200 * MS);
     printf("READY after %d ms; FujiNet running %d (%s)\n", ms, fujinet_c64_running(fn), fujinet_c64_status(fn));
     CHECK(fujinet_c64_running(fn));
+
+    if (config) {
+        ms = run_line(&g, c, kb, "LOAD\"CONFIG.PRG\",8\n", 180000);
+        printf("LOAD\"CONFIG.PRG\",8 answered in %d ms (%.1f s)\n", ms, now_s() - t0);
+        dump(c, "config-loaded");
+        CHECK(!screen_has(c, "ERROR") && !screen_has(c, "NOT FOUND"));
+        c64_keyboard_type(kb, "RUN\n");
+        for (int s = 0; s < 30 && !(screen_has(c, "FUJINET.ONLINE") && screen_has(c, "IRATA.ONLINE")); s++) frames(&g, tv, 1000);
+        frames(&g, tv, 500);
+        dump(c, "config");
+        picture(tv, "config");
+        CHECK(screen_has(c, "TNFS.FUJINET.ONLINE") && screen_has(c, "APPS.IRATA.ONLINE"));
+        printf("firmware log:\n%s\n", fujinet_c64_log(fn));
+        mos6510_regs_t r;
+        mos6510_regs(c64_cpu(c), &r);
+        printf("%s: CONFIG, %llu cycles in %.1f s\n", fails ? "FAIL" : "PASS", (unsigned long long)r.cycles, now_s() - t0);
+        return fails ? 1 : 0;
+    }
+
+    if (argc > 3 && !strcmp(argv[2], "load")) {         /* LOAD"<name>",8 alone, for a look at the bus */
+        char line[200];
+        snprintf(line, sizeof line, "LOAD\"%s\",8\n", argv[3]);
+        ms = run_line(&g, c, kb, line, 180000);
+        dump(c, "load-name");
+        printf("firmware log:\n%s\n", fujinet_c64_log(fn));
+        CHECK(!screen_has(c, "ERROR"));
+        printf("%s: LOAD %s, %d ms, %.1f s\n", fails ? "FAIL" : "PASS", argv[3], ms, now_s() - t0);
+        return fails ? 1 : 0;
+    }
+    if (argc > 3 && !strcmp(argv[2], "tnfs")) {
+        char line[200], up[100];
+        int k = 0;
+        for (const char *p = argv[3]; *p && k < 99; p++) up[k++] = (char)toupper((unsigned char)*p);
+        up[k] = 0;
+        snprintf(line, sizeof line, "LOAD\"TNFS://%s\",8\n", up);
+        ms = run_line(&g, c, kb, line, 30000);
+        printf("%s answered in %d ms\n", line, ms);
+        run_line(&g, c, kb, "LIST\n", 20000);
+        dump(c, "tnfs-listing");
+        CHECK(screen_has(c, "\"FB64\"") && !screen_has(c, "ERROR"));
+        char path[1024];
+        snprintf(path, sizeof path, "%s/fb64", argv[1]);
+        FILE *fp = fopen(path, "rb");
+        uint8_t prg[65536];
+        size_t n = fp ? fread(prg, 1, sizeof prg, fp) : 0;
+        if (fp) fclose(fp);
+        ms = run_line(&g, c, kb, "LOAD\"FB64\",8\n", 60000);
+        dump(c, "tnfs-load-fb64");
+        int bad = 0;
+        uint16_t at = (uint16_t)(prg[0] | prg[1] << 8);
+        for (size_t i = 2; i < n; i++) if (c64_peek_ram(c, (uint16_t)(at + i - 2)) != prg[i]) bad++;
+        printf("fb64 over TNFS: %zu bytes at $%04X, %d differ in memory (%d ms)\n", n - 2, at, bad, ms);
+        CHECK(n > 2 && bad == 0 && !screen_has(c, "ERROR"));
+        printf("firmware log:\n%s\n", fujinet_c64_log(fn));
+        printf("%s: TNFS, %.1f s\n", fails ? "FAIL" : "PASS", now_s() - t0);
+        return fails ? 1 : 0;
+    }
 
     /* 1. the directory */
     ms = run_line(&g, c, kb, "LOAD\"$\",8\n", 20000);

@@ -23,6 +23,7 @@ typedef struct {
     int      i;
     uint8_t  byte;
     bool     eoi, verify;
+    const char *why;                    /* a failed wait, for the log */
 } co_t;
 
 /* ---- where a drive's files are (Meatloaf's MFile, reduced to what is used) ---- */
@@ -87,6 +88,7 @@ typedef struct fniec_dev {
     int      nopen;
     fniec_loc_t cwd;
     int      slot;                      /* its Fuji disk slot, 0-7 */
+    bool     mounted;                   /* an image is mounted in its slot (iecDrive::mount) */
     /* virtualDevice */
     int      state;
     uint8_t  payload[1024];
@@ -128,6 +130,8 @@ struct fniec {
     size_t         resp_len, resp_cap;
     /* the Fuji device's state */
     char           hosts[FNIEC_HOSTS][32];
+    char           host_param[FNIEC_HOSTS][32];   /* the "host N" parameters, over fnconfig.ini */
+    bool           host_set[FNIEC_HOSTS];
     fn_tnfs_t     *tnfs[FNIEC_HOSTS];
     fniec_slot_t   slots[FNIEC_SLOTS];
     fniec_ent_t   *dir;
@@ -135,6 +139,12 @@ struct fniec {
     bool           dir_open;
     int            dir_host;
     char           dir_path[256];
+    /* the network device (NDevice): one connection, as device 16 is one NDevice */
+    int            net_kind;            /* 0 none, 1 TCP, 2 HTTP GET */
+    int            net_sock;
+    uint8_t       *net_body;
+    size_t         net_len, net_pos;
+    uint8_t        net_err;
     /* the build: its pin map and whether it is the owner's fork */
     int            pin_atn, pin_clk, pin_data, pin_srq, pin_reset, pin_led;
     bool           led_high, fork;
@@ -172,6 +182,9 @@ void         dev_write(fniec_t *f, fniec_dev_t *d, uint8_t data, bool eoi);
 uint8_t      dev_read(fniec_t *f, fniec_dev_t *d);
 void         dev_task(fniec_t *f, fniec_dev_t *d);
 void         dev_reset(fniec_t *f, fniec_dev_t *d);
+/* fniec_net.c: the network device's commands */
+bool         fniec_net_process(fniec_t *f, uint8_t cmd, const uint8_t *payload, int n, bool has_payload);
+void         fniec_net_close(fniec_t *f);
 
 /* fniec_vfs.c: the file systems */
 void  loc_free(fniec_loc_t *l);

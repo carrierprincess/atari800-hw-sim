@@ -231,5 +231,8 @@ static inline const char *net_sim_pin_name(const net_sim_t *s, int pin) {
  * resistor on the connector's own copper (ohms; 0 with none) and the filter capacitance to ground
  * (farads). pin is the connector's pad number. */
 void net_sim_line_parts(const net_sim_t *s, int connector_part, int pin, float *r_pull, float *r_series, float *cap);
+/* A part's value as the board file writes it ("470p", "22n", "4K7", "10u"), in farads (cap) or
+ * ohms; a bare capacitor value is taken as microfarads. */
+double net_sim_part_value(const char *value, bool cap);
 
 #endif

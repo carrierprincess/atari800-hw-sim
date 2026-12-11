@@ -33,7 +33,7 @@ RELAY="$OUT/bb-relay"
 cc -std=c11 -O2 -D_GNU_SOURCE -o "$RELAY" "$PROJ/server/c/src/bb-relay.c" "$PROJ/server/c/src/lobby.c" -lpthread \
     > "$OUT/relay-build.log" 2>&1 || { echo "FAIL  relay build (see $OUT/relay-build.log)"; exit 1; }
 
-RP="src/blocks/rp2350/rp2350.c src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c
+RP="src/blocks/rp2350/rp2350.c src/blocks/rp2350/fujisid/fw_fujisid.c firmware/fujisid/slightsid.c src/blocks/rp2350/coleco/fw_fujicoleco.c src/blocks/rp2350/coleco/colmap.c
   src/blocks/rp2350/common/fujibus.c src/blocks/rp2350/common/fuji_cfg.c src/blocks/rp2350/fn2600/fw_fn2600.c
   src/blocks/rp2350/kim1card/fw_kim1card.c src/blocks/rp2350/fn2600/display.c src/blocks/rp2350/fn2600/vcs_render.c
   src/blocks/rp2350/fn5200/fw_fn5200.c src/blocks/rp2350/fn5200/a52map.c src/blocks/rp2350/fn5200/a52map_db.c

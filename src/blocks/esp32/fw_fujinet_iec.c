@@ -138,23 +138,23 @@ static int rx_byte(fniec_t *f, bool can_write) {
         writeDATA(f, true);                             /* ready for data */
         WAIT_CLK(co, ok, 0, 200, PT_RUN);
         if (!ok) {
-            if (!readATN(f)) goto fail;
+            if (!readATN(f)) { co->why = "ATN during EOI wait"; goto fail; }
             /* no CLK=0 within 200 us: the talker signals EOI; acknowledge it for 80 us */
             co->eoi = true;
             writeDATA(f, false);
             { int d; WAIT(co, d, TC_NONE, 80, PT_RUN); if (!d) goto fail; }
             writeDATA(f, true);
             WAIT_CLK(co, ok, 0, 1000, PT_RUN);
-            if (!ok) goto fail;
+            if (!ok) { co->why = "no CLK low after EOI"; goto fail; }
         }
         co->byte = 0;
         for (co->i = 0; co->i < 8; co->i++) {
             WAIT_CLK(co, ok, 1, 1000, PT_RUN);
-            if (!ok) goto fail;
+            if (!ok) { co->why = "no CLK high for a bit"; goto fail; }
             co->byte >>= 1;
             if (readDATA(f)) co->byte |= 0x80;
             WAIT_CLK(co, ok, 0, 1000, PT_RUN);
-            if (!ok) goto fail;
+            if (!ok) { co->why = "no CLK low after a bit"; goto fail; }
         }
         co->lc = 0;
         if (can_write) {
@@ -165,6 +165,8 @@ static int rx_byte(fniec_t *f, bool can_write) {
         return 0;
     }
 fail:
+    fniec_logf(f, "receive failed: %s (bit %d, ATN %d CLK %d DATA %d)", co->why ? co->why : "?", co->i, readATN(f), readCLK(f), readDATA(f));
+    co->why = NULL;
     co->lc = 0;
     return 0;
 }

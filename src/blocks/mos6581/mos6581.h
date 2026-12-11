@@ -3,9 +3,11 @@
  *   1 CAP1A   2 CAP1B   3 CAP2A   4 CAP2B   5 /RES   6 PHI2   7 R/W   8 /CS   9-13 A0-A4
  *   14 GND   15-22 D0-D7   23 POT Y   24 POT X   25 VCC   26 EXT IN   27 AUDIO OUT   28 VDD
  *
- * The 6581 data sheet's pinout; the 8580 has the same. The chip's logic and analog stages are
- * src/chips/mos6581.c, a C rendering of reSID (Dag Lem and others, GPL v2 or later), which is
- * the reference: tests/mos6581_resid.sh runs reSID beside this block and compares them.
+ * The 6581 data sheet's pinout; the 8580 has the same. One port, PINS, family "dip-28"
+ * (links/chip_socket.h): the chip plugs into a 28 pin socket, or a board seats it on its pads.
+ * The chip's logic and analog stages are src/chips/mos6581.c, a C rendering of reSID (Dag Lem
+ * and others, GPL v2 or later), which is the reference: tests/mos6581_resid.sh runs reSID beside
+ * this block and compares them.
  *
  * Pins: VCC (+5 V) and GND power the chip. PHI2 is its clock, from the board: each fall of PHI2
  * is one cycle (pitch = Fn x Fclk / 2^24, Fclk the PHI2 rate). A write (/CS low, R/W low) is
