@@ -3,6 +3,8 @@
 # Next.js interface in ui/.
 #
 #   tools/build_webcore.sh            writes ui/public/core/webcore.mjs and webcore.wasm
+#   WEBCORE_ENV=node WEBCORE_THREADS=0 WEBCORE_OUT=DIR tools/build_webcore.sh
+#                                     a build for node, for tools/webcore_check.mjs
 #
 # This is its own build: it does not go through CMakeLists.txt and does not touch build/ or
 # build-web/. Objects go to a scratch directory (WEBCORE_BUILD, default ui/.webcore-build/, which ui/.gitignore leaves out).
@@ -22,7 +24,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/ui/public/core"
+out="${WEBCORE_OUT:-$root/ui/public/core}"
 bld="${WEBCORE_BUILD:-$root/ui/.webcore-build}"
 jobs="${JOBS:-$(nproc)}"
 

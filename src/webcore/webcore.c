@@ -1,7 +1,8 @@
 /* webcore.c - the bench without a window, for a page to drive.
  *
- * One Atari 800XL and up to WC_MAX_TVS television sets, a cartridge, and the cables between
- * them, behind a small C interface a browser calls through WebAssembly. Nothing here draws:
+ * One computer (Atari 800, 800XL or 130XE, NTSC or PAL), up to WC_MAX_TVS television sets of
+ * either standard, a cartridge, an 810 drive, and the cables between them, behind a small C
+ * interface a browser calls through WebAssembly. Nothing here draws:
  * the page asks for the set's picture as RGBA and shows it itself.
  *
  * The bench is the same one the window uses: the sets are television blocks on the bench graph
@@ -25,6 +26,8 @@
 
 #include "atari800.h"
 #include "bench_cart.h"
+#include "cartridge.h"
+#include "vidout.h"
 #include "blocks/monitor/monitor.h"
 #include "paste.h"
 
@@ -64,15 +67,60 @@ static void jput(const char *fmt, ...) {
 
 /* ---- the bench ---- */
 
-/* Makes the bench: an 800XL with its built-in BASIC, switched on, and no sets. Returns 1. */
+/* Makes the bench: an empty desk, no computer and no sets. Returns 1. A computer is put down
+ * with wc_machine. */
 WC_EXPORT int wc_init(void) {
-    if (board) return 1;
-    board = atari800_create_xl(true);
-    if (!board) return 0;
-    board_on = true;
+    static bool done;
+    if (done) return 1;
     for (int i = 0; i < WC_MAX_TVS; i++) pthread_mutex_init(&tvt[i].mx, NULL);
+    done = true;
     return 1;
 }
+
+/* Pulls every cable that ends at the computer, then takes the computer off the bench. The sets
+ * stay where they are and, with nothing arriving, scan noise. */
+WC_EXPORT void wc_machine_remove(void) {
+    if (!board) return;
+    paste_cancel(&paste, board);
+    for (int i = 0; i < WC_MAX_TVS; i++) {
+        if (!tvs[i]) continue;
+        pthread_mutex_lock(&tvt[i].mx);
+        graph_unlink(bench_graph(), &tvs[i]->ports[MONITOR_PORT_VIDEO]);
+        graph_unlink(bench_graph(), &tvs[i]->ports[MONITOR_PORT_ANTENNA]);
+        pthread_mutex_unlock(&tvt[i].mx);
+    }
+    if (bench_cart_in(board)) bench_cart_pull(board);
+    board->scope_pin = -1;
+    board->pin_slice = 0;
+    atari800_t *gone = board;
+    board = NULL;
+    board_on = false;
+    reset_hold = 0;
+    atari800_destroy(gone);
+}
+
+/* Puts a computer on the bench in place of the one there: model 0 the Atari 800, 1 the 800XL,
+ * 2 the 130XE (the XL and XE with their built-in BASIC), with the NTSC parts (pal 0) or the PAL
+ * parts (pal 1) fitted, as the window's --800/--xl/--xe and --pal do. It is switched on (a cold
+ * start), with no cable in any jack, an empty slot and no drive on its SIO jack. Returns 1, or
+ * 0 for a model there is no such board for. */
+WC_EXPORT int wc_machine(int model, int pal) {
+    if (model < 0 || model > 2) return 0;
+    wc_machine_remove();
+    board = model == 0 ? atari800_create(true) : model == 2 ? atari800_create_xe(true) : atari800_create_xl(true);
+    if (!board) return 0;
+    if (pal) atari800_set_pal_fitted(board, true);
+    board->disk1.stay_off = true;      /* a diskette goes in a drive; only its cable puts it on the bus */
+    atari800_power_on(board);
+    board_on = true;
+    return 1;
+}
+
+/* What the computer on the bench is: "800", "800XL", "130XE", or "" when there is none. */
+WC_EXPORT const char *wc_machine_name(void) {
+    return !board ? "" : board->xe ? "130XE" : board->xl ? "800XL" : "800";
+}
+WC_EXPORT int wc_machine_pal(void) { return board && atari800_pal_fitted(board); }
 
 /* Tells the sets the bench is held, so a set does not run on while the computer stands still. */
 WC_EXPORT void wc_set_paused(int on) { atomic_store(&paused, on != 0); }
@@ -195,16 +243,19 @@ WC_EXPORT double wc_frame_seconds(void) {
 
 static block_t *tv_at(int id) { return id >= 0 && id < WC_MAX_TVS ? tvs[id] : NULL; }
 
-/* Puts an NTSC set on the bench, switched on, tuned to the computer's channel, selector on
- * VIDEO IN, no cable. Returns its id, or -1 when the bench is full. */
-WC_EXPORT int wc_tv_add(void) {
+/* Puts a set on the bench: standard 0 an NTSC set, 1 a PAL set; switched on, tuned to the
+ * channel a computer of its own standard sends on, selector on VIDEO IN, no cable. Returns its
+ * id, or -1 when the bench is full. A set of the other standard than the computer shows what
+ * such a set shows; nothing here matches them up. */
+WC_EXPORT int wc_tv_add(int standard) {
+    bool pal = standard == TV_STD_PAL;
     for (int i = 0; i < WC_MAX_TVS; i++) {
         if (tvs[i]) continue;
-        block_t *m = monitor_create(TV_STD_NTSC);
+        block_t *m = monitor_create(pal ? TV_STD_PAL : TV_STD_NTSC);
         if (!m) return -1;
         if (!graph_add(bench_graph(), m)) { m->cls->destroy(m); return -1; }
         snprintf(m->name, sizeof m->name, "TV %d", i + 1);
-        monitor_tv(m)->channel_hz = vidlink_carrier_hz(false);
+        monitor_tv(m)->channel_hz = vidlink_carrier_hz(pal);
         monitor_tv(m)->input = TV_IN_MONITOR;
         pthread_mutex_lock(&tvt[i].mx);
         tvs[i] = m;
@@ -317,6 +368,20 @@ WC_EXPORT const char *wc_cart_insert(const uint8_t *data, int len, const char *n
     return msg[0] ? msg : "not a cartridge the bench takes";
 }
 
+/* Pushes one of the simulator's built-in cartridges into the slot: 1 the reference BASIC (8K),
+ * 2 Fuji BASIC (16K). The computer is powered off and on, as it is by hand. Returns "" or why
+ * it was not taken. */
+WC_EXPORT const char *wc_cart_builtin(int which) {
+    if (!board) return "no computer";
+    if (which != 1 && which != 2) return "no such built-in cartridge";
+    paste_cancel(&paste, board);
+    if (bench_cart_in(board)) bench_cart_pull(board);
+    if (which == 1) bench_cart_push_basic(board);
+    else bench_cart_push_fuji(board);
+    board_on = true;
+    return "";
+}
+
 /* Pulls the cartridge out. The computer is powered off and on, as it is by hand. */
 WC_EXPORT void wc_cart_remove(void) {
     if (!board) return;
@@ -324,6 +389,55 @@ WC_EXPORT void wc_cart_remove(void) {
     paste_cancel(&paste, board);
     bench_cart_pull(board);
     board_on = true;
+}
+
+/* ---- the 810 drive ----
+ *
+ * The 810 is the board's own D1: drive (the chip-level 810 running its firmware). Its cable in
+ * the computer's SIO jack puts it on the bus; a diskette in it is a separate act, and with no
+ * diskette the drive is on the bus with an empty slot, as a real one is. */
+
+/* The 810's SIO cable: 1 plugs it into the computer's SIO jack, 0 pulls it. Neither resets the
+ * computer. */
+WC_EXPORT void wc_drive_plug(int on) {
+    if (!board) return;
+    atari800_set_drive_attached(board, on != 0);
+    if (!on) board->disk1.stay_off = true;
+}
+
+/* Puts a diskette in the 810 from the bytes of an .ATR image. The computer is not touched: it
+ * reads the disk when it next asks (at power-on, or when a program asks). Returns "" or the
+ * reason the image was not taken. */
+WC_EXPORT const char *wc_disk_insert(const uint8_t *data, int len, const char *name) {
+    static char msg[300];
+    if (!board || !data || len <= 0) return "no image";
+    char path[96];
+    const char *base = name && *name ? name : "disk.atr";
+    const char *slash = strrchr(base, '/');
+    snprintf(path, sizeof path, "/tmp/%s", slash ? slash + 1 : base);
+    FILE *f = fopen(path, "wb");
+    if (!f) return "could not stage the image";
+    size_t wrote = fwrite(data, 1, (size_t)len, f);
+    fclose(f);
+    if (wrote != (size_t)len) { remove(path); return "could not stage the image"; }
+    char info[128];
+    bool bad = false;
+    const char *kind = atari_file_inspect(path, info, sizeof info, &bad);
+    if (!kind || bad || strcmp(kind, "disk")) {
+        remove(path);
+        snprintf(msg, sizeof msg, "%s", kind && !bad && strcmp(kind, "disk") ? "not a disk image (.atr)" :
+                 info[0] ? info : "not a disk image (.atr)");
+        return msg;
+    }
+    msg[0] = 0;
+    bool ok = atari800_load_file(board, path, false, msg, sizeof msg);
+    remove(path);
+    return ok ? "" : msg[0] ? msg : "the drive did not take the image";
+}
+
+/* Takes the diskette out of the 810. */
+WC_EXPORT void wc_disk_eject(void) {
+    if (board && atari800_disk1_name(board)) atari800_eject_disk1(board);
 }
 
 /* ---- the oscilloscope ---- */
@@ -422,6 +536,19 @@ WC_EXPORT const char *wc_bench_json(void) {
     return jbuf;
 }
 
+/* A string as JSON (null for NULL) into out; returns the length written. */
+static int jstr_into(char *out, size_t cap, const char *s) {
+    if (cap < 8) return 0;
+    if (!s) return snprintf(out, cap, "null");
+    size_t n = 0;
+    out[n++] = '"';
+    for (; *s && n < cap - 3; s++)
+        if (*s != '"' && *s != '\\' && (unsigned char)*s >= 0x20) out[n++] = *s;
+    out[n++] = '"';
+    out[n] = 0;
+    return (int)n;
+}
+
 /* Live readouts as JSON: the processor's registers, whether the fast path is running, the
  * frames run, the cartridge in the slot, and each set's switch, selector and locks. */
 WC_EXPORT const char *wc_status_json(void) {
@@ -429,10 +556,15 @@ WC_EXPORT const char *wc_status_json(void) {
     if (!board) return "{}";
     int n = snprintf(out, sizeof out,
         "{\"power\":%s,\"pc\":%u,\"a\":%u,\"x\":%u,\"y\":%u,\"s\":%u,\"p\":%u,\"fast\":%s,\"frames\":%.0f,"
-        "\"work_ms\":%.3f,\"work_emu_s\":%.6f,\"paste_left\":%d,\"cart\":",
+        "\"work_ms\":%.3f,\"work_emu_s\":%.6f,\"paste_left\":%d,\"machine\":\"%s\",\"pal\":%s,\"lines\":%d,"
+        "\"cpu_hz\":%.0f,\"drive\":{\"attached\":%s,\"busy\":%s,\"disk\":",
         board_on ? "true" : "false", board->cpu.PC, board->cpu.A, board->cpu.X, board->cpu.Y, board->cpu.S,
         board->cpu.P, atari800_fast_active(board) ? "true" : "false", (double)frames_run, work_ms, work_emu_s,
-        (int)paste_left(&paste));
+        (int)paste_left(&paste), wc_machine_name(), atari800_pal_fitted(board) ? "true" : "false",
+        board->antic.lines, atari800_cpu_hz(board), board->disk1.attached ? "true" : "false",
+        board->disk1.busy_led > 0 || (board->disk1.chip && board->disk1.chip_active && board->disk1.chip->motor_on) ? "true" : "false");
+    n += jstr_into(out + n, sizeof out - (size_t)n, atari800_disk1_name(board));
+    n += snprintf(out + n, sizeof out - (size_t)n, "},\"cart\":");
     const char *cart = bench_cart_in(board);
     if (cart) {
         n += snprintf(out + n, sizeof out - (size_t)n, "\"");
@@ -448,8 +580,8 @@ WC_EXPORT const char *wc_status_json(void) {
         if (!tvs[i]) continue;
         const tv_t *tv = monitor_tv_const(tvs[i]);
         n += snprintf(out + n, sizeof out - (size_t)n,
-            "%s{\"id\":%d,\"on\":%s,\"input\":\"%s\",\"h_locked\":%s,\"v_locked\":%s,\"color\":%s,\"rows\":%d,\"fields\":%u}",
-            first ? "" : ",", i, monitor_powered(tvs[i]) ? "true" : "false",
+            "%s{\"id\":%d,\"standard\":\"%s\",\"on\":%s,\"input\":\"%s\",\"h_locked\":%s,\"v_locked\":%s,\"color\":%s,\"rows\":%d,\"fields\":%u}",
+            first ? "" : ",", i, tv->standard == TV_STD_PAL ? "PAL" : "NTSC", monitor_powered(tvs[i]) ? "true" : "false",
             tv->input == TV_IN_RF ? "antenna" : "video", tv->h_locked ? "true" : "false",
             tv->v_locked ? "true" : "false", tv->color_on ? "true" : "false", tv->rows, (unsigned)tv->field);
         first = false;

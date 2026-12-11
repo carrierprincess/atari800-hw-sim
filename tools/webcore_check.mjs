@@ -1,0 +1,88 @@
+// webcore_check.mjs - a headless check of the web bench's C interface (src/webcore/webcore.c),
+// on a build for node:
+//
+//   WEBCORE_ENV=node WEBCORE_THREADS=0 WEBCORE_OUT=/some/dir tools/build_webcore.sh
+//   node tools/webcore_check.mjs /some/dir/webcore.mjs
+//
+// For each machine and standard it puts the computer and a set of the same standard on the
+// bench, cables the monitor jack to VIDEO IN, runs it, and checks the computer's status (model,
+// PAL parts, lines a frame), the set's locks and line count, and that BASIC says READY. Then it
+// cables an empty 810 to an 800XL and checks the drive is on the bus with no diskette. With
+// FUJIBENCH_DISK=path/to/real.atr it also inserts that disk, cold-starts, and prints the screen.
+// Exit status 1 when a check fails.
+import fs from "node:fs";
+import path from "node:path";
+
+const modPath = path.resolve(process.argv[2] || "webcore.mjs");
+const { default: createCore } = await import(modPath);
+const M = await createCore();
+const str = (p) => M.UTF8ToString(p);
+const status = () => JSON.parse(str(M._wc_status_json()));
+const text = () => str(M._wc_screen_text());
+let failed = 0;
+const check = (ok, what) => { console.log(`${ok ? "pass" : "FAIL"}  ${what}`); if (!ok) failed++; };
+const bytes = (buf, fn) => { const p = M._malloc(buf.length); M.HEAPU8.set(buf, p); try { return fn(p); } finally { M._free(p); } };
+const cstr = (s) => { const n = M.lengthBytesUTF8(s) + 1, p = M._malloc(n); M.stringToUTF8(s, p, n); return p; };
+
+M._wc_init();
+check(str(M._wc_machine_name()) === "" && str(M._wc_status_json()) === "{}", "an empty bench has no computer");
+
+const MODELS = [["800", 0], ["800XL", 1], ["130XE", 2]];
+for (const [name, model] of process.env.ONLY ? MODELS.filter((m) => m[0] === process.env.ONLY) : MODELS) {
+  for (const pal of [0, 1]) {
+    const std = pal ? "PAL" : "NTSC";
+    check(M._wc_machine(model, pal) === 1, `${name} ${std}: put on the bench`);
+    if (model === 0) check(str(M._wc_cart_builtin(1)) === "", `${name} ${std}: built-in BASIC cartridge pushed in`);
+    const tv = M._wc_tv_add(pal);
+    M._wc_tv_input(tv, 1);
+    check(str(M._wc_tv_plug(tv, 1, 1)) === "", `${name} ${std}: monitor jack to VIDEO IN`);
+    const t0 = performance.now();
+    const frames = pal ? 400 : 450;
+    M._wc_run(frames);
+    const ms = performance.now() - t0;
+    const s = status();
+    const set = s.tvs.find((x) => x.id === tv);
+    check(s.machine === name && s.pal === !!pal, `${name} ${std}: status says ${s.machine} ${s.pal ? "PAL" : "NTSC"}`);
+    check(s.lines === (pal ? 312 : 262), `${name} ${std}: ${s.lines} lines a frame, ${s.cpu_hz} Hz`);
+    check(set && set.standard === std && set.h_locked && set.v_locked, `${name} ${std}: ${set?.standard} set locked h=${set?.h_locked} v=${set?.v_locked}, ${set?.rows} rows`);
+    const scr = text();
+    check(/READY/i.test(scr), `${name} ${std}: BASIC says READY`);
+    if (!/READY/i.test(scr)) console.log("      screen:", JSON.stringify(scr.slice(0, 200)), "pc", s.pc.toString(16), "fast", s.fast);
+    console.log(`      ${frames} frames in ${ms.toFixed(0)} ms: ${((frames * M._wc_frame_seconds() * 1000) / ms * 100).toFixed(0)}% of real time (one thread, set included)`);
+    M._wc_tv_remove(tv);
+  }
+}
+
+// the 810, empty, on an NTSC 800XL
+M._wc_machine(1, 0);
+const tv = M._wc_tv_add(0);
+M._wc_tv_plug(tv, 1, 1);
+M._wc_drive_plug(1);
+M._wc_run(60);
+let s = status();
+check(s.drive.attached && s.drive.disk === null, "810 cabled, no diskette");
+M._wc_run(1500);
+  console.log("      drive after 1560 frames:", JSON.stringify(status().drive), "pc", status().pc.toString(16));
+console.log("      screen after 1560 frames with an empty 810:", JSON.stringify(text().split("\n").filter((l) => l.trim()).slice(0, 4)));
+check(str(bytes(new Uint8Array(400), (p) => M._wc_disk_insert(p, 400, cstr("junk.atr")))) !== "", "a file that is not an ATR is refused");
+M._wc_drive_plug(0);
+check(!status().drive.attached, "810 cable pulled");
+
+const disk = process.env.FUJIBENCH_DISK;
+if (disk) {
+  M._wc_drive_plug(1);
+  const buf = new Uint8Array(fs.readFileSync(disk));
+  const why = str(bytes(buf, (p) => M._wc_disk_insert(p, buf.length, cstr(path.basename(disk)))));
+  check(why === "", `disk ${path.basename(disk)} inserted ${why}`);
+  M._wc_power_cycle();
+  M._wc_run(1800);
+  s = status();
+  console.log("      drive:", JSON.stringify(s.drive), "screen:", JSON.stringify(text().split("\n").filter((l) => l.trim()).slice(0, 6)));
+} else {
+  console.log("      FUJIBENCH_DISK not set: no disk was booted");
+}
+
+M._wc_machine_remove();
+check(str(M._wc_status_json()) === "{}", "computer taken off the bench");
+console.log(failed ? `${failed} check(s) failed` : "all checks passed");
+process.exit(failed ? 1 : 0);
