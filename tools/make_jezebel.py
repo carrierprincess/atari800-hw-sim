@@ -106,6 +106,7 @@ LCSC = {
     "74LVC2G66DP,125":   ("C282354",  7885),
     "ADS7830IPWR":       ("C161747",  3581),
     "INA180A3IDBVR":     ("C122882",  58823),
+    "SN74LV1T34DBVR":    ("C100024",  10631),
 }
 UNCONFIRMED = {
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
@@ -978,6 +979,7 @@ POWER_SOURCES = [
     ("U73 TPS16630 (HTSSOP-20)", "pins: IN 1-3, P_IN 6, UVLO 7, OVP 8, GND 9, dVdT 10, ILIM 11, MODE 12, SHDN 13, IMON 14, FLT 15, PGOOD 16, OUT 18-20; 4.5 to 60 V, 67 V absolute; UVLO and OVP switch at 1.20 V rising (1.176 to 1.224 V), 1.122 V falling: on at 6.36 V, off above 27.1 V (26.5 V at the low end of the threshold), back on under 25.3 V; I(OL) = 18 / R(ILIM) in kilohms: 4.02k = 4.5 A; t(dVdT) = 20.8e3 x VIN x C: 82 nF = 0.59 V/ms; MODE open = latch off, reset by UVLO; PGOOD open drain, 60 V; IMON 27.9 uA/A", "TI TPS1663 data sheet SLVSET9G: pin table 5-1, tables 6.1, 6.3 and 6.5, equations 2 and 6, table 8-1, section 8.3.8"),
     ("U74 TPS54560B", "every value around it", "TI TPS54560B data sheet, the 5 V 5 A 400 kHz example (read for stage 2)"),
     ("U75-U79 SY8089A1", "pins 1 EN, 2 GND, 3 LX, 4 IN, 5 FB; 0.6 V reference; RL 100k and RH from the formula; 1.0 uH; 10 uF in; 2 x 22 uF out; 22 pF feed-forward", "Silergy AN_SY8089A1 rev 0.0, pin table, selection table, application section"),
+    ("U86 SN74LV1T34", "pins 1 NC, 2 A, 3 GND, 4 Y, 5 VCC; VIH 1.39 V (3 V to 3.3 V), 1.48 V (3.6 V); VIL 0.65 V; input to 5.5 V; edges 20 ns/V or faster, hence the 10k and 330k feedback. PWR_OK reads high at or under 1.43 V and low at or above 0.56 V, against the PC supply's 2.4 V and 0.4 V (those two figures as the owner gave them)", "TI SN74LV1T34 data sheet, pin table 5-1, tables 6.3 and 6.5"),
     ("U80 TPS3839L30", "2.63 V falling threshold (2.564 to 2.669 V), 26 mV hysteresis, push-pull output", "TI TPS3839 data sheet"),
     ("D51, D53 SMBJ28A, D52 SMBJ20A", "28 V and 20 V stand-off; 45.4 V and 32.4 V clamp at full pulse current", "the JLCPCB stock listing, not a data sheet"),
 ]
@@ -1019,8 +1021,20 @@ def power_atx(r, c, C1206, R2512):
     # PS_ON#: low starts the supply
     r("100k", "VIN_OR", "PSON_G")
     part("power", "Q50", "Transistor_FET:2N7002", "2N7002", SOT23, {"G": "PSON_G", "S": "GND", "D": "ATX_PS_ONn"}, bom="2N7002")
-    # PWR_OK is a 5 V signal: 10k over 20k makes 3.3 V for the port expander (the net keeps its earlier name)
-    r("10k", "ATX_PWR_OK", "VIN_PG"); r("20k", "VIN_PG", "GND")
+    # PWR_OK is a 5 V TTL-level signal (high 2.4 V at least, low 0.4 V at most) and the port expander wants 2.31 V
+    # (0.7 x 3.3 V) for a high, so a buffer with TTL-level thresholds on the always-on 3.3 V reads it: SN74LV1T34
+    # (TI SCLS743, read 2026-12-11: SOT-23-5 pins 1 NC, 2 A, 3 GND, 4 Y, 5 VCC; VIH 1.39 V at 3 V to 3.3 V and
+    # 1.48 V at 3.6 V over temperature; VIL 0.65 V at 3 V to 3.6 V; input 0 to 5.5 V recommended whatever the supply
+    # in its range, 7 V absolute). It is not a Schmitt trigger and asks for edges of 20 ns/V or faster, which PWR_OK
+    # does not promise, so 10k in series and 330k from the output back to the input make it snap: about 0.1 V of
+    # hysteresis. Worst case the output goes high with PWR_OK at or under 1.43 V (1.53 V at a 3.6 V supply) and low
+    # with it at or above 0.56 V: a valid high (2.4 V) and a valid low (0.4 V) are both read correctly. The 10k also
+    # limits the current if PWR_OK is present with the buffer unpowered (the data sheet gives no figure for an input
+    # with the supply absent; both come from the same PC supply and the standby rail is first). 100k holds the
+    # input low with no supply plugged in. The net keeps its earlier name.
+    part("power", "U86", box_symbol("SN74LV1T34", [(1, "NC"), (2, "A"), (3, "GND"), (4, "Y"), (5, "VCC")]), "SN74LV1T34",
+         "Package_TO_SOT_SMD:SOT-23-5", {"NC": None, "A": "PWR_OK_IN", "GND": "GND", "Y": "VIN_PG", "VCC": "+3V3_AON"}, bom="SN74LV1T34DBVR")
+    r("100k", "ATX_PWR_OK", "GND"); r("10k", "ATX_PWR_OK", "PWR_OK_IN"); r("330k", "VIN_PG", "PWR_OK_IN"); c("100nF", "+3V3_AON")
     r("100k", "VIN_IMON", "GND")                         # the controller's converter input 2 has nothing to read on this board
     for i, (src, out) in enumerate((("ATX_12V", "+12V"), ("ATX_5V", "+5V"), ("ATX_3V3", "+3V3_PC"), ("EPS_12V", "+12V_SL"))):
         mid = (src if src != "EPS_12V" else "ATX_12VC") + "_F"
@@ -2307,7 +2321,7 @@ def write_readme(path, counts, nets):
                  "the FPGA's supply order does not depend on the PC supply's; the PC supply's 3.3 V (`+3V3_PC`) feeds only the slots\n"
                  "and the M.2 sockets. The supply is started by Q50 on PS_ON#, whose gate is pulled up from the standby rail: with no\n"
                  "service controller the board starts when the supply's own switch is on. `HOLD_VIN` high stops the supply;\n"
-                 "`HOLD_5V` does nothing on this board. PWR_OK is read on U93 (`VIN_PG`). The case's power switch is an input to the\n"
+                 "`HOLD_5V` does nothing on this board. PWR_OK is read on U93 (`VIN_PG`) through the buffer U86. The case's power switch is an input to the\n"
                  "controller (`BTN_POWER`, U93 P13) and does nothing by itself. Read back: +12 V, +5 V and +3.3 V at the connector\n"
                  "(U81), +1V0, +1V8 and +3V3 (U82), the 8-pin 12 V (U84), -12 V voltage and current (U112 inputs 5 and 6).\n"
                  "**Not read: +2V5 and +1V2 currents.** There is no -5 V: a card that needs it makes it.\n")
@@ -2463,7 +2477,6 @@ BEFORE_LAYOUT = [
     "No audit of each custom symbol and footprint against its data sheet; 17 parts had no footprint at the last ERC before this pass and FOOTPRINTS.md's corrections are not applied.",
     "Clocks: no lane reference clock generator or fan-out. Cleo's and the third FPGA's MGTREFCLK inputs are unconnected, as are the slots' REFCLK pairs and the M.2 drive socket's; the first FPGA's quads have only the compute sockets' clocks. No transceiver lane other than the compute sockets' can run.",
     "USB: the cellular socket, the radio socket and each compute socket's second USB port are on no hub port. The host transceiver's reset is now on a module processor pin whose use on the module itself is unchecked.",
-    "PWR_OK reaches the expander through a 10k/20k divider: a valid 2.4 V high reads as 1.6 V, under the expander's 2.31 V threshold. Not changed in this pass.",
     "Supplies: the +3V3 converter (2 A) is asked for about 4 A before the three FPGAs; +1V0, +1V8, +1V2 and +2V5 are not re-sized for three FPGAs and no per-FPGA estimate is made; the transceiver supplies are fed through beads from those rails.",
     "Slot power: the switch limits are as before; -12 V is asked for 3.6 A against about 0.3 A and no converter is added; three rail fuses have no supplier number.",
     "The PC card slot's connector drawing, the 75 W figures and the contact table are from memory; its 3.3Vaux is on the switched 3.3 V.",
