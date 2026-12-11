@@ -17,7 +17,7 @@ include(CheckIPOSupported)
 check_ipo_supported(RESULT HAVE_LTO OUTPUT LTO_ERR LANGUAGES C)
 
 set(SIM_SRC
-  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/machine.c src/apple2.c src/flux.c src/disk2.c src/analog.c src/atari800.c
+  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/machine.c src/apple2.c src/flux.c src/disk2.c src/paste.c src/analog.c src/atari800.c
   src/atari800_board_data.c src/atari800xl_board_data.c
     src/atari130xe_board_data.c src/d810_board_data.c src/fujinet_board_data.c
   src/bench.c src/sio_cable.c
@@ -47,8 +47,8 @@ if(EMSCRIPTEN)
     -msimd128 -pthread
     -sUSE_WEBGL2=1 -sFULL_ES3=1 -sPTHREAD_POOL_SIZE=6
     -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=2097152
-    "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_wasm_load_uploaded_file\",\"_wasm_boot_fujinet\",\"_wasm_test_report\",\"_wasm_bench_add_display\",\"_wasm_bench_display_cable\",\"_wasm_bench_remove_display\"]"
-    "-sEXPORTED_RUNTIME_METHODS=[\"HEAPU8\",\"stringToUTF8\",\"lengthBytesUTF8\"]"
+    "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_wasm_load_uploaded_file\",\"_wasm_boot_fujinet\",\"_wasm_test_report\",\"_wasm_bench_add_display\",\"_wasm_paste_text\",\"_wasm_paste_left\",\"_wasm_screen_text\",\"_wasm_bench_display_cable\",\"_wasm_bench_remove_display\"]"
+    "-sEXPORTED_RUNTIME_METHODS=[\"HEAPU8\",\"stringToUTF8\",\"lengthBytesUTF8\",\"UTF8ToString\"]"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/carts@/carts"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/web/assets@/assets"
     "SHELL:--shell-file ${CMAKE_SOURCE_DIR}/web/shell.html")

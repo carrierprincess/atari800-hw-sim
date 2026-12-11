@@ -147,5 +147,19 @@ if [ -z "${SMOKE_NO_WINDOW:-}" ] && command -v xvfb-run > /dev/null; then
     wintv "no displays on the bench: the computer still runs" "--xl" "none" "displays=0"
 fi
 
+# Paste types on the keyboard and waits for each key to be taken; copy reads the screen back.
+# The listing that comes back must be the text that went in, wrapped line and all.
+pastecopy() { # name, machine flags
+    local log="$OUT/paste$(tr -d ' -' <<< "$2").log"
+    local prog=$'10 REM aaa BBB lower "Mixed" ^ [x] ??\r\n20 FOR I=1 TO 3:PRINT "HELLO, WORLD!!";I;I*I;" ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ":NEXT I\n30 PRINT "{^A}{^B}oo":END\n'
+    A800HW_PASTE="$prog"$'LIST\n' A800HW_COPY=1 $BIN $2 --headless 2400 > "$log" 2>&1
+    if [ "$(sed -n '/^LIST$/,$p' "$log" | sed -n '2,4p')" = "$(tr -d '\r' <<< "$prog" | sed -n '1,3p')" ] && grep -q "^paste: finished" "$log"
+    then pass=$((pass + 1)); printf 'PASS  %s\n' "$1"
+    else fail=$((fail + 1)); printf 'FAIL  %s   (see %s)\n' "$1" "$log"; fi
+}
+pastecopy "paste a program into the 800 and copy the listing back unchanged" "--800"
+pastecopy "paste a program into the 800XL and copy the listing back unchanged" "--xl"
+pastecopy "paste a program into the 130XE and copy the listing back unchanged" "--xe"
+
 echo "Summary: $pass passed, $fail failed (logs in $OUT)"
 exit $fail

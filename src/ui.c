@@ -17,6 +17,7 @@
 
 #include <stdarg.h>
 #include "ui.h"
+#include "paste.h"
 #include "ui_common.h"
 #include "inspector.h"
 #include "hexedit.h"
@@ -1703,6 +1704,40 @@ static void display_window(struct nk_context *ctx, float bench_w, float bench_h,
     nk_end(ctx);
 }
 
+/* Text typed into the computer from the clipboard; stepped wherever the computer is run. */
+static paste_t PASTE;
+
+static void clip_paste(const char *text) { if (text && *text) paste_begin(&PASTE, U.a, text); }
+/* Read the system clipboard and type it. In a browser the text arrives later, through wasm_paste_text. */
+static void clip_paste_clipboard(void) {
+#ifdef __EMSCRIPTEN__
+    EM_ASM({
+        if (!navigator.clipboard || !navigator.clipboard.readText) return;
+        navigator.clipboard.readText().then(function (t) {
+            var n = lengthBytesUTF8(t) + 1, p = _malloc(n);
+            stringToUTF8(t, p, n);
+            _wasm_paste_text(p);
+            _free(p);
+        }).catch(function () {});
+    });
+#else
+    clip_paste(sapp_get_clipboard_string());
+#endif
+}
+static void clip_copy_screen(void) {
+    char *t = atari_screen_text(U.a);
+    if (!t) return;
+#ifdef __EMSCRIPTEN__
+    EM_ASM({
+        var t = UTF8ToString($0);
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(function () {});
+    }, t);
+#else
+    sapp_set_clipboard_string(t);
+#endif
+    free(t);
+}
+
 /* The palette: what is on the bench and what can be put on it. */
 static void palette_window(struct nk_context *ctx, float right_edge) {
     if (!U.palette) return;
@@ -2557,6 +2592,15 @@ static void toolbar_window(struct nk_context *ctx, float w) {
             /* The sets on the bench stay as they are: a PAL computer on an NTSC set looks the way it does. */
             for (int i = 0; i < MAX_DISPLAYS; i++) DISP[i].link.ready = false;
         }
+        if (tb_button(ctx, IC_WAVE, paste_busy(&PASTE) ? "Stop paste" : "Paste", paste_busy(&PASTE),
+                      "Type the clipboard on the computer's keyboard (Ctrl+Shift+V). Each key waits until the computer has taken the one before."))
+        {
+            if (paste_busy(&PASTE)) paste_cancel(&PASTE, a);
+            else clip_paste_clipboard();
+        }
+        if (tb_button(ctx, IC_WAVE, "Copy", false,
+                      "Copy the text on the computer's screen to the clipboard (Ctrl+Shift+C). Lines that wrapped are joined."))
+            clip_copy_screen();
         if (tb_button(ctx, IC_WAVE, "Devices", U.palette,
                       "What is on the bench: add and remove computers, drives, network adapters and TV sets, and choose their cables."))
             U.palette = !U.palette;
@@ -3185,7 +3229,10 @@ static void *sim_worker(void *arg) {
         bool running = !U.paused, warp = U.warp;
         uint64_t m0 = meter_now();
         if (running)
+        {
+            paste_step(&PASTE, U.a);
             atari800_run(U.a, SIM_CHUNK);
+        }
         meter_add(&CPU_SIM, m0);
         uint64_t cycle = U.a->sim.cycle;
         pthread_mutex_unlock(&sim_lock);
@@ -3471,6 +3518,24 @@ void wasm_bench_display_cable(int slot, int cable) {
     DISP[slot].cable = cable;
     tv_unlock();
 }
+/* Type text on the computer's keyboard, as the Paste button does. */
+EMSCRIPTEN_KEEPALIVE
+void wasm_paste_text(const char *text) {
+    lock_board();
+    clip_paste(text);
+    unlock_board();
+}
+/* Characters still to be typed. */
+EMSCRIPTEN_KEEPALIVE
+int wasm_paste_left(void) { return (int)paste_left(&PASTE); }
+/* The text screen, as the Copy button gives it. The caller frees it. */
+EMSCRIPTEN_KEEPALIVE
+char *wasm_screen_text(void) {
+    lock_board();
+    char *t = atari_screen_text(U.a);
+    unlock_board();
+    return t;
+}
 EMSCRIPTEN_KEEPALIVE
 void wasm_bench_remove_display(int slot) {
     if (slot >= 0 && slot < MAX_DISPLAYS) disp_remove(slot);
@@ -3569,6 +3634,7 @@ void ui_frame(void) {
         while (ran < target) {
             int chunk = target - ran;
             if (chunk > 1500) chunk = 1500;
+            paste_step(&PASTE, U.a);
             atari800_run(U.a, chunk);
             ran += chunk;
             if (stm_sec(stm_now()) >= deadline) break;
@@ -3848,6 +3914,33 @@ void ui_event(const sapp_event *ev) {
     if (!lock_board_timed(30)) {
         if (evq_n < EVQ_LEN) evq[evq_n++] = *ev;   /* replayed by the next frame */
         return;
+    }
+    /* Paste and copy. Ctrl+V alone stays the Atari's own control character, except in a browser,
+     * where it is the only key the browser hands the clipboard over for. */
+    if (ev->type == SAPP_EVENTTYPE_CLIPBOARD_PASTED) {
+        clip_paste(sapp_get_clipboard_string());
+        unlock_board();
+        return;
+    }
+    if (ev->type == SAPP_EVENTTYPE_KEY_DOWN && !file_browser_is_open() && !hexedit_wants_keys()) {
+        bool ctrl = ev->modifiers & SAPP_MODIFIER_CTRL, shift = ev->modifiers & SAPP_MODIFIER_SHIFT;
+        bool paste_key = (ev->key_code == SAPP_KEYCODE_V && ctrl && shift) || (ev->key_code == SAPP_KEYCODE_INSERT && shift);
+#ifdef __EMSCRIPTEN__
+        if (ev->key_code == SAPP_KEYCODE_V && ctrl) { unlock_board(); return; }     /* the paste event follows */
+#else
+        if (paste_key && !ev->key_repeat) clip_paste_clipboard();
+#endif
+        if (paste_key) { unlock_board(); return; }
+        if (ev->key_code == SAPP_KEYCODE_C && ctrl && shift) {
+            if (!ev->key_repeat) clip_copy_screen();
+            unlock_board();
+            return;
+        }
+        if (ev->key_code == SAPP_KEYCODE_ESCAPE && paste_busy(&PASTE)) {             /* Esc stops a paste */
+            paste_cancel(&PASTE, U.a);
+            unlock_board();
+            return;
+        }
     }
     snk_handle_event(ev);
     if (ev->type == SAPP_EVENTTYPE_FILES_DROPPED && sapp_get_num_dropped_files() > 0) {

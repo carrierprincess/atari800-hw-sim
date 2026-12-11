@@ -129,6 +129,19 @@ def main():
         f, text = report("7-800")
         check("machine button switches to the 800, which boots", f.get("machine") == "800" and "Ready" in text, str(f))
 
+        # Paste types on the keyboard and waits for each key; copy reads the screen back.
+        page.evaluate("""(t) => { const n = Module.lengthBytesUTF8(t) + 1, p = Module._malloc(n);
+                         Module.stringToUTF8(t, p, n); Module._wasm_paste_text(p); Module._free(p); }""",
+                      '{CLEAR}PRINT "Pasted ";6*7\n')
+        for _ in range(40):
+            time.sleep(0.5)
+            if page.evaluate("Module._wasm_paste_left()") == 0:
+                break
+        time.sleep(1.5)
+        copied = page.evaluate("(() => { const p = Module._wasm_screen_text(); const t = p ? Module.UTF8ToString(p) : ''; if (p) Module._free(p); return t; })()")
+        check("pasted text is typed and the screen copies back as text",
+              'PRINT "Pasted ";6*7\nPasted 42' in copied, repr(copied[:80]))
+
         if not os.environ.get("WEB_NO_NET"):
             page.evaluate("Module._wasm_boot_fujinet()")
             ok = False

@@ -8,6 +8,9 @@
  *
  * Environment:
  *   A800HW_TYPE=$'PRINT 2+2\n'   type text on the Atari 800 keyboard after boot
+ *   A800HW_PASTE=$'10 PRINT 1\n'  paste text as the window's paste does: each key waits for the computer
+ *   A800HW_COPY=1                 print what the window's copy-screen would put on the clipboard
+ *   A800HW_OS_ROM=file            a 10K OS image for the 800 in place of the built-in one
  *   A800HW_TYPE_AT=1400           frame to start typing at (default: just after boot)
  *                                 a '~' in the typed text waits 60 frames before the next key,
  *                                 '^x' types CTRL+x (^- and ^= are the cursor keys)
@@ -30,6 +33,7 @@
 #include "app_icon.h"
 #include "sokol_headers.h"
 #include "atari800.h"
+#include "paste.h"
 #include "cartridge.h"
 #include "png_out.h"
 #include "tv.h"
@@ -211,6 +215,8 @@ static int run_headless(void) {
     if (wav) { uint8_t hdr[44] = {0}; fwrite(hdr, 1, 44, wav); }
     int type_from = getenv("A800HW_TYPE_AT") ? atoi(getenv("A800HW_TYPE_AT")) : ready_frame + 5;
 
+    paste_t hl_paste = {0};
+    bool hl_paste_done = false;
     tv_t *hl_tv = NULL;
     vidlink_t *hl_link = NULL;
     if (args.tv_shot) {
@@ -276,6 +282,17 @@ static int run_headless(void) {
             }
         }
 
+        if (getenv("A800HW_PASTE")) {
+            if (f == type_from) paste_begin(&hl_paste, board, getenv("A800HW_PASTE"));
+            for (int part = 0; part < 8; part++) {      /* stepped as often as the window does */
+                paste_step(&hl_paste, board);
+                atari800_run(board, atari800_frame_cycles(board) / 8);
+            }
+            if (f >= type_from && !paste_busy(&hl_paste) && !hl_paste_done) {
+                hl_paste_done = true;
+                printf("paste: finished at frame %d, %d skipped\n", f, hl_paste.skipped);
+            }
+        } else
         atari800_run(board, atari800_frame_cycles(board));
         if (hl_tv) vidlink_run(hl_link, board, hl_tv, 0);
         if (wav) {
@@ -287,6 +304,12 @@ static int run_headless(void) {
             }
             board->audio_rd = wr;
         }
+    }
+    if (getenv("A800HW_PASTE") && paste_busy(&hl_paste)) printf("paste: NOT finished, %zu characters left\n", paste_left(&hl_paste));
+    if (getenv("A800HW_COPY")) {
+        char *t = atari_screen_text(board);
+        printf("copy:\n%s", t ? t : "(not a text screen)\n");
+        free(t);
     }
     if (getenv("A800HW_LA")) la_headless_report();
     if (wav) {
@@ -769,6 +792,7 @@ int main(int argc, char **argv) {
         .disable_vsync = true,
 #endif
         .enable_clipboard = true,
+        .clipboard_size = 1 << 18,
         .window_title = "fujibench - Modular Atari 800 Hardware Simulator",
         .icon.images = {
             { .width = 16,  .height = 16,  .pixels = SAPP_RANGE(app_icon_16) },
