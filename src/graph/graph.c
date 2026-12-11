@@ -218,17 +218,19 @@ void graph_carry(graph_t *g) {
 }
 
 /* Blocks joined by tight links share wires with no delay between them: after one has stepped,
- * the ones it is tied to work out their outputs again until nothing on the links changes. */
-static void settle_tight(graph_t *g, block_t *stepped) {
+ * the ones it is tied to work out their outputs again until nothing on the links changes. That
+ * happens at the moment it stepped (at), not at the time its step reached: a partner moved to the
+ * later time would be put past time it has not run, and run that span unseen by its neighbors. */
+static void settle_tight(graph_t *g, block_t *stepped, ps_t at) {
     for (int round = 0; round < 8; round++) {
         bool changed = false;
         for (int i = 0; i < g->nlinks; i++) {
             link_t *l = &g->links[i];
             if (!l->tight || (l->a->owner != stepped && l->b->owner != stepped)) continue;
-            if (!carry_one(l, stepped->now)) continue;
+            if (!carry_one(l, at)) continue;
             changed = true;
-            if (l->a->owner->now < stepped->now) l->a->owner->now = stepped->now;
-            if (l->b->owner->now < stepped->now) l->b->owner->now = stepped->now;
+            if (l->a->owner->now < at) l->a->owner->now = at;
+            if (l->b->owner->now < at) l->b->owner->now = at;
             if (l->a->owner->cls->settle) l->a->owner->cls->settle(l->a->owner);
             if (l->b->owner->cls->settle) l->b->owner->cls->settle(l->b->owner);
         }
@@ -273,9 +275,10 @@ void graph_run(graph_t *g, ps_t until) {
             link_t *l = &g->links[i];
             if (!l->tight && (l->a->owner == next || l->b->owner == next)) carry_one(l, g->now);
         }
+        ps_t at = next->now;
         ps_t reached = next->cls->step(next);
         next->now = reached > next->now ? reached : next->now + 1;     /* time always moves */
-        settle_tight(g, next);
+        settle_tight(g, next, at);
     }
     g->now = until;
 }
@@ -318,9 +321,10 @@ void graph_run_beside(graph_t *g, const block_t *pacer, ps_t span) {
             link_t *l = &g->links[i];
             if (!l->tight && (l->a->owner == b || l->b->owner == b)) carry_one(l, b->now);
         }
+        ps_t at = b->now;
         ps_t reached = b->cls->step(b);
         b->now = reached > b->now ? reached : b->now + 1;
-        settle_tight(g, b);
+        settle_tight(g, b, at);
     }
 }
 
