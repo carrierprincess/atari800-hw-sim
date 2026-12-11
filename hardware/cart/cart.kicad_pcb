@@ -14272,17 +14272,6 @@
 			)
 		)
 	)
-	(gr_text "fujibench.com"
-		(at 134.5 53 0)
-		(layer "F.SilkS")
-		(uuid "fcf9d26f-c199-4df5-ad80-ef246665265f")
-		(effects
-			(font
-				(size 1.6 1.6)
-				(thickness 0.256)
-			)
-		)
-	)
 	(segment
 		(start 144.8 79.5187)
 		(end 145.0465 79.7652)
@@ -31797,4 +31786,26 @@
 		)
 	)
 	(embedded_fonts no)
+	(gr_text "fujibench.com"
+		(at 131.304 52.200 0)
+		(layer "F.SilkS")
+		(uuid "4f8f5819-e8b7-4178-a213-bc8aecc3459a")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
+	(gr_text "Peaches"
+		(at 138.791 52.200 0)
+		(layer "F.SilkS")
+		(uuid "ccf54d83-5441-4d58-babf-3d9ebb3c90ce")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
 )

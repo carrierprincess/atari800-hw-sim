@@ -1,0 +1,12 @@
+{
+  "about": "Code names of our own boards, by folder under hardware/ (from fuji-plans/board-codenames.md). tools/stamp_fujibench.py puts the name beside fujibench.com on the front silkscreen. Reproductions of other people's boards keep their own names and are not listed.",
+  "boards": {
+    "cart": "Peaches",
+    "fujinet-c64": "Delilah",
+    "serial850": "Scarlett",
+    "multiserial": "Electra",
+    "fujimesh": "Nova",
+    "fujisid": "Siren",
+    "fujinet-kim1": "Ruby"
+  }
+}
