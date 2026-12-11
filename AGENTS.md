@@ -37,7 +37,7 @@ These are the owner's design rules. They are binding for every change, human or 
 
 ## Interface
 
-- The page in `ui/` over the WebAssembly core in `src/webcore/` is the only interface, on the
+- The page in `ui/` over the WebAssembly build of the blocks (`src/webcore/`, to be renamed) is the only interface, on the
   web and in the desktop app (`desktop/`, the same page in a window). The command-line program
   exists for tests and tools only.
 - The interface is specified in `docs/bench-interface.md`.
