@@ -530,8 +530,11 @@ static void take_message(fsb_t *f, const netsio_msg_t *m, double t) {
         f->tx_len = m->len;
         f->tx_pos = 0;
         break;
-    case NETSIO_PROCEED_ON: f->proceed_level = 0; break;
-    case NETSIO_PROCEED_OFF: f->proceed_level = 1; break;
+    /* PROCEED ON/OFF carry IO22's level, not "asserted": the firmware's set_proceed(level) sends
+     * ON for a high pin (NetSIO::setProceed), and it holds the pin high with nothing to say
+     * (set_proceed(!hasUpdate)), as on the board, where U3 then lets the line float up. */
+    case NETSIO_PROCEED_ON: f->proceed_level = 1; break;
+    case NETSIO_PROCEED_OFF: f->proceed_level = 0; break;
     case NETSIO_INTERRUPT_ON: f->int_level = 0; break;
     case NETSIO_INTERRUPT_OFF: f->int_level = 1; break;
     case NETSIO_SPEED_CHANGE:

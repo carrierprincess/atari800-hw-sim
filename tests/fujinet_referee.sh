@@ -132,7 +132,7 @@ RUN
 tnfs)
     # WRITE HOSTS with tnfs.fujibench.com in slot 1, MOUNT HOST 0, OPEN DIRECTORY "/",
     # READ DIRECTORY until the end, CLOSE DIRECTORY.
-    prog="$SIOV_STUB"'100 B$=CHR$(0):B$(256)=CHR$(0):B$(2)=B$:H$="tnfs.fujibench.com":B$(1,LEN(H$))=H$
+    prog="$SIOV_STUB"'100 B$=CHR$(0):B$(256)=CHR$(0):B$(2)=B$:DIM H$(32):H$="tnfs.fujibench.com":B$(1,LEN(H$))=H$
 110 DV=112:CM=243:ST=128:LN=256:X1=0:X2=0:GOSUB 9000:? "WRITE HOSTS ";S
 120 CM=244:ST=64:GOSUB 9000:? "READ HOSTS ";S;" ";B$(1,18)
 130 CM=249:ST=0:LN=0:X1=0:GOSUB 9000:? "MOUNT HOST ";S
@@ -142,6 +142,7 @@ tnfs)
 170 L=1:FOR K=1 TO 36:IF B$(K,K)<>CHR$(0) THEN L=K
 180 NEXT K:? E;" ";B$(1,L)
 190 NEXT E:CM=245:ST=0:LN=0:X1=0:GOSUB 9000:? "CLOSE DIR ";S
+200 END
 RUN
 '
     run_pair tnfs 20000 --plug-at 300 --type-at 400 --type "$prog" --after-typing 1200 ;;
