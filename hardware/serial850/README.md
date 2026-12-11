@@ -198,6 +198,43 @@ hardware would: no data, or both sides talking on the same wire.
   library-table reason, and 371 unrouted connections. There are no clearance, courtyard,
   silkscreen or text findings. The board is placed and not routed.
 
+## Status (2026-12-11)
+
+The owner stopped this board ("nobody wants an 850 any more, they want a multiserial"). What is
+committed here stays as it is, with the shunt blocks and the RP2040. The work goes on in
+`hardware/multiserial`, which uses software MODEM/COMPUTER switching, an RP2350B and an ESP32-S3.
+The 850's own pinout, found for the rework, is kept below for reference.
+
+One check result above is incomplete. The DRC was run without `--schematic-parity`. Run with it,
+it reports `net_conflict` on every pad (the first 199 are listed): the schematic uses local
+labels, so its nets are named `/NAME`, while the board's nets are `NAME`. multiserial uses global
+labels and gives unconnected pins KiCad's `unconnected-(...)` net names, and its parity count is 0.
+
+## Reference: the Atari 850's own connectors
+
+Source: *Atari 850 Interface Module Technical Manual*, Appendix C, Figures C-1 to C-5, pages
+87-90. The searchable scan is from archive.org (item
+`atari850interfacemoduletechnicalmanualsearchable`), kept read-only in
+`~/dev/research/references/atari850/technical-manual/`. The table was cross-checked against
+Altirra's `850full.cpp` RIOT pin map.
+
+| DE-9 pin | Port 1 | Ports 2, 3 | Port 4 |
+| --- | --- | --- | --- |
+| 1 | DTR (out) | DTR (out) | DTR, always on (+10 V) |
+| 2 | Carrier detect, CRX (in) | - | - |
+| 3 | Send data, XMT (out) | XMT (out) | XMT (out) |
+| 4 | Receive data, RCV (in) | RCV (in) | RCV (in) |
+| 5 | Signal ground | Signal ground | Signal ground |
+| 6 | DSR (in) | DSR (in) | - |
+| 7 | RTS (out) | - | RTS, always on (+10 V) |
+| 8 | CTS (in) | - | - |
+| 9 | - | - | -8 V (for a 20 mA loop, Figure C-4) |
+
+- All four serial connectors are 9-pin female on the 850.
+- The printer port is a 15-pin female connector (Figure C-5): 1 Data Strobe, 2-8 Data bits 0-6,
+  15 Data bit 7, 9 the +5 V pull-up for the data pins, 11 signal ground, 12 Fault, 13 Busy.
+  The lines are TTL. FAULT must be high for the 850 to use the printer (manual page 64).
+
 ## Open items
 
 - Routing.
