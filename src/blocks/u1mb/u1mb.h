@@ -47,8 +47,9 @@
  * picks the chip); the real board's SRAM part was not confirmed. The flash keeps its contents
  * when the power is off; the SRAM does not.
  *
- * Parameter "flash": the path of a 512K image to put in the flash chip, as a programmer would
- * off the board (firmware/u1mb/ builds the BIOS; tools put the OS and BASIC in their slots). No
+ * Parameter "flash": the path of a 512K image to put in the flash chip. This stands in, for tests
+ * only, for burning the image onto the SST39SF040 with the bench's EPROM programmer, which is how
+ * contents reach a ROM chip on the bench (firmware/u1mb/ builds the BIOS and composes the image). No
  * image: the flash is blank ($FF) and the computer does not start. */
 #ifndef BLOCKS_U1MB_H
 #define BLOCKS_U1MB_H

@@ -6,7 +6,7 @@
 ;
 ;   $D5E0 SDXCTL = $80   internal cartridge (SDX) off, the external cartridge passed through
 ;   $D381 UAUX   = $E0   flash writes off; $D210-$D2FF stays POKEY's; VBXE decode off
-;   $D382 UPBI   = $00   BASIC slot 0 ($60000), game slot 0, PBI emulation off
+;   $D382 UPBI   = $00   BASIC slot 0 ($60000: Atari BASIC rev C), game slot 0, PBI off
 ;   $D380 UCTL   = $93   1088K, OS slot 0, SDX module off, and lock
 ;
 ; The lock swaps this slot out for the OS, so the last store and the jump through the OS's reset
