@@ -45,7 +45,7 @@
 #include "bench_monitor.h"
 #include "bench_joystick.h"
 #include "blocks/joystick/joystick.h"
-#include "machine.h"
+#include "apple2_bench.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,7 +78,7 @@ static struct {
     int fast;               /* -1 default, 0 off, 1 on */
     const char *rom810;
     int simple_drive;
-    const char *machine;        /* a computer from the catalog (machine.h) instead of an Atari */
+    const char *machine;        /* the Apple II Plus bench (apple2_bench.h) instead of an Atari */
     int no_flux;
     int drive;              /* -1 default, 0 removed, 1 attached */
     bool fujinet;           /* plug the FujiNet into the SIO port */
@@ -460,50 +460,6 @@ static void usage(const char *prog) {
            , prog);
 }
 
-/* Runs a computer from the catalog: the same options as the Atari path where
- * they apply (--headless N, --text, --regs, A800HW_TYPE, A800HW_TYPE_AT). */
-static int run_machine_headless(const machine_ops_t *ops) {
-    machine_t *m = ops->create();
-    if (!m) { fprintf(stderr, "%s %s: out of memory\n", ops->maker, ops->name); return 1; }
-    if (args.file) {
-        char msg[300];
-        if (!ops->load_file(m, args.file, msg, sizeof(msg))) fprintf(stderr, "%s\n", msg);
-        else printf("%s\n", msg);
-    }
-    const char *type_str = getenv("A800HW_TYPE");
-    int type_from = getenv("A800HW_TYPE_AT") ? atoi(getenv("A800HW_TYPE_AT")) : 120;
-    int type_idx = 0, wait_until = 0;
-    clock_t t0 = clock();
-    int frames = args.headless_frames > 0 ? args.headless_frames : 300;
-    for (int f = 0; f < frames; f++) {
-        if (type_str && f >= type_from && f >= wait_until && type_str[type_idx] && ops->keys_idle(m)) {
-            if (type_str[type_idx] == '~') wait_until = f + 60;
-            else ops->type_char(m, (unsigned char)type_str[type_idx]);
-            type_idx++;
-        }
-        ops->run_frame(m);
-    }
-    double elapsed = (double)(clock() - t0) / CLOCKS_PER_SEC;
-    double emu = (double)frames * ops->frame_cycles(m) / ops->cpu_hz(m);
-    if (args.regs) {
-        char rbuf[128];
-        ops->cpu_regs(m, rbuf, sizeof(rbuf));
-        printf("%s %s CPU: %s  (%.1f%% realtime)\n", ops->maker, ops->name, rbuf, elapsed > 0 ? emu / elapsed * 100.0 : 0.0);
-        int n;
-        const port_desc_t *pt = ops->ports(m, &n);
-        printf("Ports:");
-        for (int i = 0; i < n; i++) printf(" %s (%s)%s", pt[i].name, port_type_name(pt[i].type), i + 1 < n ? "," : "\n");
-    }
-    if (args.text) ops->print_text(m);
-    if (args.shot) {
-        int w, h;
-        const uint32_t *px = ops->screen(m, &w, &h);
-        if (!png_write_rgba(args.shot, px, w, h)) fprintf(stderr, "cannot write %s\n", args.shot);
-    }
-    ops->destroy(m);
-    return 0;
-}
-
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -565,16 +521,9 @@ int main(int argc, char **argv) {
             with_basic = false;     /* Boot full 48K RAM without BASIC cart for .xex binaries */
     }
     if (args.machine) {
-        const machine_ops_t *ops = machine_find(args.machine);
-        if (!ops) {
-            fprintf(stderr, "no machine called %s; the catalog has:", args.machine);
-            for (int i = 0; machine_catalog(i); i++) fprintf(stderr, " %s", machine_catalog(i)->id);
-            fprintf(stderr, "\n");
-            return 1;
-        }
-        if (args.headless_frames <= 0)
-            fprintf(stderr, "%s %s: give --headless FRAMES\n", ops->maker, ops->name);
-        return run_machine_headless(ops);
+        if (strcmp(args.machine, "apple2plus")) { fprintf(stderr, "no machine called %s; there is apple2plus\n", args.machine); return 1; }
+        return apple2_bench_headless(&(apple2_bench_opts_t){ .file = args.file, .frames = args.headless_frames,
+                                                             .text = args.text, .regs = args.regs, .shot = args.shot });
     }
     board = args.xe ? atari800_create_xe(with_basic) :
             args.m800 && !args.xl ? atari800_create(with_basic) : atari800_create_xl(with_basic);

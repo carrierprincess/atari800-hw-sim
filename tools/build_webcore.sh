@@ -36,7 +36,7 @@ else echo "emcc not found (install the Emscripten SDK)" >&2; exit 1; fi
 # The simulator and the bench, without main.c, ui.c or anything that draws.
 SRC="
 src/webcore/webcore.c
-src/net_sim.c src/ic_models.c src/ic_models_xl.c src/machine.c src/flux.c src/paste.c src/analog.c
+src/net_sim.c src/ic_models.c src/ic_models_xl.c src/flux.c src/paste.c src/analog.c
 src/atari800.c src/atari800_board_data.c src/atari800xl_board_data.c src/atari130xe_board_data.c
 src/d810_board_data.c src/bench.c src/sio_cable.c
 src/antic.c src/gtia.c src/pokey.c src/pia6520.c

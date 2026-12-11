@@ -16,8 +16,8 @@ run cart tests/core/cart_test.c src/blocks/cart/cart.c src/core/graph.c firmware
 # A test that needs a whole computer. The test itself is held to -Werror like the others; the
 # simulator's sources (SIM_SRC in CMakeLists.txt, plus the cartridge block the computers use)
 # are compiled with warnings off, since they are not written to -Werror.
-MACHINE_SRC="src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/machine.c src/apple2.c
-  src/flux.c src/disk2.c src/paste.c src/analog.c src/atari800.c src/atari800_board_data.c
+MACHINE_SRC="src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c
+  src/flux.c src/paste.c src/analog.c src/atari800.c src/atari800_board_data.c
   src/atari800xl_board_data.c src/atari130xe_board_data.c src/d810_board_data.c
   src/bench.c src/sio_cable.c src/antic.c src/gtia.c src/pokey.c src/pia6520.c src/cartridge.c src/sio_disk.c
   src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c src/png_out.c src/chips_impl.c
@@ -40,6 +40,8 @@ run_machine paths tests/core/paths_test.c "$MACHINE_SRC"
 run_machine monitor tests/core/monitor_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
 run_machine joystick tests/core/joystick_test.c "$MACHINE_SRC src/blocks/joystick/joystick.c src/bench_joystick.c"
 run_machine tv-rows tests/core/tv_rows_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
+A2_SRC="src/blocks/apple2/apple2.c src/chips_impl.c roms/apple2_roms.c src/core/graph.c src/tv.c src/blocks/monitor/monitor.c"
+run_machine apple2-video tests/core/apple2_video_test.c "$A2_SRC"
 # The command line does not name the board tool: no string literal in its source and nothing in
 # --help. Limits: it reads string literals in src/main.c only (comments are stripped first; text
 # built at run time or kept in other files is not seen), and --help only when ./fujibench has been
