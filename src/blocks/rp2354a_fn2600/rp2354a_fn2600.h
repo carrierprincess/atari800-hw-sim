@@ -33,10 +33,19 @@
  * Power: VSENSE low for 10 ms starts the bus side over at the next power-on (bank 0, the gate
  * shut, the path buffers emptied); while it is low the chip drives nothing on the bus.
  *
- * Not modeled yet: composing text into the planes ($1DF0-$1DF2), the blits, the 36-column kernel,
- * the path buffers, booting a game (the swap) and the game mappers. Those stores are taken and do
- * nothing. Parameter: "image", the client served at power-on (CONFIG on a real cartridge, baked
- * into its firmware; a file the owner provides, never in the repository). */
+ * Text (display.h): $1DF0 begins a row, $1DF1 appends a character, $1DF2 renders it into the
+ * twelve-column planes or, while it is on, the 36-column kernel (TEXTGEN bit 7 toggles after);
+ * $1DF3/$1DF4 work the four path buffers (PATHLEN shows the selected one's length); $1DF5-$1DFA
+ * are the blit port (BLITGEN counts the blits landed): RAW, TEXT, PATH, TCELL, POKE, PATHPOKE, the
+ * kernel on/off with its band (20) and its colors (21). Rows and blits wait while a transaction is
+ * out. While the kernel is on, banks $10-$1D are its code and $0F maps the client's bank back.
+ *
+ * Not modeled yet: the game blits (Battleship's boards, cards, the playfield tables, M.U.L.E.),
+ * user glyphs for the kernel, booting a game (the swap, $1DFE) and the game mappers; those stores
+ * do nothing. Parameters: "image", the client served at power-on (CONFIG on a real cartridge,
+ * baked into its firmware; a file the owner provides, never in the repository); "fwdata", the
+ * folder tools/fn2600_firmware_data.sh writes from the owner's firmware checkout (its fonts and the
+ * kernel's code), read at run time. */
 #ifndef BLOCKS_RP2354A_FN2600_H
 #define BLOCKS_RP2354A_FN2600_H
 
@@ -66,6 +75,9 @@ typedef struct {
     uint8_t  status[0x20];
     uint8_t  reply[1024];
     uint32_t ignored;
+    bool     k36_on, fwdata;
+    uint8_t  planes[0x300];
+    uint8_t  k36_text[14][36];
 } rp2354a_fn2600_state_t;
 void rp2354a_fn2600_state(const block_t *b, rp2354a_fn2600_state_t *out);
 

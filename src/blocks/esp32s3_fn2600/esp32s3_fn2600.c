@@ -22,6 +22,7 @@ enum { FB_ACK = 0x06, FB_NAK = 0x15 };
 #define FRAME_MAX  2048
 #define STEP_PS    100000000ull         /* the firmware's loop: every 100 us */
 #define ANSWER_PS  1000000000ull        /* a command takes about 1 ms to answer */
+#define NETWORK_NAME "HOST NETWORK"     /* the one network the radio finds: the computer's own */
 
 static const uint8_t field_size[8] = { 0, 1, 1, 1, 1, 2, 2, 4 };
 static const uint8_t field_count[8] = { 0, 1, 2, 3, 4, 1, 2, 1 };
@@ -72,6 +73,8 @@ typedef struct {
     uint8_t  last_dev, last_cmd;
     uint64_t rng;
     unit_t   net[8];
+    char     ssid[33], pass[65];
+    uint32_t ssid_sets;
 } s3_t;
 
 static s3_t *self(const block_t *b) { return b->self; }
@@ -86,6 +89,8 @@ static void copy_padded(uint8_t *dst, const char *src, int n) {
 static void net_close(unit_t *u);
 
 static void boot(s3_t *s) {
+    snprintf(s->ssid, sizeof s->ssid, "%s", NETWORK_NAME);
+    s->pass[0] = 0;
     for (int i = 0; i < HOSTS; i++) {
         if (s->tnfs[i]) tnfs_umount(s->tnfs[i]);
         s->tnfs[i] = NULL;
@@ -262,10 +267,24 @@ static void fuji(s3_t *s, uint8_t cmd, const uint32_t *f, int nf, const uint8_t 
     switch (cmd) {
     case 0x00: answer(s, true, NULL, 0); return;                        /* DEVICE_READY */
     case 0x53: answer(s, true, buf, 4); return;                         /* STATUS */
-    case 0xFE: copy_padded(buf, "HOST NETWORK", 33); answer(s, true, buf, 97); return;
+    case 0xFE: copy_padded(buf, s->ssid, 33); copy_padded(buf + 33, s->pass, 64); answer(s, true, buf, 97); return;
+    case 0xFD: buf[0] = 1; answer(s, true, buf, 1); return;             /* SCAN_NETWORKS: the computer's own */
+    case 0xFC:                                                          /* GET_SCAN_RESULT */
+        if (P(0) != 0) { answer(s, false, NULL, 0); return; }
+        copy_padded(buf, NETWORK_NAME, 33);
+        buf[33] = (uint8_t)-40;
+        answer(s, true, buf, 34);
+        return;
+    case 0xFB:                                                          /* SET_SSID */
+        if (np != 97) { answer(s, false, NULL, 0); return; }
+        snprintf(s->ssid, sizeof s->ssid, "%.32s", (const char *)pay);
+        snprintf(s->pass, sizeof s->pass, "%.64s", (const char *)pay + 33);
+        s->ssid_sets++;
+        answer(s, true, NULL, 0);
+        return;
     case 0xFA: case 0xEA: buf[0] = 3; answer(s, true, buf, 1); return;  /* connected / radio on */
     case 0xE8: case 0xC4:                                               /* GET_ADAPTERCONFIG(_EXTENDED) */
-        copy_padded(buf, "HOST NETWORK", 33);
+        copy_padded(buf, s->ssid, 33);
         copy_padded(buf + 33, "fujinet-2600", 64);
         buf[97] = 127; buf[100] = 1;
         buf[105] = 255;
@@ -569,6 +588,8 @@ void esp32s3_fn2600_state(const block_t *b, esp32s3_fn2600_state_t *out) {
     out->bad = s->bad;
     out->last_dev = s->last_dev;
     out->last_cmd = s->last_cmd;
+    out->ssid_sets = s->ssid_sets;
+    memcpy(out->ssid, s->ssid, sizeof out->ssid);
 }
 
 static const char *s3_set(block_t *b, const char *key, const char *value) {

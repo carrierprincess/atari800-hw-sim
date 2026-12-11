@@ -7,6 +7,7 @@
 
 #include "links/chip_pins.h"
 #include "links/usb_cdc.h"
+#include "display.h"
 
 enum {
     R_DEVICE = 0x00, R_CMD = 0x01, R_NPARAM = 0x02, R_DATA_RST = 0x05, R_RXSLICE = 0x06, R_SEQ = 0x10,
@@ -14,7 +15,14 @@ enum {
 enum {
     C_ACKSEQ = 0x00, C_STATUS = 0x01, C_ERR = 0x02, C_REPLY_CMD = 0x03, C_RXLEN = 0x04, C_BOOT_STATE = 0x06,
     C_MAGIC = 0x09, C_PROTO_VER = 0x0B, C_SLICE_ECHO = 0x0C, C_TEXTGEN = 0x0D, C_BANK = 0x0E, C_FLAGS = 0x0F,
+    C_PATHLEN = 0x17, C_BLITGEN = 0x19,
 };
+enum {
+    H_TROW = 0xF0, H_TCHR = 0xF1, H_TEND = 0xF2, H_PATH_CH = 0xF3, H_PATH_OP = 0xF4, H_BLIT_SL = 0xF5,
+    H_BLIT_SH = 0xF6, H_BLIT_DL = 0xF7, H_BLIT_DH = 0xF8, H_BLIT_CNT = 0xF9, H_BLIT_GO = 0xFA,
+};
+#define K36_BANK0 0x10
+#define K36_RET   0x0F
 enum { ERR_OK = 0, ERR_NO_LINK = 1, ERR_TIMEOUT = 2, ERR_BAD_FRAME = 3, ERR_TOO_BIG = 4 };
 enum { SLIP_END = 0xC0, SLIP_ESC = 0xDB, SLIP_ESC_END = 0xDC, SLIP_ESC_ESC = 0xDD };
 #define TX_MAX     320
@@ -44,12 +52,14 @@ typedef struct {
     /* the mailbox */
     bool     gate_b5, armed;
     int      armed_reg;
-    int      bank;
+    int      bank, kbank;               /* the client's bank; the kernel bank served, or -1 */
     uint8_t  reg[0x20], status[0x20];
     uint8_t  tx[TX_MAX];
     uint32_t tx_len, launches, replies, ignored;
     bool     too_big;
-    uint8_t  planes[0x300], reply[REPLY_MAX];
+    uint8_t  reply[REPLY_MAX];
+    fn_display_t disp;
+    bool     render_req, blit_req;      /* one slot each, held while a transaction is out */
     /* the transaction out */
     bool     waiting;
     uint8_t  seq;
@@ -68,10 +78,12 @@ static void start_over(rp_t *r) {
     r->gate_b5 = r->armed = false;
     r->armed_reg = -1;
     r->bank = 0;
+    r->kbank = -1;
+    r->render_req = r->blit_req = false;
     r->was_driven = r->too_big = false;
     memset(r->reg, 0, sizeof r->reg);
     memset(r->status, 0, sizeof r->status);
-    memset(r->planes, 0, sizeof r->planes);
+    fn_display_power_on(&r->disp, r->image + (size_t)r->banks * 2048);
     memset(r->reply, 0, sizeof r->reply);
     r->tx_len = 0;
     r->waiting = false;
@@ -79,6 +91,23 @@ static void start_over(rp_t *r) {
     r->status[C_MAGIC + 1] = 'N';
     r->status[C_PROTO_VER] = 2;
     r->status[C_FLAGS] = 0x02;          /* the claim honored */
+}
+
+/* ---- the text and the blits: done when no transaction is out ---- */
+
+static void service(rp_t *r) {
+    if (r->waiting) return;
+    if (r->render_req) {
+        r->render_req = false;
+        fn_display_row_render(&r->disp);
+        r->status[C_TEXTGEN] = (uint8_t)(((r->status[C_TEXTGEN] ^ 0x80) & 0x80) | (r->disp.trow & 0x1F));
+    }
+    if (r->blit_req) {
+        r->blit_req = false;
+        fn_display_blit(&r->disp, r->reply + (r->status[C_SLICE_ECHO] & 1) * 512);
+        if (!r->disp.k36_on) r->kbank = -1;
+        r->status[C_BLITGEN]++;
+    }
 }
 
 /* ---- the reply, painted with ACKSEQ last ---- */
@@ -91,6 +120,7 @@ static void paint(rp_t *r, uint8_t err, uint8_t reply_cmd, int len) {
     r->status[C_STATUS] = r->end.connected ? 1 : 0;
     r->status[C_ACKSEQ] = r->seq;
     r->waiting = false;
+    service(r);
 }
 
 static void slip_put(rp_t *r, uint8_t b) {
@@ -240,21 +270,52 @@ static void store(rp_t *r, unsigned addr, uint8_t v) {
     if (off < 0x80) { r->armed_reg = (int)off; return; }
     if (off == 0xFF) { commit(r, v); return; }
     if (off < 0xF0) {
-        r->bank = (int)(off - 0x80);
-        r->status[C_BANK] = (uint8_t)r->bank;
+        int b = (int)(off - 0x80);
+        if (r->disp.k36_on && b >= K36_BANK0 && b < K36_BANK0 + FND_K36_BANKS) {
+            r->kbank = b - K36_BANK0;           /* the kernel's banks while it is on */
+        } else if (r->disp.k36_on && b == K36_RET) {
+            r->kbank = -1;                      /* the client's own bank again */
+            b = r->bank;
+        } else {
+            r->kbank = -1;
+            r->bank = b;
+        }
+        r->status[C_BANK] = (uint8_t)b;
         return;
     }
-    if (off == 0xFC || off == 0xFD) return;
-    r->ignored++;                               /* text, path buffers, blits: not modeled */
+    fn_display_t *d = &r->disp;
+    switch (off) {
+    case H_TROW: fn_display_row_begin(d, v); break;
+    case H_TCHR: fn_display_row_char(d, v); break;
+    case H_TEND: d->tattr = v; r->render_req = true; service(r); break;
+    case H_PATH_CH: fn_display_path_char(d, v); break;
+    case H_PATH_OP: {
+        int want = fn_display_path_op(d, v, r->tx + r->tx_len, TX_MAX - (int)r->tx_len);
+        if (want > TX_MAX - (int)r->tx_len) { r->too_big = true; r->tx_len = TX_MAX; }
+        else r->tx_len += (uint32_t)want;
+        break;
+    }
+    case H_BLIT_SL: d->blit_src = (uint16_t)((d->blit_src & 0xFF00) | v); break;
+    case H_BLIT_SH: d->blit_src = (uint16_t)((d->blit_src & 0x00FF) | v << 8); break;
+    case H_BLIT_DL: d->blit_dst = (uint16_t)((d->blit_dst & 0xFF00) | v); break;
+    case H_BLIT_DH: d->blit_dst = (uint16_t)((d->blit_dst & 0x00FF) | v << 8); break;
+    case H_BLIT_CNT: d->blit_cnt = v; break;
+    case H_BLIT_GO: d->blit_xform = v; r->blit_req = true; service(r); break;
+    case 0xFC: case 0xFD: break;
+    default: r->ignored++; break;               /* $FE, the swap: booting is not modeled yet */
+    }
+    r->status[C_PATHLEN] = (uint8_t)d->path_len[d->path_sel];
+    r->status[C_PATHLEN + 1] = (uint8_t)(d->path_len[d->path_sel] >> 8);
 }
 
 static int read_window(const rp_t *r, unsigned addr) {
     unsigned o = addr & 0xFFF;
     if (o < 0x800) {
+        if (r->kbank >= 0) return r->disp.k36_code[(size_t)r->kbank * 2048 + o];
         if (r->bank >= r->banks) return -1;     /* past the image: open bus */
         return r->image[(size_t)r->bank * 2048 + o];
     }
-    if (o < 0xB00) return r->planes[o - 0x800];
+    if (o < 0xB00) return r->disp.planes[o - 0x800];
     if (o < 0xD00) return r->reply[((r->status[C_SLICE_ECHO] & 1) * 512 + (o - 0xB00)) % REPLY_MAX];
     if (o < 0xF00) return -1;                   /* the write-only pages */
     if (o < 0xF10) return r->status[o - 0xF00];
@@ -366,7 +427,11 @@ void rp2354a_fn2600_state(const block_t *b, rp2354a_fn2600_state_t *out) {
     out->launches = r->launches;
     out->replies = r->replies;
     out->tx_len = r->tx_len;
-    out->ignored = r->ignored;
+    out->ignored = r->ignored + r->disp.not_modeled;
+    out->k36_on = r->disp.k36_on;
+    out->fwdata = r->disp.have_k36;
+    memcpy(out->planes, r->disp.planes, sizeof out->planes);
+    memcpy(out->k36_text, r->disp.text, sizeof out->k36_text);
     memcpy(out->reg, r->reg, sizeof out->reg);
     memcpy(out->status, r->status, sizeof out->status);
     memcpy(out->reply, r->reply, sizeof out->reply);
@@ -374,12 +439,14 @@ void rp2354a_fn2600_state(const block_t *b, rp2354a_fn2600_state_t *out) {
 
 static const char *rp_set(block_t *b, const char *key, const char *value) {
     if (!strcmp(key, "image")) return load_file(b, value);
+    if (!strcmp(key, "fwdata")) return fn_display_load(&self(b)->disp, value);
     return "unknown parameter";
 }
 
 static void rp_destroy(block_t *b) {
     rp_t *r = self(b);
     free(r->image);
+    fn_display_free(&r->disp);
     port_free(PINS(r));
     port_free(USB(r));
     free(r);

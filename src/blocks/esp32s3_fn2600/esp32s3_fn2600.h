@@ -12,6 +12,7 @@
  *         packet whose command is ACK ($06) or NAK ($15) and whose payload is the answer.
  *
  * Answered, on the Fuji device $70: GET_ADAPTERCONFIG ($E8) and _EXTENDED ($C4), GET_SSID ($FE),
+ * SCAN_NETWORKS ($FD: one network, the computer's own), GET_SCAN_RESULT ($FC), SET_SSID ($FB),
  * GET_WIFISTATUS ($FA), GET_WIFI_ENABLED ($EA), STATUS ($53), DEVICE_READY ($00), READ_HOST_SLOTS
  * ($F4), WRITE_HOST_SLOTS ($F3), READ_DEVICE_SLOTS ($F2), MOUNT_HOST ($F9), UNMOUNT_HOST ($E6),
  * OPEN_DIRECTORY ($F7), READ_DIR_ENTRY ($F6), CLOSE_DIRECTORY ($F5), GET/SET_DIRECTORY_POSITION
@@ -42,6 +43,8 @@ typedef struct {
     bool     running;
     uint32_t packets, acks, naks, bad;
     uint8_t  last_dev, last_cmd;
+    uint32_t ssid_sets;                 /* SET_SSID packets taken */
+    char     ssid[33];
 } esp32s3_fn2600_state_t;
 void esp32s3_fn2600_state(const block_t *b, esp32s3_fn2600_state_t *out);
 

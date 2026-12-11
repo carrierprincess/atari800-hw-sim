@@ -20,9 +20,22 @@
 #include "blocks/rp2354a_fn2600/rp2354a_fn2600.h"
 #include "blocks/monitor/monitor.h"
 #include "png_out.h"
+#include "blocks/joystick/joystick.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+/* FN2600_FIRE, FN2600_SELECT: frames (the TIA's count) during which the joystick's button, or the
+ * console's SELECT switch, is held: "a-b,c-d". */
+static bool held(const char *var, int frame) {
+    int a, b;
+    const char *s = getenv(var);
+    for (int used; s && sscanf(s, "%d-%d%n", &a, &b, &used) == 2; s += used + (s[used] == ',')) {
+        if (frame >= a && frame <= b) return true;
+        if (!s[used]) break;
+    }
+    return false;
+}
 
 int main(void) {
     const char *image = getenv("FN2600_IMAGE");
@@ -36,12 +49,17 @@ int main(void) {
     block_t *fn = fujinet2600_create();
     const char *why = block_set(fn, "image", image);
     if (why) { printf("FAIL: %s: %s\n", image, why); return 1; }
+    const char *fwdata = getenv("FN2600_FWDATA");
+    if (fwdata && (why = block_set(fn, "fwdata", fwdata))) { printf("FAIL: %s: %s\n", fwdata, why); return 1; }
     block_t *tv = monitor_create(TV_STD_NTSC);
     graph_t g;
     graph_init(&g);
     graph_add(&g, vcs);
     graph_add(&g, fn);
     graph_add(&g, tv);
+    block_t *stick = JOYSTICK_BLOCK.create();
+    graph_add(&g, stick);
+    CHECK(graph_link(&g, atari2600_controller_port(vcs, 0), block_port(stick, "PLUG")) != NULL);
     CHECK(graph_link(&g, atari2600_cart_port(vcs), block_port(fn, "EDGE")) != NULL);
     CHECK(graph_link(&g, atari2600_rf_port(vcs), block_port(tv, "ANTENNA")) != NULL);
     tv_t *t = monitor_tv(tv);
@@ -57,6 +75,8 @@ int main(void) {
     for (int i = 0; i < frames * 262; i++) {
         graph_run(&g, g.now + line);
         if (i % 262 == 0) monitor_run(tv, 0, 0);
+        joystick_set(stick, held("FN2600_FIRE", (int)chip->frames) ? JOYSTICK_FIRE : 0);
+        block_set(vcs, "select", held("FN2600_SELECT", (int)chip->frames) ? "down" : "up");
     }
     monitor_run(tv, 0, 0);
     char path[512];
@@ -78,6 +98,25 @@ int main(void) {
     CHECK(s.launches >= 1 && s.replies >= 1 && e.packets >= 1 && e.bad == 0);
     CHECK(s.status[0x02] == 0 && (s.status[0x03] == 0x06 || s.status[0x03] == 0x15));
     CHECK(e.acks >= 1);
+    if (fwdata) {
+        /* CONFIG draws with the 36-column kernel: it is on and some row holds text */
+        int lit = 0;
+        for (int row = 0; row < 14; row++) {
+            char t[37];
+            memcpy(t, s.k36_text[row], 36);
+            t[36] = 0;
+            for (int c = 0; c < 36; c++) if (t[c] < 32 || t[c] > 126) t[c] = '.';
+            bool blank = true;
+            for (int c = 0; c < 36; c++) if (t[c] != ' ') blank = false;
+            if (!blank) { lit++; printf("row %2d |%s|\n", row, t); }
+        }
+        printf("kernel: %s, %d rows of text\n", s.k36_on ? "on" : "off", lit);
+        CHECK(s.k36_on && lit >= 1);
+    }
+    if (getenv("FN2600_EXPECT_SSID")) {
+        printf("SET_SSID: %u taken, network \"%s\"\n", e.ssid_sets, e.ssid);
+        CHECK(e.ssid_sets >= 1 && !strcmp(e.ssid, "HOST NETWORK"));
+    }
     printf(fails ? "FAIL: %d checks\n" : "PASS: CONFIG talks to the ESP32-S3 through the mailbox and the USB link\n", fails);
     return fails != 0;
 }

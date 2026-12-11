@@ -67,7 +67,7 @@ const char *fujinet2600_load_bytes(block_t *b, const uint8_t *data, size_t n) {
 
 static const char *fn_set(block_t *b, const char *key, const char *value) {
     fn_t *f = self(b);
-    if (!strcmp(key, "image")) return block_set(f->rp, key, value);
+    if (!strcmp(key, "image") || !strcmp(key, "fwdata")) return block_set(f->rp, key, value);
     if (!strcmp(key, "sd")) return block_set(f->esp, key, value);
     return "unknown parameter";
 }

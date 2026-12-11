@@ -17,7 +17,9 @@
  *
  * Port: EDGE (family atari2600-cart). Parameters: "image", the client the RP2354A serves at
  * power-on (CONFIG on a real cartridge, baked into its firmware: a file the owner provides, never
- * in the repository); "sd", the folder the ESP32-S3 has as its SD card ("" for none). */
+ * in the repository); "fwdata", the folder of the firmware's fonts and 36-column kernel that
+ * tools/fn2600_firmware_data.sh makes (also outside the repository); "sd", the folder the ESP32-S3
+ * has as its SD card ("" for none). */
 #ifndef BLOCKS_FUJINET2600_H
 #define BLOCKS_FUJINET2600_H
 
