@@ -29,6 +29,8 @@ import numpy as np
 
 from backends import BACKENDS
 
+cv2.setNumThreads(1)               # one console per process: many of them run side by side
+
 BITS = {"up": 1, "down": 2, "left": 4, "right": 8, "fire": 16}
 CON = {"reset": 8, "select": 2}
 
