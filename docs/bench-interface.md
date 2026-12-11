@@ -87,6 +87,25 @@ and is cabled like any other.
   the desktop program and in the browser, with a step budget so a runaway script cannot hang the
   bench.
 
+## Circuit blocks
+
+People can draw their own circuit and cable it to a port: a circuit block holds a schematic and is
+solved by a circuit simulator, so the bench runs real analog behavior on the far side of a plug
+(a paddle's potentiometer and capacitor, a light pen, an audio filter on the sound line, a video
+buffer, a homemade interface on the parallel bus).
+
+- The block's ports are the schematic's connector pins. Where a cable meets digital pins on the
+  other side, the boundary turns voltages into logic levels with the real input thresholds and
+  drives the circuit with the real output levels and strengths.
+- The schematic is drawn in the opened block (the same schematic look as the bench's own boards)
+  or loaded from a file.
+- The circuit is solved in time steps alongside the machine. A circuit that cannot keep up slows
+  the bench rather than being simplified; the status line shows the rate.
+- Saved with the bench, so recipes can include circuits.
+- Open: which solver. Proposal: a SPICE-compatible engine built into the core for both the
+  desktop program and the browser, with the existing pin-level simulator's net model at the
+  boundary.
+
 ## Recipes
 
 A recipe is a ready-made bench: a saved set of blocks, positions and cables that loads in one
