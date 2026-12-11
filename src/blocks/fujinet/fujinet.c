@@ -72,6 +72,12 @@ static void usb_eval(net_sim_t *s, sim_part_t *p) {
 }
 static const ic_type_t IC_FN_USB = { "USB-C", "GND:m VBUS:O", usb_eval, 0, 0, 0, TECH_CMOS };
 
+static bool fn_supply_net(const char *net) {
+    static const char *const sup[] = { "FN$3V3", "FN$VCC", "FN$VCC_BUF", "FN$SIO_5V", "FN$USB_5V", "FN$SIO_12V" };
+    for (size_t i = 0; i < sizeof sup / sizeof sup[0]; i++)
+        if (!strcmp(net, sup[i])) return true;
+    return false;
+}
 static int fn_rail_of(const char *net) { return !strcmp(net, "FN$GND") ? RAIL_GND : RAIL_NONE; }
 
 static int fn_kind_of(const char *ref) {
@@ -240,13 +246,32 @@ static block_t *fn_create(void) {
     f->p_esp = net_sim_find_part(s, "FN_U1");
     f->p_plug = net_sim_find_part(s, "FN_J1");
     f->p_usb = net_sim_find_part(s, "FN_J2");
-    /* resistors with one end on ground pull the other end down */
+    /* Resistors with one end on ground pull the other end down; resistors with one end on a
+     * supply (3V3, VCC, the SIO and USB +5 V) pull the other end up while that supply is live,
+     * as R2 does to IO36 (MOTOR) and R12 to IO39 (COMMAND). A net that also has a resistor to
+     * ground is a divider (R4/R7 on IO35, R11/R9 on the CP2102's VBUS sense) and keeps only
+     * its pull-down. */
+    bool divider[512] = { false };
     for (int i = 0; i < s->nparts; i++) {
         sim_part_t *p = &s->parts[i];
         if (p->kind != PART_RESISTOR || p->npins != 2) continue;
         int p1 = p->first_pin, p2 = p1 + 1, n1 = s->pins[p1].net, n2 = s->pins[p2].net;
-        if (n1 >= 0 && s->nets[n1].rail == RAIL_GND) passive_configure(s, i, PASSIVE_PULLDOWN, p2, p1);
-        else if (n2 >= 0 && s->nets[n2].rail == RAIL_GND) passive_configure(s, i, PASSIVE_PULLDOWN, p1, p2);
+        if (n1 >= 0 && s->nets[n1].rail == RAIL_GND) {
+            passive_configure(s, i, PASSIVE_PULLDOWN, p2, p1);
+            if (n2 >= 0 && n2 < 512) divider[n2] = true;
+        } else if (n2 >= 0 && s->nets[n2].rail == RAIL_GND) {
+            passive_configure(s, i, PASSIVE_PULLDOWN, p1, p2);
+            if (n1 >= 0 && n1 < 512) divider[n1] = true;
+        }
+    }
+    for (int i = 0; i < s->nparts; i++) {
+        sim_part_t *p = &s->parts[i];
+        if (p->kind != PART_RESISTOR || p->npins != 2) continue;
+        int p1 = p->first_pin, p2 = p1 + 1, n1 = s->pins[p1].net, n2 = s->pins[p2].net;
+        if (n1 < 0 || n2 < 0 || n1 >= 512 || n2 >= 512) continue;
+        bool v1 = fn_supply_net(s->nets[n1].name), v2 = fn_supply_net(s->nets[n2].name);
+        if (v1 && !v2 && s->nets[n2].rail != RAIL_GND && !divider[n2]) passive_configure(s, i, PASSIVE_PULLUP, p2, p1);
+        else if (v2 && !v1 && s->nets[n1].rail != RAIL_GND && !divider[n1]) passive_configure(s, i, PASSIVE_PULLUP, p1, p2);
     }
     for (int pin = 0; pin <= SIO_PINS; pin++) f->plug_drv[pin] = DRV_Z;
     f->plug_drv[SIO_READY] = DRV_PULLDN;

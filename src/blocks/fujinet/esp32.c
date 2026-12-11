@@ -1318,7 +1318,7 @@ static void ns_disable(fujinet_t *f) {
     f->ns.sock = -1;
     if (f->ns.active) note(f, "NetStream stopped (%llu bytes out, %llu in)",
                            (unsigned long long)f->ns.bytes_out, (unsigned long long)f->ns.bytes_in);
-    f->ns.active = false;
+    f->ns.active = f->ns.arm = false;
     f->ns.out_len = f->ns.count = f->ns.head = f->ns.tail = 0;
     f->ns.rx_bits = f->ns.tx_bits = 0;
 }
@@ -1368,7 +1368,7 @@ static bool ns_enable(fujinet_t *f, uint8_t a1, uint8_t a2, const uint8_t *d, in
         return true;                               /* the firmware accepted it all the same */
     }
     ns_ready(f);                                   /* a failed connect is retried on use */
-    f->ns.active = true;
+    f->ns.arm = true;                              /* active once COMPLETE is out (tx_done) */
     note(f, "NetStream to %s:%d, TCP%s, %d baud", f->ns.host, f->ns.port,
          f->ns.reg ? " + REGISTER" : "", f->ns.baud);
     return true;
@@ -2084,6 +2084,9 @@ static bool data_slow(const fujinet_t *f) {
 static void tx_done(fujinet_t *f) {
     f->state = f->after_tx;
     if (f->toggle_after_tx) { f->toggle_after_tx = false; toggle_baud(f); }
+    /* sio_enable_netstream answers transaction_success() first, then setStreamHostWithOptions
+     * starts the stream: with MOTOR already on, COMPLETE still reaches the computer. */
+    if (f->ns.arm) { f->ns.arm = false; f->ns.active = true; }
 }
 
 static void command_frame(fujinet_t *f) {

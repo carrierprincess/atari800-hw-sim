@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 #include "blocks/fujinet/fujinet.h"
 
@@ -64,6 +69,75 @@ static uint8_t sio_sum(const uint8_t *p, int n) {
     unsigned s = 0;
     for (int i = 0; i < n; i++) { s += p[i]; if (s > 255) s -= 255; }
     return (uint8_t)s;
+}
+
+static int command(uint8_t dev, uint8_t cmd, uint8_t aux1, uint8_t aux2);
+
+/* Bytes waiting on a socket, without blocking. */
+static int sock_take(int fd, uint8_t *buf, int max) {
+    int n = (int)recv(fd, buf, (size_t)max, MSG_DONTWAIT);
+    return n < 0 ? 0 : n;
+}
+
+/* NetStream ($70/$F0) through the plug: the stream runs only while MOTOR is asserted, which
+ * reaches the module as IO36 through U3 (2A -> 2Y) and the R2 pull-up to 3V3. */
+static void netstream_check(void) {
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    socklen_t sl = sizeof sa;
+    CHECK(ls >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(ls, 1) == 0 &&
+          getsockname(ls, (struct sockaddr *)&sa, &sl) == 0);
+    int port = ntohs(sa.sin_port);
+
+    /* enabled with the motor already on (a loader can leave PACTL at $34): the firmware sends
+     * COMPLETE before the stream starts, so the computer still gets it */
+    jp.out[SIO_MOTOR] = DRV_HI;
+    uint8_t frame[64] = "127.0.0.1";
+    frame[10] = 0x01;                                    /* TCP */
+    frame[11] = 39;                                      /* AUDF3 39: 19,454 baud */
+    CHECK(command(0x70, 0xF0, (uint8_t)(port >> 8), (uint8_t)port) == 'A');
+    run(1800);
+    for (int i = 0; i < 64; i++) send_byte(frame[i]);
+    send_byte(sio_sum(frame, 64));
+    CHECK(recv_byte(40000) == 'A');
+    CHECK(recv_byte(400000) == 'C');
+    jp.out[SIO_MOTOR] = DRV_LO;                          /* motor off, as PACTL $3C leaves it */
+    int cs = accept(ls, NULL, NULL);
+    CHECK(cs >= 0);
+    if (cs < 0) { close(ls); return; }
+
+    double sio_bits = bit_cycles;
+    bit_cycles = 1789773.0 / 19454.0;
+    uint8_t got[16];
+
+    /* MOTOR off: IO36 is held low by U3, so nothing on DATA OUT goes to the socket */
+    send_byte('X');
+    send_byte('Y');
+    run(20000);
+    CHECK(sock_take(cs, got, sizeof got) == 0);
+
+    /* MOTOR on (PACTL $34): U3 lets go, R2 pulls IO36 high and the stream runs both ways */
+    jp.out[SIO_MOTOR] = DRV_HI;
+    run(200);
+    send_byte('N');
+    send_byte('P');
+    run(20000);
+    int n = sock_take(cs, got, sizeof got);
+    CHECK(n == 2 && got[0] == 'N' && got[1] == 'P');
+    uint8_t z = 0x5A;
+    CHECK(send(cs, &z, 1, 0) == 1);
+    CHECK(recv_byte(40000) == 0x5A);
+
+    /* COMMAND asserted ends the stream; the bus is SIO again */
+    jp.out[SIO_COMMAND] = DRV_LO;
+    run(200);
+    jp.out[SIO_COMMAND] = DRV_HI;
+    jp.out[SIO_MOTOR] = DRV_LO;
+    bit_cycles = sio_bits;
+    run(20000);
+    close(cs);
+    close(ls);
+    printf("NetStream: runs while MOTOR is asserted (IO36 through U3 and R2), stops on COMMAND\n");
 }
 
 /* Sends a command frame and returns the device's first answer byte, or -1. */
@@ -191,6 +265,10 @@ int main(void) {
     CHECK(status_d1(st) == 1);
     CHECK(FUJINET_BLOCK.set(fn, "hsioindex", "-1") == NULL);
     run(20000);
+
+    netstream_check();
+    uint8_t st2[4];
+    CHECK(status_d1(st2) == 1);
 
     /* with the USB lead in, the computer going off does not touch it */
     fn->cls->power(fn, true);

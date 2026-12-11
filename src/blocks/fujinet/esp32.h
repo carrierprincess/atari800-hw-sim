@@ -140,6 +140,7 @@ typedef struct {
     /* NetStream (sioNetStream): the serial lines piped to a socket while MOTOR is asserted */
     struct {
         bool     active;             /* netstreamActive */
+        bool     arm;                /* enabled; active once the COMPLETE has gone out */
         bool     tcp, reg;           /* flags bit 0 (TCP), bit 1 (REGISTER) */
         char     host[64];
         int      port, baud, bit_cycles;

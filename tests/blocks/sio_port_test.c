@@ -20,6 +20,9 @@ typedef struct {
     block_t blk;
     port_t  sio;
     bool    answers;                /* reply to a STATUS command for D1: */
+    bool    boots;                  /* and read sector 1 as a boot record that sets PACTL $34 */
+    bool    motor;                  /* MOTOR driven high (on) right now */
+    long    motor_on_cycles;        /* cycles MOTOR was on */
     /* receiver */
     bool    rx_busy, prev_out, prev_cmd;
     double  rx_t;
@@ -27,7 +30,7 @@ typedef struct {
     uint8_t rx_byte, frame[8];
     int     nframe;
     /* transmitter */
-    uint8_t tx[16];
+    uint8_t tx[160];
     int     tx_len, tx_pos, tx_wait;
     double  tx_t;
     /* what it has heard */
@@ -58,6 +61,8 @@ static void dev_cycle(tester_t *d) {
     if (!powered) { d->rx_busy = false; d->tx_len = 0; d->nframe = 0; return; }
     d->powered_cycles++;
 
+    d->motor = DRV_STRENGTH(p->in[SIO_MOTOR]) >= S_STRONG && DRV_LEVEL(p->in[SIO_MOTOR]);
+    if (d->motor) d->motor_on_cycles++;
     bool cmd = high(p->in[SIO_COMMAND]), out = high(p->in[SIO_DATA_OUT]);
     if (!cmd && d->prev_cmd) d->nframe = 0;
     if (!d->rx_busy && d->prev_out && !out) { d->rx_busy = true; d->rx_t = 0; d->rx_bit = 0; d->rx_byte = 0; }
@@ -81,6 +86,17 @@ static void dev_cycle(tester_t *d) {
             memcpy(d->tx + 2, st, 4);
             d->tx[6] = sio_sum(st, 4);
             d->tx_len = 7; d->tx_pos = 0; d->tx_wait = 1800; d->tx_t = 0;
+        }
+        if (d->boots && d->frame[0] == 0x31 && d->frame[1] == 0x52 && d->frame[2] == 1 && d->frame[3] == 0) {
+            /* one boot sector loaded at $0700; the OS calls $0706, which turns the motor on
+             * (PACTL $34: CA2 low) and stays there */
+            static const uint8_t code[] = { 0xA9, 0x34, 0x8D, 0x02, 0xD3, 0x4C, 0x0B, 0x07 };
+            uint8_t sec[128] = { 0x00, 0x01, 0x00, 0x07, 0x0B, 0x07 };
+            memcpy(sec + 6, code, sizeof code);
+            d->tx[0] = 'A'; d->tx[1] = 'C';
+            memcpy(d->tx + 2, sec, 128);
+            d->tx[130] = sio_sum(sec, 128);
+            d->tx_len = 131; d->tx_pos = 0; d->tx_wait = 1800; d->tx_t = 0;
         }
     }
     d->prev_cmd = cmd; d->prev_out = out;
@@ -176,6 +192,31 @@ int main(void) {
                    d->nheard, d->nheard ? d->heard[0][0] : 0, d->nheard ? d->heard[0][1] : 0);
             port_free(&d->sio); free(d);
         }
+    }
+    /* MOTOR (pin 8) follows PIA CA2 through Q7: off while the OS keeps CA2 high (PACTL $3C),
+     * on once a program pulls CA2 low (PACTL $34) */
+    for (int fast = 1; fast >= 0; fast--) {
+        graph_t g;
+        graph_init(&g);
+        tester_t *d = dev_new(true);
+        d->boots = true;
+        atari800_t *a = atari800_create_xl(true);
+        a->fast_enabled = fast;
+        graph_add(&g, &a->blk);
+        graph_add(&g, &d->blk);
+        CHECK(graph_link(&g, atari800_sio_port(a), &d->sio) != NULL);
+        atari800_power_on(a);
+        long c = 0, limit = 300L * ATARI_CYCLES_PER_FRAME;
+        for (; c < limit && d->nheard == 0; c++) atari800_run(a, 1);
+        long before = d->motor_on_cycles;
+        for (; c < limit && !heard(d, 0x31, 0x52); c++) atari800_run(a, 1);
+        CHECK(heard(d, 0x31, 0x52) && d->motor_on_cycles == before);   /* off through the OS's SIO */
+        for (long k = 0; k < 30L * ATARI_CYCLES_PER_FRAME && !d->motor; k++) atari800_run(a, 1);
+        CHECK(d->motor);
+        printf("800XL, %s: MOTOR off during the OS's SIO, on after PACTL $34\n", fast ? "fast path" : "pin level");
+        graph_remove(&g, &d->blk);
+        atari800_destroy(a);
+        port_free(&d->sio); free(d);
     }
     if (!fails) printf("ok: a block on the SIO port talks to the computer through the pins\n");
     return fails ? 1 : 0;

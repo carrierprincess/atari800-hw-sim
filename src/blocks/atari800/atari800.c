@@ -1892,7 +1892,8 @@ static void run_fast(atari800_t *a, int cycles) {
         memset(host, 1, SIO_PINS + 1);
         host[SIO_COMMAND] = (uint8_t)(cb2 < 0 ? 1 : cb2);
         host[SIO_DATA_OUT] = a->pokey.sod_level;
-        host[SIO_MOTOR] = (uint8_t)(ca2 < 0 ? 1 : ca2);
+        /* Q7 (PNP) sources +5 V to MOTOR while CA2 pulls its base low; otherwise it is off. */
+        host[SIO_MOTOR] = (uint8_t)(ca2 == 0);
         sio_port_fast_step(a, host);
         int sid = host[SIO_DATA_IN];
         pokey_phi2_tick(&a->pokey, kr1, kr2, sid);
@@ -1914,7 +1915,7 @@ static void run_fast(atari800_t *a, int cycles) {
             int c2 = pia6520_cb2_out(&a->pia);
             logic_fast_t fs = {
                 .sio_in = (uint8_t)sid, .sio_out = a->pokey.sod_level, .sio_cmd = (uint8_t)(c2 < 0 ? 1 : c2),
-                .sio_proceed = a->fast_sio_host[SIO_PROCEED], .sio_motor = (uint8_t)(ca2 < 0 ? 1 : ca2),
+                .sio_proceed = a->fast_sio_host[SIO_PROCEED], .sio_motor = (uint8_t)(ca2 == 0),
                 .pa = fast_pia_pa(a), .pb = fast_pia_pb(a),
             };
             logic_sample(a, b, &fs, true);
