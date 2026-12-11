@@ -2045,7 +2045,7 @@ static void mdm_result(fujinet_t *f, int code, const char *text) {
 static void mdm_connect_result(fujinet_t *f) {
     if (f->mdm.numeric) {
         int c = 1;
-        switch (f->modem_baud) {
+        switch (f->a850.port[0].baud) {
         case 1200: c = 5; break; case 2400: c = 10; break; case 4800: c = 18; break;
         case 9600: c = 13; break; case 19200: c = 85; break; default: c = 1; break;
         }
@@ -2054,7 +2054,7 @@ static void mdm_connect_result(fujinet_t *f) {
         mdm_puts(f, t);
     } else {
         mdm_println(f, "CONNECT ", false);
-        mdm_printnum(f, (long)f->modem_baud, true);
+        mdm_printnum(f, (long)f->a850.port[0].baud, true);
     }
 }
 
@@ -2566,7 +2566,7 @@ static void mdm_service(fujinet_t *f) {
         if (f->cycles < f->mdm.stall_until) return;
         f->mdm.stall_until = 0;
         mdm_println(f, "CONNECT ", false);
-        mdm_printnum(f, (long)f->modem_baud, true);
+        mdm_printnum(f, (long)f->a850.port[0].baud, true);
     }
     uint64_t now = f->cycles;
     if (f->mdm.cmd_mode) {
@@ -2725,93 +2725,98 @@ static void mdm_init(fujinet_t *f) {
     str_copy(f->mdm.term, sizeof f->mdm.term, "dumb");
 }
 
-/* 'A' now, then the firmware's wait, then 'C' and the data frame (transaction_send). */
-static void reply_after(fujinet_t *f, int wait, const uint8_t *data, int n) {
-    reply(f, true, data, n);
-    f->tx_pre[1] = (uint16_t)(f->tx_pre[1] + wait);
+/* ---- The 850 interface: src/a850.c answers, with the modem as R1:'s backend ---- */
+
+static long fn850_file(void *ctx, const char *name, uint8_t *buf, long max) {
+    return flash_file(ctx, name, buf, max);
 }
 
-/* $40 on $4F (the type 3 poll every listener hears) or on $50 itself */
-static void modem_poll3(fujinet_t *f, int dev, uint8_t a1, uint8_t a2) {
-    if (a1 == 0 && a2 == 0) {                        /* the general poll the XL OS makes at boot */
-        if (++f->poll3_count != 26) { f->state = FN_IDLE; return; }
-        /* the 26th is not answered either (that response is commented out) */
+/* sio_status reads the TCP side; an autoanswer with a caller waiting starts the modem */
+static uint8_t fn850_lines(void *ctx, int port) {
+    fujinet_t *f = ctx;
+    (void)port;
+    bool conn = mdm_connected(f), caller = mdm_has_caller(f);
+    uint8_t l = 0;
+    if (conn || caller) l |= A850_DSR | A850_CRX;
+    if (mdm_available(f) > 0 || caller) l |= A850_RCV;
+    if (f->auto_answer && caller) {
+        f->mdm.active = true;
+        f->mdm.answered = false;
+        f->mdm.answer_timer = f->cycles ? f->cycles : 1;
     }
-    if (a1 == 0x4F && a2 == 0x4F) { f->poll3_count = 0; f->firmware_sent = false; f->state = FN_IDLE; return; }
-    if (a1 == 0x4E && a2 == 0x4E) { f->poll3_count = 0; f->state = FN_IDLE; return; }
-    if (!((a1 == 0x52 && a2 == 0x01) || dev == 0x50)) { f->state = FN_IDLE; return; }  /* not for R1: */
-    long size = flash_file(f, "850handler.bin", NULL, 0);
-    if (size < 0) { f->state = FN_IDLE; return; }    /* no handler: no answer */
-    uint8_t r[4] = { (uint8_t)size, (uint8_t)(size >> 8), 0x50, 0 };
-    reply_after(f, T_FW_DELIVERY, r, 4);
+    return l;
 }
 
-static void modem_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
-    f->last_dev = 0x50;
-    f->last_cmd = cmd;
-    uint8_t buf[1400];
+/* hang up when DTR drops */
+static void fn850_control(void *ctx, a850_t *a, int port) {
+    fujinet_t *f = ctx;
+    if (!a->port[port].dtr && mdm_connected(f)) {
+        mdm_hangup(f);
+        f->mdm.crx = false;
+        f->mdm.cmd_mode = true;
+    }
+}
+
+/* 'W': the payload is an AT command in command mode, or goes to the far end as it is */
+static void fn850_write(void *ctx, a850_t *a, int port, const uint8_t *d, int n, a850_result_t *r) {
+    fujinet_t *f = ctx;
+    (void)a; (void)port;
+    f->mdm.side_len = 0;
+    f->mdm.in_write = true;
+    if (f->mdm.cmd_mode) {
+        f->mdm.cmd_output = false;
+        memcpy(f->mdm.cmd, d, (size_t)n);
+        f->mdm.cmd_len = n;
+        f->mdm.cmd[n] = 0;
+        if (n == 4 && !memcmp(d, "ATA\r", 4)) f->mdm.answer_hack = true;
+        else mdm_command(f);
+        f->mdm.cmd_output = true;
+    } else if (mdm_connected(f)) {
+        mdm_tcp_write(f, d, n);
+    }
+    f->mdm.in_write = false;
+    memcpy(r->raw, f->mdm.side, (size_t)f->mdm.side_len);
+    r->raw_len = f->mdm.side_len;
+}
+
+static const a850_backend_t FN850_BACKEND = {
+    .file = fn850_file, .lines = fn850_lines, .control = fn850_control, .write = fn850_write,
+};
+
+/* the result on the bus with the ESP32's timing */
+static void a850_send(fujinet_t *f, const a850_result_t *r, bool data_phase) {
+    switch (r->answer) {
+    case A850_UNKNOWN:
+    case A850_SILENT: f->state = FN_IDLE; return;
+    case A850_NOT_MODELED:
+        note(f, "R1: %s is not modeled", r->what ? r->what : "this command");
+        reply_nak(f);
+        return;
+    case A850_NAK: reply_nak(f); return;
+    case A850_ACK: break;
+    }
+    if (data_phase) {                                /* the payload's ACK, the line, COMPLETE */
+        q_clear(f);
+        q_byte(f, T4, 'A');
+        for (int i = 0; i < r->raw_len; i++) q_byte(f, 0, r->raw[i]);
+        q_byte(f, T5, r->complete ? 'C' : 'E');
+        q_start(f, FN_IDLE);
+        return;
+    }
+    if (r->get > 0) { accept_get(f, r->get); return; }
+    reply(f, r->complete, r->len ? r->data : NULL, r->len);
+    if (r->wait_us)
+        f->tx_pre[1] = (uint16_t)(f->tx_pre[1] + ((uint64_t)r->wait_us * FN_CPU_HZ + 500000) / 1000000);
+    if (r->stream) f->mdm.go_active = true;
+}
+
+static void modem_command(fujinet_t *f, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2) {
+    if (dev != 0x4F) { f->last_dev = dev; f->last_cmd = cmd; }
+    a850_result_t r;
+    a850_command(&f->a850, dev, cmd, a1, a2, &r);
+    if (r.answer != A850_UNKNOWN || dev == 0x4F) { a850_send(f, &r, false); return; }
+    /* the modem's own commands */
     switch (cmd) {
-    case 0x3F: {                                     /* type 1 poll: AUX1 = 1, or the 16th */
-        if (!(a1 == 1 || ++f->poll1_count == 16)) { f->state = FN_IDLE; return; }
-        f->poll1_count = 0;
-        long size = flash_file(f, "850relocator.bin", NULL, 0);
-        if (size < 0) { f->state = FN_IDLE; return; }
-        /* the DCB to boot from: R1:, '!', read, $0500, 8 vblanks, the relocator's size */
-        uint8_t b[12] = { 0x50, 0x01, 0x21, 0x40, 0x00, 0x05, 0x08, 0x00,
-                          (uint8_t)size, (uint8_t)(size >> 8), 0x00, 0x00 };
-        reply_after(f, 2 * T_FW_DELIVERY, b, 12);
-        return;
-    }
-    case 0x40: modem_poll3(f, 0x50, a1, a2); return;
-    case 0x21: case 0x26: {                          /* relocator / handler download */
-        long n = flash_file(f, cmd == 0x21 ? "850relocator.bin" : "850handler.bin", buf, (long)sizeof buf - 8);
-        if (n < 0) { reply_nak(f); return; }
-        reply_after(f, T_FW_DELIVERY, buf, (int)n);
-        f->dtr = f->xmt = f->rts = false;
-        return;
-    }
-    case 'S': {                                      /* status: error bits, handshake lines */
-        bool conn = mdm_connected(f), caller = mdm_has_caller(f);
-        uint8_t st[2] = { 0, 0 };
-        st[1] |= conn || caller ? 192 : 0;           /* DSR */
-        st[1] |= conn || caller ? 12 : 0;            /* CRX */
-        st[1] |= mdm_available(f) > 0 || caller ? 1 : 0;
-        if (f->auto_answer && caller) {
-            f->mdm.active = true;
-            f->mdm.answered = false;
-            f->mdm.answer_timer = f->cycles ? f->cycles : 1;
-        }
-        reply(f, true, st, 2);
-        return;
-    }
-    case 'A':                                        /* control: DTR, RTS, XMT */
-        if (a1 & 0x02) f->xmt = a1 & 0x01;
-        if (a1 & 0x20) f->rts = (a1 & 0x10) != 0;
-        if (a1 & 0x80) {
-            f->dtr = (a1 & 0x40) != 0;
-            if (!f->dtr && mdm_connected(f)) {       /* hang up when DTR drops */
-                mdm_hangup(f);
-                f->mdm.crx = false;
-                f->mdm.cmd_mode = true;
-            }
-        }
-        reply(f, true, NULL, 0);
-        return;
-    case 'W':                                        /* up to 64 bytes for the modem */
-        if (a1 == 0) { reply(f, true, NULL, 0); return; }
-        accept_get(f, 64);
-        return;
-    case 'X': {                                      /* concurrent mode: POKEY's rate, then go */
-        uint8_t r[9] = { 0x28, 0xA0, 0x00, 0xA0, 0x28, 0xA0, 0x00, 0xA0, 0x78 };
-        static const struct { unsigned baud; uint8_t lo, hi; } t[] = {
-            { 300, 0xA0, 0x0B }, { 600, 0xCC, 0x05 }, { 1200, 0xE3, 0x02 }, { 1800, 0xEA, 0x01 },
-            { 2400, 0x6E, 0x01 }, { 4800, 0xB3, 0x00 }, { 9600, 0x56, 0x00 }, { 19200, 0x28, 0x00 } };
-        for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
-            if (t[i].baud == f->modem_baud) { r[0] = r[4] = t[i].lo; r[2] = r[6] = t[i].hi; }
-        reply(f, true, r, 9);
-        f->mdm.go_active = true;
-        return;
-    }
     case 'L': {                                      /* listen on AUX */
         int port = a1 | a2 << 8;
         bool ok;
@@ -2831,16 +2836,10 @@ static void modem_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         f->mdm.listen_h = -1;
         reply(f, true, NULL, 0);
         return;
-    case 'B': {                                      /* configure: baud rate in AUX1 bits 0-3 */
-        static const unsigned rates[8] = { 300, 600, 1200, 1800, 2400, 4800, 9600, 19200 };
-        reply(f, true, NULL, 0);
-        if (!f->baud_lock) f->modem_baud = (a1 & 0x0F) >= 8 ? rates[(a1 & 0x0F) - 8] : 300;
-        return;
-    }
     case 'D': reply(f, true, NULL, 0); return;       /* sniffer on/off: no sniffer file kept */
     case 'N':                                        /* lock the baud rate */
-        f->modem_baud = (unsigned)(a1 | a2 << 8);
-        f->baud_lock = (f->modem_baud & 0xFF) > 0;
+        f->a850.port[0].baud = (unsigned)(a1 | a2 << 8);
+        f->a850.port[0].baud_locked = (f->a850.port[0].baud & 0xFF) > 0;
         reply(f, true, NULL, 0);
         return;
     case 'O': f->auto_answer = a1 > 0; reply(f, true, NULL, 0); return;
@@ -2850,29 +2849,11 @@ static void modem_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
     }
 }
 
-/* 'W': the payload is an AT command in command mode, or goes to the far end as it is */
-static void modem_data(fujinet_t *f, uint8_t cmd, uint8_t a1, const uint8_t *d, bool ok) {
-    if (cmd != 'W' || !ok) { finish_get(f, false); return; }
-    f->mdm.side_len = 0;
-    f->mdm.in_write = true;
-    if (f->mdm.cmd_mode) {
-        f->mdm.cmd_output = false;
-        int n = a1 < 64 ? a1 : 64;
-        memcpy(f->mdm.cmd, d, (size_t)n);
-        f->mdm.cmd_len = n;
-        f->mdm.cmd[n] = 0;
-        if (n == 4 && !memcmp(d, "ATA\r", 4)) f->mdm.answer_hack = true;
-        else mdm_command(f);
-        f->mdm.cmd_output = true;
-    } else if (mdm_connected(f)) {
-        mdm_tcp_write(f, d, a1 < 64 ? a1 : 64);
-    }
-    f->mdm.in_write = false;
-    q_clear(f);
-    q_byte(f, T4, 'A');
-    for (int i = 0; i < f->mdm.side_len; i++) q_byte(f, 0, f->mdm.side[i]);
-    q_byte(f, T5, 'C');
-    q_start(f, FN_IDLE);
+static void modem_data(fujinet_t *f, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2,
+                       const uint8_t *d, int n, bool ok) {
+    a850_result_t r;
+    a850_data(&f->a850, dev, cmd, a1, a2, d, n, ok, &r);
+    a850_send(f, &r, true);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -2885,8 +2866,8 @@ static void command_body(fujinet_t *f) {
     else if (dev == 0x70) fuji_command(f, cmd, a1, a2);
     else if (dev >= 0x71 && dev <= 0x78) net_command(f, dev, cmd, a1, a2);
     else if (dev == 0x45 && f->apetime) clock_command(f, cmd, a1, a2);
-    else if (dev == 0x50 && f->modem_enabled) modem_command(f, cmd, a1, a2);
-    else if (dev == 0x4F && cmd == 0x40 && f->modem_enabled) modem_poll3(f, dev, a1, a2);
+    else if (dev == 0x50 && f->modem_enabled) modem_command(f, dev, cmd, a1, a2);
+    else if (dev == 0x4F && cmd == 0x40 && f->modem_enabled) modem_command(f, dev, cmd, a1, a2);
     else f->state = FN_IDLE;
 }
 
@@ -2897,7 +2878,7 @@ static void data_body(fujinet_t *f) {
     if (dev == 0x70) fuji_data(f, cmd, a1, a2, f->rx_buf, n, ok);
     else if (dev >= 0x71 && dev <= 0x78) net_data(f, dev, cmd, a1, a2, f->rx_buf, n, ok);
     else if (dev == 0x45) clock_data(f, cmd, f->rx_buf, n, ok);
-    else if (dev == 0x50) modem_data(f, cmd, a1, f->rx_buf, ok);
+    else if (dev == 0x50) modem_data(f, dev, cmd, a1, a2, f->rx_buf, n, ok);
     else disk_data(f, dev, cmd, a1 | a2 << 8, f->rx_buf, n, ok);
 }
 
@@ -3012,7 +2993,7 @@ static void tx_done(fujinet_t *f) {
     if (f->toggle_after_tx) { f->toggle_after_tx = false; toggle_baud(f); }
     if (f->mdm.go_active) {                          /* setBaudrate(modemBaud); modemActive */
         f->mdm.go_active = false;
-        uart_baud(f, (int)f->modem_baud);
+        uart_baud(f, (int)f->a850.port[0].baud);
         f->mdm.active = true;
         f->mdm.rx_bits = f->mdm.tx_bits = 0;
         f->mdm.rx_prev = 1;
@@ -3067,6 +3048,7 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pi
     if (f->mdm.active && !__atomic_load_n(&f->job, __ATOMIC_ACQUIRE)) {
         if (!cmd) {
             f->mdm.active = false;
+            a850_end_concurrent(&f->a850, 0);
             uart_baud(f, f->high_speed ? f->baud_high : SIO_STANDARD_BAUD);
             f->tx_level = 1;
         } else {
@@ -3198,6 +3180,7 @@ void fujinet_init(fujinet_t *f) {
     f->hsio_config = -1;                             /* the flash default: HSIO off */
     f->apetime = true;                               /* enable_apetime defaults on */
     f->modem_enabled = true;                         /* modem_enabled defaults on */
+    a850_init(&f->a850, A850_Q_FUJINET, &FN850_BACKEND, f);
     f->mdm.client = f->mdm.listen_h = -1;
     uart_baud(f, SIO_STANDARD_BAUD);
     hsio_set_index(f, -1);
@@ -3265,10 +3248,8 @@ static void power_on_now(fujinet_t *f) {
     f->bad_frames = 0;
     uart_baud(f, SIO_STANDARD_BAUD);
     f->alt_timezone[0] = 0;
-    f->poll1_count = f->poll3_count = 0;
-    f->firmware_sent = false;
-    f->modem_baud = 300;
-    f->baud_lock = f->auto_answer = f->dtr = f->rts = f->xmt = false;
+    a850_power_on(&f->a850);
+    f->auto_answer = false;
     mdm_init(f);
     snprintf(f->status, sizeof(f->status), "CONFIG on D1");
 }

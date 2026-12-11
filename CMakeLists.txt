@@ -25,7 +25,7 @@ set(SIM_SRC
   src/chips/antic.c src/chips/gtia.c src/chips/pokey.c src/chips/pia6520.c
   src/cartridge.c src/drive810.c src/drive810_board.c src/chips/fd1771.c src/chips/riot6532.c
   src/png_out.c src/chips/chips_impl.c
-  src/blocks/fujinet/esp32.c src/blocks/fujinet/fujinet.c src/tnfs.c src/fn_netio.c src/logic.c
+  src/blocks/fujinet/esp32.c src/blocks/fujinet/fujinet.c src/tnfs.c src/fn_netio.c src/a850.c src/logic.c
   roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c roms/fuji_basic.c roms/drive810_fw.c roms/fujinet_autorun.c)
 set(APP_SRC
   src/main.c src/tv.c src/vidout.c src/graph/graph.c src/graph/state.c src/net_sim_state.c src/blocks/cart/cart.c firmware/cart/mapper.c src/bench_cart.c src/bench_fujinet.c src/bench_drive.c src/blocks/atari810/atari810.c src/blocks/monitor/monitor.c src/bench_monitor.c

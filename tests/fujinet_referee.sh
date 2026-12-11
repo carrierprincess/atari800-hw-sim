@@ -31,6 +31,7 @@ git archive HEAD src roms firmware | tar -x -C "$SNAP"
 cp tests/fujinet_referee.c "$SNAP/"
 cp src/blocks/fujinet_stock/*.[ch] "$SNAP/src/blocks/fujinet_stock/"
 cp src/blocks/fujinet/esp32.[ch] src/blocks/fujinet/fujinet.[ch] "$SNAP/src/blocks/fujinet/"
+cp src/a850.[ch] "$SNAP/src/"
 (
     cd "$SNAP"
     inc="-Isrc -Isrc/chips -Iroms -Ifirmware/cart"
@@ -43,7 +44,7 @@ cp src/blocks/fujinet/esp32.[ch] src/blocks/fujinet/fujinet.[ch] "$SNAP/src/bloc
       roms/fuji_basic.c roms/drive810_fw.c src/graph/graph.c src/bench_cart.c src/blocks/cart/cart.c
       firmware/cart/mapper.c src/vidout.c
       src/blocks/fujinet/fujinet.c src/blocks/fujinet/esp32.c src/blocks/fujinet/board_data.c src/tnfs.c
-      src/fn_netio.c roms/fujinet_autorun.c
+      src/fn_netio.c src/a850.c roms/fujinet_autorun.c
       src/blocks/fujinet_stock/fujinet_stock.c src/blocks/fujinet_stock/netsio_hub.c
       src/graph/state.c src/net_sim_state.c"
     gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o referee.o fujinet_referee.c

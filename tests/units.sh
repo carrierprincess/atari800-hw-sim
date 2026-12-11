@@ -36,7 +36,7 @@ MACHINE_SRC="src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/ch
   roms/fuji_basic.c roms/drive810_fw.c src/graph/graph.c src/graph/state.c src/net_sim_state.c
   src/bench_cart.c src/blocks/cart/cart.c firmware/cart/mapper.c src/vidout.c"
 FUJINET_SRC="src/blocks/fujinet/fujinet.c src/blocks/fujinet/esp32.c src/blocks/fujinet/board_data.c src/net_sim.c
-  src/chips/ic_models.c src/tnfs.c src/fn_netio.c src/graph/graph.c roms/fujinet_autorun.c"
+  src/chips/ic_models.c src/tnfs.c src/fn_netio.c src/a850.c src/graph/graph.c roms/fujinet_autorun.c"
 run_machine() { # name, test source, the sources it stands on
     local name=$1 inc="-Isrc -Isrc/chips -Iroms -Ifirmware/cart"
     if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/$name.o" "$2" 2> "$OUT/$name.log" &&

@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <pthread.h>
+#include "a850.h"
 
 #define FN_HOSTS        8
 #define FN_SLOTS        8
@@ -143,10 +144,8 @@ typedef struct {
      * 850handler.bin, Altirra's code as FujiNet ships it); flash_dir is that flash. */
     char     flash_dir[512];
     bool     modem_enabled;  /* the modem_enabled setting (on by default) */
-    int      poll1_count, poll3_count;
-    bool     firmware_sent;
-    unsigned modem_baud;     /* 300 until the computer configures it */
-    bool     baud_lock, auto_answer, dtr, rts, xmt;
+    a850_t   a850;           /* the 850 protocol (src/a850.c) with FujiNet's quirks; R1: is the modem */
+    bool     auto_answer;
 
     /* The modem behind R: (modem.cpp): AT command mode, a TCP client or one listening socket,
      * telnet, and concurrent mode ('X'), where the SIO UART carries the serial stream at the
