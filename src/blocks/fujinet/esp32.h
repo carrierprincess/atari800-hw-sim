@@ -147,6 +147,54 @@ typedef struct {
     bool     firmware_sent;
     unsigned modem_baud;     /* 300 until the computer configures it */
     bool     baud_lock, auto_answer, dtr, rts, xmt;
+
+    /* The modem behind R: (modem.cpp): AT command mode, a TCP client or one listening socket,
+     * telnet, and concurrent mode ('X'), where the SIO UART carries the serial stream at the
+     * modem's rate until COMMAND is asserted again. */
+    struct {
+        bool     active;             /* modemActive: concurrent mode */
+        bool     cmd_mode, cmd_atascii, cmd_output, numeric, echo, crx, use_telnet, do_echo;
+        bool     answered, answer_hack;
+        char     cmd[260];
+        int      cmd_len;
+        char     term[16];           /* telnet terminal type */
+        int      client, listen_h;   /* netio handles, -1 for none */
+        int      listen_port;
+        int      plus_count;
+        uint64_t plus_time, answer_timer, last_ring;   /* in machine cycles; 0 = none */
+        int      ring_count;
+        uint32_t answer_delay_ms;    /* modem_connect_delay_ms (2000) */
+        /* telnet (libtelnet with modem.cpp's option table) */
+        int      tn_state;
+        uint8_t  tn_verb, tn_sb[64];
+        int      tn_sb_len;
+        uint8_t  tn_us[32], tn_him[32];   /* option bits: enabled here / there */
+        /* the UART in concurrent mode */
+        uint8_t  in[512];            /* computer -> modem, waiting for the service loop */
+        int      in_len;
+        uint8_t  out[4096];          /* modem -> computer */
+        int      out_head, out_tail, out_count;
+        int      rx_bits, rx_timer, tx_bits, tx_timer;
+        uint16_t rx_shift, tx_shift;
+        uint8_t  rx_prev;
+        uint64_t next_service;
+        /* a dial in progress on its own thread (the ESP's loop is blocked meanwhile) */
+        int      dial_state;         /* 0 none, 1 dialing, 2 done */
+        int      dial_handle;
+        char     dial_host[256];
+        int      dial_port;
+        bool     dial_get;           /* ATGET: send the HTTP request once connected */
+        char     dial_path[256];
+        /* the phonebook kept in the module's flash */
+        struct { char num[13], host[128], port[8]; } pb[16];
+        /* when an SIO 'W' carries the command, output that ignores cmd_output goes out here */
+        uint8_t  side[64];
+        int      side_len;
+        bool     in_write;
+        bool     go_active;          /* 'X': concurrent mode once the reply is out */
+        uint64_t stall_until;        /* the ESP's loop sits in a delay (the 5551234 dial) */
+        pthread_t dial_thread;
+    } mdm;
     /* NetStream (sioNetStream): the serial lines piped to a socket while MOTOR is asserted */
     struct {
         bool     active;             /* netstreamActive */

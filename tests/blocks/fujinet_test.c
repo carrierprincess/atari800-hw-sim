@@ -140,6 +140,126 @@ static void netstream_check(void) {
     printf("NetStream: runs while MOTOR is asserted (IO36 through U3 and R2), stops on COMMAND\n");
 }
 
+/* Sends a 64-byte 'W' payload to R1: and collects what comes back up to and including 'C'. */
+static int modem_write(const char *text, uint8_t *got, int max) {
+    uint8_t d[64] = { 0 };
+    int n = (int)strlen(text);
+    memcpy(d, text, (size_t)n);
+    if (command(0x50, 'W', (uint8_t)n, 0) != 'A') return -1;
+    run(1800);
+    for (int i = 0; i < 64; i++) send_byte(d[i]);
+    send_byte(sio_sum(d, 64));
+    int k = 0, b;
+    while (k < max && (b = recv_byte(400000)) >= 0) {
+        got[k++] = (uint8_t)b;
+        if (b == 'C') break;
+    }
+    return k;
+}
+
+/* Collects bytes from the modem's stream until it goes quiet for `quiet` cycles. */
+static int modem_take(uint8_t *got, int max, int first_wait, int quiet) {
+    int k = 0, b, wait = first_wait;
+    while (k < max && (b = recv_byte(wait)) >= 0) { got[k++] = (uint8_t)b; wait = quiet; }
+    return k;
+}
+
+/* Types a line into the modem in concurrent mode, taking each echo as it comes. */
+static void modem_type(const char *s) {
+    for (; *s; s++) { send_byte((uint8_t)*s); if (*s != '\r') recv_byte(20000); }
+}
+
+/* The 850 modem behind R: (modem.cpp): AT commands from 'W', concurrent mode from 'X', a TCP
+ * call, telnet, the +++ escape and the return to SIO when COMMAND is asserted. */
+static void modem_check(void) {
+    uint8_t got[256];
+    int n;
+
+    /* a 'W' in command mode runs the AT command with its text output off; ATV0's numeric code
+     * still goes out, between the data frame's ACK and COMPLETE */
+    n = modem_write("ATV0\r", got, sizeof got);
+    CHECK(n == 5 && !memcmp(got, "A0\r\nC", 5));
+    n = modem_write("ATV1\r", got, sizeof got);
+    CHECK(n == 2 && !memcmp(got, "AC", 2));
+    n = modem_write("ATNET1\r", got, sizeof got);
+    CHECK(n == 2 && !memcmp(got, "AC", 2));
+    run(20000);
+
+    /* 9600 baud, then concurrent mode: 'X' answers POKEY's divisors for that rate */
+    CHECK(command(0x50, 'B', 0x0E, 0) == 'A' && recv_byte(400000) == 'C');
+    run(20000);
+    CHECK(command(0x50, 'X', 0, 0) == 'A' && recv_byte(400000) == 'C');
+    uint8_t px[10];
+    for (int i = 0; i < 10; i++) px[i] = (uint8_t)recv_byte(4000);
+    CHECK(px[0] == 0x56 && px[2] == 0x00 && px[4] == 0x56 && px[8] == 0x78 && px[9] == sio_sum(px, 9));
+    run(20000);
+
+    double sio_bits = bit_cycles;
+    bit_cycles = 1789773.0 / 9600.0;
+    modem_type("AT\r");
+    n = modem_take(got, sizeof got, 20000, 20000);
+    CHECK(n == 6 && !memcmp(got, "\r\nOK\r\n", 6));
+
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    socklen_t sl = sizeof sa;
+    CHECK(ls >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(ls, 1) == 0 &&
+          getsockname(ls, (struct sockaddr *)&sa, &sl) == 0);
+    char dial[64], want[96];
+    snprintf(dial, sizeof dial, "ATDT127.0.0.1:%d\r", ntohs(sa.sin_port));
+    modem_type(dial);
+    n = modem_take(got, sizeof got - 1, 20000, 20000);
+    got[n] = 0;
+    snprintf(want, sizeof want, "\r\nConnecting to 127.0.0.1:%d\r\n", ntohs(sa.sin_port));
+    CHECK(!strcmp((char *)got, want));
+    int cs = accept(ls, NULL, NULL);
+    CHECK(cs >= 0);
+    if (cs < 0) { close(ls); bit_cycles = sio_bits; return; }
+    /* CONNECT once the answer delay (2000 ms) has passed */
+    n = modem_take(got, sizeof got - 1, 3 * 1789773, 20000);
+    got[n] = 0;
+    CHECK(!strcmp((char *)got, "CONNECT 9600\r\n"));
+
+    /* telnet: TTYPE is offered and answered with the terminal type; IAC IAC is one 255 */
+    static const uint8_t do_tt[] = { 255, 253, 24 }, sb_send[] = { 255, 250, 24, 1, 255, 240 },
+                         data[] = { 'h', 'i', 255, 255 };
+    CHECK(send(cs, do_tt, 3, 0) == 3);
+    run(20000);
+    CHECK(send(cs, sb_send, 6, 0) == 6);
+    run(20000);
+    n = sock_take(cs, got, sizeof got);
+    static const uint8_t will_tt[] = { 255, 251, 24, 255, 250, 24, 0, 'd', 'u', 'm', 'b', 255, 240 };
+    CHECK(n == (int)sizeof will_tt && !memcmp(got, will_tt, sizeof will_tt));
+    CHECK(send(cs, data, 4, 0) == 4);
+    n = modem_take(got, sizeof got, 40000, 20000);
+    CHECK(n == 3 && got[0] == 'h' && got[1] == 'i' && got[2] == 255);
+    /* the computer's bytes go out, a 255 doubled */
+    send_byte('Q');
+    send_byte(255);
+    run(20000);
+    n = sock_take(cs, got, sizeof got);
+    CHECK(n == 3 && got[0] == 'Q' && got[1] == 255 && got[2] == 255);
+
+    /* +++ and a second of quiet: command mode, the call still up; ATH hangs up */
+    send_byte('+'); send_byte('+'); send_byte('+');
+    n = modem_take(got, sizeof got, 2 * 1789773, 20000);
+    CHECK(n == 4 && !memcmp(got, "OK\r\n", 4));
+    sock_take(cs, got, sizeof got);
+    modem_type("ATH\r");
+    n = modem_take(got, sizeof got - 1, 20000, 20000);
+    got[n] = 0;
+    CHECK(!strcmp((char *)got, "\r\nNO CARRIER\r\n"));
+    CHECK(recv(cs, got, sizeof got, 0) == 0);           /* the far end sees the call end */
+    close(cs);
+    close(ls);
+
+    /* COMMAND asserted: the bus is SIO again at 19,200 */
+    bit_cycles = sio_bits;
+    CHECK(command(0x50, 'S', 0, 0) == 'A' && recv_byte(400000) == 'C');
+    run(20000);
+    printf("R1: AT commands, a telnet call in concurrent mode, +++ and ATH, back to SIO on COMMAND\n");
+}
+
 /* Sends a command frame and returns the device's first answer byte, or -1. */
 static int command(uint8_t dev, uint8_t cmd, uint8_t aux1, uint8_t aux2) {
     uint8_t f[5] = { dev, cmd, aux1, aux2, 0 };
@@ -232,6 +352,7 @@ int main(void) {
     CHECK(command(0x50, 'A', 0xC0, 0) == 'A');
     CHECK(recv_byte(400000) == 'C');
     run(20000);
+    modem_check();
 
     /* HSIO off (the flash default): $3F answers 40 and the speed stays at 19,200 */
     CHECK(command(0x31, 0x3F, 0, 0) == 'A');

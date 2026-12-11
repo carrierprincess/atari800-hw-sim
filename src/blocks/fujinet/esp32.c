@@ -9,6 +9,8 @@
 #include "fn_netio.h"
 #include "atari800_roms.h"
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1973,6 +1975,744 @@ static long flash_file(const fujinet_t *f, const char *name, uint8_t *data, long
     return n;
 }
 
+/* ---- The modem behind R: AT commands, TCP, telnet, concurrent mode ----
+ * From the FujiNet project (fujinet-pc/lib/device/sio/modem.cpp and modem.h, lib/telnet/libtelnet.c,
+ * lib/config/fnc_phonebook.cpp, lib/bus/sio/sio.cpp, commit
+ * a1e381289f71b4dfef4f135ca7135de4f381096c): the AT command table in its order, the result
+ * codes, the help text, the phonebook, sio_write/sio_stream/sio_status/sio_listen and
+ * sio_handle_modem, and libtelnet's negotiation with the modem's option table. Not modeled:
+ * the sniffer file, ATCPM, and COMPRESS2 (the firmware is built without zlib). */
+
+#define MDM_RING_MS     3000                         /* RING_INTERVAL */
+#define MDM_RING_TIMEOUT 10
+#define MDM_MAX_CMD     256                          /* MAX_CMD_LENGTH */
+#define MDM_TX_BUF      256                          /* TX_BUF_SIZE */
+#define MDM_RECV_BUF    1024                         /* RECVBUFSIZE */
+#define ATASCII_EOL_    0x9B
+
+static const char *const mdm_help[] = {
+    "       FujiNet Virtual Modem 850", "=======================================", "",
+    "ATWIFILIST        | List avail networks", "ATWIFICONNECT<ssid>,<key>   Set up WiFi",
+    "ATH               | Hangup", "ATDT<host>:<port> | Connect by TCP", "ATIP              | See my IP address",
+    "ATNET<0|1>        | Dis/enable TELNET", "                  | command handling",
+    "ATPORT<port>      | Set listening port", "ATE<0|1>          | Echo OFF/ON", "AT                | Returns OK",
+    "ATGET<URL>        | HTTP GET", "AT+TERM=<termtype>| Set telnet term", "                  | type (DUMB, VT52,",
+    "                  | VT100, ANSI)", "AT[+or-]SNIFF     | Dis/enable sniffer", "ATA               | Answer/ANSWER Mode",
+    "ATO               | Answer/Originate", "ATS0=<0|1>        | AutoAnswer on/off", "ATTERMANSI        | Set TERM to ANSI",
+    "ATCPM             | Go into CP/M", "ATPBLIST          | List Phonebook", "ATPBCLEAR         | Clear Phonebook",
+    "ATPB<num>=<host>  | Add to Phonebook",
+};
+
+/* SYSTEM_BUS.write: onto the UART. During an SIO 'W' those bytes go out inside the
+ * transaction; in concurrent mode they queue for the UART. */
+static void mdm_put(fujinet_t *f, const uint8_t *b, int n) {
+    for (int i = 0; i < n; i++) {
+        if (f->mdm.in_write) {
+            if (f->mdm.side_len < (int)sizeof f->mdm.side) f->mdm.side[f->mdm.side_len++] = b[i];
+        } else if (f->mdm.out_count < (int)sizeof f->mdm.out) {
+            f->mdm.out[f->mdm.out_head] = b[i];
+            f->mdm.out_head = (f->mdm.out_head + 1) % (int)sizeof f->mdm.out;
+            f->mdm.out_count++;
+        }
+    }
+}
+static void mdm_puts(fujinet_t *f, const char *s) { mdm_put(f, (const uint8_t *)s, (int)strlen(s)); }
+static void mdm_eol(fujinet_t *f) {
+    if (f->mdm.cmd_atascii) { uint8_t e = ATASCII_EOL_; mdm_put(f, &e, 1); }
+    else mdm_puts(f, "\r\n");
+}
+/* at_cmd_println: nothing while cmd_output is off */
+static void mdm_println(fujinet_t *f, const char *s, bool eol) {
+    if (!f->mdm.cmd_output) return;
+    mdm_puts(f, s);
+    if (eol) mdm_eol(f);
+}
+static void mdm_printnum(fujinet_t *f, long v, bool eol) {
+    char t[24];
+    snprintf(t, sizeof t, "%ld", v);
+    mdm_println(f, t, eol);
+}
+/* at_cmd_resultCode: numbers for machines, written even with cmd_output off */
+static void mdm_code(fujinet_t *f, int code) {
+    char t[16];
+    snprintf(t, sizeof t, "%d\r\n", code);
+    mdm_puts(f, t);
+}
+static void mdm_result(fujinet_t *f, int code, const char *text) {
+    if (f->mdm.numeric) mdm_code(f, code);
+    else mdm_println(f, text, true);
+}
+static void mdm_connect_result(fujinet_t *f) {
+    if (f->mdm.numeric) {
+        int c = 1;
+        switch (f->modem_baud) {
+        case 1200: c = 5; break; case 2400: c = 10; break; case 4800: c = 18; break;
+        case 9600: c = 13; break; case 19200: c = 85; break; default: c = 1; break;
+        }
+        char t[16];
+        snprintf(t, sizeof t, "%d\r", c);
+        mdm_puts(f, t);
+    } else {
+        mdm_println(f, "CONNECT ", false);
+        mdm_printnum(f, (long)f->modem_baud, true);
+    }
+}
+
+static bool mdm_connected(const fujinet_t *f) { return f->mdm.client >= 0 && netio_connected(f->mdm.client); }
+static bool mdm_has_caller(const fujinet_t *f) { return f->mdm.listen_h >= 0 && netio_pending(f->mdm.listen_h); }
+static void mdm_hangup(fujinet_t *f) {
+    if (f->mdm.client >= 0) netio_close(f->mdm.client);
+    f->mdm.client = -1;
+}
+static void mdm_tcp_write(fujinet_t *f, const uint8_t *b, int n) {
+    if (f->mdm.client >= 0 && n > 0) netio_send(f->mdm.client, b, n);
+}
+
+/* ---- telnet: libtelnet with the modem's option table ---- */
+
+#define TN_IAC 255
+#define TN_DONT 254
+#define TN_DO 253
+#define TN_WONT 252
+#define TN_WILL 251
+#define TN_SB 250
+#define TN_SE 240
+#define TELOPT_ECHO 1
+#define TELOPT_TTYPE 24
+#define TELOPT_MSSP 70
+#define TELOPT_COMPRESS2 86
+
+static bool mtn_bit(const uint8_t *b, int o) { return (b[o >> 3] >> (o & 7)) & 1; }
+static void mtn_setbit(uint8_t *b, int o, bool v) { if (v) b[o >> 3] |= (uint8_t)(1 << (o & 7)); else b[o >> 3] &= (uint8_t)~(1 << (o & 7)); }
+
+static void mtn_reset(fujinet_t *f) {
+    f->mdm.tn_state = 0;
+    f->mdm.tn_sb_len = 0;
+    memset(f->mdm.tn_us, 0, sizeof f->mdm.tn_us);
+    memset(f->mdm.tn_him, 0, sizeof f->mdm.tn_him);
+}
+static void mtn_neg(fujinet_t *f, uint8_t verb, uint8_t opt) {
+    uint8_t b[3] = { TN_IAC, verb, opt };
+    mdm_tcp_write(f, b, 3);
+}
+/* telopts: ECHO, COMPRESS2 and MSSP are welcome from the other side (DO); TTYPE from us (WILL).
+ * Without zlib in the build, COMPRESS2's stream is passed on as data. */
+static void mtn_negotiate(fujinet_t *f, uint8_t verb, uint8_t opt) {
+    bool him_ok = opt == TELOPT_ECHO || opt == TELOPT_COMPRESS2 || opt == TELOPT_MSSP;
+    bool us_ok = opt == TELOPT_TTYPE;
+    switch (verb) {
+    case TN_WILL:
+        if (mtn_bit(f->mdm.tn_him, opt)) break;
+        if (him_ok) {
+            mtn_setbit(f->mdm.tn_him, opt, true);
+            mtn_neg(f, TN_DO, opt);
+            if (opt == TELOPT_ECHO) f->mdm.do_echo = false;
+        } else mtn_neg(f, TN_DONT, opt);
+        break;
+    case TN_WONT:
+        if (!mtn_bit(f->mdm.tn_him, opt)) break;
+        mtn_setbit(f->mdm.tn_him, opt, false);
+        mtn_neg(f, TN_DONT, opt);
+        if (opt == TELOPT_ECHO) f->mdm.do_echo = true;
+        break;
+    case TN_DO:
+        if (mtn_bit(f->mdm.tn_us, opt)) break;
+        if (us_ok) { mtn_setbit(f->mdm.tn_us, opt, true); mtn_neg(f, TN_WILL, opt); }
+        else mtn_neg(f, TN_WONT, opt);
+        break;
+    case TN_DONT:
+        if (!mtn_bit(f->mdm.tn_us, opt)) break;
+        mtn_setbit(f->mdm.tn_us, opt, false);
+        mtn_neg(f, TN_WONT, opt);
+        break;
+    }
+}
+static void mtn_subneg(fujinet_t *f) {
+    if (f->mdm.tn_sb_len >= 2 && f->mdm.tn_sb[0] == TELOPT_TTYPE && f->mdm.tn_sb[1] == 1) {  /* SEND */
+        uint8_t b[64];
+        int n = 0;
+        b[n++] = TN_IAC; b[n++] = TN_SB; b[n++] = TELOPT_TTYPE; b[n++] = 0;               /* IS */
+        for (const char *c = f->mdm.term; *c && n < 56; c++) b[n++] = (uint8_t)*c;
+        b[n++] = TN_IAC; b[n++] = TN_SE;
+        mdm_tcp_write(f, b, n);
+    }
+}
+/* telnet_recv: data to the computer, negotiation answered */
+static void mtn_recv(fujinet_t *f, const uint8_t *b, int n) {
+    int run = 0;
+    uint8_t data[MDM_RECV_BUF];
+    for (int i = 0; i < n; i++) {
+        uint8_t c = b[i];
+        switch (f->mdm.tn_state) {
+        case 0:
+            if (c == TN_IAC) { mdm_put(f, data, run); run = 0; f->mdm.tn_state = 1; }
+            else data[run++] = c;
+            break;
+        case 1:
+            if (c == TN_IAC) { data[run++] = c; f->mdm.tn_state = 0; }
+            else if (c >= TN_WILL && c <= TN_DONT) { f->mdm.tn_verb = c; f->mdm.tn_state = 2; }
+            else if (c == TN_SB) { f->mdm.tn_sb_len = 0; f->mdm.tn_state = 3; }
+            else f->mdm.tn_state = 0;                /* NOP, GA and the rest: nothing to do */
+            break;
+        case 2:
+            mtn_negotiate(f, f->mdm.tn_verb, c);
+            f->mdm.tn_state = 0;
+            break;
+        case 3:
+            if (c == TN_IAC) f->mdm.tn_state = 4;
+            else if (f->mdm.tn_sb_len < (int)sizeof f->mdm.tn_sb) f->mdm.tn_sb[f->mdm.tn_sb_len++] = c;
+            break;
+        case 4:
+            if (c == TN_SE) { mtn_subneg(f); f->mdm.tn_state = 0; }
+            else if (c == TN_IAC) {
+                if (f->mdm.tn_sb_len < (int)sizeof f->mdm.tn_sb) f->mdm.tn_sb[f->mdm.tn_sb_len++] = c;
+                f->mdm.tn_state = 3;
+            } else f->mdm.tn_state = 0;              /* a broken subnegotiation is dropped */
+            break;
+        }
+    }
+    mdm_put(f, data, run);
+}
+/* telnet_send: IAC doubled */
+static void mtn_send(fujinet_t *f, const uint8_t *b, int n) {
+    uint8_t out[MDM_TX_BUF * 2];
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        out[k++] = b[i];
+        if (b[i] == TN_IAC) out[k++] = TN_IAC;
+    }
+    mdm_tcp_write(f, out, k);
+}
+
+/* ---- AT commands ---- */
+
+static bool mdm_space(char c) { return (unsigned char)c < 0x80 && isspace((unsigned char)c); }
+static void mdm_trim(char *s) {
+    size_t a = 0, n = strlen(s);
+    while (a < n && mdm_space(s[a])) a++;
+    while (n > a && mdm_space(s[n - 1])) n--;
+    memmove(s, s + a, n - a);
+    s[n - a] = 0;
+}
+/* util_stoi: a number at the start, or -1 */
+static long mdm_stoi(const char *s) {
+    char *end;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (end == s || errno == ERANGE || v < INT_MIN || v > INT_MAX) return -1;
+    return v;
+}
+/* std::string::substr(pos, len) on the command, bounded */
+static void mdm_sub(const char *s, size_t pos, size_t len, char *out, size_t cap) {
+    size_t n = strlen(s);
+    if (pos > n) pos = n;
+    if (len > n - pos) len = n - pos;
+    if (len >= cap) len = cap - 1;
+    memcpy(out, s + pos, len);
+    out[len] = 0;
+}
+
+static void mdm_dial_done(fujinet_t *f);
+
+static void *mdm_dial_main(void *arg) {
+    fujinet_t *f = arg;
+    uint8_t err;
+    f->mdm.dial_handle = netio_connect(f->mdm.dial_host, f->mdm.dial_port, &err);
+    __atomic_store_n(&f->mdm.dial_state, 2, __ATOMIC_RELEASE);
+    return NULL;
+}
+/* tcpClient.connect blocks the ESP's loop; here the computer keeps running meanwhile, and the
+ * modem's service loop waits for the answer (inline in A800HW_FN_SYNC mode, or from a 'W'). */
+static void mdm_dial(fujinet_t *f, const char *host, int port, bool get, const char *path) {
+    str_copy(f->mdm.dial_host, sizeof f->mdm.dial_host, host);
+    f->mdm.dial_port = port;
+    f->mdm.dial_get = get;
+    str_copy(f->mdm.dial_path, sizeof f->mdm.dial_path, path ? path : "");
+    f->mdm.dial_state = 1;
+    bool inline_dial = f->mdm.in_write || getenv("A800HW_FN_SYNC") != NULL ||
+                       pthread_create(&f->mdm.dial_thread, NULL, mdm_dial_main, f) != 0;
+    if (inline_dial) {
+        mdm_dial_main(f);
+        f->mdm.dial_state = 0;
+        mdm_dial_done(f);
+    }
+}
+static void mdm_dial_done(fujinet_t *f) {
+    int h = f->mdm.dial_handle;
+    if (f->mdm.dial_get) {                           /* at_handle_get */
+        if (h < 0) {
+            mdm_result(f, 3, "NO CARRIER");
+            mtn_reset(f);
+            f->mdm.crx = false;
+            return;
+        }
+        f->mdm.client = h;
+        mdm_connect_result(f);
+        f->mdm.crx = true;
+        f->mdm.cmd_mode = false;
+        char req[600];
+        snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
+                 f->mdm.dial_path, f->mdm.dial_host);
+        mdm_tcp_write(f, (const uint8_t *)req, (int)strlen(req));
+        return;
+    }
+    if (h >= 0) {                                    /* at_handle_dial */
+        f->mdm.client = h;
+        f->mdm.answered = false;
+        f->mdm.answer_timer = f->cycles ? f->cycles : 1;
+        f->mdm.cmd_mode = false;
+    } else {
+        mdm_result(f, 3, "NO CARRIER");
+        f->mdm.crx = false;
+        mtn_reset(f);
+    }
+}
+
+static void mdm_answer(fujinet_t *f) {
+    if (!mdm_has_caller(f)) return;
+    mdm_hangup(f);
+    f->mdm.client = netio_accept(f->mdm.listen_h);
+    f->mdm.answer_timer = f->cycles ? f->cycles : 1;
+    f->mdm.answered = false;
+    f->mdm.crx = true;
+    f->mdm.cmd_mode = false;
+    f->mdm.answer_hack = false;
+}
+
+static void mdm_listen(fujinet_t *f, int port, bool *ok) {
+    if (f->mdm.listen_port != 0) {
+        mdm_hangup(f);
+        if (f->mdm.listen_h >= 0) netio_close(f->mdm.listen_h);
+        f->mdm.listen_h = -1;
+    }
+    f->mdm.listen_port = port;
+    uint8_t err;
+    f->mdm.listen_h = netio_listen(port, &err);
+    *ok = f->mdm.listen_h >= 0;
+}
+
+/* The flash's phonebook (fnc_phonebook.cpp) */
+static int pb_find(const fujinet_t *f, const char *num) {
+    for (int i = 0; i < 16; i++) if (!strcmp(f->mdm.pb[i].num, num)) return i;
+    return -1;
+}
+
+enum { AT_AT = 0, AT_NET0, AT_NET1, AT_A, AT_IP, AT_HELP, AT_H, AT_H1, AT_DT, AT_DP, AT_DI,
+       AT_WIFILIST, AT_WIFICONNECT, AT_GET, AT_PORT, AT_V0, AT_V1, AT_ANDF, AT_S0E0, AT_S0E1,
+       AT_S2E43, AT_S5E8, AT_S6E2, AT_S7E30, AT_S12E20, AT_E0, AT_E1, AT_M0, AT_M1, AT_X1, AT_AC1,
+       AT_AD2, AT_AW, AT_OFFHOOK, AT_ZPPP, AT_BBSX, AT_SNIFF, AT_UNSNIFF, AT_TERMVT52, AT_TERMVT100,
+       AT_TERMANSI, AT_TERMDUMB, AT_CPM, AT_PBLIST, AT_PBCLEAR, AT_PB, AT_O, AT_COUNT };
+/* modem.cpp's at_cmds[], in its order (note AT+TERM=ANSI sits where the enum says DUMB, and the
+ * other way round, as in the firmware) */
+static const char *const at_cmds[AT_COUNT] = {
+    "AT", "ATNET0", "ATNET1", "ATA", "ATIP", "AT?", "ATH", "+++ATH", "ATDT", "ATDP", "ATDI",
+    "ATWIFILIST", "ATWIFICONNECT", "ATGET", "ATPORT", "ATV0", "ATV1", "AT&F", "ATS0=0", "ATS0=1",
+    "ATS2=43", "ATS5=8", "ATS6=2", "ATS7=30", "ATS12=20", "ATE0", "ATE1", "ATM0", "ATM1", "ATX1",
+    "AT&C1", "AT&D2", "AT&W", "ATH2", "+++ATZ", "ATS2=128 X1 M0", "AT+SNIFF", "AT-SNIFF",
+    "AT+TERM=VT52", "AT+TERM=VT100", "AT+TERM=ANSI", "AT+TERM=DUMB", "ATCPM", "ATPBLIST",
+    "ATPBCLEAR", "ATPB", "ATO" };
+
+static void mdm_command(fujinet_t *f) {
+    char *cmd = f->mdm.cmd;
+    cmd[f->mdm.cmd_len] = 0;
+    mdm_trim(cmd);
+    f->mdm.cmd_len = (int)strlen(cmd);
+    if (!cmd[0]) return;
+    char up[sizeof f->mdm.cmd];
+    for (int i = 0; ; i++) {
+        unsigned char c = (unsigned char)cmd[i];
+        up[i] = (char)(c < 0x80 ? toupper(c) : c);
+        if (!c) break;
+    }
+    if (f->mdm.echo) mdm_println(f, "", true);
+    char *eol = strchr(up, (char)ATASCII_EOL_);
+    if (eol) *eol = '\r';
+
+    int m = AT_COUNT;
+    if (!strcmp(up, "AT")) m = AT_AT;
+    else for (m = AT_AT + 1; m < AT_COUNT; m++) if (!strncmp(up, at_cmds[m], strlen(at_cmds[m]))) break;
+
+    size_t clen = strlen(cmd);
+    switch (m) {
+    case AT_AT: mdm_result(f, 0, "OK"); break;
+    case AT_OFFHOOK: case AT_H: case AT_H1:
+        if (mdm_connected(f)) {
+            mdm_hangup(f);
+            f->mdm.cmd_mode = true;
+            mdm_result(f, 3, "NO CARRIER");
+            mtn_reset(f);
+            f->mdm.crx = false;
+        } else mdm_result(f, 0, "OK");
+        break;
+    case AT_DT: case AT_DP: case AT_DI: {            /* at_handle_dial */
+        char host[260], port[260], *colon = strchr(cmd, ':');
+        if (colon) {
+            size_t pi = (size_t)(colon - cmd);
+            mdm_sub(cmd, 4, pi >= 4 ? pi - 4 : 0, host, sizeof host);
+            mdm_sub(cmd, pi + 1, clen, port, sizeof port);
+        } else {
+            mdm_sub(cmd, 4, clen, host, sizeof host);
+            str_copy(port, sizeof port, "23");
+        }
+        mdm_trim(host);
+        if (host[0] && strspn(host, "0123456789") == strlen(host)) {
+            int i = pb_find(f, host);
+            if (i >= 0 && f->mdm.pb[i].host[0]) {
+                str_copy(port, sizeof port, f->mdm.pb[i].port);
+                str_copy(host, sizeof host, f->mdm.pb[i].host);
+            }
+        }
+        if (!strcmp(host, "5551234")) {             /* faked for BobTerm: CONNECT after the delay */
+            f->mdm.crx = true;
+            f->mdm.answered = false;
+            f->mdm.answer_timer = f->cycles ? f->cycles : 1;
+            f->mdm.stall_until = f->cycles + (uint64_t)f->mdm.answer_delay_ms * CYC_PER_MS;
+            break;
+        }
+        mdm_println(f, "Connecting to ", false);
+        mdm_println(f, host, false);
+        mdm_println(f, ":", false);
+        mdm_println(f, port, true);
+        long p = mdm_stoi(port);
+        if (p >= 0) mdm_dial(f, host, (int)p, false, NULL);
+        else {
+            mdm_result(f, 3, "NO CARRIER");
+            f->mdm.crx = false;
+            mtn_reset(f);
+        }
+        break;
+    }
+    case AT_WIFILIST:                                /* the one network the module sees */
+        mdm_println(f, "", true);
+        mdm_println(f, "Scanning...", true);
+        mdm_println(f, "", true);
+        mdm_printnum(f, 1, false);
+        mdm_println(f, " networks found:", true);
+        mdm_println(f, "", true);
+        mdm_println(f, "1: HOST NETWORK [1/208]", true);
+        mdm_println(f, "    00:00:00:00:00:00", false);
+        mdm_println(f, " (open)", true);
+        mdm_println(f, "", true);
+        mdm_result(f, 0, "OK");
+        break;
+    case AT_WIFICONNECT: {
+        char ssid[260], key[260], *comma = strchr(cmd, ',');
+        if (comma) {
+            size_t ki = (size_t)(comma - cmd);
+            mdm_sub(cmd, 13, ki >= 13 ? ki - 13 + 1 : 0, ssid, sizeof ssid);
+            mdm_sub(cmd, ki + 1, clen, key, sizeof key);
+        } else {
+            mdm_sub(cmd, 6, clen, ssid, sizeof ssid);
+            key[0] = 0;
+        }
+        mdm_println(f, "Connecting to ", false);
+        mdm_println(f, ssid, false);
+        mdm_println(f, "/", false);
+        mdm_println(f, key, true);
+        mdm_result(f, 0, "OK");                      /* the module is on the host's network */
+        break;
+    }
+    case AT_NET0: f->mdm.use_telnet = false; mdm_result(f, 0, "OK"); break;
+    case AT_NET1: f->mdm.use_telnet = true; mdm_result(f, 0, "OK"); break;
+    case AT_A: mdm_answer(f); break;
+    case AT_IP: mdm_println(f, "127.0.0.1", true); mdm_result(f, 0, "OK"); break;
+    case AT_HELP:
+        for (size_t i = 0; i < sizeof mdm_help / sizeof mdm_help[0]; i++) mdm_println(f, mdm_help[i], true);
+        mdm_println(f, "", true);
+        if (f->mdm.listen_port > 0) {
+            mdm_println(f, "Listening to connections on port ", false);
+            mdm_printnum(f, f->mdm.listen_port, true);
+        } else mdm_println(f, "No incoming connections are enabled.", true);
+        mdm_result(f, 0, "OK");
+        break;
+    case AT_GET: {                                   /* at_handle_get, its substr lengths kept */
+        const char *pc = clen > 12 ? strchr(cmd + 12, ':') : NULL, *ps = clen > 12 ? strchr(cmd + 12, '/') : NULL;
+        size_t path_i = ps ? (size_t)(ps - cmd) : clen, port_i;
+        long port;
+        if (!pc) { port = 80; port_i = path_i; }
+        else {
+            port_i = (size_t)(pc - cmd);
+            char t[64];
+            mdm_sub(cmd, port_i + 1, path_i - (port_i + 1) + 1, t, sizeof t);
+            port = mdm_stoi(t);
+        }
+        char host[260], path[260];
+        mdm_sub(cmd, 12, port_i >= 12 ? port_i - 12 + 1 : 0, host, sizeof host);
+        mdm_sub(cmd, path_i, clen, path, sizeof path);
+        if (!path[0]) str_copy(path, sizeof path, "/");
+        if (port < 0) {
+            mdm_result(f, 3, "NO CARRIER");
+            mtn_reset(f);
+            f->mdm.crx = false;
+        } else mdm_dial(f, host, (int)port, true, path);
+        break;
+    }
+    case AT_PORT: {
+        char t[260];
+        mdm_sub(cmd, 6, clen, t, sizeof t);
+        long port = mdm_stoi(t);
+        if (port > 65535 || port < 0) { mdm_result(f, 4, "ERROR"); break; }
+        bool ok;
+        mdm_listen(f, (int)port, &ok);
+        mdm_result(f, ok ? 0 : 4, ok ? "OK" : "ERROR");
+        break;
+    }
+    case AT_V0: mdm_code(f, 0); f->mdm.numeric = true; break;
+    case AT_V1: mdm_println(f, "OK", true); f->mdm.numeric = false; break;
+    case AT_S0E0: f->auto_answer = false; mdm_result(f, 0, "OK"); break;
+    case AT_S0E1: f->auto_answer = true; mdm_result(f, 0, "OK"); break;
+    case AT_E0: f->mdm.echo = false; mdm_result(f, 0, "OK"); break;
+    case AT_E1: f->mdm.echo = true; mdm_result(f, 0, "OK"); break;
+    case AT_ANDF: case AT_S2E43: case AT_S5E8: case AT_S6E2: case AT_S7E30: case AT_S12E20:
+    case AT_M0: case AT_M1: case AT_X1: case AT_AC1: case AT_AD2: case AT_AW: case AT_ZPPP: case AT_BBSX:
+    case AT_SNIFF: case AT_UNSNIFF:                  /* the sniffer's file is not kept */
+        mdm_result(f, 0, "OK");
+        break;
+    case AT_TERMVT52: str_copy(f->mdm.term, sizeof f->mdm.term, "VT52"); mdm_result(f, 0, "OK"); break;
+    case AT_TERMVT100: str_copy(f->mdm.term, sizeof f->mdm.term, "VT100"); mdm_result(f, 0, "OK"); break;
+    case AT_TERMANSI: str_copy(f->mdm.term, sizeof f->mdm.term, "DUMB"); mdm_result(f, 0, "OK"); break;
+    case AT_TERMDUMB: str_copy(f->mdm.term, sizeof f->mdm.term, "ANSI"); mdm_result(f, 0, "OK"); break;
+    case AT_CPM:
+        note(f, "R1: ATCPM: CP/M is not modeled");
+        break;
+    case AT_PBLIST:
+        mdm_println(f, "", true);
+        mdm_println(f, "Phone#       Host", true);
+        for (int i = 0; i < 16; i++) {
+            if (!f->mdm.pb[i].num[0]) continue;
+            char line[200];
+            snprintf(line, sizeof line, "%-13s%s:%s", f->mdm.pb[i].num, f->mdm.pb[i].host, f->mdm.pb[i].port);
+            mdm_println(f, line, true);
+        }
+        mdm_println(f, "", true);
+        mdm_result(f, 0, "OK");
+        break;
+    case AT_PB: {
+        char *eq = strchr(cmd, '='), *colon = strchr(cmd, ':');
+        char num[260], host[260], port[260];
+        bool ok = false;
+        if (eq) {
+            size_t hi = (size_t)(eq - cmd);
+            mdm_sub(cmd, 4, hi - 4, num, sizeof num);
+            if (strspn(num, "0123456789") == strlen(num)) {
+                if (colon) {
+                    size_t pi = (size_t)(colon - cmd);
+                    mdm_sub(cmd, hi + 1, pi - hi - 1, host, sizeof host);
+                    mdm_sub(cmd, pi + 1, clen, port, sizeof port);
+                } else {
+                    mdm_sub(cmd, hi + 1, clen, host, sizeof host);
+                    str_copy(port, sizeof port, "23");
+                }
+                if (strlen(num) <= 12) {             /* PHONEBOOK_CHAR_WIDTH */
+                    for (int i = 0; i < 16; i++) if (!f->mdm.pb[i].num[0]) {
+                        str_copy(f->mdm.pb[i].num, sizeof f->mdm.pb[i].num, num);
+                        str_copy(f->mdm.pb[i].host, sizeof f->mdm.pb[i].host, host);
+                        str_copy(f->mdm.pb[i].port, sizeof f->mdm.pb[i].port, port);
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+        } else {
+            mdm_sub(cmd, 4, clen, num, sizeof num);
+            int i = pb_find(f, num);
+            if (i >= 0) { memset(&f->mdm.pb[i], 0, sizeof f->mdm.pb[i]); ok = true; }
+        }
+        mdm_result(f, ok ? 0 : 4, ok ? "OK" : "ERROR");
+        break;
+    }
+    case AT_PBCLEAR: memset(f->mdm.pb, 0, sizeof f->mdm.pb); mdm_result(f, 0, "OK"); break;
+    case AT_O:
+        if (mdm_connected(f)) { mdm_connect_result(f); f->mdm.cmd_mode = false; }
+        else mdm_result(f, 0, "OK");
+        break;
+    default: mdm_result(f, 4, "ERROR"); break;
+    }
+    f->mdm.cmd_len = 0;
+    f->mdm.cmd[0] = 0;
+}
+
+static void mdm_to_cmd_mode_lost(fujinet_t *f) {
+    mdm_hangup(f);
+    f->mdm.cmd_mode = true;
+    mdm_result(f, 3, "NO CARRIER");
+    mtn_reset(f);
+    f->mdm.crx = false;
+}
+
+/* sio_handle_modem: one pass of the ESP's loop while the modem is active */
+static void mdm_service(fujinet_t *f) {
+    if (f->mdm.dial_state == 1) {                   /* still inside tcpClient.connect */
+        if (__atomic_load_n(&f->mdm.dial_state, __ATOMIC_ACQUIRE) != 2) return;
+    }
+    if (f->mdm.dial_state == 2) {
+        pthread_join(f->mdm.dial_thread, NULL);
+        f->mdm.dial_state = 0;
+        mdm_dial_done(f);
+    }
+    if (f->mdm.stall_until) {                        /* fnSystem.delay(answerDelayMs) */
+        if (f->cycles < f->mdm.stall_until) return;
+        f->mdm.stall_until = 0;
+        mdm_println(f, "CONNECT ", false);
+        mdm_printnum(f, (long)f->modem_baud, true);
+    }
+    uint64_t now = f->cycles;
+    if (f->mdm.cmd_mode) {
+        if (f->mdm.answer_hack) {
+            str_copy(f->mdm.cmd, sizeof f->mdm.cmd, "ATA");
+            f->mdm.cmd_len = 3;
+            mdm_command(f);
+            f->mdm.answer_hack = false;
+            return;
+        }
+        if (f->mdm.listen_port > 0 && mdm_has_caller(f)) {
+            if (f->auto_answer) mdm_answer(f);
+            else if (now - f->mdm.last_ring > (uint64_t)MDM_RING_MS * CYC_PER_MS || !f->mdm.last_ring) {
+                if (f->mdm.ring_count < MDM_RING_TIMEOUT) {
+                    mdm_result(f, 2, "RING");
+                    f->mdm.last_ring = now ? now : 1;
+                    f->mdm.ring_count++;
+                } else {
+                    int c = netio_accept(f->mdm.listen_h);
+                    static const char msg[] = "The host system did not answer. Please try again later.\r\n\x9b";
+                    if (c >= 0) { netio_send(c, (const uint8_t *)msg, (int)sizeof msg - 1); netio_close(c); }
+                    f->mdm.ring_count = 0;
+                }
+            }
+        } else f->mdm.ring_count = 0;
+        /* the ESP's loop takes one character per pass and runs far faster than they arrive */
+        int used = 0;
+        for (int i = 0; i < f->mdm.in_len && f->mdm.cmd_mode; i++) {
+            used = i + 1;
+            uint8_t c = f->mdm.in[i];
+            if (c == '\n' || c == '\r' || c == ATASCII_EOL_) {
+                f->mdm.cmd_atascii = c == ATASCII_EOL_;
+                mdm_command(f);
+            } else if (c == 0x08 || c == 0x7F) {     /* ASCII backspace, delete */
+                if (f->mdm.cmd_len > 0) {
+                    f->mdm.cmd_len--;
+                    if (f->mdm.echo) mdm_puts(f, "\b \b");
+                }
+            } else if (c == 0x7E) {                  /* ATASCII backspace */
+                if (f->mdm.cmd_len > 0) {
+                    f->mdm.cmd_len--;
+                    if (f->mdm.echo) mdm_put(f, &c, 1);
+                }
+            } else if (c == 0x7D || (c >= 0x1C && c <= 0x1F)) {   /* clear screen, arrows */
+                if (f->mdm.echo) mdm_put(f, &c, 1);
+            } else {
+                if (f->mdm.cmd_len < MDM_MAX_CMD) f->mdm.cmd[f->mdm.cmd_len++] = (char)c;
+                if (f->mdm.echo) mdm_put(f, &c, 1);
+            }
+            if (f->mdm.dial_state == 1) break;       /* a dial blocks the rest of this pass */
+        }
+        /* what came after a command that connected is for the call */
+        memmove(f->mdm.in, f->mdm.in + used, (size_t)(f->mdm.in_len - used));
+        f->mdm.in_len -= used;
+        if (f->mdm.dial_state == 1) return;
+    } else {
+        if (mdm_has_caller(f)) {
+            int c = netio_accept(f->mdm.listen_h);
+            static const char msg[] = "The MODEM is currently serving another caller. Please try again later.\r\n\x9b";
+            if (c >= 0) { netio_send(c, (const uint8_t *)msg, (int)sizeof msg - 1); netio_close(c); }
+        }
+        if (!f->mdm.answered && f->mdm.answer_timer &&
+            now - f->mdm.answer_timer > (uint64_t)f->mdm.answer_delay_ms * CYC_PER_MS) {
+            f->mdm.answered = true;
+            f->mdm.answer_timer = 0;
+            mdm_connect_result(f);
+        }
+        if (f->mdm.in_len && mdm_connected(f)) {
+            int n = f->mdm.in_len > MDM_TX_BUF ? MDM_TX_BUF : f->mdm.in_len;
+            for (int i = 0; i < n; i++) {
+                if (f->mdm.in[i] == '+') f->mdm.plus_count++;
+                else f->mdm.plus_count = 0;
+                if (f->mdm.plus_count >= 3) f->mdm.plus_time = now;
+                if (f->mdm.in[i] != '+') f->mdm.plus_count = 0;
+            }
+            if (f->mdm.use_telnet) mtn_send(f, f->mdm.in, n);
+            else mdm_tcp_write(f, f->mdm.in, n);
+            memmove(f->mdm.in, f->mdm.in + n, (size_t)(f->mdm.in_len - n));
+            f->mdm.in_len -= n;
+        }
+        if (f->mdm.client >= 0) {
+            uint8_t buf[MDM_RECV_BUF];
+            for (;;) {
+                int room = (int)sizeof f->mdm.out - f->mdm.out_count;
+                if (room <= 0) break;                /* the UART's buffer is full: wait */
+                int k = netio_recv(f->mdm.client, buf, room < MDM_RECV_BUF ? room : MDM_RECV_BUF);
+                if (k <= 0) break;
+                if (f->mdm.use_telnet) mtn_recv(f, buf, k);
+                else mdm_put(f, buf, k);
+            }
+        }
+    }
+    if (f->mdm.plus_count >= 3 && now - f->mdm.plus_time > 1000ull * CYC_PER_MS) {
+        mdm_println(f, "OK", true);
+        f->mdm.cmd_mode = true;
+        f->mdm.plus_count = 0;
+    }
+    if (!mdm_connected(f) && !f->mdm.cmd_mode) mdm_to_cmd_mode_lost(f);
+}
+
+/* Concurrent mode on the SIO lines: the UART at the modem's rate, the loop every millisecond */
+static void mdm_tick(fujinet_t *f, int rx) {
+    if (f->mdm.rx_bits == 0) {
+        if (f->mdm.rx_prev && !rx) { f->mdm.rx_bits = 10; f->mdm.rx_timer = f->bit_cycles / 2; f->mdm.rx_shift = 0; }
+    } else if (--f->mdm.rx_timer <= 0) {
+        if (f->mdm.rx_bits == 10) {
+            if (rx) f->mdm.rx_bits = 0;
+            else { f->mdm.rx_bits = 9; f->mdm.rx_timer = f->bit_cycles; }
+        } else if (f->mdm.rx_bits > 1) {
+            if (rx) f->mdm.rx_shift |= (uint16_t)(1u << (9 - f->mdm.rx_bits));
+            f->mdm.rx_bits--;
+            f->mdm.rx_timer = f->bit_cycles;
+        } else {
+            f->mdm.rx_bits = 0;
+            if (!rx) f->frame_errors++;
+            if (f->mdm.in_len < (int)sizeof f->mdm.in) f->mdm.in[f->mdm.in_len++] = (uint8_t)f->mdm.rx_shift;
+        }
+    }
+    f->mdm.rx_prev = (uint8_t)rx;
+    if (f->cycles >= f->mdm.next_service) {
+        f->mdm.next_service = f->cycles + CYC_PER_MS;
+        mdm_service(f);
+    }
+    if (f->mdm.tx_bits > 0) {
+        if (--f->mdm.tx_timer <= 0) {
+            f->mdm.tx_timer = f->bit_cycles;
+            f->tx_level = (uint8_t)(f->mdm.tx_shift & 1u);
+            f->mdm.tx_shift >>= 1;
+            if (--f->mdm.tx_bits == 0) f->tx_level = 1;
+        }
+    } else if (f->mdm.out_count > 0) {
+        uint8_t b = f->mdm.out[f->mdm.out_tail];
+        f->mdm.out_tail = (f->mdm.out_tail + 1) % (int)sizeof f->mdm.out;
+        f->mdm.out_count--;
+        f->tx_level = 0;
+        f->mdm.tx_shift = (uint16_t)(b | 0x100);
+        f->mdm.tx_bits = 10;
+        f->mdm.tx_timer = f->bit_cycles;
+    }
+}
+
+static void mdm_init(fujinet_t *f) {
+    if (f->mdm.dial_state == 1) pthread_join(f->mdm.dial_thread, NULL);
+    else if (f->mdm.dial_state == 2) pthread_join(f->mdm.dial_thread, NULL);
+    if (f->mdm.dial_state && f->mdm.dial_handle >= 0) netio_close(f->mdm.dial_handle);
+    if (f->mdm.client >= 0) netio_close(f->mdm.client);
+    if (f->mdm.listen_h >= 0) netio_close(f->mdm.listen_h);
+    __typeof__(f->mdm.pb) pb;
+    memcpy(pb, f->mdm.pb, sizeof pb);                /* the phonebook is in the flash */
+    memset(&f->mdm, 0, sizeof f->mdm);
+    memcpy(f->mdm.pb, pb, sizeof pb);
+    f->mdm.client = f->mdm.listen_h = -1;
+    f->mdm.cmd_mode = f->mdm.cmd_output = f->mdm.echo = true;
+    f->mdm.rx_prev = 1;
+    f->mdm.answer_delay_ms = 2000;
+    str_copy(f->mdm.term, sizeof f->mdm.term, "dumb");
+}
+
 /* 'A' now, then the firmware's wait, then 'C' and the data frame (transaction_send). */
 static void reply_after(fujinet_t *f, int wait, const uint8_t *data, int n) {
     reply(f, true, data, n);
@@ -2019,15 +2759,64 @@ static void modem_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         return;
     }
     case 'S': {                                      /* status: error bits, handshake lines */
-        /* no connection is modeled yet: DSR, CTS and CRX low, RCV space */
+        bool conn = mdm_connected(f), caller = mdm_has_caller(f);
         uint8_t st[2] = { 0, 0 };
+        st[1] |= conn || caller ? 192 : 0;           /* DSR */
+        st[1] |= conn || caller ? 12 : 0;            /* CRX */
+        st[1] |= (f->mdm.client >= 0 && netio_available(f->mdm.client) > 0) || caller ? 1 : 0;
+        if (f->auto_answer && caller) {
+            f->mdm.active = true;
+            f->mdm.answered = false;
+            f->mdm.answer_timer = f->cycles ? f->cycles : 1;
+        }
         reply(f, true, st, 2);
         return;
     }
     case 'A':                                        /* control: DTR, RTS, XMT */
         if (a1 & 0x02) f->xmt = a1 & 0x01;
         if (a1 & 0x20) f->rts = (a1 & 0x10) != 0;
-        if (a1 & 0x80) f->dtr = (a1 & 0x40) != 0;
+        if (a1 & 0x80) {
+            f->dtr = (a1 & 0x40) != 0;
+            if (!f->dtr && mdm_connected(f)) {       /* hang up when DTR drops */
+                mdm_hangup(f);
+                f->mdm.crx = false;
+                f->mdm.cmd_mode = true;
+            }
+        }
+        reply(f, true, NULL, 0);
+        return;
+    case 'W':                                        /* up to 64 bytes for the modem */
+        if (a1 == 0) { reply(f, true, NULL, 0); return; }
+        accept_get(f, 64);
+        return;
+    case 'X': {                                      /* concurrent mode: POKEY's rate, then go */
+        uint8_t r[9] = { 0x28, 0xA0, 0x00, 0xA0, 0x28, 0xA0, 0x00, 0xA0, 0x78 };
+        static const struct { unsigned baud; uint8_t lo, hi; } t[] = {
+            { 300, 0xA0, 0x0B }, { 600, 0xCC, 0x05 }, { 1200, 0xE3, 0x02 }, { 1800, 0xEA, 0x01 },
+            { 2400, 0x6E, 0x01 }, { 4800, 0xB3, 0x00 }, { 9600, 0x56, 0x00 }, { 19200, 0x28, 0x00 } };
+        for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
+            if (t[i].baud == f->modem_baud) { r[0] = r[4] = t[i].lo; r[2] = r[6] = t[i].hi; }
+        reply(f, true, r, 9);
+        f->mdm.go_active = true;
+        return;
+    }
+    case 'L': {                                      /* listen on AUX */
+        int port = a1 | a2 << 8;
+        bool ok;
+        /* a port below 1 is refused with a NAK, and the socket is opened anyway; a failure
+         * after that is a second NAK when nothing was acknowledged */
+        q_clear(f);
+        q_byte(f, T_ACK, port < 1 ? 'N' : 'A');
+        mdm_listen(f, port, &ok);
+        if (ok) q_byte(f, T5, 'C');
+        else q_byte(f, T5, port < 1 ? 'N' : 'E');
+        q_start(f, FN_IDLE);
+        return;
+    }
+    case 'M':                                        /* stop listening */
+        mdm_hangup(f);
+        if (f->mdm.listen_h >= 0) netio_close(f->mdm.listen_h);
+        f->mdm.listen_h = -1;
         reply(f, true, NULL, 0);
         return;
     case 'B': {                                      /* configure: baud rate in AUX1 bits 0-3 */
@@ -2044,12 +2833,34 @@ static void modem_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         return;
     case 'O': f->auto_answer = a1 > 0; reply(f, true, NULL, 0); return;
     default:
-        /* W (to the modem), X (concurrent mode), L/M (listen): the modem's TCP side and AT
-         * command set are not modeled yet */
-        note(f, "R1: command $%02X is not modeled", cmd);
         reply_nak(f);
         return;
     }
+}
+
+/* 'W': the payload is an AT command in command mode, or goes to the far end as it is */
+static void modem_data(fujinet_t *f, uint8_t cmd, uint8_t a1, const uint8_t *d, bool ok) {
+    if (cmd != 'W' || !ok) { finish_get(f, false); return; }
+    f->mdm.side_len = 0;
+    f->mdm.in_write = true;
+    if (f->mdm.cmd_mode) {
+        f->mdm.cmd_output = false;
+        int n = a1 < 64 ? a1 : 64;
+        memcpy(f->mdm.cmd, d, (size_t)n);
+        f->mdm.cmd_len = n;
+        f->mdm.cmd[n] = 0;
+        if (n == 4 && !memcmp(d, "ATA\r", 4)) f->mdm.answer_hack = true;
+        else mdm_command(f);
+        f->mdm.cmd_output = true;
+    } else if (mdm_connected(f)) {
+        mdm_tcp_write(f, d, a1 < 64 ? a1 : 64);
+    }
+    f->mdm.in_write = false;
+    q_clear(f);
+    q_byte(f, T4, 'A');
+    for (int i = 0; i < f->mdm.side_len; i++) q_byte(f, 0, f->mdm.side[i]);
+    q_byte(f, T5, 'C');
+    q_start(f, FN_IDLE);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -2074,6 +2885,7 @@ static void data_body(fujinet_t *f) {
     if (dev == 0x70) fuji_data(f, cmd, a1, a2, f->rx_buf, n, ok);
     else if (dev >= 0x71 && dev <= 0x78) net_data(f, dev, cmd, a1, a2, f->rx_buf, n, ok);
     else if (dev == 0x45) clock_data(f, cmd, f->rx_buf, n, ok);
+    else if (dev == 0x50) modem_data(f, cmd, a1, f->rx_buf, ok);
     else disk_data(f, dev, cmd, a1 | a2 << 8, f->rx_buf, n, ok);
 }
 
@@ -2177,6 +2989,7 @@ static bool command_slow(const fujinet_t *f) {
 static bool data_slow(const fujinet_t *f) {
     uint8_t dev = f->cmd_buf[0];
     if (dev >= 0x70 && dev <= 0x78) return true;
+    if (dev == 0x50) return true;                    /* a 'W' can dial */
     if (dev >= 0x31 && dev <= 0x38) return f->media[dev - 0x31].tnfs_fd >= 0;   /* write-through */
     return false;
 }
@@ -2185,6 +2998,14 @@ static bool data_slow(const fujinet_t *f) {
 static void tx_done(fujinet_t *f) {
     f->state = f->after_tx;
     if (f->toggle_after_tx) { f->toggle_after_tx = false; toggle_baud(f); }
+    if (f->mdm.go_active) {                          /* setBaudrate(modemBaud); modemActive */
+        f->mdm.go_active = false;
+        uart_baud(f, (int)f->modem_baud);
+        f->mdm.active = true;
+        f->mdm.rx_bits = f->mdm.tx_bits = 0;
+        f->mdm.rx_prev = 1;
+        f->mdm.next_service = f->cycles + T_FW_DELIVERY;
+    }
     /* sio_enable_netstream answers transaction_success() first, then setStreamHostWithOptions
      * starts the stream: with MOTOR already on, COMPLETE still reaches the computer. */
     if (f->ns.arm) { f->ns.arm = false; f->ns.active = true; }
@@ -2224,6 +3045,20 @@ bool fujinet_phi2_tick(fujinet_t *f, int cmd_pin, int data_out_pin, int motor_pi
             ns_disable(f);
         } else {
             ns_tick(f, rx);
+            f->cmd_prev = 1;
+            f->rx_prev = (uint8_t)rx;
+            return f->tx_level != prev;
+        }
+    }
+    /* The modem in concurrent mode has the UART until COMMAND is asserted; then the bus goes
+     * back to the SIO rate and reads the frame (_sio_process_cmd). */
+    if (f->mdm.active && !__atomic_load_n(&f->job, __ATOMIC_ACQUIRE)) {
+        if (!cmd) {
+            f->mdm.active = false;
+            uart_baud(f, f->high_speed ? f->baud_high : SIO_STANDARD_BAUD);
+            f->tx_level = 1;
+        } else {
+            mdm_tick(f, rx);
             f->cmd_prev = 1;
             f->rx_prev = (uint8_t)rx;
             return f->tx_level != prev;
@@ -2351,6 +3186,7 @@ void fujinet_init(fujinet_t *f) {
     f->hsio_config = -1;                             /* the flash default: HSIO off */
     f->apetime = true;                               /* enable_apetime defaults on */
     f->modem_enabled = true;                         /* modem_enabled defaults on */
+    f->mdm.client = f->mdm.listen_h = -1;
     uart_baud(f, SIO_STANDARD_BAUD);
     hsio_set_index(f, -1);
     const char *sd = getenv("A800HW_FUJINET_SD");
@@ -2358,6 +3194,7 @@ void fujinet_init(fujinet_t *f) {
 }
 
 void fujinet_free(fujinet_t *f) {
+    mdm_init(f);                           /* the modem's dial, call and listening socket end */
     while (job_busy(f) && f->job != 2) {   /* let a request in flight end (desktop exit only) */
         struct timespec ts = { 0, 10000000 };
         nanosleep(&ts, NULL);
@@ -2420,6 +3257,7 @@ static void power_on_now(fujinet_t *f) {
     f->firmware_sent = false;
     f->modem_baud = 300;
     f->baud_lock = f->auto_answer = f->dtr = f->rts = f->xmt = false;
+    mdm_init(f);
     snprintf(f->status, sizeof(f->status), "CONFIG on D1");
 }
 
