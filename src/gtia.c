@@ -251,13 +251,14 @@ uint16_t gtia_cycle(gtia_t *g, uint8_t an, int scan_y, int cycle_x,
 
         if (g->hires_line) {
             /* Hires (ANTIC modes 2, 3, F): AN1 = left pixel, AN0 = right pixel (when AN2=1) */
+            /* Outside the playfield ANTIC sends 000 on these lines as on any other: the border is COLBK. */
             if (an & 4) {
                 hires_fg_l = (an & 2) != 0;
                 hires_fg_r = (an & 1) != 0;
+                pf_col_l = hires_fg_l ? ((g->colpf[2] & 0xF0) | (g->colpf[1] & 0x0E)) : g->colpf[2];
+                pf_col_r = hires_fg_r ? ((g->colpf[2] & 0xF0) | (g->colpf[1] & 0x0E)) : g->colpf[2];
             }
             if (hires_fg_l || hires_fg_r) pf_mask |= 0x04; /* counts as PF2 for priority/collision */
-            pf_col_l = hires_fg_l ? ((g->colpf[2] & 0xF0) | (g->colpf[1] & 0x0E)) : g->colpf[2];
-            pf_col_r = hires_fg_r ? ((g->colpf[2] & 0xF0) | (g->colpf[1] & 0x0E)) : g->colpf[2];
         } else if (an & 4) {
             int pfi = an & 3;
             pf_mask = (uint8_t)(1u << pfi);
