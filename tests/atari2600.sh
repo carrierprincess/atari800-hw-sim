@@ -14,8 +14,8 @@
 #               tools/fn2600_firmware_data.sh programs an RP2354A from it (CONFIG, the fonts, the
 #               36-column kernel) into a chip record in the test's own folder
 #   VCS_ALE     the ALE commercial set (default /home/user/dev/temp/ale-roms/roms), on the build
-#               machine only; its 8K bank-switching cases are skipped where it is absent
-# Without the referee the comparison cannot run, and that is reported as a failure.
+#               machine only; its bank-switching cases are skipped where it is absent
+# Without the referee the comparison cannot run; it is reported as not run, not as a pass or a failure.
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-2600.XXXXXX")
 ROMS=${VCS_ROMS:-/home/user/dev/research/references/atari2600/roms}
@@ -58,8 +58,8 @@ else
        VCS_OUT="$OUT/ours" "$OUT/vcs_test" > "$OUT/$name.out" 2>&1
     then echo "PASS  $name-tv   ($(grep 'real time' "$OUT/$name.out"); $(grep '^set:' "$OUT/$name.out"))"
     else echo "FAIL  $name-tv   (see $OUT/$name.out)"; fail=$((fail + 1)); fi
-    if [ -x "$REF" ] &&
-       "$REF" --frames 216 --hold fire:60-64 --hold right:150-209 --dump "$(seq -s, 140 215)" \
+    if [ ! -x "$REF" ]; then echo "SKIP  $name-stella   (not run: no Stella referee at $REF)"
+    elif "$REF" --frames 216 --hold fire:60-64 --hold right:150-209 --dump "$(seq -s, 140 215)" \
               --out "$OUT/stella" "$ROM" > "$OUT/stella.log" 2>&1 &&
        python3 -I tests/atari2600_compare.py "$OUT/ours" "$OUT/stella" 140 215 -1 \
               "$SRC_STELLA/src/common/PaletteHandler.cxx" "$SHOTS" "$name" 148 208 > "$OUT/$name.cmp" 2>&1
@@ -116,13 +116,15 @@ if [ -f "$ROM" ] && cp "$ROM" "$OUT/sd/" &&
 then echo "PASS  fujinet2600-boot   ($(grep '^boot:' "$OUT/boot.out"); picture $SHOTS/fn2600-boot_tv.png)"
 else echo "FAIL  fujinet2600-boot   (see $OUT/boot.out)"; fail=$((fail + 1)); fi
 
-# The same boot with 8K games that bank switch, each with no .cfg beside it: the ESP32-S3 reads the
+# The same boot with games that bank switch (8K E0, FE, F8 and F8SC, 16K F6 and F6SC, and
+# Pitfall II on its DPC chip), each with no .cfg beside it: the ESP32-S3 reads the
 # board off the image's code (a2600_mapper.h) and pushes "mapper=<board>" with it. The images are
 # commercial games from the ALE set and are read where they lie (VCS_ALE, default
 # /home/user/dev/temp/ale-roms/roms on the build machine); each case is skipped when its file is
 # absent. The SD folder holds a link to the image, not a copy.
 ALE=${VCS_ALE:-/home/user/dev/temp/ale-roms/roms}
-for c in "montezuma_revenge.bin E0 E0" "robotank.bin FE FE" "ms_pacman.bin F8 F8" "elevator_action.bin F8SC F8"; do
+for c in "montezuma_revenge.bin E0 E0" "robotank.bin FE FE" "ms_pacman.bin F8 F8" "elevator_action.bin F8SC F8" \
+         "solaris.bin F6 F6" "darkchambers.bin F6SC F6" "pitfall2.bin DPC DPC"; do
     set -- $c
     game=$1 mapper=$2 board=$3
     line="mapper=$mapper"
