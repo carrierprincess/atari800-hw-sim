@@ -3,7 +3,8 @@
  * block: DECODE ENABLE following AB13-AB15, nothing driven outside the card's range, the loader
  * ROM at $C000, RAM, the ID registers, the mailbox (IDENT, STORAGE, an unknown command, another
  * device), a bank written through the window, stored, overwritten and loaded back, a bank past
- * the store, and a card whose eMMC has no supply (STORAGE clear, ERROR $03).
+ * the store, a save state of the RP2354B read back into a new chip (RAM, window, registers), and a
+ * card whose eMMC has no supply (STORAGE clear, ERROR $03).
  *
  * KIM1CARD_FLASH names the flash image (tools/kim1card_flash.py from the loader). */
 #include <stdio.h>
@@ -11,6 +12,7 @@
 #include <string.h>
 
 #include "graph/block.h"
+#include "graph/state.h"
 #include "links/emmc.h"
 #include "blocks/emmc/emmc.h"
 #include "blocks/rp2350/rp2350.h"
@@ -175,6 +177,31 @@ int main(void) {
     CHECK((wait_status() & 0x40) && rd(0xDF09) == 4);
     CHECK(rd(0xA000) == 0x30);                      /* the window keeps its bank */
 
+    /* a save state: the RP2354B saved and read back into a new chip, which serves the same */
+    {
+        state_out_t o = { 0 };
+        rp->cls->save(rp, &o);
+        CHECK(!o.failed);
+        block_t *again = rp2354b_create();
+        state_in_t in = { .buf = o.buf, .len = o.len };
+        const char *why = again ? again->cls->load(again, &in) : "out of memory";
+        if (why) fprintf(stderr, "load: %s\n", why);
+        CHECK(!why);
+        block_t *was = rp;
+        port_t *was_p = p;
+        rp = again;
+        p = block_port(again, "PINS");
+        for (int k = 1; k <= p->npins; k++) p->in[k] = was_p->in[k];
+        rp->cls->settle(rp);
+        CHECK(rp2350_running(rp));
+        CHECK(rd(0x2000) == 0x5A && rd(0x9FFF) == 0xA5 && rd(0xA000) == 0x30 && rd(0xBFFF) == 0xEE);
+        CHECK(rd(0xC000) == flash[0x1000] && (rd(0xDF01) & 0x30) == 0x30 && rd(0xDF10) == 0);
+        again->cls->destroy(again);
+        rp = was;
+        p = was_p;
+        state_out_free(&o);
+    }
+
     /* a card whose eMMC has no supply */
     power(false, false);
     power(true, false);
@@ -187,7 +214,7 @@ int main(void) {
 
     kim1card_state(rp, &st);
     if (fails) { printf("FAIL: %d checks\n", fails); return 1; }
-    printf("kim1card: decode enable, loader ROM, RAM, IDENT, STORAGE (%u sectors), bank store and load, errors, no eMMC: ok\n",
+    printf("kim1card: decode enable, loader ROM, RAM, IDENT, STORAGE (%u sectors), bank store and load, errors, save state, no eMMC: ok\n",
            (unsigned)EMMC_SEC_COUNT);
     return 0;
 }

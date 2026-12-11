@@ -1,8 +1,11 @@
 /* fw_kim1card.c - the FujiNet KIM-1 expansion card's firmware: see fw_kim1card.h. */
 #include "fw_kim1card.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "graph/state.h"
 
 #define US          1000000ull
 #define STEP_PS     (10 * US)                   /* core0's loop */
@@ -409,8 +412,24 @@ void kim1card_state(const block_t *rp, kim1card_state_t *out) {
     if (k) *out = k->st;
 }
 
+/* Save states: everything the firmware holds but what boot and start gave it (the loader in the
+ * flash, the eMMC end); the eMMC's contents and the link's queues are their own blocks' state. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(kc_t, loader), STATE_KEEP(kc_t, loader_len), STATE_KEEP(kc_t, e),
+};
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void kc_save(const void *fw, state_out_t *o) {
+    state_put_struct(o, "FujiNet KIM-1 card", fw, 0, sizeof(kc_t), save_keep, SAVE_NKEEP);
+}
+
+static bool kc_load(void *fw, state_in_t *in) {
+    return state_get_struct(in, "FujiNet KIM-1 card", fw, 0, sizeof(kc_t), save_keep, SAVE_NKEEP);
+}
+
 const rp2350_fw_t FW_KIM1CARD = {
     .name = "fujinet-kim1-card", .magic = KIM1CARD_FLASH_MAGIC, .step_ps = STEP_PS,
     .create = kc_create, .destroy = kc_destroy, .boot = kc_boot, .start = kc_start,
     .pins = kc_pins, .run = kc_run, .emmc = kc_emmc,
+    .state_version = 1, .save = kc_save, .load = kc_load,
 };
