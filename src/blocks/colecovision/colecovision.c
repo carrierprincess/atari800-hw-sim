@@ -49,6 +49,7 @@ typedef struct {
     const bool *on;
     int      part;
     drive_t  seen[61];
+    bool     idle;                      /* nothing plugged in: the pads are left alone */
 } conn_t;
 
 enum { CV_PORT_CART, CV_PORT_P1, CV_PORT_P2, CV_PORT_EXP, CV_PORT_U2, CV_PORT_RF, CV_NPORTS };
@@ -177,6 +178,19 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
 static void conn_eval(net_sim_t *s, sim_part_t *p) {
     conn_t *cn = p->user;
     port_t *pt = cn->port;
+    /* nothing plugged in: nothing to tell and nothing coming back (conn_check catches up when a
+     * cable is joined) */
+    if (!pt->link) {
+        if (!cn->idle)          /* just pulled out: let go of what the cable drove */
+            for (int k = 1; k <= pt->npins && k < 61; k++) {
+                int pin = part_pin(p, k);
+                cn->seen[k] = pt->in[k];
+                if (pin >= 0 && (s->pins[pin].flags & PIN_OUT)) net_sim_drive(s, pin, DRV_Z);
+            }
+        cn->idle = true;
+        return;
+    }
+    cn->idle = false;
     for (int k = 1; k <= pt->npins; k++) {
         int pin = part_pin(p, k);
         if (pin < 0) { pt->out[k] = DRV_Z; continue; }
@@ -216,6 +230,7 @@ static void conn_check(cv_t *v) {
     for (int i = 0; i < NCONN; i++) {
         conn_t *cn = &v->conn[i];
         int n = cn->port->npins < 61 ? cn->port->npins : 60;
+        if (cn->idle && cn->port->link) { net_sim_mark_dirty(&v->sim, cn->part); continue; }
         if (memcmp(&cn->seen[1], &cn->port->in[1], (size_t)n)) net_sim_mark_dirty(&v->sim, cn->part);
     }
 }
