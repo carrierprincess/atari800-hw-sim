@@ -22,7 +22,7 @@ MINE="src/blocks/fujinet_a2/fujiapple.c src/blocks/esp32/esp32.c src/blocks/esp3
 FIRMWARES=$(ls src/blocks/esp32/*.c | grep -v -e '/esp32\.c$' -e 'fw_fujinet_apple2')
 SRC="$FIRMWARES src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/blocks/usb_power/usb_power.c
   src/chips/chips_impl.c src/graph/graph.c src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c
-  src/chips/ic_models_a2.c src/analog.c src/blocks/fujinet_a2/board_data.c src/tv.c src/blocks/monitor/monitor.c src/graph/state.c src/tnfs.c"
+  src/chips/ic_models_a2.c src/analog.c src/blocks/fujinet_a2/board_data.c src/tv.c src/blocks/monitor/monitor.c src/graph/state.c src/tnfs.c src/fn_netio.c"
 ok=1
 for f in tests/blocks/fujinet_a2_test.c $MINE; do
     gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/$(basename "$f" .c).o" "$f" 2>> "$OUT/build.log" || ok=0
