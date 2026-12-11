@@ -2,7 +2,7 @@
 
 // Bench.tsx - the desk: objects as boxes with ports, cables between ports, a palette of things
 // to put down, one row of controls and a status line. Everything the objects show comes from
-// the simulator through lib/core.ts.
+// the simulator through lib/sim.ts.
 
 import "@xyflow/react/dist/style.css";
 import {
@@ -15,7 +15,7 @@ import {
   RotateCcw, Tv, Wifi,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { getCore, type BenchCore, type StatusMsg } from "@/lib/core";
+import { getSim, type BenchSim, type StatusMsg } from "@/lib/sim";
 import { CONSOLE_KEYS, strokeFor, type KeyStroke } from "@/lib/keys";
 import {
   decodeRecipe, encodeRecipe, missingParts, RECIPE_VERSION, slugify, validateRecipe,
@@ -90,7 +90,7 @@ const PALETTE = [
 ] as const;
 
 function Desk() {
-  const [core, setCore] = useState<BenchCore | null>(null);
+  const [sim, setSim] = useState<BenchSim | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [showRecipes, setShowRecipes] = useState(false);
@@ -118,8 +118,8 @@ function Desk() {
   const serial = useRef(1);
 
   useEffect(() => {
-    const c = getCore();
-    setCore(c);
+    const c = getSim();
+    setSim(c);
     setHint(!window.localStorage.getItem("fujibench.opened"));
     const opened = () => { window.localStorage.setItem("fujibench.opened", "1"); setHint(false); };
     window.addEventListener("fujibench:opened", opened);
@@ -152,110 +152,110 @@ function Desk() {
     return !e.some((end) => end.type !== "computer" || end.handle === "cart" ? busy(end.node.id, end.handle) : false);
   }, [ends, edges]);
 
-  /** Does what plugging this cable does on the bench, through the same core calls as a hand. */
+  /** Does what plugging this cable does on the bench, through the same calls a hand makes. */
   const applyCable = useCallback(async (id: string, data: CableData, cartNode?: Node) => {
-    if (!core) return;
+    if (!sim) return;
     if (data.kind === "video") {
       // The bench decides whether this cable carries anything; the page draws it either way.
-      const why = await core.plug(data.tv, data.jack, data.input);
+      const why = await sim.plug(data.tv, data.jack, data.input);
       setEdges((es) => es.map((x) => (x.id === id ? { ...x, data: { ...data, live: why === "", why } } : x)));
     } else if (data.kind === "cart") {
       const image = (cartNode?.data.image as string) || "basic";
-      const why = image === "fujios" ? await core.cartInsert() : await core.cartBuiltin(CART_WHICH[image] ?? 1);
+      const why = image === "fujios" ? await sim.cartInsert() : await sim.cartBuiltin(CART_WHICH[image] ?? 1);
       if (why) say(why);
       setPower(true);
     } else if (data.kind === "scope") {
-      await core.scope(data.target);
+      await sim.scope(data.target);
     } else if (data.kind === "link") {
-      const why = await core.link(data.a, data.pa, data.b, data.pb);
+      const why = await sim.link(data.a, data.pa, data.b, data.pb);
       if (why) say(`${data.a} ${data.pa} to ${data.b} ${data.pb}: ${why}`);
       setEdges((es) => es.map((x) => (x.id === id ? { ...x, data: { ...data, live: why === "", why } } : x)));
     } else if (data.kind === "ctrl") {
-      const why = await core.link(data.stick, "PLUG", data.computer, data.jack);
+      const why = await sim.link(data.stick, "PLUG", data.computer, data.jack);
       if (why) say(`${data.stick} to ${data.jack}: ${why}`);
       setEdges((es) => es.map((x) => (x.id === id ? { ...x, data: { ...data, live: why === "", why } } : x)));
       setNodes((ns) => ns.map((n) => (n.type === "joystick" && n.data.name === data.stick ? { ...n, data: { ...n.data, cabled: why === "" } } : n)));
     } else if (data.kind === "sio") {
-      core.drivePlug(true);
+      sim.drivePlug(true);
       setNodes((ns) => ns.map((n) => (n.type === "drive" ? { ...n, data: { ...n.data, cabled: true } } : n)));
     }
-  }, [core, setEdges, setNodes, say]);
+  }, [sim, setEdges, setNodes, say]);
 
   const onConnect = useCallback(async (c: Connection) => {
     const e = ends(c);
     const data = e && classify(e[0], e[1]);
-    if (!core || !data) return;
+    if (!sim || !data) return;
     const id = `c-${serial.current++}-${Date.now()}`;
     setEdges((es) => addEdge({ ...c, id, data, className: `fb-cable-${data.kind}` }, es));
     await applyCable(id, data, e.find((x) => x.type === "cart")?.node);
-  }, [core, ends, setEdges, applyCable]);
+  }, [sim, ends, setEdges, applyCable]);
 
   const unplug = useCallback((gone: Edge[]) => {
-    if (!core) return;
+    if (!sim) return;
     for (const e of gone) {
       const d = e.data as CableData | undefined;
-      if (d?.kind === "video" && d.live) core.unplug(d.tv, d.input);
-      else if (d?.kind === "cart") { core.cartRemove(); setPower(true); }
-      else if (d?.kind === "scope") core.scope(0);
-      else if (d?.kind === "link") { if (d.live) core.unlink(d.a, d.pa); }
+      if (d?.kind === "video" && d.live) sim.unplug(d.tv, d.input);
+      else if (d?.kind === "cart") { sim.cartRemove(); setPower(true); }
+      else if (d?.kind === "scope") sim.scope(0);
+      else if (d?.kind === "link") { if (d.live) sim.unlink(d.a, d.pa); }
       else if (d?.kind === "ctrl") {
-        if (d.live) core.unlink(d.stick, "PLUG");
+        if (d.live) sim.unlink(d.stick, "PLUG");
         setNodes((ns) => ns.map((n) => (n.type === "joystick" && n.data.name === d.stick ? { ...n, data: { ...n.data, cabled: false } } : n)));
       }
       else if (d?.kind === "sio") {
-        core.drivePlug(false);
+        sim.drivePlug(false);
         setNodes((ns) => ns.map((n) => (n.type === "drive" ? { ...n, data: { ...n.data, cabled: false } } : n)));
       }
     }
-  }, [core, setNodes]);
+  }, [sim, setNodes]);
 
   const removeNode = useCallback((id: string) => {
     const n = flow.getNode(id);
-    if (!n || !core) return;
+    if (!n || !sim) return;
     unplug(flow.getEdges().filter((e) => e.source === id || e.target === id));
     setEdges((es) => es.filter((e) => e.source !== id && e.target !== id));
     setNodes((ns) => ns.filter((x) => x.id !== id));
-    if (n.type === "tv") core.tvRemove(n.data.tv as number);
-    if (n.type === "drive") core.diskEject();
-    if (n.type === "joystick" || n.type === "computer" || n.type === "disk2card" || n.type === "disk2") core.blockRemove(n.data.name as string);
+    if (n.type === "tv") sim.tvRemove(n.data.tv as number);
+    if (n.type === "drive") sim.diskEject();
+    if (n.type === "joystick" || n.type === "computer" || n.type === "disk2card" || n.type === "disk2") sim.blockRemove(n.data.name as string);
     if (n.type === "computer") setPower(false);
-  }, [core, flow, setEdges, setNodes, unplug]);
+  }, [sim, flow, setEdges, setNodes, unplug]);
 
   const setCart = useCallback(async (id: string, image: string) => {
     setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, image } } : n)));
     const e = flow.getEdges().find((x) => (x.data as CableData | undefined)?.kind === "cart" && (x.source === id || x.target === id));
-    if (e && core) {               // the cartridge is in the slot: pull it, push the other one in
-      core.cartRemove();
+    if (e && sim) {               // the cartridge is in the slot: pull it, push the other one in
+      sim.cartRemove();
       const n = flow.getNode(id);
       if (n) await applyCable(e.id, { kind: "cart" }, { ...n, data: { ...n.data, image } });
     }
-  }, [core, flow, setNodes, applyCable]);
+  }, [sim, flow, setNodes, applyCable]);
 
   const insertDisk = useCallback(async (id: string, f: File) => {
-    if (!core) return;
-    const why = await core.diskInsert(await f.arrayBuffer(), f.name);
+    if (!sim) return;
+    const why = await sim.diskInsert(await f.arrayBuffer(), f.name);
     if (why) { say(`${f.name}: ${why}`); return; }
     setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, disk: f.name } } : n)));
-  }, [core, say, setNodes]);
+  }, [sim, say, setNodes]);
 
   const insertDisk2 = useCallback(async (id: string, f: File) => {
     const n = flow.getNode(id);
-    if (!core || !n) return;
-    const why = await core.disk2Insert(n.data.name as string, f.name, await f.arrayBuffer());
+    if (!sim || !n) return;
+    const why = await sim.disk2Insert(n.data.name as string, f.name, await f.arrayBuffer());
     if (why) { say(`${f.name}: ${why}`); return; }
     setNodes((ns) => ns.map((x) => (x.id === id ? { ...x, data: { ...x.data, disk: f.name } } : x)));
-  }, [core, flow, say, setNodes]);
+  }, [sim, flow, say, setNodes]);
 
   // ---- palette ----
   const onDrop = useCallback(async (ev: DragEvent) => {
     ev.preventDefault();
     const kind = ev.dataTransfer.getData("application/x-fujibench");
-    if (!core || !kind) return;
+    if (!sim || !kind) return;
     const position = flow.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
     position.x = Math.round(position.x / 8) * 8;
     position.y = Math.round(position.y / 8) * 8;
     if (kind === "tv") {
-      const tv = await core.tvAdd();
+      const tv = await sim.tvAdd();
       if (tv < 0) { say("The bench holds four sets."); return; }
       setNodes((ns) => [...ns, { id: `tv-${tv}-${serial.current++}`, type: "tv", position, width: 320, height: 296,
         data: { tv, on: true, input: 1, extra: true }, deletable: false }]);
@@ -269,23 +269,23 @@ function Desk() {
       if (flow.getNodes().some((n) => n.type === "cart")) { say("The bench has one cartridge."); return; }
       setNodes((ns) => [...ns, { id: `cart-${serial.current++}`, type: "cart", position, data: { extra: true, image: "basic", fujios: fujios.current }, deletable: false }]);
     } else if (kind === "computer") {
-      const { name, why } = await core.blockAdd(COMPUTER_TYPE["800XL"]);
+      const { name, why } = await sim.blockAdd(COMPUTER_TYPE["800XL"]);
       if (!name) { say(`No computer put down: ${why}`); return; }
-      core.power(false);
+      sim.power(false);
       setPower(false);
       setNodes((ns) => [...ns, { id: `computer-${serial.current++}`, type: "computer", position, data: { name, model: "800XL", standard: "NTSC" }, deletable: false }]);
     } else if (kind === "disk2card" || kind === "disk2") {
-      const { name, why } = await core.blockAdd(kind === "disk2" ? "disk2-drive" : "disk2-card");
+      const { name, why } = await sim.blockAdd(kind === "disk2" ? "disk2-drive" : "disk2-card");
       if (!name) { say(`Nothing put down: ${why}`); return; }
       setNodes((ns) => [...ns, { id: `${kind}-${serial.current++}`, type: kind, position, data: { name }, deletable: false }]);
     } else if (kind === "joystick") {
-      const { name, why } = await core.blockAdd("joystick");
+      const { name, why } = await sim.blockAdd("joystick");
       if (!name) { say(`No joystick put down: ${why}`); return; }
       setNodes((ns) => [...ns, { id: `stick-${serial.current++}`, type: "joystick", position, data: { name, held: 0 }, deletable: false }]);
     } else if (kind === "inspector") {
       setNodes((ns) => [...ns, { id: `inspector-${serial.current++}`, type: "inspector", position, data: { extra: true }, deletable: false }]);
     }
-  }, [core, flow, setNodes, say]);
+  }, [sim, flow, setNodes, say]);
 
   // ---- keyboard ----
   const onSelectionChange = useCallback(({ nodes: sel }: OnSelectionChangeParams) => {
@@ -294,11 +294,11 @@ function Desk() {
     selectedStick.current = st ? { id: st.id, name: st.data.name as string } : null;
     const tv = sel.find((n) => n.type === "tv");
     selectedTv.current = tv ? (tv.data.tv as number) : null;
-    if (!typing.current) { core?.keysUp(); held.current.clear(); }
-  }, [core]);
+    if (!typing.current) { sim?.keysUp(); held.current.clear(); }
+  }, [sim]);
 
   useEffect(() => {
-    if (!core) return;
+    if (!sim) return;
     const down = (e: KeyboardEvent) => {
       if (e.code === "F11") {
         e.preventDefault();
@@ -311,7 +311,7 @@ function Desk() {
         e.preventDefault();
         const n = flow.getNode(st.id);
         const bits = ((n?.data.held as number) || 0) | STICK_KEYS[e.code];
-        core.joystick(st.name, bits);
+        sim.joystick(st.name, bits);
         flow.updateNodeData(st.id, { held: bits });
         return;
       }
@@ -324,34 +324,34 @@ function Desk() {
         if (ch === undefined || ch < 0 || ch > 127) return;
         e.preventDefault();
         e.stopPropagation();
-        core.typeChar(ch);
+        sim.typeChar(ch);
         return;
       }
-      if (e.code in CONSOLE_KEYS) { e.preventDefault(); if (!e.repeat) core.consoleKey(CONSOLE_KEYS[e.code], true); return; }
-      const stroke = strokeFor(e, core.chars);
+      if (e.code in CONSOLE_KEYS) { e.preventDefault(); if (!e.repeat) sim.consoleKey(CONSOLE_KEYS[e.code], true); return; }
+      const stroke = strokeFor(e, sim.chars);
       if (!stroke) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat || held.current.has(e.code)) return;      // the Atari repeats a held key itself
       held.current.set(e.code, stroke);
-      stroke.forEach((k) => core.key(k, true));
+      stroke.forEach((k) => sim.key(k, true));
     };
     const up = (e: KeyboardEvent) => {
       const st = selectedStick.current;
       if (st && e.code in STICK_KEYS) {
         const n = flow.getNode(st.id);
         const bits = ((n?.data.held as number) || 0) & ~STICK_KEYS[e.code];
-        core.joystick(st.name, bits);
+        sim.joystick(st.name, bits);
         flow.updateNodeData(st.id, { held: bits });
         return;
       }
-      if (e.code in CONSOLE_KEYS) { core.consoleKey(CONSOLE_KEYS[e.code], false); return; }
+      if (e.code in CONSOLE_KEYS) { sim.consoleKey(CONSOLE_KEYS[e.code], false); return; }
       const stroke = held.current.get(e.code);
       if (!stroke) return;
       held.current.delete(e.code);
-      [...stroke].reverse().forEach((k) => core.key(k, false));
+      [...stroke].reverse().forEach((k) => sim.key(k, false));
     };
-    const blur = () => { held.current.clear(); core.keysUp(); };
+    const blur = () => { held.current.clear(); sim.keysUp(); };
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
     window.addEventListener("blur", blur);
@@ -360,11 +360,11 @@ function Desk() {
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", blur);
     };
-  }, [core, fill, flow]);
+  }, [sim, fill, flow]);
 
   // ---- recipes ----
   const loadRecipe = useCallback(async (r: Recipe) => {
-    if (!core || loading) return false;
+    if (!sim || loading) return false;
     const missing = missingParts(r);
     if (missing.length) { setProblems([`${r.name} is not available yet: it ${missing.join("; it ")}.`]); setShowRecipes(true); return false; }
     // Check every cable against the blocks before the desk is touched.
@@ -380,15 +380,15 @@ function Desk() {
     setLoading(true);
     setProblems([]);
     setFill(null);
-    await core.clear();
+    await sim.clear();
     setEdges([]);
     setNodes([]);
     const comp = r.blocks.find((b) => b.kind === "computer")!;
     const cs = comp.settings as { model: string; standard: Standard };
-    const pc = await core.blockAdd(COMPUTER_TYPE[cs.model]);
+    const pc = await sim.blockAdd(COMPUTER_TYPE[cs.model]);
     if (!pc.name) { setProblems([`${r.name}: the bench refused the ${cs.model}: ${pc.why}`]); setLoading(false); setShowRecipes(true); return false; }
-    if (cs.standard === "PAL" && cs.model !== "Apple II Plus") await core.blockSet(pc.name, "standard", "PAL");
-    core.power(false);               // cabled with the switch off, switched on at the end
+    if (cs.standard === "PAL" && cs.model !== "Apple II Plus") await sim.blockSet(pc.name, "standard", "PAL");
+    sim.power(false);               // cabled with the switch off, switched on at the end
     const made: Node[] = [];
     let firstTv = -1;
     for (const b of r.blocks) {
@@ -396,22 +396,22 @@ function Desk() {
       const position = { x: b.x, y: b.y };
       if (b.kind === "computer") made.push({ id: b.id, type: "computer", position, data: { name: pc.name, model: s.model, standard: s.standard }, deletable: false });
       else if (b.kind === "tv") {
-        const tv = await core.tvAdd(s.standard as "NTSC" | "PAL");
+        const tv = await sim.tvAdd(s.standard as "NTSC" | "PAL");
         if (firstTv < 0) firstTv = tv;
         const on = s.on !== false, input = s.input === "antenna" ? 0 : 1;
-        if (!on) core.tvPower(tv, false);
-        core.tvInput(tv, input as 0 | 1);
+        if (!on) sim.tvPower(tv, false);
+        sim.tvInput(tv, input as 0 | 1);
         made.push({ id: b.id, type: "tv", position, width: b.w ?? 448, height: b.h ?? 392, data: { tv, on, input, standard: s.standard, extra: tv !== firstTv }, deletable: false });
       } else if (b.kind === "disk2card" || b.kind === "disk2") {
-        const { name } = await core.blockAdd(b.kind === "disk2" ? "disk2-drive" : "disk2-card");
+        const { name } = await sim.blockAdd(b.kind === "disk2" ? "disk2-drive" : "disk2-card");
         made.push({ id: b.id, type: b.kind, position, data: { name }, deletable: false });
       } else if (b.kind === "joystick") {
-        const { name } = await core.blockAdd("joystick");
+        const { name } = await sim.blockAdd("joystick");
         made.push({ id: b.id, type: "joystick", position, data: { name, held: 0 }, deletable: false });
       } else if (b.kind === "cart") made.push({ id: b.id, type: "cart", position, data: { image: s.image, fujios: fujios.current, extra: true }, deletable: false });
       else made.push({ id: b.id, type: b.kind, position, data: { extra: true }, deletable: false });
     }
-    core.watchTv = Math.max(0, firstTv);
+    sim.watchTv = Math.max(0, firstTv);
     const byId = new Map(made.map((n) => [n.id, n]));
     const cables = r.cables.map((c, i) => {
       const a = byId.get(c.from.block)!, b = byId.get(c.to.block)!;
@@ -422,15 +422,15 @@ function Desk() {
     setNodes(made);
     setEdges(cables.map((c) => c.edge));
     for (const c of cables) await applyCable(c.edge.id, c.data, c.cart);
-    core.powerCycle();               // the computer's switch: on, a cold start with everything cabled
+    sim.powerCycle();               // the computer's switch: on, a cold start with everything cabled
     setPower(true);
     setPaused(false);
-    core.pause(false);
+    sim.pause(false);
     setShowRecipes(false);
     setLoading(false);
     setTimeout(() => flow.fitView({ padding: 0.24, maxZoom: 0.8, duration: 300 }), 120);
     return true;
-  }, [core, loading, flow, setEdges, setNodes, applyCable]);
+  }, [sim, loading, flow, setEdges, setNodes, applyCable]);
 
   /** The bench on the desk as a recipe, in the same format as the built-in ones. */
   const benchRecipe = useCallback((name: string): Recipe | null => {
@@ -493,11 +493,11 @@ function Desk() {
 
   // A link with a recipe in its fragment loads it; otherwise the empty desk shows the recipes.
   useEffect(() => {
-    if (!core) return;
+    if (!sim) return;
     let gone = false;
     (async () => {
-      await core.ready;
-      fujios.current = await fetch("/core/fuji.car", { method: "HEAD" }).then((r) => r.ok).catch(() => false);
+      await sim.ready;
+      fujios.current = await fetch("/sim/fuji.car", { method: "HEAD" }).then((r) => r.ok).catch(() => false);
       if (gone) return;
       const m = location.hash.match(/^#recipe=([A-Za-z0-9_-]+)$/);
       if (!m) return;
@@ -507,30 +507,30 @@ function Desk() {
     })();
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [core]);
+  }, [sim]);
 
   // A computer's own parameters, set on its face with it switched off. Another model is another
   // block: the one there comes off the desk, its cables with it, and the new one goes in its place.
   const setComputer = useCallback(async (id: string, model: string, standard: string) => {
     const n = flow.getNode(id);
-    if (!n || !core) return;
+    if (!n || !sim) return;
     let name = n.data.name as string;
     if (model !== n.data.model) {
       unplug(flow.getEdges().filter((e) => e.source === id || e.target === id));
       setEdges((es) => es.filter((e) => e.source !== id && e.target !== id));
-      core.blockRemove(name);
-      const r = await core.blockAdd(COMPUTER_TYPE[model]);
+      sim.blockRemove(name);
+      const r = await sim.blockAdd(COMPUTER_TYPE[model]);
       if (!r.name) { say(`No ${model} put down: ${r.why}`); setNodes((ns) => ns.filter((x) => x.id !== id)); return; }
       name = r.name;
-      core.power(false);
+      sim.power(false);
     }
-    const why = model === "Apple II Plus" ? "" : await core.blockSet(name, "standard", standard);
+    const why = model === "Apple II Plus" ? "" : await sim.blockSet(name, "standard", standard);
     if (why) say(`${name}: ${why}`);
     setNodes((ns) => ns.map((x) => (x.id === id ? { ...x, data: { ...x.data, name, model, standard: why ? x.data.standard : standard } } : x)));
-  }, [core, flow, setEdges, setNodes, unplug, say]);
+  }, [sim, flow, setEdges, setNodes, unplug, say]);
 
-  const ctx: BenchContext = useMemo(() => ({ core, status, scopeTarget, setFill, removeNode, setCart, insertDisk, setComputer, insertDisk2 }),
-    [core, status, scopeTarget, removeNode, setCart, insertDisk, setComputer, insertDisk2]);
+  const ctx: BenchContext = useMemo(() => ({ sim, status, scopeTarget, setFill, removeNode, setCart, insertDisk, setComputer, insertDisk2 }),
+    [sim, status, scopeTarget, removeNode, setCart, insertDisk, setComputer, insertDisk2]);
   const empty = nodes.length === 0;
   const recipesOpen = showRecipes || (empty && !recipesShut);
   const closeRecipes = () => { setShowRecipes(false); setRecipesShut(true); };
@@ -572,16 +572,16 @@ function Desk() {
         <div className="fb-toolbar" role="toolbar">
           <span className="fb-mark">fujibench</span>
           <button className={power ? "is-on" : ""} title={power ? "Stop: switch the computer off" : "Run: switch the computer on"} data-act="power"
-            onClick={() => { core?.power(!power); setPower(!power); }}>
+            onClick={() => { sim?.power(!power); setPower(!power); }}>
             <Power size={16} /><span>{power ? "Stop" : "Run"}</span>
           </button>
-          <button title="Reset: the RESET key" data-act="reset" onClick={() => core?.reset()}><RotateCcw size={16} /><span>Reset</span></button>
+          <button title="Reset: the RESET key" data-act="reset" onClick={() => sim?.reset()}><RotateCcw size={16} /><span>Reset</span></button>
           <button className={paused ? "is-on" : ""} title={paused ? "Continue" : "Pause: hold everything where it is"} data-act="pause"
-            onClick={() => { core?.pause(!paused); setPaused(!paused); }}>
+            onClick={() => { sim?.pause(!paused); setPaused(!paused); }}>
             {paused ? <Play size={16} /> : <Pause size={16} />}<span>{paused ? "Continue" : "Pause"}</span>
           </button>
           <button className={fast ? "is-on" : ""} title="Speed: real time, or as fast as it goes" data-act="speed"
-            onClick={() => { core?.speed(!fast); setFast(!fast); }}>
+            onClick={() => { sim?.speed(!fast); setFast(!fast); }}>
             <Gauge size={16} /><span>{fast ? "Fast" : "Real time"}</span>
           </button>
           <i />

@@ -12,7 +12,7 @@ the same Cross-Origin-Opener-Policy, Cross-Origin-Embedder-Policy and Cross-Orig
 headers `next start` sends, so the page is cross-origin isolated and the simulator's threads
 (SharedArrayBuffer, WebAssembly threads, module workers) work. There is no server, no port and no
 network access; the scheme is registered as standard and secure, so the page has an origin of its
-own and its absolute paths (`/core/webcore.mjs`, `/worker/bench-worker.js`) resolve as on the web.
+own and its absolute paths (`/sim/fujibench.mjs`, `/worker/bench-worker.js`) resolve as on the web.
 
 ## Files
 
@@ -29,13 +29,13 @@ own and its absolute paths (`/core/webcore.mjs`, `/worker/bench-worker.js`) reso
 
     desktop/build.sh
 
-builds the core (`tools/build_webcore.sh`), the page export (`ui/out/`) and
-`desktop/dist/fujibench-<version>-x86_64.AppImage`. `SKIP_CORE=1` reuses the core already in
-`ui/public/core/`. Running the AppImage needs FUSE 2 (`fuse2` on Arch).
+builds the simulator (`tools/build_web.sh`), the page export (`ui/out/`) and
+`desktop/dist/fujibench-<version>-x86_64.AppImage`. `SKIP_SIM=1` reuses the simulator already in
+`ui/public/sim/`. Running the AppImage needs FUSE 2 (`fuse2` on Arch).
 
-**The FujiOS cartridge is not packaged by default.** `tools/build_webcore.sh` copies the private
-`fuji.car` into `ui/public/core/` when it is present, so it is in `ui/out/core/` too, but the
-package leaves `core/fuji.car` out. Set `FUJIBENCH_INCLUDE_FUJIOS=1` when running `build.sh` to put it
+**The FujiOS cartridge is not packaged by default.** `tools/build_web.sh` copies the private
+`fuji.car` into `ui/public/sim/` when it is present, so it is in `ui/out/sim/` too, but the
+package leaves `sim/fuji.car` out. Set `FUJIBENCH_INCLUDE_FUJIOS=1` when running `build.sh` to put it
 in. `build.sh` prints which of the two it did. Without it the page offers no FujiOS cartridge,
 as the web page does when the file is missing.
 
@@ -73,7 +73,7 @@ and Esc, drops `ui/recipes/130xe-tv-pal.json` on the window, and writes pictures
 
 The configuration has the targets; the builds are untested.
 
-- Windows (on Windows, or Linux with Wine for the installer): build the core and the export as
+- Windows (on Windows, or Linux with Wine for the installer): build the simulator and the export as
   above (Emscripten and Node on the build machine), then
   `npx electron-builder --config electron-builder.config.js --win nsis`. Output:
   `dist/fujibench-<version>-setup.exe`. `build/icon.png` (512 x 512) is converted by

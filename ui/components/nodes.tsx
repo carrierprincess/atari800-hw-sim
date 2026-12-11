@@ -5,10 +5,10 @@
 import { Handle, NodeResizeControl, Position, useReactFlow, type NodeProps, type NodeTypes } from "@xyflow/react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Maximize2, PanelTopClose, PanelTopOpen, Power, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { BenchCore, StatusMsg } from "@/lib/core";
+import type { BenchSim, StatusMsg } from "@/lib/sim";
 
 export type BenchContext = {
-  core: BenchCore | null;
+  sim: BenchSim | null;
   status: StatusMsg | null;
   scopeTarget: number;                    // what the oscilloscope's probe is on: 0 nothing
   setFill: (tv: number | null) => void;
@@ -18,7 +18,7 @@ export type BenchContext = {
   setComputer: (id: string, model: string, standard: string) => void;
   insertDisk2: (id: string, f: File) => void;
 };
-export const BenchCtx = createContext<BenchContext>({ core: null, status: null, scopeTarget: 0, setFill: () => {}, removeNode: () => {},
+export const BenchCtx = createContext<BenchContext>({ sim: null, status: null, scopeTarget: 0, setFill: () => {}, removeNode: () => {},
   setCart: () => {}, insertDisk: () => {}, setComputer: () => {}, insertDisk2: () => {} });
 
 type Side = "left" | "right" | "top" | "bottom";
@@ -74,7 +74,7 @@ const INSIDE = ["Board", "Schematic", "Manual", "Parts"] as const;
 const MODELS = ["800", "800XL", "130XE", "Apple II Plus"];
 
 function ComputerNode({ id, data, selected }: NodeProps) {
-  const { core, status, setComputer } = useContext(BenchCtx);
+  const { sim, status, setComputer } = useContext(BenchCtx);
   const flow = useReactFlow();
   const [tab, setTab] = useState(0);
   const on = status?.status?.power ?? false;
@@ -85,8 +85,8 @@ function ComputerNode({ id, data, selected }: NodeProps) {
     <div className="fb-console">
       {CONSOLE.map(([name, sw]) => (
         <button key={name} className="nodrag" title={`${name} key`}
-          onPointerDown={() => core?.consoleKey(sw, true)} onPointerUp={() => core?.consoleKey(sw, false)}
-          onPointerLeave={() => core?.consoleKey(sw, false)}>{name}</button>
+          onPointerDown={() => sim?.consoleKey(sw, true)} onPointerUp={() => sim?.consoleKey(sw, false)}
+          onPointerLeave={() => sim?.consoleKey(sw, false)}>{name}</button>
       ))}
     </div>
   );
@@ -150,18 +150,18 @@ function ComputerNode({ id, data, selected }: NodeProps) {
 /** A set's live picture. The simulator worker draws it, at every refresh of the display, as the
  * set's beam has painted it by then (lib/tvpresent.ts); the canvas is handed to it once. */
 export function TvPicture({ tv }: { tv: number }) {
-  const { core } = useContext(BenchCtx);
+  const { sim } = useContext(BenchCtx);
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = ref.current;
-    if (!core || !cv) return;
-    return core.showTv(tv, cv);
-  }, [core, tv]);
+    if (!sim || !cv) return;
+    return sim.showTv(tv, cv);
+  }, [sim, tv]);
   return <canvas ref={ref} className="fb-picture" width={768} height={240} data-tv={tv} />;
 }
 
 function TvNode({ id, data, selected }: NodeProps) {
-  const { core, setFill } = useContext(BenchCtx);
+  const { sim, setFill } = useContext(BenchCtx);
   const flow = useReactFlow();
   const tv = data.tv as number, on = data.on as boolean, input = data.input as 0 | 1;
   return (
@@ -169,13 +169,13 @@ function TvNode({ id, data, selected }: NodeProps) {
       <div className="fb-screen"><TvPicture tv={tv} /></div>
       <div className="fb-bezel">
         <button className="nodrag fb-switch" data-on={on} data-act="tv-power" title={on ? "Switch the set off" : "Switch the set on"}
-          onClick={() => { core?.tvPower(tv, !on); flow.updateNodeData(id, { on: !on }); }}>
+          onClick={() => { sim?.tvPower(tv, !on); flow.updateNodeData(id, { on: !on }); }}>
           <Power size={12} />
         </button>
         <div className="fb-selector nodrag" role="group" title="Input selector">
           {(["Antenna", "Video"] as const).map((name, i) => (
             <button key={name} data-on={input === i} data-act={`tv-input-${i}`}
-              onClick={() => { core?.tvInput(tv, i as 0 | 1); flow.updateNodeData(id, { input: i }); }}>{name}</button>
+              onClick={() => { sim?.tvInput(tv, i as 0 | 1); flow.updateNodeData(id, { input: i }); }}>{name}</button>
           ))}
         </div>
         <span className="fb-grow" />
@@ -212,7 +212,7 @@ function CartNode({ id, data, selected }: NodeProps) {
 /** An Atari 810. Its face is the door: empty, or with the diskette's label. Click it or drop an
  * .atr on it to put a diskette in; the title strip's control takes it out. */
 function DriveNode({ id, data, selected }: NodeProps) {
-  const { status, insertDisk, core } = useContext(BenchCtx);
+  const { status, insertDisk, sim } = useContext(BenchCtx);
   const file = useRef<HTMLInputElement>(null);
   const d = status?.status?.drive;
   const cabled = !!data.cabled;
@@ -234,7 +234,7 @@ function DriveNode({ id, data, selected }: NodeProps) {
         <div className="fb-drive-row">
           <i className="fb-led" data-on={cabled && !!d?.busy} title="busy" />
           <span className="fb-grow" />
-          {disk && <button className="nodrag fb-text" data-act="drive-eject" title="Take the diskette out" onClick={() => core?.diskEject()}>Eject</button>}
+          {disk && <button className="nodrag fb-text" data-act="drive-eject" title="Take the diskette out" onClick={() => sim?.diskEject()}>Eject</button>}
         </div>
         <input ref={file} type="file" accept=".atr,.ATR" hidden data-act="drive-file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) insertDisk(id, f); e.target.value = ""; }} />
@@ -263,15 +263,15 @@ function Disk2CardNode({ id, data, selected }: NodeProps) {
 /** A Disk II drive: its door takes a .dsk, .do, .po or .woz image; the light shows the spindle
  * turning. */
 function Disk2DriveNode({ id, data, selected }: NodeProps) {
-  const { core, insertDisk2 } = useContext(BenchCtx);
+  const { sim, insertDisk2 } = useContext(BenchCtx);
   const file = useRef<HTMLInputElement>(null);
   const name = data.name as string, disk = (data.disk as string | null) ?? null;
   const [face, setFace] = useState<{ spinning?: boolean; halftrack?: number }>({});
   useEffect(() => {
-    if (!core) return;
-    const t = setInterval(() => { core.disk2Face(name).then(setFace); }, 250);
+    if (!sim) return;
+    const t = setInterval(() => { sim.disk2Face(name).then(setFace); }, 250);
     return () => clearInterval(t);
-  }, [core, name]);
+  }, [sim, name]);
   return (
     <Box id={id} title="Disk II" sub={disk ?? name} live={!!face.spinning} selected={selected} extra className="fb-drive">
       <div className="fb-drive-face">
@@ -286,7 +286,7 @@ function Disk2DriveNode({ id, data, selected }: NodeProps) {
           <i className="fb-led" data-on={!!face.spinning} title="in use" />
           <span className="fb-slot-label" style={{ position: "static" }}>track {face.halftrack !== undefined ? (face.halftrack / 2).toFixed(1) : "-"}</span>
           <span className="fb-grow" />
-          {disk && <button className="nodrag fb-text" data-act="disk2-eject" title="Take the diskette out" onClick={() => core?.disk2Eject(name)}>Eject</button>}
+          {disk && <button className="nodrag fb-text" data-act="disk2-eject" title="Take the diskette out" onClick={() => sim?.disk2Eject(name)}>Eject</button>}
         </div>
         <input ref={file} type="file" accept=".dsk,.do,.po,.woz,.DSK,.DO,.PO,.WOZ" hidden data-act="disk2-file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) insertDisk2(id, f); e.target.value = ""; }} />
@@ -303,11 +303,11 @@ export const STICK = { up: 1, down: 2, left: 4, right: 8, fire: 16 } as const;
 /** An Atari joystick: its plug and its five switches. The buttons on its face are the stick and
  * the fire button; with the box selected, the arrow keys and the space bar are too. */
 function JoystickNode({ id, data, selected }: NodeProps) {
-  const { core, status } = useContext(BenchCtx);
+  const { sim, status } = useContext(BenchCtx);
   const name = data.name as string;
   const held = (data.held as number) || 0;
   const flow = useReactFlow();
-  const set = (bits: number) => { core?.joystick(name, bits); flow.updateNodeData(id, { held: bits }); };
+  const set = (bits: number) => { sim?.joystick(name, bits); flow.updateNodeData(id, { held: bits }); };
   const hold = (bit: number) => ({
     onPointerDown: () => set(held | bit), onPointerUp: () => set(held & ~bit), onPointerLeave: () => { if (held & bit) set(held & ~bit); },
   });
@@ -336,13 +336,13 @@ function JoystickNode({ id, data, selected }: NodeProps) {
 const TIMEBASES = [5, 10, 20, 50, 100];     // microseconds a division
 
 function ScopeNode({ id, data, selected }: NodeProps) {
-  const { core, scopeTarget } = useContext(BenchCtx);
+  const { sim, scopeTarget } = useContext(BenchCtx);
   const ref = useRef<HTMLCanvasElement>(null);
   const [tb, setTb] = useState(2);
   const [trig, setTrig] = useState(true);
   useEffect(() => {
     const cv = ref.current;
-    if (!core || !cv) return;
+    if (!sim || !cv) return;
     const g = cv.getContext("2d")!;
     const css = getComputedStyle(cv);
     const W = cv.width, H = cv.height, DIV = 10;
@@ -372,9 +372,9 @@ function ScopeNode({ id, data, selected }: NodeProps) {
       }
       g.stroke();
     };
-    paint(scopeTarget ? core.scopeData.last?.samples ?? null : null, core.scopeData.last?.rate ?? 1);
-    return core.scopeData.on((d) => paint(d.samples, d.rate));
-  }, [core, tb, trig, scopeTarget]);
+    paint(scopeTarget ? sim.scopeData.last?.samples ?? null : null, sim.scopeData.last?.rate ?? 1);
+    return sim.scopeData.on((d) => paint(d.samples, d.rate));
+  }, [sim, tb, trig, scopeTarget]);
   return (
     <Box id={id} title="Oscilloscope" live={scopeTarget > 0} selected={selected} extra={!!data.extra} className="fb-scope">
       <canvas ref={ref} width={320} height={144} className="fb-trace" data-probe={scopeTarget} />

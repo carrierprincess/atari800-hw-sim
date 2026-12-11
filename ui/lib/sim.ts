@@ -1,4 +1,4 @@
-// core.ts - the page's side of the simulator worker.
+// sim.ts - the page's side of the simulator worker.
 
 import { TvPresenter } from "./tvpresent";
 
@@ -34,9 +34,9 @@ class Emitter<T> {
   emit(v: T) { this.last = v; this.ls.forEach((l) => l(v)); }
 }
 
-export const FUJI_CART = { url: "/core/fuji.car", name: "fuji.car" };
+export const FUJI_CART = { url: "/sim/fuji.car", name: "fuji.car" };
 
-export class BenchCore {
+export class BenchSim {
   private worker: Worker;
   private rid = 1;
   private waiting = new Map<number, (m: Record<string, unknown>) => void>();
@@ -150,12 +150,12 @@ export class BenchCore {
   async screenText() { return (await this.ask<{ text: string }>({ t: "text" })).text; }
 }
 
-let core: BenchCore | null = null;
+let sim: BenchSim | null = null;
 /** The one simulator of the page (made on first use, in the browser only). */
-export function getCore(): BenchCore {
-  if (!core) {
-    core = new BenchCore();
-    (window as unknown as { __fb: BenchCore }).__fb = core;
+export function getSim(): BenchSim {
+  if (!sim) {
+    sim = new BenchSim();
+    (window as unknown as { __fb: BenchSim }).__fb = sim;
   }
-  return core;
+  return sim;
 }

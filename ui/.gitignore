@@ -40,12 +40,12 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# the simulator build (tools/build_webcore.sh) and the cartridge copied beside it
-/public/core/
+# the simulator build (tools/build_web.sh) and the cartridge copied beside it
+/public/sim/
 
 # proof run output
 /test-results/
 *.tsbuildinfo
 
 # scratch objects of the simulator build
-/.webcore-build/
+/.web-build/

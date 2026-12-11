@@ -8,7 +8,7 @@
 // display runs. Without ticks (the page hidden) a timer keeps the computer running.
 // Keys are queued and played in order, each held long enough for the keyboard scan to see it,
 // so none is lost however fast they arrive.
-import createCore from "/core/webcore.mjs";
+import createSim from "/sim/fujibench.mjs";
 import { present, pictureCopy, screenAdd, screenOff, screenOn, screensForget, screensLive, screensSweep } from "./tv-present.js";
 
 let M = null;
@@ -187,7 +187,7 @@ async function insertCart(url, name) {
 
 const handlers = {
   async init() {
-    M = await createCore();
+    M = await createSim();
     M._wc_init();
     frameMs = M._wc_frame_seconds() * 1000;
     // The bench starts as an empty desk: the page puts the computer and everything else down.

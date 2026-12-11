@@ -1,4 +1,4 @@
-/* webcore.c - the bench without a window, for a page to drive.
+/* web.c - the bench without a window, for a page to drive.
  *
  * One computer (Atari 800, 800XL or 130XE, NTSC or PAL), up to WC_MAX_TVS television sets of
  * either standard, a cartridge, an 810 drive, and the cables between them, behind a small C
@@ -13,7 +13,7 @@
  * the computer's video jack from its own place while the caller's thread runs the computer.
  * Built without them, wc_run runs the sets itself after each frame of the computer.
  *
- * Built by tools/build_webcore.sh, not by the project's CMakeLists.txt. */
+ * Built by tools/build_web.sh, not by the project's CMakeLists.txt. */
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdatomic.h>

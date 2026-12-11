@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# build.sh - builds the fujibench desktop application for Linux: the simulator core
-# (tools/build_webcore.sh), the page as a static export (ui/out/), and an AppImage in desktop/dist/.
+# build.sh - builds the fujibench desktop application for Linux: the simulator
+# (tools/build_web.sh), the page as a static export (ui/out/), and an AppImage in desktop/dist/.
 #
 #   desktop/build.sh                      everything
-#   SKIP_CORE=1 desktop/build.sh          reuse ui/public/core/ as it is
+#   SKIP_SIM=1 desktop/build.sh          reuse ui/public/sim/ as it is
 #   FUJIBENCH_INCLUDE_FUJIOS=1 desktop/build.sh
 #                                         put the private FujiOS cartridge (fuji.car) in the package;
 #                                         without it the package has none
@@ -12,14 +12,14 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 
-if [ "${SKIP_CORE:-0}" != 1 ]; then
-  echo "== core"
-  "$root/tools/build_webcore.sh"
+if [ "${SKIP_SIM:-0}" != 1 ]; then
+  echo "== simulator"
+  "$root/tools/build_web.sh"
 fi
 
 echo "== page"
 ( cd "$root/ui" && { [ -d node_modules ] || npm ci; } && FUJIBENCH_EXPORT=1 npx next build )
-for f in index.html worker/bench-worker.js core/webcore.mjs core/webcore.wasm; do
+for f in index.html worker/bench-worker.js sim/fujibench.mjs sim/fujibench.wasm; do
   [ -f "$root/ui/out/$f" ] || { echo "the export has no $f" >&2; exit 1; }
 done
 
@@ -34,5 +34,5 @@ rm -rf dist
 npx electron-builder --config electron-builder.config.js --linux AppImage
 
 app="$(ls dist/*.AppImage)"
-if [ -f dist/linux-unpacked/resources/page/core/fuji.car ]; then echo "FujiOS cartridge: included"; else echo "FujiOS cartridge: not included"; fi
+if [ -f dist/linux-unpacked/resources/page/sim/fuji.car ]; then echo "FujiOS cartridge: included"; else echo "FujiOS cartridge: not included"; fi
 ls -l "$app"

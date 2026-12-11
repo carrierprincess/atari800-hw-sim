@@ -133,12 +133,12 @@ pastecopy "paste a program into the 800XL and copy the listing back unchanged" "
 pastecopy "paste a program into the 130XE and copy the listing back unchanged" "--xe"
 
 # --- the web bench, the build people run: each machine and standard with one set cabled boots to
-# READY and keeps up with real time (tools/webcore_check.mjs; SMOKE_MIN_SPEED percent, default 90,
+# READY and keeps up with real time (tools/web_check.mjs; SMOKE_MIN_SPEED percent, default 90,
 # over at least 10 s of simulated time on one thread). Each of its checks counts here.
 if command -v node > /dev/null && { command -v emcc > /dev/null || [ -x /usr/lib/emscripten/emcc ]; }; then
-    log="$OUT/webcore.log"
-    if WEBCORE_ENV=node WEBCORE_THREADS=0 WEBCORE_OUT="$OUT/webcore" WEBCORE_BUILD="$OUT/webcore-obj" tools/build_webcore.sh > "$OUT/webcore-build.log" 2>&1; then
-        SMOKE_MIN_SPEED="${SMOKE_MIN_SPEED:-90}" node tools/webcore_check.mjs "$OUT/webcore/webcore.mjs" > "$log" 2>&1
+    log="$OUT/web.log"
+    if WEB_ENV=node WEB_THREADS=0 WEB_OUT="$OUT/web" WEB_BUILD="$OUT/web-obj" tools/build_web.sh > "$OUT/web-build.log" 2>&1; then
+        SMOKE_MIN_SPEED="${SMOKE_MIN_SPEED:-90}" node tools/web_check.mjs "$OUT/web/fujibench.mjs" > "$log" 2>&1
         while read -r word what; do
             case "$word" in
                 pass) pass=$((pass + 1)); printf 'PASS  web bench: %s\n' "$what" ;;
@@ -147,7 +147,7 @@ if command -v node > /dev/null && { command -v emcc > /dev/null || [ -x /usr/lib
         done < "$log"
         grep -q "check(s) failed\|all checks passed" "$log" || { fail=$((fail + 1)); echo "FAIL  web bench check did not finish (see $log)"; }
     else
-        fail=$((fail + 1)); echo "FAIL  web bench build failed (see $OUT/webcore-build.log)"
+        fail=$((fail + 1)); echo "FAIL  web bench build failed (see $OUT/web-build.log)"
     fi
 else
     fail=$((fail + 1)); echo "FAIL  web bench tests not run: they need node and emcc"

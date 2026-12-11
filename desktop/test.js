@@ -30,8 +30,8 @@ module.exports = async function run(win, outFile) {
     r.startupToRecipeTableS = +process.uptime().toFixed(2);
     r.recipeTableAtEpochMs = Date.now();
     r.shots.push(await shot("01-recipes.png"));
-    // the core reports its first status once its worker is up; a Load before that is not taken
-    r.coreReadyAfterTableMs = await until("!!(window.__fb && window.__fb.status.last)", 30000);
+    // the simulator reports its first status once its worker is up; a Load before that is not taken
+    r.simReadyAfterTableMs = await until("!!(window.__fb && window.__fb.status.last)", 30000);
     const t0 = Date.now();
     await js(`${row}.click()`);
     const ready = await until("window.__fb && window.__fb.screenText().then((t) => /READY/i.test(t))", 30000);
@@ -72,7 +72,7 @@ module.exports = async function run(win, outFile) {
       await sleep(1000);
       r.shots.push(await shot("04-dropped-bench.png"));
     }
-    r.fujiCartServed = await js("fetch('/core/fuji.car', { method: 'HEAD' }).then((x) => x.ok)");
+    r.fujiCartServed = await js("fetch('/sim/fuji.car', { method: 'HEAD' }).then((x) => x.ok)");
   } catch (e) {
     r.error = String(e && e.stack || e);
   }

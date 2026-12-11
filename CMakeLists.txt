@@ -3,7 +3,7 @@
 #   cmake -G Ninja -B build && ninja -C build             writes ./fujibench
 #
 # The bench to use by hand is the page in ui/, over the simulator built as WebAssembly by
-# tools/build_webcore.sh (not by this file).
+# tools/build_web.sh (not by this file).
 
 cmake_minimum_required(VERSION 3.20)
 project(fujibench C)

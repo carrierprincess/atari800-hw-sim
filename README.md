@@ -41,7 +41,7 @@ by cables, over the simulator built as WebAssembly. Try it at [fujibench.com](ht
 or build and run it yourself (needs the Emscripten SDK and Node.js):
 
 ```sh
-tools/build_webcore.sh                  # the simulator, into ui/public/core/
+tools/build_web.sh                  # the simulator, into ui/public/sim/
 cd ui && npm install && npm run build && npx next start
 ```
 

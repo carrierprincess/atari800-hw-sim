@@ -1,8 +1,8 @@
-// webcore_check.mjs - a headless check of the web bench's C interface (src/webcore/webcore.c),
+// web_check.mjs - a headless check of the web bench's C interface (src/web/web.c),
 // on a build for node:
 //
-//   WEBCORE_ENV=node WEBCORE_THREADS=0 WEBCORE_OUT=/some/dir tools/build_webcore.sh
-//   node tools/webcore_check.mjs /some/dir/webcore.mjs
+//   WEB_ENV=node WEB_THREADS=0 WEB_OUT=/some/dir tools/build_web.sh
+//   node tools/web_check.mjs /some/dir/fujibench.mjs
 //
 // For each machine and standard it puts the computer and a set of the same standard on the
 // bench, cables the monitor jack to VIDEO IN, runs it, and checks the computer's status (model,
@@ -15,9 +15,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const modPath = path.resolve(process.argv[2] || "webcore.mjs");
-const { default: createCore } = await import(modPath);
-const M = await createCore();
+const modPath = path.resolve(process.argv[2] || "fujibench.mjs");
+const { default: createSim } = await import(modPath);
+const M = await createSim();
 const str = (p) => M.UTF8ToString(p);
 const status = () => JSON.parse(str(M._wc_status_json()));
 const text = () => str(M._wc_screen_text());

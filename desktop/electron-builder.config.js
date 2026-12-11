@@ -1,6 +1,6 @@
 // electron-builder.config.js - packaging for desktop/build.sh.
 // The page (the static export in ui/out/) goes in as resources/page. The FujiOS cartridge
-// (core/fuji.car) is private and is left out unless FUJIBENCH_INCLUDE_FUJIOS=1.
+// (sim/fuji.car) is private and is left out unless FUJIBENCH_INCLUDE_FUJIOS=1.
 "use strict";
 
 const includeFujiOS = process.env.FUJIBENCH_INCLUDE_FUJIOS === "1";
@@ -15,7 +15,7 @@ module.exports = {
   extraResources: [{
     from: "../ui/out",
     to: "page",
-    filter: includeFujiOS ? ["**/*"] : ["**/*", "!core/fuji.car"],
+    filter: includeFujiOS ? ["**/*"] : ["**/*", "!sim/fuji.car"],
   }],
   asar: true,
   electronLanguages: ["en-US"],

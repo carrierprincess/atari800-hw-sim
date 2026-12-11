@@ -54,7 +54,7 @@ report.emptyDeskShowsRecipes = (await page.locator(".fb-recipes").count()) === 1
 report.rows = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) => trs.map((t) => ({ id: t.dataset.recipe, available: t.dataset.available === "true", line: t.querySelector(".fb-recipe-text span")?.textContent })));
 
 // 1. pick PAL on the 130XE row and load it (PAL on the 800 and 800XL rows cannot be picked: no PAL
-// color for them in the core yet)
+// color for them in the simulator yet)
 await page.locator('tr[data-group="130xe-tv"] [data-pick="PAL"]').click();
 await sleep(300);
 await shot("02-pick-pal");
@@ -63,7 +63,7 @@ report.palPicks = await page.locator(".fb-recipes tbody tr").evaluateAll((trs) =
 const t0 = Date.now();
 await loadRow("130xe-tv-pal");
 const pal = await untilText(/ready/i, 20000);
-report.pal = { readyAfterMs: pal.after, loadToReadyMs: Date.now() - t0, text: pal.t.trim(), core: await machine(), picture: await picture(0) };
+report.pal = { readyAfterMs: pal.after, loadToReadyMs: Date.now() - t0, text: pal.t.trim(), machine: await machine(), picture: await picture(0) };
 await sleep(1500);
 await shot("03-130xe-pal");
 // real-time figures over 10 s on the PAL bench
@@ -79,7 +79,7 @@ await openRecipes();
 await loadRow("800-tv-ntsc");
 const ntsc = await untilText(/ready/i, 20000);
 await sleep(1500);
-report.ntsc800 = { readyAfterMs: ntsc.after, text: ntsc.t.trim(), core: await machine(), picture: await picture(0) };
+report.ntsc800 = { readyAfterMs: ntsc.after, text: ntsc.t.trim(), machine: await machine(), picture: await picture(0) };
 await shot("04-atari800-ntsc");
 
 // 3. filter by purpose, sort, then the 810 recipe
@@ -107,7 +107,7 @@ if (disk) {
   report.disk = path.basename(disk);
 }
 await sleep(12000);
-report.drive810 = { core: await machine(), text: (await text()).trim(), picture: await picture(0), disk: disk ? path.basename(disk) : "none given (FUJIBENCH_DISK unset): drive left empty" };
+report.drive810 = { machine: await machine(), text: (await text()).trim(), picture: await picture(0), disk: disk ? path.basename(disk) : "none given (FUJIBENCH_DISK unset): drive left empty" };
 await shot("07-800xl-810-ntsc");
 
 // 4. save the bench to a file, load it back, compare
@@ -136,7 +136,7 @@ report.saveLoad = {
   file: saved, blocks: savedJson.blocks.length, cables: savedJson.cables.length,
   sameRecipeAfterReload: JSON.stringify(savedJson) === JSON.stringify(again),
   sameCoreLinks: JSON.stringify(linksOf(benchBefore)) === JSON.stringify(linksOf(benchAfter)),
-  coreLinks: linksOf(benchAfter), core: await machine(),
+  simLinks: linksOf(benchAfter), machine: await machine(),
 };
 await page.keyboard.press("Escape");
 await shot("08-loaded-from-file");
