@@ -703,53 +703,15 @@ def write_fab(D, out):
           ("; no supplier number, fitted by hand: " + " ".join(missing)) if missing else ""))
 
 def rotcheck(D, cache):
-    """Each fitted footprint against the part's footprint in JLCPCB's library (fetched by supplier number
-    with easyeda2kicad into cache): the turn and offset that lay our pads on JLCPCB's. Prints the table
-    for D.jlc_correction."""
-    import pcbnew, time
-    os.makedirs(cache, exist_ok=True)
+    """Each fitted footprint against JLCPCB's for its part number (tools/jlc_rotcheck.py): prints the
+    table for D.jlc_correction, and any part it could not check."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import jlc_rotcheck
     seen = {}
     for ref, sym, value, fpname, pins, place, bom in D.parts:
         if bom in D.dnp or not D.supplier(bom)[0]: continue
         seen.setdefault(D.supplier(bom)[0], fpname)
-    for c, fpname in sorted(seen.items(), key=lambda kv: kv[1]):
-        kfp = load_fp(D, fpname)
-        out = os.path.join(cache, c)
-        for attempt in range(4):
-            if os.path.isdir(out + ".pretty"): break
-            subprocess.run(["easyeda2kicad", "--footprint", "--lcsc_id=%s" % c, "--output", out, "--overwrite"], capture_output=True)
-            if not os.path.isdir(out + ".pretty"): time.sleep(20)
-        if not os.path.isdir(out + ".pretty"):
-            print("    # %s (%s): JLCPCB footprint not fetched, not checked" % (c, fpname)); continue
-        mods = [f for f in os.listdir(out + ".pretty") if f.endswith(".kicad_mod")]
-        efp = pcbnew.FootprintLoad(out + ".pretty", mods[0][:-len(".kicad_mod")])
-        epads = [(p.GetNumber(), pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)) for p in efp.Pads()]
-        pm = D.pad_map.get(c, {})
-        best = None
-        for r in (0, 90, 180, 270):
-            kfp.SetOrientationDegrees(r)
-            pairs = []
-            for p in kfp.Pads():
-                n = p.GetNumber()
-                if not n: continue
-                same = [(ex, ey) for en, ex, ey in epads if en in pm.get(n, (n,))]
-                if same: pairs.append(((pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)), same))
-            if not pairs: continue
-            (kx, ky), first_same = pairs[0]
-            for ex, ey in first_same:
-                t = (ex - kx, ey - ky)
-                near = [min(s, key=lambda q: math.hypot(x + t[0] - q[0], y + t[1] - q[1])) for (x, y), s in pairs]
-                t = (sum(q[0] - x for ((x, y), s), q in zip(pairs, near)) / len(pairs),
-                     sum(q[1] - y for ((x, y), s), q in zip(pairs, near)) / len(pairs))
-                e = max(min(math.hypot(x + t[0] - sx, y + t[1] - sy) for sx, sy in s) for (x, y), s in pairs)
-                if not best or e < best[0] - 1e-9: best = (e, r, t, len(pairs))
-        if not best:
-            print("    # %s (%s): no pad numbers in common, not checked" % (c, fpname)); continue
-        e, r, t, n = best
-        a = math.radians(r)
-        dx = -(t[0] * math.cos(a) - t[1] * math.sin(a))
-        dy = -(t[0] * math.sin(a) + t[1] * math.cos(a))
-        print('    "%s": (%d, %.3f, %.3f),   # %s: %d pads within %.3f mm' % (c, (-r) % 360, dx, dy, fpname.split(":")[1], n, e))
+    jlc_rotcheck.check([(c, load_fp(D, f), f.split(":")[1]) for c, f in seen.items()], cache, D.pad_map)
 
 # ------------------------------------------------------------------------------------------
 # Checks and pictures

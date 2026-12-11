@@ -504,9 +504,14 @@ def make_lib(cache):
 # ------------------------------------------------------------------------------------------
 # Silkscreen and the JLCPCB placement table
 # ------------------------------------------------------------------------------------------
-# from `rotcheck` (2026-12-11): turn and offset that lay each footprint on JLCPCB's for that number.
-# C2879719 (ESD5Z5.0, SOD-523): EasyEDA serves no footprint for it, so it is NOT checked: its 0 is
-# KiCad's own orientation (cathode pad 1 on the left) and must be confirmed in JLCPCB's placement preview.
+# from `rotcheck` (tools/jlc_rotcheck.py, 2026-12-11): turn and offset that lay each footprint on
+# JLCPCB's for that number.
+# C2879719 is China Base's DESD5Z5.0 (SOD-523), and EasyEDA serves no footprint for it. Its line was
+# checked against the maker's data sheet instead. Pin 1 is the cathode, on the left, marked by the
+# band. That is KiCad's D_SOD-523 at 0: pad 1 is the cathode, and the silkscreen bar is on that side.
+# The data sheet gives no land pattern. KiCad's pads (0.6 x 0.7 mm at +-0.7 mm) cover its leads
+# (HE 1.5-1.7 mm over the leads, E 1.15-1.25 mm body, bp 0.25-0.40 mm wide). JLCPCB's footprint for
+# the same package from onsemi (C82044) has its cathode pad on the left and matches KiCad's at 0.
 D.jlc_correction = {
     "C23733": (0, 0, 0), "C1525": (0, 0, 0), "C82288": (0, 0, 0), "C157742": (0, 0, 0), "C364550": (0, 0, 0),
     "C364554": (0, 0, 0), "C969151": (0, 0, -0.001), "C123008": (0, 0, 0), "C25905": (0, 0, 0), "C25744": (0, 0, 0),
@@ -514,7 +519,7 @@ D.jlc_correction = {
     "C413001": (0, 0, 0), "C125034": (0, 0, 0), "C5178539": (0, 0, 0), "C2879719": (0, 0, 0),
     "C503930": (180, 0.000, 0.000), "C719027": (0, 0.042, -0.051), "C371970": (270, 0.000, 0.000),
     "C110499": (180, 0.101, 0.000), "C96613": (180, 0.101, 0.000), "C3040644": (180, -0.007, 0.000),
-    "C529589": (180, -0.008, -3.180), "C273393": (90, 2.144, -0.012),
+    "C529589": (180, 0.005, -3.183), "C273393": (90, 2.144, -0.012),
 }
 
 def main():

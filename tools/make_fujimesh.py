@@ -252,7 +252,8 @@ SILK_NAMES = [("J3", "LoRa", -3.6, 0.0), ("J4", "GNSS", -0.4, 2.8), ("J2", "USB"
               ("SW1", "POWER", 0.8, -5.0), ("SW2", "RESET", 0.0, -3.6), ("SW3", "BOOT", 0.0, -3.6)]
 
 # The turn (degrees, added to the board's) and the offset (mm, in the footprint's own frame) that take
-# each KiCad footprint to JLCPCB's footprint for the part, found by "make_fujimesh.py rotcheck" on 2026-12-11.
+# each KiCad footprint to JLCPCB's footprint for the part, found by "make_fujimesh.py rotcheck"
+# (tools/jlc_rotcheck.py) on 2026-12-11.
 JLC_CORRECTION = {   # supplier number: (turn, dx, dy)
     "C318884": (0, -0.000, -0.000),   # SW_Push_1P1T_XKB_TS-1187A: 4 pads within 0.025 mm
     "C431540": (0, -0.000, -0.250),   # SW_SPDT_Shouhan_MSK12C02: 3 pads within 0.000 mm
@@ -272,7 +273,7 @@ JLC_CORRECTION = {   # supplier number: (turn, dx, dy)
     "C82942": (270, 0.002, -0.000),   # SOT-23-5: 5 pads within 0.015 mm
     "C14879": (180, 0.033, -0.000),   # SOT-23-5: 5 pads within 0.195 mm
     "C51118": (270, 0.033, -0.000),   # SOT-23-5: 5 pads within 0.195 mm
-    "C2913201": (0, 0.079, 3.705),   # ESP32-S3-WROOM-1: 53 pads within 0.630 mm
+    "C2913201": (0, -0.001, 3.625),   # ESP32-S3-WROOM-1: 40 pads within 0.016 mm; 13 shared-number pads within 0.699 mm
     "C25744": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
     "C11702": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
     "C25741": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
@@ -869,54 +870,18 @@ PAD_MAP = {"C318884": {"1": ("1", "2"), "2": ("3", "4")},
            "C88374": {"2": ("2", "3")}}             # U.FL: KiCad numbers both ground pads 2, LCSC 2 and 3
 
 def rotcheck(cache):
-    """Each fitted footprint against the part's footprint in JLCPCB's library (EasyEDA's, fetched by
-    supplier number with easyeda2kicad into cache): the turn and offset that lay the KiCad pads on
-    JLCPCB's pads. Prints the table JLC_CORRECTION holds, with the worst pad's distance."""
-    import pcbnew, time
-    os.makedirs(cache, exist_ok=True)
+    """Each fitted footprint against JLCPCB's for its part number (tools/jlc_rotcheck.py): prints the
+    lines JLC_CORRECTION holds, and any part it could not check."""
+    sys.path.insert(0, HERE)
+    import jlc_rotcheck
     seen = {}
     for ref, sym, value, fpname, pins, place, bom in PARTS:
         if ref.startswith("TP") or bom in DNP: continue
         seen.setdefault(supplier(bom)[0], fpname)
-    for c, fpname in sorted(seen.items(), key=lambda kv: kv[1]):
-        lib, name = fpname.split(":")
-        kfp = pcbnew.FootprintLoad(os.path.join(HW, NAME + ".pretty") if lib == NAME else "%s/%s.pretty" % (FPS, lib), name)
-        out = os.path.join(cache, c)
-        for attempt in range(4):                     # EasyEDA's API turns away quick runs of requests for a while
-            if os.path.isdir(out + ".pretty"): break
-            subprocess.run(["easyeda2kicad", "--footprint", "--lcsc_id=%s" % c, "--output", out, "--overwrite"],
-                           capture_output=True)
-            if not os.path.isdir(out + ".pretty"): time.sleep(20)
-        if not os.path.isdir(out + ".pretty"):
-            print("    # %s (%s): JLCPCB footprint not fetched, not checked" % (c, fpname)); continue
-        mods = [f for f in os.listdir(out + ".pretty") if f.endswith(".kicad_mod")]
-        efp = pcbnew.FootprintLoad(out + ".pretty", mods[0][:-len(".kicad_mod")])
-        epads = [(p.GetNumber(), pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)) for p in efp.Pads()]
-        pm = PAD_MAP.get(c, {})
-        best = None
-        for r in (0, 90, 180, 270):
-            kfp.SetOrientationDegrees(r)
-            pairs = []                                # each numbered KiCad pad and the JLCPCB pads it may lie on
-            for p in kfp.Pads():
-                n = p.GetNumber()
-                if not n: continue
-                same = [(ex, ey) for en, ex, ey in epads if en in pm.get(n, (n,))]
-                if same: pairs.append(((pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)), same))
-            if not pairs: continue
-            (kx, ky), first_same = pairs[0]
-            for ex, ey in first_same:
-                t = (ex - kx, ey - ky)
-                near = [min(s, key=lambda q: math.hypot(x + t[0] - q[0], y + t[1] - q[1])) for (x, y), s in pairs]
-                t = (sum(q[0] - x for ((x, y), s), q in zip(pairs, near)) / len(pairs),       # pad centers on average
-                     sum(q[1] - y for ((x, y), s), q in zip(pairs, near)) / len(pairs))
-                e = max(min(math.hypot(x + t[0] - sx, y + t[1] - sy) for sx, sy in s) for (x, y), s in pairs)
-                if not best or e < best[0] - 1e-9: best = (e, r, t, len(pairs))
-        e, r, t, n = best
-        # JLCPCB's part sits at its own origin; ours at KiCad's: where that origin is in the KiCad footprint's own frame
-        a = math.radians(r)
-        dx = -(t[0] * math.cos(a) - t[1] * math.sin(a))
-        dy = -(t[0] * math.sin(a) + t[1] * math.cos(a))
-        print('    "%s": (%d, %.3f, %.3f),   # %s: %d pads within %.3f mm' % (c, (-r) % 360, dx, dy, fpname.split(":")[1], n, e))
+    items = [(c, os.path.join(HW, NAME + ".pretty") if f.split(":")[0] == NAME else "%s/%s.pretty" % (FPS, f.split(":")[0]),
+              f.split(":")[1]) for c, f in seen.items()]
+    jlc_rotcheck.check(items, cache, PAD_MAP)
+
 def trim_silk(board, pcbnew, mm, gap=0.5):
     """Footprint silkscreen that reaches past the board edge (connectors flush with it, the ESP32's
     antenna keep-out marks) is left off: a line that runs to the edge only shows where the part
