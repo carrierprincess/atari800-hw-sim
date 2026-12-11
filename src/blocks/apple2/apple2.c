@@ -23,7 +23,15 @@
 #define VRING           (1u << 17)              /* video records (one per cycle), about 7 frames */
 #define AUDIO_DIV       23                      /* cycles per sample on the audio jacks, ~44.4 kHz */
 #define AUDIO_SIZE      (1u << 16)
-#define RESET_CYCLES    16                      /* /RES held low after switching on */
+/* The power-up reset (Revision 1 and later main boards): A13, a 555 whose trigger and threshold
+ * (pins 2 and 6) sit on C4 (0.1 uF to ground), charged through R26 (2.2 Mohm from +5 V), with no
+ * discharge pin. At switch-on C4 is empty, below a third of the supply, so the output is high and
+ * holds /RES low (through R14 and Q5, a 2N3904); it falls when C4 reaches two thirds of the
+ * supply, after R26 * C4 * ln 3 = 0.2417 s. Sather, Understanding the Apple II (1983), figure 7.7
+ * and page 7-15 (".3 second pulse"); the time is the circuit's, with the parts' nominal values. */
+#define RESET_R26       2.2e6
+#define RESET_C4        0.1e-6
+#define RESET_CYCLES    ((int)(RESET_R26 * RESET_C4 * 1.0986122886681098 * APPLE2_CPU_HZ))
 
 /* A video record: what the video circuit fetched and showed in one cycle. */
 enum { VM_BLANK = 0, VM_TEXT = 1, VM_LORES = 2, VM_HIRES = 3 };
