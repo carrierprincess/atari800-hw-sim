@@ -189,6 +189,13 @@ Run on the committed files, 2026-12-11:
   silkscreen cut back from the board edge).
 - Netlist compare (schematic netlist against the board): 458 pins on 126 nets, 0 different.
 - LCSC stock: every number checked on JLCPCB on 2026-12-11 (BOM Status column).
+- JLCPCB placement: every assembled footprint checked against JLCPCB's own (`make_fujisid.py
+  rotcheck`, tools/jlc_rotcheck.py); the turns and offsets are in JLC_CORRECTION. The 78L09
+  (SOT-89, C377943) was matched by hand on pins 1 and 3 (turn 180). Not checked, because JLCPCB's
+  library gave no footprint: the DIP-28 socket (C6540056) and the EBC15DCAN (C4547376). Those
+  three are to be confirmed on JLCPCB's placement preview before an order is paid.
+- Fab files: `python3 tools/make_fujisid.py fab hardware/fujisid/fujisid.kicad_pcb` writes `fab/`
+  (Gerbers, drill, fujisid-bom.csv, fujisid-cpl.csv with the corrections applied).
 - fujibench.com and the code name "Siren" are on the front silkscreen (tools/stamp_fujibench.py).
 - Renders: `python3 tools/make_fujisid.py render <folder>` (Fujibench Dark); not kept in the repo.
 
@@ -198,7 +205,8 @@ Not checked: the EBC15DCAN fit, any simulation of the analog parts, and firmware
 
 - The EBC15DCAN footprint's fit (above), and the pass-through height: the plugged cartridge's
   center is 6.98 mm above FujiSID.
-- Firmware: none yet. The bench block (`src/blocks/fujisid/`) waits for the SID chip block.
+- Firmware: none yet. The bench block (`src/blocks/fujisid/`) follows the SID chip block
+  (`src/blocks/mos6581/`).
 - The computer side of the SIO pin 11 lead in fujibench: pin 11 carries a per-pin analog sample
   run across the SIO cable, and the XL/XE mixer reads it off the AUDIO IN net. That belongs to the
   graph and computer files' owners; the mixer lines were sent through the main session.

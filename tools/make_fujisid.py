@@ -8,6 +8,8 @@ usage: make_fujisid.py sch     hardware/fujisid/fujisid.kicad_sch
        make_fujisid.py bom     hardware/fujisid/fujisid-bom.csv
        make_fujisid.py compare <netlist exported from the schematic> hardware/fujisid/fujisid.kicad_pcb
        make_fujisid.py render  <output folder>
+       make_fujisid.py rotcheck <cache folder>   (each assembled footprint against JLCPCB's: JLC_CORRECTION)
+       make_fujisid.py fab     hardware/fujisid/fujisid.kicad_pcb   (Gerbers, drill, BOM and CPL in fab/)
 
 The circuit: a cartridge with a pass-through slot on its top edge. A DIP-28 socket takes a real
 MOS 6581 or 8580, or a pin-compatible replacement (ARMSID). The SID cannot run from the Atari's
@@ -31,6 +33,8 @@ PJ-320D jack (LCSC C431535, from EasyEDA by easyeda2kicad, pads renamed to the j
 and the Sullins EBC15DCAN pass-through socket (drawn here from Sullins' drawing; see
 SULLINS_NOTE). Every output is the same bytes on every run."""
 import csv, io, json, math, os, re, subprocess, sys, uuid
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jlc_rotcheck                     # beside this script
 
 SYMS = "/usr/share/kicad/symbols"
 FPS = "/usr/share/kicad/footprints"
@@ -99,6 +103,16 @@ SOURCED = {
                   "drawing, fit not checked"),
 }
 UNCONFIRMED = {}
+# KiCad and JLCPCB number some pads apart (as tools/make_cart_kicad.py): the HRO USB-C's shared pads
+PAD_MAP = {"C165948": {"A1": ("A1B12",), "B12": ("A1B12",), "A4": ("A4B9",), "B9": ("A4B9",),
+                       "A9": ("B4A9",), "B4": ("B4A9",), "A12": ("B1A12",), "B1": ("B1A12",),
+                       "SH": ("1", "2", "3", "4")},
+           # PJ-320D (C431535): our pads carry the contact names; LCSC numbers them 1-4
+           "C431535": {"S": ("1",), "R2": ("2",), "R1": ("3",), "T": ("4",)},
+           # AMS1117 SOT-223 (C6186): KiCad numbers the tab 2, as the middle pin; LCSC numbers it 4
+           "C6186": {"2": ("2", "4")},
+           # TS-1187A (C318884): KiCad numbers each contact's two pads 1 and 2; LCSC numbers all four
+           "C318884": {"1": ("1", "2"), "2": ("3", "4")}}
 FIT_UNCHECKED = {
     "DIP-28 socket": "KiCad's DIP-28 W15.24mm socket pattern",
     "PJ-320D": "LCSC/EasyEDA footprint, pads renamed T/R1/R2/S by their place against KiCad's PJ320D",
@@ -1252,6 +1266,128 @@ def make_bom(out):
     open(out, "w").write(s.getvalue())
     print("%s: %d lines" % (out, len(rows)))
 
+# ------------------------------------------------------------------------------------------
+# JLCPCB assembly files
+# ------------------------------------------------------------------------------------------
+JLC_CORRECTION = {   # supplier number: (turn, dx, dy); from "make_fujisid.py rotcheck", 2026-12-11
+    "C431535": (0, -0.000, -0.000),   # AUDIO-SMD_PJ-320D-1: 4 pads within 0.000 mm
+    "C1525": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C52923": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C1562": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C326606": (0, -0.000, -0.000),   # C_0402_1005Metric: 2 pads within 0.060 mm
+    "C7503507": (0, -0.000, -0.000),   # C_0603_1608Metric: 2 pads within 0.075 mm
+    "C2991172": (0, -0.000, -0.000),   # C_0603_1608Metric: 2 pads within 0.075 mm
+    "C36252": (0, -0.000, -0.000),   # C_0603_1608Metric: 2 pads within 0.075 mm
+    "C15850": (0, -0.000, -0.000),   # C_0805_2012Metric: 2 pads within 0.050 mm
+    "C77069": (0, -0.000, -0.000),   # C_0805_2012Metric: 2 pads within 0.050 mm
+    "C12891": (0, -0.000, -0.000),   # C_1206_3216Metric: 2 pads within 0.115 mm
+    "C9002": (0, -0.000, -0.000),   # Crystal_SMD_3225-4Pin_3.2x2.5mm: 4 pads within 0.000 mm
+    "C8598": (0, -0.000, -0.000),   # D_SOD-123: 2 pads within 0.050 mm
+    "C173752": (180, 1.000, -0.000),   # JST_PH_S2B-PH-K_1x02_P2.00mm_Horizontal: 2 pads within 0.000 mm
+    "C2286": (180, 0.000, -0.000),   # LED_0603_1608Metric: 2 pads within 0.037 mm
+    "C98331": (0, -0.000, -0.000),   # L_0805_2012Metric: 2 pads within 0.093 mm
+    "C83472": (0, -0.000, -0.000),   # L_Sunlord_SWPA4030S: 2 pads within 0.300 mm
+    "C2937625": (270, 0.000, 2.540),   # PinHeader_1x03_P2.54mm_Vertical: 3 pads within 0.000 mm
+    "C65114": (270, 1.270, 2.540),   # PinHeader_2x03_P2.54mm_Vertical: 6 pads within 0.000 mm
+    "C42415655": (0, -0.000, -0.000),   # QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm: 81 pads within 0.040 mm
+    "C25752": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25744": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C11702": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25100": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25076": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25741": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25105": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25792": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25117": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25779": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25765": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25756": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C270632": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C25905": (0, -0.000, -0.000),   # R_0402_1005Metric: 2 pads within 0.080 mm
+    "C398355": (270, -0.000, -0.000),   # SOIC-8_3.9x4.9mm_P1.27mm: 8 pads within 0.235 mm
+    "C97521": (270, -0.000, -0.000),   # SOIC-8_5.3x5.3mm_P1.27mm: 8 pads within 0.058 mm
+    "C6186": (180, 0.000, -0.000),   # SOT-223-3_TabPin2: 2 pads within 0.180 mm; 2 shared-number pads within 0.180 mm
+    "C84817": (270, -0.000, -0.000),   # SOT-23-6: 6 pads within 0.012 mm
+    "C377943": (180, 0.000, 0.000),   # SOT-89-3: matched by hand on pins 1 and 3 (the check fits LCSC's tab anchor
+                                      # to KiCad's pin 2); both footprints centered on the body; LCSC's pin pads sit
+                                      # 0.59 mm further in. Confirm on JLCPCB's placement preview.
+    "C318884": (0, -0.000, -0.000),   # SW_Push_1P1T_XKB_TS-1187A: 0 pads within 0.000 mm; 4 shared-number pads within 0.025 mm
+    "C107671": (270, -0.000, -0.001),   # TSSOP-20_4.4x6.5mm_P0.65mm: 20 pads within 0.010 mm
+    "C165948": (0, -0.000, -1.575),   # USB_C_Receptacle_HRO_TYPE-C-31-M-12: 16 pads within 0.050 mm; 4 shared-number pads within 0.155 mm
+}
+# Parts JLCPCB fits whose footprint its library could not give for the check: placed as KiCad has
+# them, and to be confirmed on JLCPCB's placement preview before the order is paid.
+JLC_UNCHECKED = {
+    "C6540056": "DIP-28 socket: JLCPCB's library gave no footprint",
+    "C4547376": "Sullins EBC15DCAN (global sourcing): JLCPCB's library gave no footprint",
+}
+
+FAB_LAYERS = "F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
+DATED = [(re.compile(r"^%TF\.CreationDate,.*\n", re.M), ""), (re.compile(r"^; #@! TF\.CreationDate,.*\n", re.M), ""),
+         (re.compile(r"(G04 Created by KiCad \(PCBNEW [^)]*\)) date [^*]*"), r"\1"),
+         (re.compile(r"(; DRILL file KiCad \S+) date \S+"), r"\1"),
+         (re.compile(r'\n\s*"CreationDate": "[^"]*",?'), "")]
+
+def assembled():
+    """{reference: (supplier number, BOM key)} for every part JLCPCB fits: all with a number, the
+    globally sourced slot included."""
+    out = {}
+    for ref, sym, value, fp, pins, place, bom in PARTS:
+        if ref.startswith("TP") or bom == "": continue
+        c = (LCSC.get(bom) or SOURCED.get(bom) or (None,))[0]
+        if c: out[ref] = (c, bom)
+    return out
+
+def rotcheck(cache):
+    """Each assembled footprint on the board against JLCPCB's for its part number
+    (tools/jlc_rotcheck.py): prints the lines JLC_CORRECTION holds, and any part it could not check."""
+    items, board = jlc_rotcheck.board_parts(os.path.join(ROOT, "hardware", NAME, NAME + ".kicad_pcb"),
+                                            {ref: v[0] for ref, v in assembled().items()})
+    jlc_rotcheck.check(items, cache, PAD_MAP)
+    sys.stdout.flush()
+    os._exit(0)
+
+def write_fab(out):
+    """JLCPCB's files, in fab/ beside the board: Gerbers and drill file from kicad-cli with their
+    dates taken out (the same bytes on every run), and the BOM and placement lists in its column names."""
+    fab = os.path.join(os.path.dirname(os.path.abspath(out)), "fab")
+    os.makedirs(fab, exist_ok=True)
+    run = lambda *a: subprocess.run(["kicad-cli", "pcb"] + list(a), check=True,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run("export", "gerbers", "-l", FAB_LAYERS, "--no-protel-ext", "-o", fab + "/", out)
+    run("export", "drill", "--format", "excellon", "--excellon-units", "mm", "-o", fab + "/", out)
+    pos = os.path.join(fab, "pos.tmp.csv")
+    run("export", "pos", "--format", "csv", "--units", "mm", "--side", "both", "-o", pos, out)
+    for f in sorted(os.listdir(fab)):
+        if f.endswith((".gbr", ".gbrjob", ".drl")):
+            text = open(os.path.join(fab, f)).read()
+            for rx, rep in DATED: text = rx.sub(rep, text)
+            open(os.path.join(fab, f), "w").write(text)
+    rows = {r["Ref"]: r for r in csv.DictReader(open(pos))}
+    os.remove(pos)
+    nat = lambda r: (re.match(r"[A-Z]+", r).group(), int(re.search(r"\d+", r).group()))
+    fit = assembled()
+    groups = {}
+    for ref, (c, bom) in fit.items(): groups.setdefault((c, bom), []).append(ref)
+    with open(os.path.join(fab, NAME + "-bom.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for (c, bom), refs in sorted(groups.items(), key=lambda kv: nat(sorted(kv[1], key=nat)[0])):
+            refs = sorted(refs, key=nat)
+            w.writerow([bom, ",".join(refs), rows[refs[0]]["Package"], c])
+    with open(os.path.join(fab, NAME + "-cpl.csv"), "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        for ref in sorted(fit, key=nat):
+            r, c = rows[ref], fit[ref][0]
+            if r["Side"] != "top": sys.exit("%s: on the back; the JLCPCB corrections are worked out for the front" % ref)
+            if c in JLC_CORRECTION: corr = JLC_CORRECTION[c]
+            elif c in JLC_UNCHECKED: corr = (0, 0.0, 0.0)
+            else: sys.exit("%s: part %s has no JLCPCB rotation check (run rotcheck)" % (ref, c))
+            mx, my, rot = jlc_rotcheck.placement(float(r["PosX"]), float(r["PosY"]), float(r["Rot"]), corr)
+            w.writerow([ref, "%.3fmm" % mx, "%.3fmm" % my, "Top", "%g" % rot])
+    print("%s: Gerbers, drill, %s-bom.csv (%d lines), %s-cpl.csv (%d parts)" % (fab, NAME, len(groups), NAME, len(fit)))
+
 def render(outdir):
     sys.path.insert(0, HERE)
     import tempfile
@@ -1277,6 +1413,8 @@ def render(outdir):
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "compare" and len(a) == 3: compare(a[1], a[2])
+    elif len(a) == 2 and a[0] == "rotcheck": rotcheck(a[1])
+    elif len(a) == 2 and a[0] == "fab": write_fab(a[1])
     elif len(a) == 2 and a[0] in ("sch", "pcb", "placed", "bom", "render"):
         if a[0] in ("pcb", "placed"): make_board(a[1], routed=a[0] == "pcb")
         else: {"sch": make_schematic, "bom": make_bom, "render": render}[a[0]](a[1])
