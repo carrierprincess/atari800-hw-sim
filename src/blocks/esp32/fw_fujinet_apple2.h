@@ -25,7 +25,10 @@
  * Parameters:
  *   "sd"         the SD card: a folder on the host
  *   "disk2 1", "disk2 2"   the image in Disk II drive 1 or 2, a file name in the SD folder
- *                (WOZ, or a 140K-160K .dsk/.do/.po/.2mg), mounted read only; "" ejects
+ *                (WOZ, or a 140K-160K .dsk/.do/.po/.2mg); "" ejects
+ *   "disk2 1 mode", "disk2 2 mode"   "r" (the firmware's default) or "w": a sector image mounted
+ *                          "w" takes the computer's writes, and they go to the file in the SD
+ *                          folder as they are made; a WOZ image does not take writes
  * The firmware mounts what these name when it starts and again whenever they are set. */
 #ifndef BLOCKS_ESP32_FW_FUJINET_APPLE2_H
 #define BLOCKS_ESP32_FW_FUJINET_APPLE2_H
@@ -40,5 +43,7 @@ const char *fa2_status(const void *fw);
 bool        fa2_bus_led(const void *fw);
 int         fa2_quarter_track(const void *fw, int drive);   /* drive 1 or 2: the head as the firmware counts it */
 bool        fa2_buffered(const void *fw);                   /* it found the Rev1 level shifters and opened them */
+/* Disk II sectors written to an image since power-up, and writes that found no sector to take */
+unsigned    fa2_disk2_writes(const void *fw, unsigned *errors);
 
 #endif

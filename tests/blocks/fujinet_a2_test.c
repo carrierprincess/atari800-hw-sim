@@ -64,6 +64,8 @@ static void audit(bench_t *b) {
 /* The FujiApple has its USB lead in and is given two seconds to start before the computer is
  * switched on: its firmware has to be watching the phase lines when the boot ROM pulls the head
  * back to track 0, or it loses count of where the head is. */
+static const char *disk_mode = "r";     /* the "disk2 1 mode" the next bench_up sets */
+
 static void bench_up(bench_t *b, bool cable, const char *disk) {
     memset(b, 0, sizeof *b);
     graph_init(&b->g);
@@ -84,6 +86,7 @@ static void bench_up(bench_t *b, bool cable, const char *disk) {
         CHECK(graph_link(&b->g, block_port(b->a2, "VIDEO OUT"), block_port(b->tv, "VIDEO IN")) != NULL);
     }
     CHECK(!b->fn->cls->set(b->fn, "sd", sd));
+    CHECK(!b->fn->cls->set(b->fn, "disk2 1 mode", disk_mode));
     CHECK(!b->fn->cls->set(b->fn, "disk2 1", disk ? disk : ""));
     CHECK(graph_link(&b->g, block_port(b->a2, "SLOT 6"), block_port(b->card, "SLOT")) != NULL);
     if (cable) CHECK(graph_link(&b->g, block_port(b->card, "DRIVE 1"), block_port(b->fn, "J1")) != NULL);
@@ -137,6 +140,30 @@ static const char *link_into_sd(const char *path, const char *as) {
     return as;
 }
 
+/* A copy of an image as a file of its own in the SD folder, for the computer to write to. */
+static const char *copy_into_sd(const char *path, const char *as) {
+    char dst[512];
+    snprintf(dst, sizeof dst, "%s/%s", sd, as);
+    FILE *in = fopen(path, "rb"), *out = fopen(dst, "wb");
+    if (!in || !out) { printf("not run: cannot copy %s into the SD folder\n", path); exit(1); }
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
+    fclose(in);
+    fclose(out);
+    return as;
+}
+
+static long file_crc(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    unsigned long h = 5381;
+    int c;
+    while ((c = fgetc(f)) != EOF) h = h * 33 + (unsigned)c;
+    fclose(f);
+    return (long)(h & 0x7fffffff);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) { printf("usage: %s <DOS 3.3 System Master .dsk> [image.woz]\n", argv[0]); return 2; }
     snprintf(sd, sizeof sd, "/tmp/fujibench-a2sd.XXXXXX");
@@ -178,6 +205,60 @@ int main(int argc, char **argv) {
     shot(&b, "ribbon-pulled");
     CHECK(fujiapple_quarter_track(b.fn, 1) == qt);
     bench_down(&b);
+
+    /* Disk II writes. Mounted read only (the firmware's default), SAVE meets WRPROT and DOS says
+     * WRITE PROTECTED. */
+    long master_crc = file_crc(argv[1]);
+    bench_up(&b, true, master);
+    frames(&b, 700);
+    type(&b, "10 PRINT \"FUJI\"\n");
+    type(&b, "SAVE FUJITEST\n");
+    frames(&b, 600);
+    show(&b);
+    CHECK(on_screen(&b, "WRITE PROTECTED"));
+    CHECK(fujiapple_disk2_writes(b.fn, NULL) == 0);
+    bench_down(&b);
+    CHECK(file_crc(argv[1]) == master_crc);
+
+    /* Mounted "w" on a copy: SAVE writes the program and the catalog through the FujiNet into the
+     * file, and a fresh start from that file finds and runs it. */
+    const char *work = copy_into_sd(argv[1], "work.dsk");
+    char work_path[600];
+    snprintf(work_path, sizeof work_path, "%s/%s", sd, work);
+    long before = file_crc(work_path);
+    disk_mode = "w";
+    bench_up(&b, true, work);
+    printf("FujiNet: %s\n", fujiapple_status(b.fn));
+    frames(&b, 900);
+    CHECK(on_screen(&b, "SYSTEM MASTER"));
+    type(&b, "NEW\n");
+    type(&b, "10 PRINT \"FUJI\" \"BENCH\"\n");
+    type(&b, "SAVE FUJITEST\n");
+    frames(&b, 900);
+    type(&b, "HOME\n");
+    type(&b, "CATALOG\n");
+    frames(&b, 600);
+    type(&b, " ");                       /* the catalog's second page */
+    frames(&b, 300);
+    show(&b);
+    unsigned errors = 0, writes = fujiapple_disk2_writes(b.fn, &errors);
+    printf("Disk II writes: %u sectors, %u without a sector\n", writes, errors);
+    CHECK(on_screen(&b, "A 002 FUJITEST") && !on_screen(&b, "ERROR"));
+    CHECK(writes > 0);
+    CHECK(file_crc(work_path) != before);
+    shot(&b, "save");
+    bench_down(&b);
+    bench_up(&b, true, work);
+    frames(&b, 900);
+    CHECK(on_screen(&b, "SYSTEM MASTER"));
+    type(&b, "RUN FUJITEST\n");
+    frames(&b, 500);
+    show(&b);
+    CHECK(on_screen(&b, "FUJIBENCH"));
+    shot(&b, "run-saved");
+    bench_down(&b);
+    disk_mode = "r";
+    CHECK(file_crc(argv[1]) == master_crc);
 
     /* the ribbon left off: the boot ROM waits for a disk for ever */
     bench_up(&b, false, master);

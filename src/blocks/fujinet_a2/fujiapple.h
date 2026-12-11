@@ -49,5 +49,6 @@ const char *fujiapple_status(block_t *b);
 bool        fujiapple_bus_led(block_t *b);
 bool        fujiapple_buffered(block_t *b);       /* the firmware found and opened the level shifters */
 int         fujiapple_quarter_track(block_t *b, int drive);
+unsigned    fujiapple_disk2_writes(block_t *b, unsigned *errors);   /* sectors written, and writes with no sector */
 
 #endif

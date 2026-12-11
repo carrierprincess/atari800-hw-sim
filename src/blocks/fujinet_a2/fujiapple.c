@@ -277,6 +277,11 @@ bool fujiapple_buffered(block_t *b) {
     void *fw = esp32_firmware(self(b)->mcu);
     return fw && esp32_running(self(b)->mcu) && fa2_buffered(fw);
 }
+unsigned fujiapple_disk2_writes(block_t *b, unsigned *errors) {
+    void *fw = esp32_firmware(self(b)->mcu);
+    if (errors) *errors = 0;
+    return fw ? fa2_disk2_writes(fw, errors) : 0;
+}
 int fujiapple_quarter_track(block_t *b, int drive) {
     void *fw = esp32_firmware(self(b)->mcu);
     return fw ? fa2_quarter_track(fw, drive) : -1;

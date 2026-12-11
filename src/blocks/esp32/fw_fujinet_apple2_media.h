@@ -67,6 +67,12 @@ const flux_track_t *flux_track(const flux_media_t *m, int quarter_track);
 /* iwmDisk2's Formats: a WOZ image, or a block image GCRTranslator can encode. */
 bool flux_open(flux_media_t *m, a2m_file_t *f);
 
+/* GCRTranslator::writeBits: bit_count bits the computer wrote, which began start_bit bits into
+ * the track at this quarter track, as one sector: the data field is found, decoded and written
+ * to the block image under it, and the track encoded again. False for a WOZ image, a read only
+ * file, or a write with no whole data field in it. */
+bool flux_write_bits(flux_media_t *m, int quarter_track, uint32_t start_bit, const uint8_t *bits, uint32_t bit_count);
+
 /* AppleGCRCodec::encodeDisk2Track: one track of 16 sectors of 256 bytes, in the order they pass
  * the head, as bits into dest (zeroed, 6646 bytes). Returns the bit count. */
 #define DISK2_TRACK_BYTES 6646

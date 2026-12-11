@@ -24,6 +24,15 @@
 #define DISK2_QUARTER_TRACKS 160
 #define MAX_DISK2       2
 #define MAX_FILE        (34u << 20)     /* a 32 MB hard disk image and its 2MG header */
+/* The write capture (iwm_ll.cpp, iwm_ll.h): the SPI receiver samples WRDATA without a break at
+ * APB_CLK_FREQ / 40 into a ring of D2W_MAXBUF cells, eight samples to a 4 us cell. */
+#define SPIRX_HZ        2000000u
+#define SPIRX_PS        (1000000000000ull / SPIRX_HZ)
+#define CELL_US         4
+#define SAMPLES_PER_CELL (CELL_US * SPIRX_HZ / 1000000u)
+#define D2W_CHUNK_SIZE  128
+#define D2W_MAXBUF      (TRACK_LEN * SAMPLES_PER_CELL * 1 / 16)          /* D2W_MAXSECTORS 1 */
+#define D2W_BUFLEN      (((D2W_MAXBUF * SAMPLES_PER_CELL + 7) / 8 + D2W_CHUNK_SIZE - 1) / D2W_CHUNK_SIZE * D2W_CHUNK_SIZE)
 
 enum {                                  /* the module's pins (a2_rev0.h, common.h) */
     SP_PHI0 = 32, SP_PHI1 = 33, SP_PHI2 = 34, SP_PHI3 = 35, SP_WRPROT = 27, SP_WRDATA = 22,
@@ -44,6 +53,7 @@ typedef struct {
     int          track_pos, old_pos;
     uint8_t      oldphases;
     char         name[256];             /* what the "disk2 n" parameter names */
+    bool         writable;              /* the "disk2 n mode" parameter: "w" mounts read/write */
 } disk2_t;
 
 typedef struct {
@@ -79,6 +89,15 @@ typedef struct {
     bool    cell_bit;
     uint8_t window;
     int     mc_byte, mc_bit;
+
+    /* the Disk II write capture */
+    bool    d2w_started, d2w_writing, wreq_level;
+    uint8_t d2w_buffer[D2W_BUFLEN];
+    size_t  d2w_samples;                /* samples taken since the receiver began (cspi_current_pos * 8) */
+    ps_t    next_sample;
+    size_t  d2w_position;               /* in bytes */
+    uint32_t d2w_begin;
+    unsigned writes, write_errors;
 
     char    status[200];
 } fw_t;
@@ -192,7 +211,7 @@ static void d2_mount(fw_t *f, int n) {
     if (!buf) return;
     d->file.data = buf;
     d->file.size = len;
-    d->file.read_only = true;
+    d->file.read_only = !d->writable;
     memcpy(d->file.name, d->name, sizeof d->file.name);
     if (!flux_open(&d->media, &d->file)) {
         d2_unmount(d);
@@ -200,10 +219,10 @@ static void d2_mount(fw_t *f, int n) {
         return;
     }
     d->device_active = true;
-    d->readonly = true;
+    d->readonly = d->file.read_only;
     change_track(f, d, 0);
-    snprintf(f->status, sizeof f->status, "Disk II %d: %s (%s, read only)", n + 1, d->name,
-             d->media.is_woz ? "WOZ" : "sector image");
+    snprintf(f->status, sizeof f->status, "Disk II %d: %s (%s, %s)", n + 1, d->name,
+             d->media.is_woz ? "WOZ" : "sector image", d->readonly ? "read only" : "read/write");
 }
 
 /* ------------------------------------------------------------------------ */
@@ -239,6 +258,13 @@ static void play(fw_t *f) {
 
 static void ll_start(fw_t *f, bool write_protect) {
     f->ack_out = !write_protect;        /* iwm_ack_set: high for protected; iwm_ack_clr: low */
+    if (!write_protect && !f->d2w_started) {
+        /* the WREQ interrupt goes on, and the receiver samples from now on */
+        f->d2w_started = true;
+        f->d2w_samples = 0;
+        f->next_sample = f->now;
+        f->wreq_level = pin(f, SP_WREQ);
+    }
     if (!f->rmt_started) {
         f->output_enabled = true;
         f->rmt_started = true;
@@ -259,6 +285,98 @@ static void ll_stop(fw_t *f) {
 /* set_output_to_low: RDDATA held low, which a buffered board needs to get a IIc to look on */
 static void ll_set_output_to_low(fw_t *f) {
     if (f->hasbuffer) { f->rd_level = false; f->output_enabled = true; }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Disk II writes (iwm_ll.cpp diskii_write_handler, iwm.cpp serviceDiskIIWrite) */
+/* ------------------------------------------------------------------------ */
+
+/* the file on the SD card takes what was written, as fnio's fwrite puts it there */
+static bool d2_write_back(fw_t *f, disk2_t *d) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", f->sd, d->name);
+    FILE *fp = fopen(path, "r+b");
+    if (!fp) return false;
+    bool ok = fwrite(d->file.data, 1, d->file.size, fp) == d->file.size;
+    ok = fclose(fp) == 0 && ok;
+    if (ok) d->file.dirty = false;
+    return ok;
+}
+
+static size_t cspi_current_pos(const fw_t *f) { return (f->d2w_samples / 8) % D2W_BUFLEN; }
+
+/* the receiver's DMA: one sample of WRDATA every receiver clock */
+static void d2w_sample(fw_t *f) {
+    while (f->now >= f->next_sample) {
+        size_t bit = f->d2w_samples % (D2W_BUFLEN * 8);
+        uint8_t mask = (uint8_t)(0x80 >> (bit % 8));
+        if (pin(f, SP_WRDATA)) f->d2w_buffer[bit / 8] |= mask;
+        else f->d2w_buffer[bit / 8] &= (uint8_t)~mask;
+        f->d2w_samples++;
+        f->next_sample += SPIRX_PS;
+    }
+}
+
+/* iwm_ll::iwm_decode_bits: an edge anywhere in a cell is a 1, and resyncs to half way through */
+static uint32_t decode_bits(const uint8_t *src, size_t src_size, int timeout_us, uint8_t *dest, size_t dest_size) {
+    const int samples_per_cell = SAMPLES_PER_CELL, half_samples = samples_per_cell / 2;
+    const int timeout_samples = (int)(SPIRX_HZ / 1000000u) * timeout_us;
+    size_t offset = 0;
+    uint32_t bit_count = 0;
+    int quiet = 0;
+    bool prev_level = true;
+    memset(dest, 0, dest_size);
+    while (offset / 8 < src_size && bit_count < dest_size * 8 && quiet < timeout_samples) {
+        bool bit = false;
+        for (int idx = 0; idx < samples_per_cell && offset / 8 < src_size; idx++) {
+            bool current_level = ((src[offset / 8] << (offset % 8)) & 0x80) != 0;
+            offset++;
+            if (prev_level != current_level) { bit = true; idx = half_samples; }
+            prev_level = current_level;
+        }
+        quiet = bit ? 0 : quiet + samples_per_cell;
+        if (bit) dest[bit_count / 8] |= (uint8_t)(0x80 >> (bit_count % 8));
+        bit_count++;
+    }
+    return bit_count;
+}
+
+/* serviceDiskIIWrite, run straight from the WREQ interrupt: the model has no queue to fill */
+static void d2_take_write(fw_t *f, uint32_t track_end) {
+    disk2_t *d = active_disk2(f);
+    size_t buflen = D2W_BUFLEN;
+    /* rewind to make sure of the sync bytes */
+    size_t position = (f->d2w_position + buflen - D2W_CHUNK_SIZE * 2) % buflen;
+    size_t length = (cspi_current_pos(f) + buflen - position) % buflen;
+    if (!d || !length) return;
+    uint8_t *item = malloc(length), *decoded = malloc(length);
+    if (!item || !decoded) { free(item); free(decoded); return; }
+    for (size_t i = 0; i < length; i++) item[i] = f->d2w_buffer[(position + i) % buflen];
+    uint32_t bitlen = (track_end + f->track_numbits - f->d2w_begin) % (f->track_numbits ? f->track_numbits : 1);
+    if (bitlen) {
+        uint32_t bits = decode_bits(item, length, D2W_CHUNK_SIZE * 2 * 8, decoded, length);
+        if (flux_write_bits(&d->media, d->track_pos, f->d2w_begin, decoded, bits)) {
+            f->writes++;
+            if (!d2_write_back(f, d)) f->write_errors++;
+            change_track(f, d, 0);
+        } else {
+            f->write_errors++;
+        }
+    }
+    free(item);
+    free(decoded);
+}
+
+static void wreq_isr(fw_t *f) {
+    bool capture = !pin(f, SP_WREQ);
+    if (capture) {
+        f->d2w_begin = f->track_location;
+        f->d2w_position = cspi_current_pos(f);
+        f->d2w_writing = true;
+    } else if (f->d2w_writing) {
+        d2_take_write(f, f->track_location);
+        f->d2w_writing = false;
+    }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -409,6 +527,9 @@ static void fw_boot(void *p, ps_t now, usb_cdc_end_t *usb) {
     f->track_bit_period = 0;
     f->window = 0;
     f->mc_byte = f->mc_bit = 0;
+    f->d2w_started = f->d2w_writing = false;
+    f->d2w_samples = 0;
+    f->writes = f->write_errors = 0;
     snprintf(f->status, sizeof f->status, "starting");
 }
 
@@ -425,6 +546,11 @@ static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t o
     uint8_t phases = (uint8_t)((pin(f, SP_PHI0) ? 1 : 0) | (pin(f, SP_PHI1) ? 2 : 0) | (pin(f, SP_PHI2) ? 4 : 0) |
                                (pin(f, SP_PHI3) ? 8 : 0));
     if (phases != f->phases) phi_isr(f, phases ^ f->phases);
+    if (f->d2w_started) {
+        d2w_sample(f);
+        bool wreq = pin(f, SP_WREQ);
+        if (wreq != f->wreq_level) { f->wreq_level = wreq; wreq_isr(f); }
+    }
     service_disk2(f);
     if (f->rmt_started) play(f);
     put_outputs(f);
@@ -434,6 +560,13 @@ static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t o
 static const char *fw_set(void *p, const char *key, const char *value) {
     fw_t *f = p;
     if (!strcmp(key, "sd")) { snprintf(f->sd, sizeof f->sd, "%s", value); return NULL; }
+    if (!strcmp(key, "disk2 1 mode") || !strcmp(key, "disk2 2 mode")) {
+        int n = key[6] - '1';
+        if (strcmp(value, "r") && strcmp(value, "w")) return "mode is r or w";
+        f->d2[n].writable = value[0] == 'w';
+        if (f->started) d2_mount(f, n);
+        return NULL;
+    }
     if (!strcmp(key, "disk2 1") || !strcmp(key, "disk2 2")) {
         int n = key[6] - '1';
         snprintf(f->d2[n].name, sizeof f->d2[n].name, "%s", value);
@@ -449,6 +582,10 @@ const char *fa2_status(const void *fw) { return fw_status(fw); }
 bool fa2_bus_led(const void *fw) { return ((const fw_t *)fw)->bus_led; }
 int fa2_quarter_track(const void *fw, int drive) { return drive >= 1 && drive <= MAX_DISK2 ? ((const fw_t *)fw)->d2[drive - 1].track_pos : -1; }
 bool fa2_buffered(const void *fw) { return ((const fw_t *)fw)->hasbuffer; }
+unsigned fa2_disk2_writes(const void *fw, unsigned *errors) {
+    if (errors) *errors = ((const fw_t *)fw)->write_errors;
+    return ((const fw_t *)fw)->writes;
+}
 
 const esp32s3_fw_t FW_FUJINET_APPLE2 = {
     .name = "fujinet-apple2", .step_ps = STEP_PS, .usb = false,

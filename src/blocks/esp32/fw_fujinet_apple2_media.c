@@ -352,6 +352,82 @@ static bool gcr_translate(flux_media_t *m, a2m_file_t *f) {
     return true;
 }
 
+/* AppleGCRCodec's write decoding: the track encode_disk2_track lays out is sync, then for each
+ * sector an address field, sync, a data field and sync; a sync byte is ten bits. */
+#define DISK2_SYNC_BITS     10
+#define DISK2_ADDRESS_FIELD (3 + 4 * 2 + 3)
+#define DISK2_DATA_FIELD    (3 + DISK2_ENCODED_SECTOR + 3)
+#define DISK2_LEAD_BITS     (DISK2_LEAD_SYNC * DISK2_SYNC_BITS)
+#define DISK2_SLOT_BITS     (DISK2_ADDRESS_FIELD * 8 + DISK2_GAP2_SYNC * DISK2_SYNC_BITS + \
+                             DISK2_DATA_FIELD * 8 + DISK2_GAP3_SYNC * DISK2_SYNC_BITS)
+
+static int decode6and2(uint8_t disk_byte) {
+    for (int v = 0; v < 64; v++) if (GCR_6AND2[v] == disk_byte) return v;
+    return -1;
+}
+
+/* where the first mark with room bytes from its start lies, or count if none does */
+static size_t find_disk2_mark(const uint8_t *nibbles, size_t count, const uint8_t *mark, size_t room) {
+    for (size_t position = 0; count > room && position <= count - room; position++)
+        if (!memcmp(&nibbles[position], mark, 3)) return position;
+    return count;
+}
+
+/* decodeDisk2Sector: dest holds DISK2_ENCODED_SECTOR; true when the checksum matches */
+static bool decode_disk2_sector(uint8_t *dest, const uint8_t *nibbles) {
+    for (size_t idx = 0; idx < DISK2_ENCODED_SECTOR; idx++) {
+        int value = decode6and2(nibbles[idx]);
+        dest[idx] = (uint8_t)(value < 0 ? 0 : value);
+    }
+    for (size_t idx = 0; idx < DISK2_ENCODED_SECTOR - 2; idx++) dest[idx + 1] ^= dest[idx];
+    bool checksum = dest[341] == dest[342];     /* the last value is the stored checksum */
+    for (int idx = 85; idx >= 0; idx--) {
+        uint8_t low_bits = dest[idx];
+        for (int part = 0; part < 3; part++)
+            dest[idx + part * 86] = (uint8_t)((dest[idx + (part + 1) * 86] << 2) | BIT_REVERSE[(low_bits >> part * 2) & 3]);
+    }
+    return checksum;
+}
+
+/* latchBytes: the disk bytes a drive's read latch takes from the bits */
+static size_t latch_bytes(const uint8_t *bits, uint32_t bit_count, uint8_t *dest, size_t max_count) {
+    size_t count = 0;
+    uint8_t latch = 0;
+    for (uint32_t bit = 0; bit < bit_count && count < max_count; bit++) {
+        latch = (uint8_t)(latch << 1 | ((bits[bit / 8] >> (7 - bit % 8)) & 1));
+        if (latch & 0x80) { dest[count++] = latch; latch = 0; }
+    }
+    return count;
+}
+
+bool flux_write_bits(flux_media_t *m, int quarter_track, uint32_t start_bit, const uint8_t *bits, uint32_t bit_count) {
+    if (m->is_woz || !m->backing.file) return false;            /* FluxMedia's own writeBits refuses */
+    if (!flux_track(m, quarter_track)) return false;
+    size_t room = bit_count / 8 + 1;
+    uint8_t *nibbles = malloc(room);
+    if (!nibbles) return false;
+    size_t count = latch_bytes(bits, bit_count, nibbles, room);
+    size_t start = find_disk2_mark(nibbles, count, DATA_MARK, DISK2_DATA_FIELD);
+    size_t end = find_disk2_mark(nibbles, count, DISK2_EPILOGUE, 3);
+    if (start == count || end == count || end - start != DISK2_DATA_FIELD - 3 || start_bit < DISK2_LEAD_BITS) {
+        free(nibbles);
+        return false;
+    }
+    int sector = (int)((start_bit - DISK2_LEAD_BITS) / DISK2_SLOT_BITS);
+    uint8_t decoded[DISK2_ENCODED_SECTOR];
+    decode_disk2_sector(decoded, &nibbles[start + 3]);  /* a checksum mismatch is written all the same */
+    free(nibbles);
+    if (sector < 0 || sector >= 16) return false;
+    int cylinder = m->track_map[quarter_track];
+    int half = PRODOS_HALF[sector];
+    uint32_t number = (uint32_t)(cylinder * 8 + half / 2);
+    uint8_t block[A2M_BLOCK_SIZE];
+    if (!a2m_block_read(&m->backing, number, block)) return false;
+    memcpy(block + half % 2 * A2M_SECTOR_SIZE, decoded, A2M_SECTOR_SIZE);
+    if (!a2m_block_write(&m->backing, number, block)) return false;
+    return encode_track(m, cylinder);
+}
+
 bool flux_open(flux_media_t *m, a2m_file_t *f) {
     flux_free(m);
     if (woz_attach(m, f)) return true;
