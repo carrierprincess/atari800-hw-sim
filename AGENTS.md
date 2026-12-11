@@ -10,6 +10,13 @@ These are the owner's design rules. They are binding for every change, human or 
   other device.
 
 - There is no central machine state. Every device has its own state, the computers included.
+- Parts do not belong to a computer. Every chip (CPU, ANTIC, GTIA, POKEY, PIA, RAM, ROM, VIC-II,
+  SID, CIA and so on) is a block with its own state and its real pins as ports. A computer is a
+  hierarchical block: its board, which is only the wiring (nets) between chip blocks and its
+  connectors, as a GNU Radio hierarchical block is a graph of smaller blocks.
+- Interfaces between blocks are defined once and shared: a port family names the pins and
+  signals of one kind of connection (a 6502 bus, SIO, a cartridge slot, an Apple II slot,
+  composite video). Any two blocks with matching interfaces can be cabled, whoever made them.
 - Every device is its own block, in its own folder under `src/blocks/<name>/`, and sees only
   the port and link code and the chip models it is built from.
 - Blocks meet only through ports and links (cables), as in GNU Radio. Only signals cross a link:
