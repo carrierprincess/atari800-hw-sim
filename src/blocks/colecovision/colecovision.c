@@ -33,6 +33,8 @@ extern const board_data_t bd_colecovision;
 #define CPU_HZ    3579545.0             /* Y1 halved: the processor clock, and the subcarrier */
 #define SUBSTEPS  12                    /* time steps per processor clock */
 #define TWO_PI    6.283185307179586
+#define FM_GROUPS (1u << 16)            /* groups of 64 ticks (one PSG sample each) kept of the sound
+                                          * carrier: the same 290 ms as J4 pin 8 */
 #define SUBC_RING (1u << 22)            /* 4 fsc ticks kept of J4 pin 8: about 290 ms, more than
                                            the VDP's ring of pixel records */
 
@@ -58,13 +60,6 @@ enum { CV_PORT_CART, CV_PORT_P1, CV_PORT_P2, CV_PORT_EXP, CV_PORT_U2, CV_PORT_RF
 typedef struct {
     const video_reader_t *who;
     tms9928a_reader_t vid;
-    sn76489_reader_t  aud;
-    uint64_t k;                         /* the 4 fsc tick of the next output sample */
-    uint64_t p0, t0;                    /* the pixel record and 4 fsc tick the reader started at */
-    double   frac;                      /* where the next output sample falls between pixel clocks */
-    double   snd_phase;
-    float    audio;
-    int      aud_count;
     float    clamp_ry, clamp_by;        /* R-Y and B-Y as seen during sync: the zero of each */
     float    y, ry, by;                 /* the last pixel clock's levels */
 } rf_reader_t;
@@ -104,6 +99,19 @@ typedef struct cv {
     uint8_t  *subc;
     uint64_t  t4;
     int       subc_pin;                 /* J4 pin 8 */
+    /* The sound carrier, 4.5 MHz above the picture and swung +-25 kHz by the PSG's output, as the
+     * modulator makes it: the board keeps its phase from the first tick on, so every reader of the
+     * RF lead gets the same signal whenever it joined. Every 64 ticks (one PSG sample) the phase
+     * at that group's first tick and the group's swing in Hz. */
+    sn76489_reader_t fm_rd;
+    /* Pixel records and 4 fsc ticks are locked, 3 pixels to 8 ticks: the board pairs one pixel
+     * record with one tick when the RF lead is first read after power on, and every reader takes
+     * each pixel's ticks from that pair, so all of them make the same samples. */
+    bool      lock_set;
+    uint64_t  lock_p, lock_t;
+    double    fm_phase;                 /* turns, at the next group's first tick */
+    double   *fm_grp_phase;
+    float    *fm_grp_dev;
     video_jack_t rf;
     rf_reader_t readers[4];
     rf_iq_t   iq[4096];
@@ -382,6 +390,17 @@ static ps_t cv_step(block_t *b) {
     v->cpuclk = clk;
     if (v->step % 3 == 0) {
         v->t4++;
+        if ((v->t4 & 63) == 0) {        /* the sound carrier's next group: the PSG's latest output */
+            float au[64];
+            size_t na = sn76489_audio(v->psg, &v->fm_rd, au, 64);
+            uint32_t g = (uint32_t)(v->t4 >> 6) & (FM_GROUPS - 1);
+            float dev = v->fm_grp_dev[(g - 1) & (FM_GROUPS - 1)];
+            if (na) dev = (float)(((double)au[na - 1] / 4.0 - 0.5) * 2.0 * 25e3);
+            v->fm_grp_dev[g] = dev;
+            v->fm_grp_phase[g] = v->fm_phase;
+            v->fm_phase += (4.5e6 + dev) * 64.0 / (4.0 * CPU_HZ);
+            v->fm_phase -= floor(v->fm_phase);
+        }
         v->subc[v->t4 & (SUBC_RING - 1)] = (uint8_t)(v->on && v->subc_pin >= 0 && net_sim_read(&v->sim, v->subc_pin));
     }
     return t;
@@ -397,6 +416,7 @@ static void cv_power(block_t *b, bool on) {
     v->on = on;
     if (on) v->on_at = b->now;
     else v->por_done = false;
+    v->lock_set = false;                /* the VDP's pixels start again from where it stopped */
     for (int i = 0; i < v->sim.nparts; i++) if (v->sim.parts[i].eval) net_sim_mark_dirty(&v->sim, i);
     net_sim_settle(&v->sim);
 }
@@ -437,55 +457,45 @@ static uint32_t rf_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
         uint64_t wr;
         tms9928a_video(v->vdp, &wr);
         r->vid.rd = wr;
-        r->aud.ready = false;
         r->clamp_ry = r->clamp_by = V_BLACK;
-        r->p0 = wr;
-        r->t0 = r->k = v->t4;
-        r->frac = 0;
+        if (!v->lock_set) { v->lock_p = wr; v->lock_t = v->t4; v->lock_set = true; }
         rd->ready = true;
     }
-    const double fs = 4.0 * CPU_HZ, pix = tms9928a_pixel_hz(v->vdp);
+    const double fs = 4.0 * CPU_HZ;
     bool internal = net_level(v, v->net_vmux) != 0;
-    float y[1024], ry[1024], by[1024], au[64];
+    float y[1024], ry[1024], by[1024];
     uint32_t sent = 0;
     for (;;) {
         size_t want = 1024;
         if (rd->budget && sent + want > rd->budget) want = rd->budget > sent ? rd->budget - sent : 0;
         size_t n = want ? tms9928a_yrb(v->vdp, &r->vid, y, ry, by, want) : 0;
         if (!n) break;
-        /* the 4 fsc tick of this batch's first pixel: pixel records and ticks are locked (8 ticks
-         * to 3 pixels); a reader that fell behind the VDP's ring skips ahead */
-        {
-            uint64_t first = r->vid.rd - n, at = r->t0 + (uint64_t)((double)(first - r->p0) * 8.0 / 3.0);
-            if (at > r->k + 3 || at + 3 < r->k) { r->k = at; r->frac = 0; }
-        }
-        size_t na = sn76489_audio(v->psg, &r->aud, au, n / 24 + 2);
-        size_t ai = 0, m = 0;
+        uint64_t first = r->vid.rd - n;     /* this batch's first pixel record */
+        size_t m = 0;
         for (size_t i = 0; i < n; i++) {
             float yy = internal ? y[i] : V_BLACK, rr = internal ? ry[i] : r->clamp_ry, bb = internal ? by[i] : r->clamp_by;
             if (yy < V_BLACK - 0.2f) { r->clamp_ry = rr; r->clamp_by = bb; }     /* sync: the clamp */
-            if (++r->aud_count >= 24 && ai < na) { r->audio = au[ai++]; r->aud_count = 0; }
             float ire = (yy - V_BLACK) * 100.0f / V_SWING;
             float u = (bb - r->clamp_by) * 20.0f / BURST_V, w = (rr - r->clamp_ry) * 20.0f / BURST_V;
-            r->frac += fs / pix;
-            while (r->frac >= 1.0 && m < sizeof v->iq / sizeof *v->iq) {
-                r->frac -= 1.0;
+            /* the ticks this pixel spans, from the board's lock */
+            uint64_t d = first + i - v->lock_p;
+            uint64_t t_end = v->lock_t + (d + 1) * 8 / 3;
+            for (uint64_t t = v->lock_t + d * 8 / 3; t < t_end && m < sizeof v->iq / sizeof *v->iq; t++) {
                 /* the RF board's encoder runs on J4 pin 8 as the board drove it at this
                  * tick. Sampled four times a cycle, a square wave's quadrature pair is the
                  * level now and a quarter cycle back, each less its value half a cycle earlier
                  * (the coupling cap): no subcarrier, no chroma */
-                uint64_t t = r->k++;
                 const uint8_t *sc = v->subc;
                 float a = (float)sc[t & (SUBC_RING - 1)] - (float)sc[(t - 2) & (SUBC_RING - 1)];
                 float bq = (float)sc[(t - 1) & (SUBC_RING - 1)] - (float)sc[(t - 3) & (SUBC_RING - 1)];
                 float sg = ire + (u * a - w * bq) * 0.70710678f;
                 float env = 1.0f - 0.875f * (sg + 40.0f) / 140.0f;
                 if (env < 0.0f) env = 0.0f;
-                double dev = ((double)r->audio / 4.0 - 0.5) * 2.0 * 25e3;
-                r->snd_phase += (4.5e6 + dev) / fs;
-                r->snd_phase -= floor(r->snd_phase);
-                v->iq[m].i = env + 0.22f * (float)cos(TWO_PI * r->snd_phase);
-                v->iq[m].q = 0.22f * (float)sin(TWO_PI * r->snd_phase);
+                /* the sound carrier at this tick, from the board's own phase */
+                uint32_t g = (uint32_t)(t >> 6) & (FM_GROUPS - 1);
+                double ph = v->fm_grp_phase[g] + (4.5e6 + v->fm_grp_dev[g]) * (double)(t & 63) / fs;
+                v->iq[m].i = env + 0.22f * (float)cos(TWO_PI * ph);
+                v->iq[m].q = 0.22f * (float)sin(TWO_PI * ph);
                 m++;
             }
         }
@@ -618,7 +628,9 @@ block_t *colecovision_create(char *msg, size_t msglen) {
         v->subc_pin = j4 >= 0 ? part_pin(&v->sim.parts[j4], 8) : -1;
     }
     v->subc = calloc(SUBC_RING, 1);
-    if (!v->subc) { snprintf(msg, msglen, "out of memory"); return NULL; }
+    v->fm_grp_phase = calloc(FM_GROUPS, sizeof *v->fm_grp_phase);
+    v->fm_grp_dev = calloc(FM_GROUPS, sizeof *v->fm_grp_dev);
+    if (!v->subc || !v->fm_grp_phase || !v->fm_grp_dev) { snprintf(msg, msglen, "out of memory"); return NULL; }
     net_sim_rebuild(&v->sim);
     for (int i = 0; i < v->sim.nparts; i++) net_sim_update_part_power(&v->sim, i);
     for (int i = 0; i < v->sim.nparts; i++)
@@ -637,6 +649,8 @@ static void cv_destroy(block_t *b) {
     for (int i = 0; i < v->nchips; i++) v->chip[i]->cls->destroy(v->chip[i]);
     net_sim_free(&v->sim);
     free(v->subc);
+    free(v->fm_grp_phase);
+    free(v->fm_grp_dev);
     for (int i = 0; i < NCONN; i++) port_free(&v->ports[i]);
     free(v);
 }

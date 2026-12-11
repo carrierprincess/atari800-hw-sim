@@ -103,6 +103,12 @@ fi
 if [ ! -f "$JURL" ]; then
     echo "FAIL  jurl   (not run: no image at $JURL)"; fail=$((fail + 1))
 else
+    # two sets on the RF lead, one cabled 40 frames after the other, get the same signal
+    if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/rr.o" tests/blocks/coleco_rf_readers_test.c > "$OUT/rr.log" 2>&1 &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/rr_test" "$OUT/rr.o" $CV_SRC -lm -lpthread >> "$OUT/rr.log" 2>&1 &&
+       CV_BIOS="$BIOS" CV_CART="$JURL" "$OUT/rr_test" > "$OUT/rr.out" 2>&1
+    then echo "PASS  rf-readers   ($(tail -1 "$OUT/rr.out"))"
+    else echo "FAIL  rf-readers   (see $OUT/rr.log and $OUT/rr.out)"; fail=$((fail + 1)); fi
     # the keypad, with the keypad common low as Jurl's program sets it while it reads the controllers
     if [ -x "$OUT/cc_test" ] && CV_BIOS="$BIOS" CV_CART="$JURL" "$OUT/cc_test" > "$OUT/cck.out" 2>&1
     then echo "PASS  keypad   ($(tail -1 "$OUT/cck.out"))"
