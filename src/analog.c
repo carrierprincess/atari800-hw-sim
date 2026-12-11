@@ -310,6 +310,7 @@ static void stamp_all(an_ckt_t *c) {
             stamp_cap(c, nb, ne, m->cje, &e->q[0], &e->iq[0]);
             stamp_cap(c, nb, nc, m->cjc, &e->q[1], &e->iq[1]);
         } break;
+        case AN_I: addi(a, b, e->value * c->srcscale); break;
         case AN_V: {
             double v = e->value * c->srcscale;
             if (e->fault == AN_SHORT) v = 0;
@@ -417,14 +418,85 @@ ok:
 bool an_tran_begin(an_ckt_t *c, double dt) {
     c->dt = dt;
     c->t = 0;
-    use_be = true;     /* first step backward Euler, then trapezoidal */
+    c->first = true;   /* first step backward Euler, then trapezoidal */
+    return true;
+}
+
+void an_changed(an_ckt_t *c) { c->lu_valid = false; }
+
+void an_free(an_ckt_t *c) {
+    free(c->lu); free(c->piv);
+    c->lu = NULL; c->piv = NULL; c->lu_valid = false; c->lu_n = 0;
+}
+
+static bool is_linear(const an_ckt_t *c) {
+    for (int k = 0; k < c->nelem; k++) {
+        int kind = c->e[k].kind;
+        if ((kind == AN_D || kind == AN_Z || kind == AN_NPN || kind == AN_PNP) && c->e[k].fault != AN_REMOVED &&
+            c->e[k].fault != AN_OPEN) return false;
+    }
+    return true;
+}
+
+/* A linear step: the matrix as stamped, factored once (the same pivoting and the same arithmetic
+ * as lu_solve, so the result is the one Newton's first iteration gives), then only substituted. */
+static bool linear_solve(an_ckt_t *c) {
+    stamp_all(c);
+    int n = N;
+    if (!c->lu_valid || c->lu_n != n || c->lu_be != use_be) {
+        if (c->lu_n != n) {
+            free(c->lu); free(c->piv);
+            c->lu = malloc(sizeof *c->lu * (size_t)(n > 0 ? n * n : 1));
+            c->piv = malloc(sizeof *c->piv * (size_t)(n > 0 ? n : 1));
+            c->lu_n = n;
+            if (!c->lu || !c->piv) { an_free(c); return false; }
+        }
+        double *A = c->lu;
+        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) A[i * n + j] = G[i][j];
+        for (int k = 0; k < n; k++) {
+            int p = k; double m = fabs(A[k * n + k]);
+            for (int i = k + 1; i < n; i++) if (fabs(A[i * n + k]) > m) { m = fabs(A[i * n + k]); p = i; }
+            if (m < 1e-30) { c->lu_valid = false; return false; }
+            c->piv[k] = p;
+            if (p != k) for (int j = 0; j < n; j++) { double t = A[k * n + j]; A[k * n + j] = A[p * n + j]; A[p * n + j] = t; }
+            for (int i = k + 1; i < n; i++) {
+                double f = A[i * n + k] / A[k * n + k];
+                A[i * n + k] = f;
+                if (f == 0) continue;
+                for (int j = k + 1; j < n; j++) A[i * n + j] -= f * A[k * n + j];
+            }
+        }
+        c->lu_valid = true;
+        c->lu_be = use_be;
+    }
+    const double *A = c->lu;
+    for (int k = 0; k < n; k++) {                  /* every interchange first: L's rows moved with them */
+        int p = c->piv[k];
+        if (p != k) { double t = RHS[k]; RHS[k] = RHS[p]; RHS[p] = t; }
+    }
+    for (int k = 0; k < n; k++) {
+        for (int i = k + 1; i < n; i++) {
+            double f = A[i * n + k];
+            if (f == 0) continue;
+            RHS[i] -= f * RHS[k];
+        }
+    }
+    for (int i = n - 1; i >= 0; i--) {
+        double s = RHS[i];
+        for (int j = i + 1; j < n; j++) s -= A[i * n + j] * c->x[j];
+        c->x[i] = s / A[i * n + i];
+    }
+    c->iters = 1;
     return true;
 }
 
 bool an_tran_step(an_ckt_t *c) {
+    use_be = c->be || c->first;
     assign_branches(c);
     for (int i = 0; i < N; i++) c->xprev[i] = c->x[i];
-    if (!newton(c, 60)) {
+    if (is_linear(c)) {
+        if (!linear_solve(c)) return false;
+    } else if (!newton(c, 60)) {
         for (int i = 0; i < N; i++) c->x[i] = c->xprev[i];
         use_be = true;
         if (!newton(c, 200)) return false;
@@ -447,6 +519,7 @@ bool an_tran_step(an_ckt_t *c) {
         }
     }
     use_be = false;
+    c->first = false;
     c->t += c->dt;
     return true;
 }
