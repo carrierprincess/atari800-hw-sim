@@ -61,5 +61,6 @@ chiptest() {
     fi
 }
 chiptest dram41256 tests/blocks/dram41256_test.c src/blocks/dram41256/dram41256.c
+chiptest st-ttl tests/blocks/st_ttl_test.c src/blocks/sn74373/sn74373.c src/blocks/sn74244/sn74244.c src/blocks/sn7402/sn7402.c
 
 exit $fail
