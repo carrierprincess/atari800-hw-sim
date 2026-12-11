@@ -18,6 +18,11 @@
  *     long: on the real part the strobes span about a clock and a half (T1's fall to T3's), and stay
  *     low through wait states; here they are let go after one clock and the processor waits with
  *     them high. Address lines keep their last value between cycles, as the model's do.
+ *   - A memory read (an opcode fetch too) goes out a clock before the model's request: the model
+ *     names the address only in the clock it also ends the read, where the part has it out from
+ *     T1. The block steps a copy of the model once to see the read coming, and drives its address,
+ *     /MREQ, /RD (and /M1) from the falling edge before. The data still comes in where the model
+ *     takes it, so a memory gets about two clocks from address to data, as on the part.
  *   - The data of a write is driven from the step that starts the write until the rising edge of
  *     CLK after /WR goes high again, so a chip that latches on /WR's rising edge sees it held.
  *   - /INT and /NMI are read at each step; /NMI acts on its falling edge.

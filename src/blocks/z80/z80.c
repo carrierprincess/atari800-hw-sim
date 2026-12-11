@@ -25,6 +25,8 @@ typedef struct {
     port_t   pins;
     z80_t    cpu;
     uint64_t bus;               /* the model's pin word after its last step */
+    uint64_t ahead;             /* a memory read the model starts at its next step: its address and
+                                   strobes go out now, a clock early (see z80.h) */
     bool     clk;
     bool     in_reset;          /* /RESET was low at the last falling edge */
     bool     started;           /* powered and past reset at least once: the buses are driven */
@@ -39,7 +41,7 @@ static inline drive_t strobe(bool active) { return DRV_BIT(!active); }
 
 static void drive(cpu_t *c) {
     port_t *p = &c->pins;
-    uint64_t w = c->bus;
+    uint64_t w = c->ahead ? c->ahead : c->bus;
     bool on = c->started && !c->in_reset;
     chip_out_bus(p, addr_pins, 16, Z80_GET_ADDR(w), on);
     p->out[P_MREQ] = on ? strobe(w & Z80_MREQ) : DRV_Z;
@@ -51,6 +53,18 @@ static void drive(cpu_t *c) {
     p->out[P_HALT] = c->started ? strobe(on && (w & Z80_HALT)) : DRV_Z;
     p->out[P_BUSACK] = c->started ? DRV_HI : DRV_Z;
     chip_out_bus(p, data_pins, 8, c->wdata, on && c->hold_data);
+}
+
+/* The model puts a memory read's address out in the clock that also ends it (its T2); the part
+ * has it out from T1. A copy of the model, stepped once on the same inputs, shows the read
+ * coming, and the block puts its address and strobes out at this edge. Only when the last step
+ * started no access, so the next step needs no data. */
+static void look_ahead(cpu_t *c) {
+    c->ahead = 0;
+    if (c->bus & (Z80_MREQ | Z80_IORQ)) return;
+    z80_t peek = c->cpu;
+    uint64_t n = z80_tick(&peek, c->bus & ~(uint64_t)(Z80_WAIT | Z80_INT | Z80_NMI));
+    if ((n & (Z80_MREQ | Z80_RD)) == (Z80_MREQ | Z80_RD)) c->ahead = n & (0xFFFFull | Z80_MREQ | Z80_RD | Z80_M1);
 }
 
 static void cpu_settle(block_t *b) {
@@ -79,12 +93,18 @@ static void cpu_settle(block_t *b) {
             c->in_reset = true;
             c->bus = z80_reset(&c->cpu);
             c->hold_data = false;
+            c->ahead = 0;
         } else {
-            uint64_t w = c->bus;
             if (c->in_reset) {
+                /* the first falling edge with /RESET high: the processor leaves reset, and the
+                 * first opcode fetch begins at the next one */
                 c->in_reset = false;
-                w = z80_reset(&c->cpu);
+                c->bus = z80_reset(&c->cpu);
+                look_ahead(c);
+                drive(c);
+                return;
             }
+            uint64_t w = c->bus;
             /* a read cycle ends here: the model takes the data lines */
             bool rd = ((w & (Z80_MREQ | Z80_IORQ)) && (w & Z80_RD)) || (w & (Z80_IORQ | Z80_M1)) == (Z80_IORQ | Z80_M1);
             if (rd) { Z80_SET_DATA(w, (uint8_t)chip_in_bus(p, data_pins, 8)); }
@@ -94,6 +114,7 @@ static void cpu_settle(block_t *b) {
             if (!chip_in(p, P_NMI)) w |= Z80_NMI;
             c->bus = z80_tick(&c->cpu, w);
             c->clocks++;
+            look_ahead(c);
             if (c->bus & Z80_WR) {
                 c->hold_data = true;
                 c->wdata = Z80_GET_DATA(c->bus);

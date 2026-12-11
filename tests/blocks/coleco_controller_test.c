@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "blocks/colecovision/colecovision.h"
+#include "coleco_bios.h"
 #include "blocks/coleco_controller/coleco_controller.h"
 
 static int fails;
@@ -31,12 +32,13 @@ int main(void) {
     if (!bios) { printf("FAIL: no CV_BIOS\n"); return 1; }
     char msg[256];
     block_t *cv = colecovision_create(msg, sizeof msg);
-    if (!cv || block_set(cv, "bios", bios)) { printf("FAIL: %s\n", msg); return 1; }
+    if (!cv) { printf("FAIL: %s\n", msg); return 1; }
     block_t *pad = COLECO_CONTROLLER_BLOCK.create();
     graph_t g;
     graph_init(&g);
     graph_add(&g, cv);
     graph_add(&g, pad);
+    if (!coleco_bios_chip(&g, cv, bios)) return 1;
     ps_t clk = (ps_t)(1e12 / 3579545.0);
     graph_run(&g, g.now + 10 * 59736 * clk);
     CHECK(low_lines(cv) == 0, "unplugged: lines low %x", low_lines(cv));

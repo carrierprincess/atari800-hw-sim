@@ -15,7 +15,7 @@
 #include "links/coleco_controller.h"
 #include "links/coleco_expansion.h"
 #include "blocks/z80/z80.h"
-#include "blocks/rom9464/rom9464.h"
+#include "links/chip_socket.h"
 #include "blocks/sram2114/sram2114.h"
 #include "blocks/sn74138/sn74138.h"
 #include "blocks/sn7405/sn7405.h"
@@ -51,8 +51,8 @@ typedef struct {
     drive_t  seen[61];
 } conn_t;
 
-enum { CV_PORT_CART, CV_PORT_P1, CV_PORT_P2, CV_PORT_EXP, CV_PORT_RF, CV_NPORTS };
-#define NCONN 4
+enum { CV_PORT_CART, CV_PORT_P1, CV_PORT_P2, CV_PORT_EXP, CV_PORT_U2, CV_PORT_RF, CV_NPORTS };
+#define NCONN 5
 
 typedef struct {
     const video_reader_t *who;
@@ -76,7 +76,8 @@ typedef struct cv {
     int       part[MAX_CHIPS];
     ic_type_t type[MAX_CHIPS];
     bridge_t  bridge[MAX_CHIPS];
-    block_t  *cpu, *vdp, *psg, *rom;
+    block_t  *cpu, *vdp, *psg;
+    int       net_rom_cs;               /* /AD0000, U2's select */
     port_t    ports[CV_NPORTS];
     conn_t    conn[NCONN];
     /* the clocks: Y1 and the tank */
@@ -279,6 +280,7 @@ static int kind_of(const char *ref) {
     static const char *const links[] = { "R22", "R23", "R19", "R20", "R60", "R61", "R78", "C1", "R26", "L15", "C78" };
     for (size_t i = 0; i < sizeof links / sizeof *links; i++) if (!strcmp(r, links[i])) return PART_LINK;
     if (!strcmp(r, "U25") || !strcmp(r, "U26")) return PART_OTHER;
+    if (!strcmp(r, "U2")) return PART_CONNECTOR;          /* the BIOS ROM's place: a socket port */
     if (r[0] == 'U') return PART_IC;
     if (r[0] == 'J') return PART_CONNECTOR;
     if (r[0] == 'R') return PART_RESISTOR;
@@ -332,6 +334,7 @@ static ps_t cv_step(block_t *b) {
     cv_t *v = self(b);
     v->step++;
     ps_t t = step_time(v->step);
+    b->now = t;
     bool edge = false;
     if (v->on) {
         if (v->step % 3 == 0) { v->osc = !v->osc; net_sim_mark_dirty(&v->sim, v->y1_part); edge = true; }
@@ -343,6 +346,9 @@ static ps_t cv_step(block_t *b) {
         }
     }
     for (int i = 0; i < v->nchips; i++) v->chip[i]->now = t;
+    /* the chip in U2 answers its address after its access time: while it is selected, the socket
+     * is asked again at each edge of the oscillator, so its data reaches the bus when it comes */
+    if (v->step % 3 == 0 && v->ports[CV_PORT_U2].link && !net_level(v, v->net_rom_cs)) net_sim_mark_dirty(&v->sim, v->conn[4].part);
     conn_check(v);
     if (edge || v->sim.qhead != v->sim.qtail) net_sim_settle(&v->sim);
     if (v->step % 3 == 0) {
@@ -469,6 +475,7 @@ port_t *colecovision_cart_port(block_t *b) { return &self(b)->ports[CV_PORT_CART
 port_t *colecovision_controller_port(block_t *b, int player2) { return &self(b)->ports[player2 ? CV_PORT_P2 : CV_PORT_P1]; }
 port_t *colecovision_expansion_port(block_t *b) { return &self(b)->ports[CV_PORT_EXP]; }
 port_t *colecovision_rf_port(block_t *b) { return &self(b)->ports[CV_PORT_RF]; }
+port_t *colecovision_rom_socket(block_t *b) { return &self(b)->ports[CV_PORT_U2]; }
 block_t *colecovision_cpu(block_t *b) { return self(b)->cpu; }
 block_t *colecovision_vdp(block_t *b) { return self(b)->vdp; }
 block_t *colecovision_psg(block_t *b) { return self(b)->psg; }
@@ -487,10 +494,6 @@ int colecovision_probe(block_t *b, const char *net) {
 
 static const char *cv_set(block_t *b, const char *key, const char *value) {
     cv_t *v = self(b);
-    if (!strcmp(key, "bios")) {
-        static char msg[256];
-        return rom9464_load(v->rom, value, msg, sizeof msg) ? NULL : msg;
-    }
     if (!strcmp(key, "channel")) {
         if (!strcmp(value, "3")) v->carrier_hz = 61.25e6;
         else if (!strcmp(value, "4")) v->carrier_hz = 67.25e6;
@@ -524,11 +527,9 @@ block_t *colecovision_create(char *msg, size_t msglen) {
     net_sim_init(&v->sim, &bd_colecovision, &(net_sim_desc_t){ rail_of, kind_of, 1.0 });
     setup_passives(v);
     v->cpu = z80_block_create();
-    v->rom = rom9464_create();
     v->vdp = tms9928a_create();
     v->psg = sn76489_create();
     bool ok = seat(v, "CV_U1", v->cpu, Z80_PIN_LIST, TECH_NMOS) &&
-              seat(v, "CV_U2", v->rom, ROM9464_PIN_LIST, TECH_NMOS) &&
               seat(v, "CV_U3", sram2114_create(), SRAM2114_PIN_LIST, TECH_NMOS) &&
               seat(v, "CV_U4", sram2114_create(), SRAM2114_PIN_LIST, TECH_NMOS) &&
               seat(v, "CV_U5", sn74138_create(), SN74138_PIN_LIST, TECH_TTL) &&
@@ -564,17 +565,20 @@ block_t *colecovision_create(char *msg, size_t msglen) {
     bool wired = port_init_wires(&v->ports[CV_PORT_CART], &v->blk, "CARTRIDGE", COLECO_CART_FAMILY, COLECO_CART_PINS) &&
                  port_init_wires(&v->ports[CV_PORT_P1], &v->blk, "CONTROLLER 1", COLECO_CTRL_FAMILY, COLECO_CTRL_PINS) &&
                  port_init_wires(&v->ports[CV_PORT_P2], &v->blk, "CONTROLLER 2", COLECO_CTRL_FAMILY, COLECO_CTRL_PINS) &&
-                 port_init_wires(&v->ports[CV_PORT_EXP], &v->blk, "EXPANSION", COLECO_EXP_FAMILY, COLECO_EXP_PINS);
+                 port_init_wires(&v->ports[CV_PORT_EXP], &v->blk, "EXPANSION", COLECO_EXP_FAMILY, COLECO_EXP_PINS) &&
+                 port_init_wires(&v->ports[CV_PORT_U2], &v->blk, "U2", SOCKET_DIP28_FAMILY, 28);
     for (int i = 0; i < NCONN; i++) v->ports[i].tight = true;
     if (!wired || !conn_seat(v, &v->conn[0], "CV_J1", &v->ports[CV_PORT_CART]) ||
         !conn_seat(v, &v->conn[1], "CV_J5", &v->ports[CV_PORT_P1]) ||
         !conn_seat(v, &v->conn[2], "CV_J6", &v->ports[CV_PORT_P2]) ||
-        !conn_seat(v, &v->conn[3], "CV_J2", &v->ports[CV_PORT_EXP])) {
+        !conn_seat(v, &v->conn[3], "CV_J2", &v->ports[CV_PORT_EXP]) ||
+        !conn_seat(v, &v->conn[4], "CV_U2", &v->ports[CV_PORT_U2])) {
         snprintf(msg, msglen, "a connector could not be wired");
         return NULL;
     }
     v->net_exviden = net_sim_find_net(&v->sim, "CV$EXVIDEN");
     v->net_vmux = net_sim_find_net(&v->sim, "CV$VMUX_SEL");
+    v->net_rom_cs = net_sim_find_net(&v->sim, "CV$/AD0000");
     {
         int j4 = net_sim_find_part(&v->sim, "CV_J4");
         v->subc_pin = j4 >= 0 ? part_pin(&v->sim.parts[j4], 8) : -1;

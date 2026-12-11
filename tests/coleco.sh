@@ -18,12 +18,12 @@ SHOTS=${CV_SHOTS:-/home/user/dev/temp/fuji-coleco}
 mkdir -p "$SHOTS"
 fail=0
 CV_SRC="src/blocks/colecovision/colecovision.c src/blocks/colecovision/board_data.c src/blocks/z80/z80.c
-  src/chips/z80_impl.c src/blocks/rom9464/rom9464.c src/blocks/sram2114/sram2114.c src/blocks/sn74138/sn74138.c
+  src/chips/z80_impl.c src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c src/chips/chip_record.c src/blocks/sram2114/sram2114.c src/blocks/sn74138/sn74138.c
   src/blocks/sn7405/sn7405.c src/blocks/sn7474/sn7474.c src/blocks/sn74541/sn74541.c src/blocks/ttl7400/ttl7400.c
   src/blocks/ttl/ttl.c src/blocks/tms9928a/tms9928a.c src/chips/tms9928a.c src/blocks/dram4116/dram4116.c
   src/blocks/sn76489/sn76489.c src/chips/sn76489.c src/blocks/monitor/monitor.c src/tv.c src/png_out.c
-  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c"
-inc="-Isrc -Isrc/chips -Iroms"
+  src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c src/graph/state.c"
+inc="-Isrc -Isrc/chips -Iroms -Itests/blocks"
 if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/cv.o" tests/blocks/colecovision_test.c &&
        gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/cvb.o" src/blocks/colecovision/colecovision.c &&
        gcc -std=gnu11 -O2 -w $inc -o "$OUT/cv_test" "$OUT/cv.o" $CV_SRC -lm -lpthread; } > "$OUT/build.log" 2>&1; then
@@ -32,9 +32,9 @@ fi
 
 # the chips on their own, driven at their pins
 CHIPS_SRC="src/blocks/dram4116/dram4116.c src/blocks/sn7405/sn7405.c src/blocks/sn74138/sn74138.c src/blocks/sn7474/sn7474.c
-  src/blocks/sn74541/sn74541.c src/blocks/sn76489/sn76489.c src/chips/sn76489.c src/graph/graph.c"
+  src/blocks/sn74541/sn74541.c src/blocks/sn76489/sn76489.c src/chips/sn76489.c src/graph/graph.c src/graph/state.c"
 for t in "coleco-chips tests/blocks/coleco_chips_test.c $CHIPS_SRC" \
-         "tms9928a tests/blocks/tms9928a_test.c src/blocks/tms9928a/tms9928a.c src/chips/tms9928a.c src/graph/graph.c"; do
+         "tms9928a tests/blocks/tms9928a_test.c src/blocks/tms9928a/tms9928a.c src/chips/tms9928a.c src/graph/graph.c src/graph/state.c"; do
     set -- $t
     name=$1 src=$2; shift 2
     if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -o "$OUT/$name" "$src" "$@" -lm > "$OUT/$name.log" 2>&1 &&

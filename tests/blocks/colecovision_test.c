@@ -1,7 +1,7 @@
 /* colecovision_test.c - a ColecoVision block with no cartridge and a television: its BIOS's title
  * screen, for comparison with MAME.
  *
- * The BIOS image comes from CV_BIOS (tests/coleco.sh finds it). The ColecoVision's RF lead goes
+ * The BIOS comes from CV_BIOS (tests/coleco.sh finds it), made into its mask ROM and cabled into U2. The ColecoVision's RF lead goes
  * into an NTSC set's antenna input tuned to channel 3. The bench runs CV_FRAMES frames of the VDP
  * (default 400). At each frame listed in CV_DUMP the VDP's last whole frame is written to
  * CV_OUT_<frame>.idx ("W H\n" and a byte per pixel clock, its color number) and the set's picture
@@ -18,6 +18,7 @@
 #include <time.h>
 
 #include "blocks/colecovision/colecovision.h"
+#include "coleco_bios.h"
 #include "blocks/tms9928a/tms9928a.h"
 #include "blocks/z80/z80.h"
 #include "blocks/monitor/monitor.h"
@@ -53,13 +54,12 @@ int main(void) {
     char msg[256];
     block_t *cv = colecovision_create(msg, sizeof msg);
     if (!cv) { printf("FAIL: %s\n", msg); return 1; }
-    const char *why = block_set(cv, "bios", bios);
-    if (why) { printf("FAIL: %s\n", why); return 1; }
     block_t *tv = monitor_create(TV_STD_NTSC);
     graph_t g;
     graph_init(&g);
     graph_add(&g, cv);
     graph_add(&g, tv);
+    if (!coleco_bios_chip(&g, cv, bios)) return 1;
     CHECK(graph_link(&g, colecovision_rf_port(cv), block_port(tv, "ANTENNA")) != NULL);
     const char *fault = getenv("CV_FAULT");
     if (fault && *fault && !net_sim_apply_fault(cv->cls->sim(cv), fault)) { printf("FAIL: the board takes no fault %s\n", fault); return 1; }
