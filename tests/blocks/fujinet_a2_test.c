@@ -216,6 +216,7 @@ int main(int argc, char **argv) {
     frames(&b, 600);
     show(&b);
     CHECK(on_screen(&b, "WRITE PROTECTED"));
+    shot(&b, "write-protected");
     CHECK(fujiapple_disk2_writes(b.fn, NULL) == 0);
     bench_down(&b);
     CHECK(file_crc(argv[1]) == master_crc);
