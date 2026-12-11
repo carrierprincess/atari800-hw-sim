@@ -56,6 +56,10 @@ void     atari5200_run_cycles(block_t *b, uint64_t n);
 block_t *atari5200_chip(block_t *b, const char *name);       /* "SALLY", "ANTIC", "GTIA", "POKEY", "BIOS" */
 const uint8_t *atari5200_ram(const block_t *b);              /* the 16K */
 uint64_t atari5200_cycles(const block_t *b);
+/* A logic analyzer's clip on the bus: fn is told of every write the CPU makes (address, data),
+ * before the write lands. NULL takes it off. */
+typedef void (*atari5200_probe_fn)(void *ctx, uint16_t addr, uint8_t data);
+void     atari5200_probe(block_t *b, atari5200_probe_fn fn, void *ctx);
 /* The last whole frame GTIA drew (GTIA_FRAME_W x GTIA_FRAME_H palette indices). */
 const uint8_t *atari5200_frame(const block_t *b, uint64_t *frames);
 

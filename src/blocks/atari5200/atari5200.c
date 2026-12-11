@@ -12,7 +12,7 @@
 #include "blocks/memchip/memchip.h"
 #include "links/atari5200_cart.h"
 #include "links/atari5200_controller.h"
-#include "m6502.h"
+#include "chips/m6502.h"
 
 #define CYCLE_PS 558730ull              /* 1e12 / 1789772.5, to the picosecond */
 #define LINE_CYCLES 114
@@ -31,6 +31,8 @@ typedef struct {
     uint64_t cycles, on_cycle;
     bool     cart_sel;                  /* the cartridge enables are low, from the last access */
     uint8_t  kscan_seen, consol_seen;
+    atari5200_probe_fn probe;           /* a clip on the bus: told of every CPU write */
+    void    *probe_ctx;
 } a52_t;
 
 static a52_t *self(const block_t *b) { return b->self; }
@@ -127,6 +129,7 @@ static void cycle(a52_t *a) {
         else {
             cpu_wr = true;
             data = M6502_GET_DATA(w);
+            if (a->probe) a->probe(a->probe_ctx, ad, data);
             if (ad < 0x4000u) a->ram[ad] = data;
             else if (ad < 0xC000u) cart_access(a, ad, false);
         }
@@ -216,6 +219,7 @@ static void a52_plugged(block_t *b, port_t *p) {
 port_t *atari5200_cart_port(block_t *b) { return &self(b)->ports[PORT_CART]; }
 port_t *atari5200_controller_port(block_t *b, int jack) { return &self(b)->ports[jack ? PORT_C2 : PORT_C1]; }
 const uint8_t *atari5200_ram(const block_t *b) { return self(b)->ram; }
+void atari5200_probe(block_t *b, atari5200_probe_fn fn, void *ctx) { self(b)->probe = fn; self(b)->probe_ctx = ctx; }
 uint64_t atari5200_cycles(const block_t *b) { return self(b)->cycles; }
 const uint8_t *atari5200_frame(const block_t *b, uint64_t *frames) { return gtia_frame(self(b)->gtia, frames); }
 
