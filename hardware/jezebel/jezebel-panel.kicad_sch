@@ -5,7 +5,7 @@
   (uuid "d960ccdf-771b-5b1c-bcb2-a7f4cc2244e7")
   (paper "User" 930 551.96)
   (title_block
-    (title "Jezebel: 130XE-compatible main board with chip sockets")
+    (title "Jezebel: ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Case headers and fans")
@@ -10126,14 +10126,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "6c4dc3c2-ad2d-5562-822c-ae37b1d8e385")
-    (property "Reference" "#FLG38" (at 764.54 450.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "5978ceb5-6464-53d9-8e02-93ded206da7e")
+    (property "Reference" "#FLG55" (at 764.54 450.85 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 764.54 453.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 762 452.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/d960ccdf-771b-5b1c-bcb2-a7f4cc2244e7"
-          (reference "#FLG38")
+          (reference "#FLG55")
           (unit 1)
         )
       )
@@ -10157,14 +10157,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "4a18db34-48ed-510e-a18b-9986784f9db0")
-    (property "Reference" "#FLG39" (at 782.32 450.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "5d8ae9be-494e-5454-8215-daef14f4d5d4")
+    (property "Reference" "#FLG56" (at 782.32 450.85 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 782.32 453.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 779.78 452.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/d960ccdf-771b-5b1c-bcb2-a7f4cc2244e7"
-          (reference "#FLG39")
+          (reference "#FLG56")
           (unit 1)
         )
       )

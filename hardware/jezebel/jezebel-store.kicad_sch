@@ -5,7 +5,7 @@
   (uuid "45467546-ff12-5e24-a918-af4abc6eea4e")
   (paper "User" 930 339.44)
   (title_block
-    (title "Jezebel: 130XE-compatible main board with chip sockets")
+    (title "Jezebel: ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Storage")
@@ -1811,7 +1811,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "unconfirmed" (at 335.28 68.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "our choice: 20 mV at 0.2 A against the INA3221's 163.8 mV range"
+    (property "LCSC status" "chosen for 50 mV at 0.5 A against the INA3221's 163.8 mV range (from memory of the data sheet)"
       (at 335.28 68.58 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -1947,10 +1947,7 @@
     (uuid "591350f5-61ec-5d4a-a6b4-30c5db1a6e9b")
     (property "Reference" "J9001" (at 426.72 35.56 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CARD (removable)" (at 426.72 38.1 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:microSD_TF-01A"
-      (at 426.72 58.42 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
+    (property "Footprint" "jezebel:TF-01A" (at 426.72 58.42 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC" "C20613191" (at 426.72 58.42 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, stock not recorded"
       (at 426.72 58.42 0)
@@ -3327,7 +3324,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "unconfirmed" (at 335.28 152.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "our choice: 20 mV at 0.2 A against the INA3221's 163.8 mV range"
+    (property "LCSC status" "chosen for 50 mV at 0.5 A against the INA3221's 163.8 mV range (from memory of the data sheet)"
       (at 335.28 152.4 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -3463,10 +3460,7 @@
     (uuid "17601515-fde8-5f18-813c-ce71a17b7afd")
     (property "Reference" "J9002" (at 426.72 119.38 0) (effects (font (size 1.27 1.27))))
     (property "Value" "SYSTEM CARD (fixed)" (at 426.72 121.92 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:microSD_TF-01A"
-      (at 426.72 142.24 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
+    (property "Footprint" "jezebel:TF-01A" (at 426.72 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC" "C20613191" (at 426.72 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, stock not recorded"
       (at 426.72 142.24 0)
@@ -4542,7 +4536,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SCL"
+  (global_label "SB_VIDEO_SCL"
     (shape passive)
     (at 81.28 243.84 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4552,7 +4546,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SCL"
+  (global_label "SB_VIDEO_SCL"
     (shape passive)
     (at 81.28 241.3 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4562,7 +4556,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SDA"
+  (global_label "SB_VIDEO_SDA"
     (shape passive)
     (at 81.28 238.76 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -4721,7 +4715,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "GND"
+  (global_label "+3V3_AON"
     (shape passive)
     (at 152.4 264.16 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -4821,7 +4815,7 @@
   (no_connect (at 187.96 261.62) (uuid "97f3cfec-08a3-52de-942a-eaa6e61041ed"))
   (no_connect (at 187.96 264.16) (uuid "6260a5e0-272d-54b3-acb9-1a4257728f10"))
   (no_connect (at 187.96 266.7) (uuid "1e445734-ab25-558f-a547-7f2e87b28e54"))
-  (global_label "+3V3_AON"
+  (global_label "GND"
     (shape passive)
     (at 152.4 266.7 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -4831,7 +4825,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SCL"
+  (global_label "SB_VIDEO_SCL"
     (shape passive)
     (at 152.4 228.6 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -4841,7 +4835,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SDA"
+  (global_label "SB_VIDEO_SDA"
     (shape passive)
     (at 152.4 226.06 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -4964,7 +4958,7 @@
     (uuid "e916393e-5ec1-5473-bded-6d191a85c54c")
     (property "Reference" "J9004" (at 287.02 194.31 0) (effects (font (size 1.27 1.27))))
     (property "Value" "SATA data" (at 287.02 196.85 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SATA_7P_SATA-004-M07S1BY-B"
+    (property "Footprint" "jezebel:SATA-004-M07S1BY-B"
       (at 287.02 205.74 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -5060,14 +5054,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "ce0e73ca-8c46-58a7-8b35-6dddbe08afa9")
-    (property "Reference" "#FLG63" (at 335.28 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "c37843ae-f8f8-5a45-9924-2853ed34f51c")
+    (property "Reference" "#FLG80" (at 335.28 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 335.28 219.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 332.74 218.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/45467546-ff12-5e24-a918-af4abc6eea4e"
-          (reference "#FLG63")
+          (reference "#FLG80")
           (unit 1)
         )
       )
@@ -5091,14 +5085,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "bb6e0159-4c71-5665-a20a-6a8b3757a50a")
-    (property "Reference" "#FLG64" (at 353.06 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "f8c3fa70-6665-5f70-80f8-af7cf7cb5df9")
+    (property "Reference" "#FLG81" (at 353.06 217.17 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 353.06 219.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 350.52 218.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/45467546-ff12-5e24-a918-af4abc6eea4e"
-          (reference "#FLG64")
+          (reference "#FLG81")
           (unit 1)
         )
       )

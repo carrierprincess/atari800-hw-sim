@@ -5,7 +5,7 @@
   (uuid "1995b523-e09c-5e9e-8cc7-f7f6a53512a4")
   (paper "User" 1230 831.66)
   (title_block
-    (title "Jezebel: 130XE-compatible main board with chip sockets")
+    (title "Jezebel: ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Compute module sockets")
@@ -4876,7 +4876,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 55.88 66.04 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -4972,7 +4972,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 116.84 64.77 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5018,7 +5018,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 134.62 64.77 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5064,7 +5064,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 149.86 64.77 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -5110,7 +5110,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 165.1 64.77 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -6138,7 +6138,7 @@
     (uuid "3b3629eb-443f-59d6-b00c-a0c60836148f")
     (property "Reference" "U11002" (at 642.62 36.83 0) (effects (font (size 1.27 1.27))))
     (property "Value" "INA226" (at 642.62 39.37 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "Package_SO:VSSOP-10_3x3mm_P0.5mm"
+    (property "Footprint" "Package_SO:MSOP-10_3x3mm_P0.5mm"
       (at 642.62 78.74 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -6186,7 +6186,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SDA"
+  (global_label "SB_AUDIO_SDA"
     (shape passive)
     (at 652.78 78.74 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -6196,7 +6196,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SCL"
+  (global_label "SB_AUDIO_SCL"
     (shape passive)
     (at 652.78 81.28 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -9001,10 +9001,7 @@
     (uuid "35d53c5e-a906-531b-bf70-ad8769f7306a")
     (property "Reference" "J11004" (at 942.34 125.73 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM1 Ethernet" (at 942.34 128.27 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:RJ45_HR911130A"
-      (at 942.34 142.24 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
+    (property "Footprint" "jezebel:HR911130A" (at 942.34 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC" "C54408" (at 942.34 142.24 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 26064 in stock on 2026-12-11"
       (at 942.34 142.24 0)
@@ -10859,7 +10856,7 @@
     (uuid "d33d5e8c-b96c-55bc-887c-0424064ff477")
     (property "Reference" "J11006" (at 632.46 227.33 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM1 USB 3" (at 632.46 229.87 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:USB3_A_HC-L168"
+    (property "Footprint" "jezebel:USB3_A_C7501850"
       (at 632.46 243.84 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -11077,7 +11074,10 @@
     (uuid "273651f2-91d6-504f-a288-c4e94f77e515")
     (property "Reference" "D11002" (at 779.78 209.55 0) (effects (font (size 1.27 1.27))))
     (property "Value" "RClamp0524P" (at 779.78 212.09 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:DFN2510-10" (at 779.78 220.98 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Footprint" "jezebel:RClamp0524P_USON-10"
+      (at 779.78 220.98 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (property "LCSC" "C3008054" (at 779.78 220.98 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 89201 in stock on 2026-12-11"
       (at 779.78 220.98 0)
@@ -11351,7 +11351,7 @@
     (uuid "4c9d1678-10f1-59ff-960f-37b89e380f69")
     (property "Reference" "J11001" (at 937.26 209.55 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM1 module" (at 937.26 212.09 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 937.26 248.92 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -11594,7 +11594,7 @@
     (uuid "65d02359-0dfd-532d-ad1a-414eea0c012f")
     (property "Reference" "J11001" (at 1049.02 209.55 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM1 module" (at 1049.02 212.09 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 1049.02 248.92 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -11927,7 +11927,7 @@
     (uuid "383524f6-aade-5b7f-9403-8ea960602d12")
     (property "Reference" "J11001" (at 83.82 306.07 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM1 module" (at 83.82 308.61 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 83.82 345.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -12224,7 +12224,7 @@
     (uuid "357c81eb-986a-5c12-984a-4ed39128eb00")
     (property "Reference" "J11001" (at 195.58 306.07 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM1 module" (at 195.58 308.61 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 195.58 345.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -12656,7 +12656,7 @@
     (uuid "14bc53f1-ace2-5cca-af53-3c658ba1f193")
     (property "Reference" "J11001" (at 307.34 306.07 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM1 module" (at 307.34 308.61 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 307.34 345.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -13080,7 +13080,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 391.16 327.66 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -13176,7 +13176,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 452.12 328.93 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -13222,7 +13222,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 469.9 328.93 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -13268,7 +13268,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 485.14 328.93 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -13314,7 +13314,7 @@
       )
     )
   )
-  (global_label "+12V"
+  (global_label "+12V_SL"
     (shape passive)
     (at 500.38 328.93 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14342,7 +14342,7 @@
     (uuid "7640dbde-82d2-5b46-be1f-10ad73a012c7")
     (property "Reference" "U11402" (at 977.9 298.45 0) (effects (font (size 1.27 1.27))))
     (property "Value" "INA226" (at 977.9 300.99 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "Package_SO:VSSOP-10_3x3mm_P0.5mm"
+    (property "Footprint" "Package_SO:MSOP-10_3x3mm_P0.5mm"
       (at 977.9 340.36 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -14390,7 +14390,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SDA"
+  (global_label "SB_AUDIO_SDA"
     (shape passive)
     (at 988.06 340.36 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14400,7 +14400,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SCL"
+  (global_label "SB_AUDIO_SCL"
     (shape passive)
     (at 988.06 342.9 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -17205,10 +17205,7 @@
     (uuid "3040142d-2a8f-5c64-ae30-7ffd4966bd26")
     (property "Reference" "J11404" (at 165.1 476.25 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM2 Ethernet" (at 165.1 478.79 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:RJ45_HR911130A"
-      (at 165.1 492.76 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
+    (property "Footprint" "jezebel:HR911130A" (at 165.1 492.76 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC" "C54408" (at 165.1 492.76 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 26064 in stock on 2026-12-11"
       (at 165.1 492.76 0)
@@ -19063,7 +19060,7 @@
     (uuid "788f8509-9602-5244-835c-02645715b550")
     (property "Reference" "J11406" (at 1018.54 494.03 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM2 USB 3" (at 1018.54 496.57 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:USB3_A_HC-L168"
+    (property "Footprint" "jezebel:USB3_A_C7501850"
       (at 1018.54 510.54 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -19281,7 +19278,10 @@
     (uuid "7ba35697-63b0-5591-ab20-c462a92e9980")
     (property "Reference" "D11402" (at 66.04 572.77 0) (effects (font (size 1.27 1.27))))
     (property "Value" "RClamp0524P" (at 66.04 575.31 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:DFN2510-10" (at 66.04 584.2 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Footprint" "jezebel:RClamp0524P_USON-10"
+      (at 66.04 584.2 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
     (property "LCSC" "C3008054" (at 66.04 584.2 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 89201 in stock on 2026-12-11"
       (at 66.04 584.2 0)
@@ -19555,7 +19555,7 @@
     (uuid "65893f4b-2d95-52ca-be83-c525d815d150")
     (property "Reference" "J11401" (at 223.52 572.77 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM2 module" (at 223.52 575.31 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 223.52 612.14 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -19798,7 +19798,7 @@
     (uuid "fde4ef56-4bee-5456-987e-aeb603007997")
     (property "Reference" "J11401" (at 335.28 572.77 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM2 module" (at 335.28 575.31 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 335.28 612.14 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -20131,7 +20131,7 @@
     (uuid "86488f7e-485e-5765-905a-dbf82cbbfb66")
     (property "Reference" "J11401" (at 447.04 572.77 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM2 module" (at 447.04 575.31 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 447.04 612.14 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -20428,7 +20428,7 @@
     (uuid "451df316-3921-584e-96f4-30a5fd54eb26")
     (property "Reference" "J11401" (at 558.8 572.77 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM2 module" (at 558.8 575.31 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 558.8 612.14 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -20860,7 +20860,7 @@
     (uuid "006b5fbe-4f18-5315-822c-40be8b3ddebe")
     (property "Reference" "J11401" (at 670.56 572.77 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM2 module" (at 670.56 575.31 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:SODIMM_260_TE_2309413"
+    (property "Footprint" "jezebel:TE_2309413-1"
       (at 670.56 612.14 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -21484,7 +21484,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SCL"
+  (global_label "SB_AUDIO_SCL"
     (shape passive)
     (at 756.92 607.06 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -21494,7 +21494,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SDA"
+  (global_label "SB_AUDIO_SDA"
     (shape passive)
     (at 756.92 604.52 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -21617,7 +21617,7 @@
     (uuid "5c6ed008-04eb-5632-9da1-921b3f4494bf")
     (property "Reference" "U11802" (at 889 572.77 0) (effects (font (size 1.27 1.27))))
     (property "Value" "TS3DV642" (at 889 575.31 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:WQFN-42-1EP_3.5x9mm_P0.5mm"
+    (property "Footprint" "jezebel:TS3DV642_WQFN-42"
       (at 889 607.06 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -23176,7 +23176,7 @@
     (uuid "5091630d-a54b-575d-8d37-3a0e30d494d7")
     (property "Reference" "J11801" (at 162.56 679.45 0) (effects (font (size 1.27 1.27))))
     (property "Value" "CM HDMI out" (at 162.56 681.99 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:HDMI_A_19PIN_043"
+    (property "Footprint" "jezebel:HDMI-19PIN-043"
       (at 162.56 736.6 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -23393,14 +23393,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "ed275cf9-e397-5297-814d-55efedcf8045")
-    (property "Reference" "#FLG29" (at 208.28 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "12982eb7-bb24-54de-9284-287e0685db79")
+    (property "Reference" "#FLG42" (at 208.28 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 208.28 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 205.74 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG29")
+          (reference "#FLG42")
           (unit 1)
         )
       )
@@ -23424,14 +23424,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "d11b6f78-3f0a-5c24-981b-aa9390b86e22")
-    (property "Reference" "#FLG30" (at 223.52 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "8b7e4cab-6134-5596-8ef8-8d6ff85260a3")
+    (property "Reference" "#FLG43" (at 223.52 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 223.52 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 220.98 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG30")
+          (reference "#FLG43")
           (unit 1)
         )
       )
@@ -23455,14 +23455,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "67bcd081-fe1f-524a-8309-61ae1532a1af")
-    (property "Reference" "#FLG31" (at 241.3 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "4702eec4-4249-5f0f-ba26-9b805a16f265")
+    (property "Reference" "#FLG44" (at 241.3 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 241.3 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 238.76 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG31")
+          (reference "#FLG44")
           (unit 1)
         )
       )
@@ -23486,14 +23486,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "be8a7ef7-fa01-5eb7-a868-08affc4d2de9")
-    (property "Reference" "#FLG32" (at 256.54 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "bdc6ad7e-88d8-56be-9833-54794601f5b4")
+    (property "Reference" "#FLG45" (at 256.54 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 256.54 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 254 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG32")
+          (reference "#FLG45")
           (unit 1)
         )
       )
@@ -23517,14 +23517,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "a4c3d397-71fc-5f92-a8e8-539e451d8129")
-    (property "Reference" "#FLG33" (at 271.78 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "b9a4f0e0-40f6-526b-8d7d-a53d1d0140c7")
+    (property "Reference" "#FLG46" (at 271.78 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 271.78 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 269.24 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG33")
+          (reference "#FLG46")
           (unit 1)
         )
       )
@@ -23548,14 +23548,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "403672bf-57e4-544e-81fb-410e42204ed2")
-    (property "Reference" "#FLG34" (at 289.56 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "d95abdd0-ee2b-5bac-863d-ae5f065e88fc")
+    (property "Reference" "#FLG47" (at 289.56 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 289.56 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 287.02 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG34")
+          (reference "#FLG47")
           (unit 1)
         )
       )
@@ -23579,14 +23579,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "450f8051-71fb-55cd-bc1c-c9f0c15efed4")
-    (property "Reference" "#FLG35" (at 304.8 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "2c7f1b4d-fa96-54c0-acce-8450dd29ece1")
+    (property "Reference" "#FLG48" (at 304.8 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 304.8 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 302.26 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG35")
+          (reference "#FLG48")
           (unit 1)
         )
       )
@@ -23610,14 +23610,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "7515e610-59db-55a5-a05f-49e94d9d85fc")
-    (property "Reference" "#FLG36" (at 320.04 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "bef18fbb-2f15-5d4c-9ac2-6772850150f7")
+    (property "Reference" "#FLG49" (at 320.04 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 320.04 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 317.5 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG36")
+          (reference "#FLG49")
           (unit 1)
         )
       )
@@ -23641,14 +23641,14 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "de5e1937-b2e8-5bde-ac52-8d4c137c61c1")
-    (property "Reference" "#FLG37" (at 335.28 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "e3a256c8-401c-5002-976c-d4891d132c8b")
+    (property "Reference" "#FLG50" (at 335.28 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "PWR_FLAG" (at 335.28 709.93 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "" (at 332.74 708.66 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/1995b523-e09c-5e9e-8cc7-f7f6a53512a4"
-          (reference "#FLG37")
+          (reference "#FLG50")
           (unit 1)
         )
       )

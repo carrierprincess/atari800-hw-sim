@@ -151,7 +151,7 @@ table and the symbol only.
 | PRSNT1, PRSNT2 | 5 | presence |
 | RSTn | 1 | reset, low at power-on, from the slot manager |
 | INTn | 1 | interrupt to the board FPGA, open drain |
-| TX, RX | 4 | one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board). **Wired on slots 1, 2, 3, 4 only**: the board FPGA has eight lanes, and the M.2 drive, SATA and the two compute sockets take four |
+| TX, RX | 4 | one transceiver lane (TX is the main board's transmitter, coupled through 100 nF on the main board). **Wired on slots 1, 2, 3, 4, 5, 6, 7 only**: the board FPGA has eight lanes, and the M.2 drive, SATA and the two compute sockets take four |
 | REFCLK | 2 | the lane's reference clock from the main board; **no clock generator is drawn yet** |
 | LNK_M2C_CK, LNK_M2C_D, LNK_C2M_CK, LNK_C2M_D | 8 | the Wishbone packet link: a clock and a data pair each way, LVDS, in 2.5 V banks of the board FPGA; the card's clock comes in on a clock-capable pair |
 | DL0 to DL4 | 10 | 5 direct pairs straight to the board FPGA, with no packet framing in the way: each is one LVDS pair or two single lines |
@@ -171,7 +171,7 @@ table and the symbol only.
 | Supplies | 22 | +12 V 5, +12VH 8, +5 V 4, +3.3 V 3, -12 V 2 |
 | Ground | 68 |  |
 | Packet link | 8 | four pairs |
-| Transceiver lane and its reference clock | 6 | three pairs; wired on slots 1, 2, 3, 4, **not connected on slots 5, 6 and 7 because the board FPGA has no lane left for them** |
+| Transceiver lane and its reference clock | 6 | three pairs; the lane is wired on every slot (1 to 3 to the first FPGA, 4 to 7 to the second); **no lane reference clock source is drawn, so each REFCLK pair is a label only** |
 | 10 MHz reference and sync pulse | 4 | two pairs |
 | Service: bus, presence, reset, interrupt, ID supply | 10 |  |
 | Analog pairs | 8 | four pairs |

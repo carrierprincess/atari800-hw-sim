@@ -5,7 +5,7 @@
   (uuid "a8dc1b20-4656-50dd-9087-89ad1683307d")
   (paper "User" 1230 787.34)
   (title_block
-    (title "Jezebel: 130XE-compatible main board with chip sockets")
+    (title "Jezebel: ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Service controller")
@@ -9990,7 +9990,7 @@
     (uuid "9453a61a-b1ce-515d-8b01-598c23aba76b")
     (property "Reference" "BT90" (at 1186.18 219.71 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Value" "CR2032" (at 1186.18 222.25 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "jezebel:BatteryHolder_XDCR-2032-603"
+    (property "Footprint" "jezebel:XDCR-2032-603"
       (at 1183.64 220.98 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -10256,10 +10256,7 @@
     (uuid "1bd8ee4b-2ce1-5098-95a5-a6e771f91697")
     (property "Reference" "DS90" (at 157.48 306.07 0) (effects (font (size 1.27 1.27))))
     (property "Value" "FJ3261AH" (at 157.48 308.61 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:Display_2x7seg_0.36in_10pin"
-      (at 157.48 317.5 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
+    (property "Footprint" "jezebel:FJ3261AH" (at 157.48 317.5 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC" "C10694" (at 157.48 317.5 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 1484 in stock on 2026-12-11"
       (at 157.48 317.5 0)
@@ -10385,10 +10382,7 @@
     (uuid "5cf17a8a-e93c-5ad2-b2d9-b54b4a4f049d")
     (property "Reference" "J92" (at 246.38 299.72 0) (effects (font (size 1.27 1.27))))
     (property "Value" "RECOVERY CARD" (at 246.38 302.26 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:microSD_TF-01A"
-      (at 246.38 322.58 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
+    (property "Footprint" "jezebel:TF-01A" (at 246.38 322.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC" "C91145" (at 246.38 322.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 90798 in stock on 2026-12-11"
       (at 246.38 322.58 0)
@@ -12813,7 +12807,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_EN"
+  (global_label "SB_AUDIO_EN"
     (shape passive)
     (at 845.82 403.86 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12823,7 +12817,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_PANEL_EN"
+  (global_label "SB_COMMS_EN"
     (shape passive)
     (at 845.82 406.4 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12833,7 +12827,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTB_EN"
+  (global_label "SB_IO_EN"
     (shape passive)
     (at 845.82 408.94 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12843,7 +12837,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTS_EN"
+  (global_label "SB_PANEL_EN"
     (shape passive)
     (at 845.82 411.48 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12853,7 +12847,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_EN"
+  (global_label "SB_SLOTB_EN"
     (shape passive)
     (at 845.82 414.02 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12863,7 +12857,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_USB_EN"
+  (global_label "SB_SLOTS_EN"
     (shape passive)
     (at 845.82 416.56 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12893,7 +12887,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "BTN_RECOVERY"
+  (global_label "SB_USB_EN"
     (shape passive)
     (at 845.82 424.18 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12903,7 +12897,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "BTN_RESET"
+  (global_label "BTN_RECOVERY"
     (shape passive)
     (at 845.82 426.72 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12913,7 +12907,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SVC_DONE"
+  (global_label "BTN_RESET"
     (shape passive)
     (at 845.82 429.26 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12923,7 +12917,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "ETH_INTn"
+  (global_label "SVC_DONE"
     (shape passive)
     (at 845.82 431.8 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12933,7 +12927,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "ETH_RSTn"
+  (global_label "ETH_INTn"
     (shape passive)
     (at 845.82 434.34 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12943,7 +12937,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM_FAULT"
+  (global_label "ETH_RSTn"
     (shape passive)
     (at 845.82 436.88 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12953,7 +12947,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "CM_HDMI_SEL"
+  (global_label "CM_FAULT"
     (shape passive)
     (at 845.82 439.42 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -12963,7 +12957,16 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 845.82 441.96) (uuid "7356ac9c-aeb3-55c0-af9a-06ea4016bd33"))
+  (global_label "CM_HDMI_SEL"
+    (shape passive)
+    (at 845.82 441.96 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "7356ac9c-aeb3-55c0-af9a-06ea4016bd33")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 845.82 441.96 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
   (global_label "GND"
     (shape passive)
     (at 820.42 439.42 180)
@@ -13483,7 +13486,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SDA"
+  (global_label "SB_AUDIO_SDA"
     (shape passive)
     (at 81.28 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -13493,7 +13496,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_EN"
+  (global_label "SB_AUDIO_EN"
     (shape passive)
     (at 55.88 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -13532,7 +13535,7 @@
       )
     )
   )
-  (global_label "SB_COMPUTE_EN"
+  (global_label "SB_AUDIO_EN"
     (shape passive)
     (at 137.16 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -13552,7 +13555,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SCL"
+  (global_label "SB_AUDIO_SCL"
     (shape passive)
     (at 162.56 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -13683,7 +13686,7 @@
       )
     )
   )
-  (global_label "SB_COMPUTE_EN"
+  (global_label "SB_AUDIO_EN"
     (shape passive)
     (at 231.14 506.73 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -13739,7 +13742,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SDA"
+  (global_label "SB_AUDIO_SDA"
     (shape passive)
     (at 246.38 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -13785,7 +13788,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_COMPUTE_SCL"
+  (global_label "SB_AUDIO_SCL"
     (shape passive)
     (at 261.62 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -13834,7 +13837,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_PANEL_SDA"
+  (global_label "SB_COMMS_SDA"
     (shape passive)
     (at 325.12 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -13844,7 +13847,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_PANEL_EN"
+  (global_label "SB_COMMS_EN"
     (shape passive)
     (at 299.72 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -13883,7 +13886,7 @@
       )
     )
   )
-  (global_label "SB_PANEL_EN"
+  (global_label "SB_COMMS_EN"
     (shape passive)
     (at 381 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -13903,7 +13906,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_PANEL_SCL"
+  (global_label "SB_COMMS_SCL"
     (shape passive)
     (at 406.4 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14034,7 +14037,7 @@
       )
     )
   )
-  (global_label "SB_PANEL_EN"
+  (global_label "SB_COMMS_EN"
     (shape passive)
     (at 472.44 506.73 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14090,7 +14093,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_PANEL_SDA"
+  (global_label "SB_COMMS_SDA"
     (shape passive)
     (at 490.22 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14136,7 +14139,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_PANEL_SCL"
+  (global_label "SB_COMMS_SCL"
     (shape passive)
     (at 505.46 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14185,7 +14188,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTB_SDA"
+  (global_label "SB_IO_SDA"
     (shape passive)
     (at 566.42 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14195,7 +14198,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTB_EN"
+  (global_label "SB_IO_EN"
     (shape passive)
     (at 541.02 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14234,7 +14237,7 @@
       )
     )
   )
-  (global_label "SB_SLOTB_EN"
+  (global_label "SB_IO_EN"
     (shape passive)
     (at 622.3 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14254,7 +14257,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTB_SCL"
+  (global_label "SB_IO_SCL"
     (shape passive)
     (at 647.7 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14385,7 +14388,7 @@
       )
     )
   )
-  (global_label "SB_SLOTB_EN"
+  (global_label "SB_IO_EN"
     (shape passive)
     (at 716.28 506.73 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14441,7 +14444,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTB_SDA"
+  (global_label "SB_IO_SDA"
     (shape passive)
     (at 731.52 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14487,7 +14490,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTB_SCL"
+  (global_label "SB_IO_SCL"
     (shape passive)
     (at 749.3 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14536,7 +14539,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTS_SDA"
+  (global_label "SB_PANEL_SDA"
     (shape passive)
     (at 810.26 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14546,7 +14549,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTS_EN"
+  (global_label "SB_PANEL_EN"
     (shape passive)
     (at 784.86 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14585,7 +14588,7 @@
       )
     )
   )
-  (global_label "SB_SLOTS_EN"
+  (global_label "SB_PANEL_EN"
     (shape passive)
     (at 866.14 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14605,7 +14608,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTS_SCL"
+  (global_label "SB_PANEL_SCL"
     (shape passive)
     (at 891.54 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14736,7 +14739,7 @@
       )
     )
   )
-  (global_label "SB_SLOTS_EN"
+  (global_label "SB_PANEL_EN"
     (shape passive)
     (at 960.12 506.73 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14792,7 +14795,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTS_SDA"
+  (global_label "SB_PANEL_SDA"
     (shape passive)
     (at 975.36 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14838,7 +14841,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_SLOTS_SCL"
+  (global_label "SB_PANEL_SCL"
     (shape passive)
     (at 990.6 514.35 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14887,7 +14890,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SDA"
+  (global_label "SB_SLOTB_SDA"
     (shape passive)
     (at 1051.56 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -14897,7 +14900,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_EN"
+  (global_label "SB_SLOTB_EN"
     (shape passive)
     (at 1026.16 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14936,7 +14939,7 @@
       )
     )
   )
-  (global_label "SB_STORE_EN"
+  (global_label "SB_SLOTB_EN"
     (shape passive)
     (at 1107.44 497.84 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -14956,7 +14959,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SCL"
+  (global_label "SB_SLOTB_SCL"
     (shape passive)
     (at 1132.84 490.22 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -15087,7 +15090,7 @@
       )
     )
   )
-  (global_label "SB_STORE_EN"
+  (global_label "SB_SLOTB_EN"
     (shape passive)
     (at 35.56 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -15143,7 +15146,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SDA"
+  (global_label "SB_SLOTB_SDA"
     (shape passive)
     (at 50.8 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -15189,7 +15192,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_STORE_SCL"
+  (global_label "SB_SLOTB_SCL"
     (shape passive)
     (at 68.58 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -15238,7 +15241,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_USB_SDA"
+  (global_label "SB_SLOTS_SDA"
     (shape passive)
     (at 129.54 566.42 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -15248,7 +15251,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_USB_EN"
+  (global_label "SB_SLOTS_EN"
     (shape passive)
     (at 104.14 574.04 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -15287,7 +15290,7 @@
       )
     )
   )
-  (global_label "SB_USB_EN"
+  (global_label "SB_SLOTS_EN"
     (shape passive)
     (at 185.42 574.04 180)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -15307,7 +15310,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_USB_SCL"
+  (global_label "SB_SLOTS_SCL"
     (shape passive)
     (at 210.82 566.42 0)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -15438,7 +15441,7 @@
       )
     )
   )
-  (global_label "SB_USB_EN"
+  (global_label "SB_SLOTS_EN"
     (shape passive)
     (at 279.4 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
@@ -15494,7 +15497,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_USB_SDA"
+  (global_label "SB_SLOTS_SDA"
     (shape passive)
     (at 294.64 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -15540,7 +15543,7 @@
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SB_USB_SCL"
+  (global_label "SB_SLOTS_SCL"
     (shape passive)
     (at 309.88 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
@@ -15902,22 +15905,235 @@
     )
   )
   (symbol
+    (lib_id "74xGxx:74LVC2G66")
+    (at 601.98 566.42 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "cdbc954e-43e7-5b26-a86e-79fc043e31e4")
+    (property "Reference" "U121" (at 601.98 553.466 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "74LVC2G66" (at 601.98 556.006 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_SO:TSSOP-8_3x3mm_P0.65mm"
+      (at 601.98 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C282354" (at 601.98 566.42 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 7885 in stock on 2026-12-11"
+      (at 601.98 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "U121")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "SVC_SDA"
+    (shape passive)
+    (at 589.28 566.42 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "5ccb5aa5-0885-5776-b5c7-9c7835d23109")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 589.28 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "SB_USB_SDA"
+    (shape passive)
+    (at 614.68 566.42 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "7b7d5e01-8d1f-5aec-acde-95a068331bfa")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 614.68 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "SB_USB_EN"
+    (shape passive)
+    (at 589.28 574.04 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "7a5da3b5-b11d-5c2a-996d-141a3635d557")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 589.28 574.04 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "74xGxx:74LVC2G66")
+    (at 683.26 566.42 0)
+    (unit 2)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "cc6c9851-8a73-580c-8f65-fad0f6a36aaa")
+    (property "Reference" "U121" (at 683.26 553.466 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "74LVC2G66" (at 683.26 556.006 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_SO:TSSOP-8_3x3mm_P0.65mm"
+      (at 683.26 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C282354" (at 683.26 566.42 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 7885 in stock on 2026-12-11"
+      (at 683.26 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "U121")
+          (unit 2)
+        )
+      )
+    )
+  )
+  (global_label "SB_USB_EN"
+    (shape passive)
+    (at 670.56 574.04 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "26aeab39-b89b-52f6-ba31-2e08448af724")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 670.56 574.04 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "SVC_SCL"
+    (shape passive)
+    (at 670.56 566.42 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "9035421f-8c50-5436-be02-e11ef78e1507")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 670.56 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "SB_USB_SCL"
+    (shape passive)
+    (at 695.96 566.42 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "6465ebb0-208f-5b4a-86f5-78ab11a28bec")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 695.96 566.42 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "74xGxx:74LVC2G66")
+    (at 731.52 594.36 0)
+    (unit 3)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "2e6bb264-c98e-573e-a193-fbf321333c6b")
+    (property "Reference" "U121" (at 734.06 593.09 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LVC2G66" (at 734.06 595.63 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Package_SO:TSSOP-8_3x3mm_P0.65mm"
+      (at 731.52 594.36 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C282354" (at 731.52 594.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 7885 in stock on 2026-12-11"
+      (at 731.52 594.36 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "U121")
+          (unit 3)
+        )
+      )
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 731.52 604.52 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "f6cadd1c-9a47-57cf-8698-2e40c23e9afa")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 731.52 604.52 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "+3V3_AON"
+    (shape passive)
+    (at 731.52 584.2 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "6861157e-5be2-5b42-8168-db54ecc8ac96")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 731.52 584.2 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:C")
+    (at 749.3 589.28 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "b30e40d1-5d6a-57cc-ae0b-a8cac4e8ef31")
+    (property "Reference" "C1042" (at 751.84 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 751.84 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 749.3 589.28 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 749.3 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 749.3 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "C1042")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "+3V3_AON"
+    (shape passive)
+    (at 749.3 585.47 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "bba68f1f-95ee-5a8a-80f7-8c5a27b0c1e8")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 749.3 585.47 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 749.3 593.09 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "23bca844-2cef-564a-bbbc-ddd103d057f6")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 749.3 593.09 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
     (lib_id "Device:R")
-    (at 568.96 589.28 0)
+    (at 764.54 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "403eed98-2705-5581-aba6-e860863c3831")
-    (property "Reference" "R1093" (at 571.5 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "0R" (at 571.5 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "R1093" (at 767.08 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100k" (at 767.08 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 568.96 589.28 0)
+      (at 764.54 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 568.96 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 568.96 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 764.54 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 764.54 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -15927,43 +16143,43 @@
       )
     )
   )
-  (global_label "PANEL_XINT"
+  (global_label "SB_USB_EN"
     (shape passive)
-    (at 568.96 585.47 90)
+    (at 764.54 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "5ccb5aa5-0885-5776-b5c7-9c7835d23109")
+    (uuid "bfcfb40a-b8f3-5315-93e1-443bfabcdc29")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 568.96 585.47 0)
+      (at 764.54 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SVC_XINT"
+  (global_label "GND"
     (shape passive)
-    (at 568.96 593.09 270)
+    (at 764.54 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "7b7d5e01-8d1f-5aec-acde-95a068331bfa")
+    (uuid "91dba96b-b896-559c-974c-6e5dda969e69")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 568.96 593.09 0)
+      (at 764.54 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:R")
-    (at 586.74 589.28 0)
+    (at 779.78 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "5a635d2f-26f7-52ba-86be-0effe5bfed3c")
-    (property "Reference" "R1094" (at 589.28 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "0R" (at 589.28 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "R1094" (at 782.32 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "47k" (at 782.32 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 586.74 589.28 0)
+      (at 779.78 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 586.74 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 586.74 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 779.78 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 779.78 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -15973,43 +16189,43 @@
       )
     )
   )
-  (global_label "SLOT_INTn"
+  (global_label "+3V3_AON"
     (shape passive)
-    (at 586.74 585.47 90)
+    (at 779.78 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "7a5da3b5-b11d-5c2a-996d-141a3635d557")
+    (uuid "311865fb-29bc-5afb-8070-8b0a6df64ab1")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 586.74 585.47 0)
+      (at 779.78 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SVC_XINT"
+  (global_label "SB_USB_SDA"
     (shape passive)
-    (at 586.74 593.09 270)
+    (at 779.78 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "26aeab39-b89b-52f6-ba31-2e08448af724")
+    (uuid "8af54764-74f8-51cd-91ba-63770fb275b3")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 586.74 593.09 0)
+      (at 779.78 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:R")
-    (at 601.98 589.28 0)
+    (at 797.56 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "174b1523-57a3-58ec-82c4-fd2e4550983c")
-    (property "Reference" "R1095" (at 604.52 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "0R" (at 604.52 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "R1095" (at 800.1 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "47k" (at 800.1 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 601.98 589.28 0)
+      (at 797.56 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 601.98 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 601.98 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 797.56 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 797.56 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -16019,43 +16235,43 @@
       )
     )
   )
-  (global_label "STO_XINTn"
+  (global_label "+3V3_AON"
     (shape passive)
-    (at 601.98 585.47 90)
+    (at 797.56 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "9035421f-8c50-5436-be02-e11ef78e1507")
+    (uuid "de4542b8-daf0-54d4-a830-04734d2afd80")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 601.98 585.47 0)
+      (at 797.56 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "SVC_XINT"
+  (global_label "SB_USB_SCL"
     (shape passive)
-    (at 601.98 593.09 270)
+    (at 797.56 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "6465ebb0-208f-5b4a-86f5-78ab11a28bec")
+    (uuid "811968ac-4525-5a5a-97e0-fe872d4a6ee8")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 601.98 593.09 0)
+      (at 797.56 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:R")
-    (at 617.22 589.28 0)
+    (at 812.8 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "26298a74-260f-5091-be98-c399082424ac")
-    (property "Reference" "R1096" (at 619.76 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "0R" (at 619.76 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "R1096" (at 815.34 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "0R" (at 815.34 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 617.22 589.28 0)
+      (at 812.8 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 617.22 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 617.22 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 812.8 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 812.8 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -16065,44 +16281,182 @@
       )
     )
   )
-  (global_label "VID_XINT"
+  (global_label "PANEL_XINT"
     (shape passive)
-    (at 617.22 585.47 90)
+    (at 812.8 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "f6cadd1c-9a47-57cf-8698-2e40c23e9afa")
+    (uuid "cd773fde-34af-56cf-9529-7636275871ba")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 617.22 585.47 0)
+      (at 812.8 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SVC_XINT"
     (shape passive)
-    (at 617.22 593.09 270)
+    (at 812.8 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "6861157e-5be2-5b42-8168-db54ecc8ac96")
+    (uuid "5688f2f4-b254-5fa0-af53-524a21f0af23")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 617.22 593.09 0)
+      (at 812.8 593.09 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 828.04 589.28 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "799dfa49-f685-51af-8edd-adb69263dcb4")
+    (property "Reference" "R1097" (at 830.58 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "0R" (at 830.58 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 828.04 589.28 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 828.04 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 828.04 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1097")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "SLOT_INTn"
+    (shape passive)
+    (at 828.04 585.47 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "6f40ce3c-5456-5ae1-a040-91f54feba2ff")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 828.04 585.47 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "SVC_XINT"
+    (shape passive)
+    (at 828.04 593.09 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "981736c5-dff3-5fac-8e57-82ad5856c370")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 828.04 593.09 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 843.28 589.28 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "11e48bf9-2bcb-555f-8e30-9d686ba0e575")
+    (property "Reference" "R1098" (at 845.82 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "0R" (at 845.82 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 843.28 589.28 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 843.28 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 843.28 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1098")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "STO_XINTn"
+    (shape passive)
+    (at 843.28 585.47 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "27457c43-460f-5e29-b7bf-fdf8356354ef")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 843.28 585.47 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "SVC_XINT"
+    (shape passive)
+    (at 843.28 593.09 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "34d40fd0-89ab-5e45-9e77-7e16690f9c8e")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 843.28 593.09 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 861.06 589.28 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "4ea9c32d-8566-5e1b-850b-65dcd0b23c35")
+    (property "Reference" "R1099" (at 863.6 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "0R" (at 863.6 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 861.06 589.28 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 861.06 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 861.06 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1099")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "VID_XINT"
+    (shape passive)
+    (at 861.06 585.47 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "445660b9-d86f-5661-9802-a07fa361394e")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 861.06 585.47 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "SVC_XINT"
+    (shape passive)
+    (at 861.06 593.09 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "75317deb-d986-5dac-9bf1-09883fa05651")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 861.06 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Analog_DAC:ADS7830")
-    (at 665.48 599.44 0)
+    (at 909.32 599.44 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "fa310856-9cbe-5c62-a529-e127650b21f2")
-    (property "Reference" "U112" (at 665.48 554.99 0) (effects (font (size 1.27 1.27))))
-    (property "Value" "ADS7830" (at 665.48 557.53 0) (effects (font (size 1.27 1.27))))
+    (property "Reference" "U112" (at 909.32 554.99 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "ADS7830" (at 909.32 557.53 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "Package_SO:TSSOP-16_4.4x5mm_P0.65mm"
-      (at 665.48 599.44 0)
+      (at 909.32 599.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C161747" (at 665.48 599.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C161747" (at 909.32 599.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 3581 in stock on 2026-12-11"
-      (at 665.48 599.44 0)
+      (at 909.32 599.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (instances
@@ -16116,227 +16470,181 @@
   )
   (global_label "SNS_U7"
     (shape passive)
-    (at 652.78 589.28 180)
+    (at 896.62 589.28 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "bba68f1f-95ee-5a8a-80f7-8c5a27b0c1e8")
+    (uuid "1d0ea4b3-423b-58e9-8f02-8b3433fffcfe")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 589.28 0)
+      (at 896.62 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SNS_U8"
     (shape passive)
-    (at 652.78 591.82 180)
+    (at 896.62 591.82 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "23bca844-2cef-564a-bbbc-ddd103d057f6")
+    (uuid "0ad9091b-12d2-54cf-a4da-09eab218a47b")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 591.82 0)
+      (at 896.62 591.82 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SNS_U17"
     (shape passive)
-    (at 652.78 594.36 180)
+    (at 896.62 594.36 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "bfcfb40a-b8f3-5315-93e1-443bfabcdc29")
+    (uuid "5d82d040-e545-5589-80ea-5722d6aed2b5")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 594.36 0)
+      (at 896.62 594.36 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SNS_U22"
     (shape passive)
-    (at 652.78 596.9 180)
+    (at 896.62 596.9 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "91dba96b-b896-559c-974c-6e5dda969e69")
+    (uuid "ed4170aa-e913-5e17-823b-3196c09328c5")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 596.9 0)
+      (at 896.62 596.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SNS_U23"
     (shape passive)
-    (at 652.78 599.44 180)
+    (at 896.62 599.44 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "311865fb-29bc-5afb-8070-8b0a6df64ab1")
+    (uuid "d92a6b96-a943-5831-b3fe-ccdfa244a3d6")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 599.44 0)
+      (at 896.62 599.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "N12_VS"
     (shape passive)
-    (at 652.78 601.98 180)
+    (at 896.62 601.98 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "8af54764-74f8-51cd-91ba-63770fb275b3")
+    (uuid "40df99f0-c54f-5c3c-b0ef-ad9934c3f498")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 601.98 0)
+      (at 896.62 601.98 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "N12_IS"
     (shape passive)
-    (at 652.78 604.52 180)
+    (at 896.62 604.52 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "de4542b8-daf0-54d4-a830-04734d2afd80")
+    (uuid "65678d2e-5b94-5760-9350-fd26af760c41")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 604.52 0)
+      (at 896.62 604.52 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 652.78 607.06 180)
+    (at 896.62 607.06 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "811968ac-4525-5a5a-97e0-fe872d4a6ee8")
+    (uuid "ecc8bff3-b4ae-57db-a516-5275aedf5ea0")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 607.06 0)
+      (at 896.62 607.06 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 665.48 614.68 270)
+    (at 909.32 614.68 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "cd773fde-34af-56cf-9529-7636275871ba")
+    (uuid "de6bf5d2-9bc9-5d57-84c3-117bd08bcb90")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 614.68 0)
+      (at 909.32 614.68 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SNS_REF"
     (shape passive)
-    (at 678.18 599.44 0)
+    (at 922.02 599.44 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "5688f2f4-b254-5fa0-af53-524a21f0af23")
+    (uuid "e5cb9b45-0818-5902-9335-9db789ffea59")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 678.18 599.44 0)
+      (at 922.02 599.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 652.78 609.6 180)
+    (at 896.62 609.6 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "6f40ce3c-5456-5ae1-a040-91f54feba2ff")
+    (uuid "51e78621-e03d-50a4-a464-d950e02517cb")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 652.78 609.6 0)
+      (at 896.62 609.6 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 678.18 607.06 0)
+    (at 922.02 607.06 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "981736c5-dff3-5fac-8e57-82ad5856c370")
+    (uuid "5d667848-b9a7-529a-b1a0-c13698a02d54")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 678.18 607.06 0)
+      (at 922.02 607.06 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 678.18 604.52 0)
+    (at 922.02 604.52 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "27457c43-460f-5e29-b7bf-fdf8356354ef")
+    (uuid "8a9a804f-e526-51ec-b972-78b068b8049b")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 678.18 604.52 0)
+      (at 922.02 604.52 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SB_SNS_SCL"
     (shape passive)
-    (at 678.18 591.82 0)
+    (at 922.02 591.82 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "34d40fd0-89ab-5e45-9e77-7e16690f9c8e")
+    (uuid "ff305d62-8689-58d2-87e9-19377bf4ff44")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 678.18 591.82 0)
+      (at 922.02 591.82 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SB_SNS_SDA"
     (shape passive)
-    (at 678.18 589.28 0)
+    (at 922.02 589.28 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "445660b9-d86f-5661-9802-a07fa361394e")
+    (uuid "f11f3901-96db-5cba-88cb-bdbea0a980c0")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 678.18 589.28 0)
+      (at 922.02 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "+3V3_AON"
     (shape passive)
-    (at 665.48 584.2 90)
+    (at 909.32 584.2 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "75317deb-d986-5dac-9bf1-09883fa05651")
+    (uuid "b25aaddc-1757-58b5-95be-96ae9880f20d")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 665.48 584.2 0)
+      (at 909.32 584.2 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 713.74 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "b30e40d1-5d6a-57cc-ae0b-a8cac4e8ef31")
-    (property "Reference" "C1042" (at 716.28 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 716.28 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 713.74 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 713.74 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 713.74 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1042")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "+3V3_AON"
-    (shape passive)
-    (at 713.74 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "1d0ea4b3-423b-58e9-8f02-8b3433fffcfe")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 713.74 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "GND"
-    (shape passive)
-    (at 713.74 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "0ad9091b-12d2-54cf-a4da-09eab218a47b")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 713.74 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:C")
-    (at 731.52 589.28 0)
+    (at 957.58 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "a4695308-1848-5495-ab53-cc06b6c256a8")
-    (property "Reference" "C1043" (at 734.06 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 734.06 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "C1043" (at 960.12 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 960.12 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 731.52 589.28 0)
+      (at 957.58 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 731.52 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 731.52 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 957.58 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 957.58 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -16346,44 +16654,90 @@
       )
     )
   )
-  (global_label "SNS_REF"
+  (global_label "+3V3_AON"
     (shape passive)
-    (at 731.52 585.47 90)
+    (at 957.58 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "5d82d040-e545-5589-80ea-5722d6aed2b5")
+    (uuid "7c172969-d7b3-5b89-ae36-763597b15cd3")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 731.52 585.47 0)
+      (at 957.58 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 731.52 593.09 270)
+    (at 957.58 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "ed4170aa-e913-5e17-823b-3196c09328c5")
+    (uuid "a466ab3c-85b1-56c5-899c-a679cf94987f")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 731.52 593.09 0)
+      (at 957.58 593.09 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:C")
+    (at 972.82 589.28 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "f7fcbd3e-9fcf-533e-bca8-b0832ddea6c2")
+    (property "Reference" "C1044" (at 975.36 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 975.36 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 972.82 589.28 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 972.82 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 972.82 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "C1044")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "SNS_REF"
+    (shape passive)
+    (at 972.82 585.47 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "6431bf72-458c-5d5e-b854-2ead22be0c72")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 972.82 585.47 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 972.82 593.09 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "c313d08d-09ee-5257-b897-ffeb7a74e12f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 972.82 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Security:ATECC608A-SSHDA")
-    (at 772.16 591.82 0)
+    (at 1016 591.82 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "16d750eb-150f-5b85-81e9-383b8a8a9a4a")
-    (property "Reference" "U111" (at 772.16 554.99 0) (effects (font (size 1.27 1.27))))
-    (property "Value" "ATECC608A" (at 772.16 557.53 0) (effects (font (size 1.27 1.27))))
+    (property "Reference" "U111" (at 1016 554.99 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "ATECC608A" (at 1016 557.53 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
-      (at 772.16 591.82 0)
+      (at 1016 591.82 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C616024" (at 772.16 591.82 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C616024" (at 1016 591.82 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 4847 in stock on 2026-12-11"
-      (at 772.16 591.82 0)
+      (at 1016 591.82 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (instances
@@ -16395,71 +16749,71 @@
       )
     )
   )
-  (no_connect (at 767.08 589.28) (uuid "d92a6b96-a943-5831-b3fe-ccdfa244a3d6"))
-  (no_connect (at 767.08 591.82) (uuid "40df99f0-c54f-5c3c-b0ef-ad9934c3f498"))
-  (no_connect (at 767.08 594.36) (uuid "65678d2e-5b94-5760-9350-fd26af760c41"))
+  (no_connect (at 1010.92 589.28) (uuid "69feb251-a09a-5e3a-8436-be5b1457b24d"))
+  (no_connect (at 1010.92 591.82) (uuid "326688d9-d1d5-536c-a893-5a67e5e0c26e"))
+  (no_connect (at 1010.92 594.36) (uuid "e2ce106a-57fc-5c9d-b4d0-0aea66b1cc9d"))
   (global_label "GND"
     (shape passive)
-    (at 772.16 599.44 270)
+    (at 1016 599.44 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "ecc8bff3-b4ae-57db-a516-5275aedf5ea0")
+    (uuid "5b5cbb3b-e7c9-5c1c-8d8b-ed364df20991")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 772.16 599.44 0)
+      (at 1016 599.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SVC_SDA"
     (shape passive)
-    (at 779.78 589.28 0)
+    (at 1023.62 589.28 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "de6bf5d2-9bc9-5d57-84c3-117bd08bcb90")
+    (uuid "198ec526-4e9d-586a-bbe3-ca8cf3bab654")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 779.78 589.28 0)
+      (at 1023.62 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SVC_SCL"
     (shape passive)
-    (at 779.78 594.36 0)
+    (at 1023.62 594.36 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "e5cb9b45-0818-5902-9335-9db789ffea59")
+    (uuid "fecd3a02-bfe2-5220-ac1a-aef107a914b8")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 779.78 594.36 0)
+      (at 1023.62 594.36 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 777.24 591.82) (uuid "51e78621-e03d-50a4-a464-d950e02517cb"))
+  (no_connect (at 1021.08 591.82) (uuid "b4ffa5ee-dc53-562e-9653-14500fb62e56"))
   (global_label "+3V3_AON"
     (shape passive)
-    (at 772.16 584.2 90)
+    (at 1016 584.2 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "5d667848-b9a7-529a-b1a0-c13698a02d54")
+    (uuid "ceb97e1e-e396-5253-8ff1-4983c17d4b5e")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 772.16 584.2 0)
+      (at 1016 584.2 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 815.34 589.28 0)
+    (at 1059.18 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "f7fcbd3e-9fcf-533e-bca8-b0832ddea6c2")
-    (property "Reference" "C1044" (at 817.88 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 817.88 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "708c1bfa-47ba-51a5-851a-d36df031fd90")
+    (property "Reference" "C1045" (at 1061.72 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 1061.72 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 815.34 589.28 0)
+      (at 1059.18 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 815.34 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 815.34 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 1059.18 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 1059.18 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1044")
+          (reference "C1045")
           (unit 1)
         )
       )
@@ -16467,42 +16821,42 @@
   )
   (global_label "+3V3_AON"
     (shape passive)
-    (at 815.34 585.47 90)
+    (at 1059.18 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "8a9a804f-e526-51ec-b972-78b068b8049b")
+    (uuid "b7bb52a7-8e3d-5a92-81f8-3a72e945719c")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 815.34 585.47 0)
+      (at 1059.18 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 815.34 593.09 270)
+    (at 1059.18 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "ff305d62-8689-58d2-87e9-19377bf4ff44")
+    (uuid "0e38a150-5ac4-5b21-92d1-b46d220ff0a3")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 815.34 593.09 0)
+      (at 1059.18 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Interface_Ethernet:W5500")
-    (at 866.14 614.68 0)
+    (at 1109.98 614.68 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "dab59167-cabd-5ab0-a68d-6f652dd3e0e6")
-    (property "Reference" "U110" (at 866.14 554.99 0) (effects (font (size 1.27 1.27))))
-    (property "Value" "W5500" (at 866.14 557.53 0) (effects (font (size 1.27 1.27))))
+    (property "Reference" "U110" (at 1109.98 554.99 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "W5500" (at 1109.98 557.53 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "Package_QFP:LQFP-48_7x7mm_P0.5mm"
-      (at 866.14 614.68 0)
+      (at 1109.98 614.68 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C32843" (at 866.14 614.68 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C32843" (at 1109.98 614.68 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 20415 in stock on 2026-12-11"
-      (at 866.14 614.68 0)
+      (at 1109.98 614.68 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (instances
@@ -16516,258 +16870,258 @@
   )
   (global_label "ETH_TXN"
     (shape passive)
-    (at 881.38 589.28 0)
+    (at 1125.22 589.28 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "f11f3901-96db-5cba-88cb-bdbea0a980c0")
+    (uuid "9914280b-6cc4-527e-846c-d68abf4c13cb")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 589.28 0)
+      (at 1125.22 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_TXP"
     (shape passive)
-    (at 881.38 591.82 0)
+    (at 1125.22 591.82 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "b25aaddc-1757-58b5-95be-96ae9880f20d")
+    (uuid "05eb8a41-bbe3-5cff-bf15-791da2886e18")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 591.82 0)
+      (at 1125.22 591.82 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 868.68 645.16 270)
+    (at 1112.52 645.16 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "7c172969-d7b3-5b89-ae36-763597b15cd3")
+    (uuid "209d20f6-bed5-55e5-b39f-618116684218")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 868.68 645.16 0)
+      (at 1112.52 645.16 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 868.68 584.2 90)
+    (at 1112.52 584.2 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "a466ab3c-85b1-56c5-899c-a679cf94987f")
+    (uuid "0c97a664-691d-5498-8586-8638f36ba937")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 868.68 584.2 0)
+      (at 1112.52 584.2 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_RXN"
     (shape passive)
-    (at 881.38 596.9 0)
+    (at 1125.22 596.9 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "6431bf72-458c-5d5e-b854-2ead22be0c72")
+    (uuid "ac66934d-0cbb-5b5d-a258-82ecedde7233")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 596.9 0)
+      (at 1125.22 596.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_RXP"
     (shape passive)
-    (at 881.38 599.44 0)
+    (at 1125.22 599.44 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "c313d08d-09ee-5257-b897-ffeb7a74e12f")
+    (uuid "5afba9fc-0a45-563e-8787-3747fd1ec29c")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 599.44 0)
+      (at 1125.22 599.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 878.84 604.52) (uuid "69feb251-a09a-5e3a-8436-be5b1457b24d"))
+  (no_connect (at 1122.68 604.52) (uuid "122cc5c2-f113-5b3a-931a-eb690aa11d55"))
   (global_label "ETH_EXRES"
     (shape passive)
-    (at 881.38 632.46 0)
+    (at 1125.22 632.46 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "326688d9-d1d5-536c-a893-5a67e5e0c26e")
+    (uuid "3ec10d35-1ca6-50cd-a7e0-24789360b2cb")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 632.46 0)
+      (at 1125.22 632.46 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 878.84 607.06) (uuid "e2ce106a-57fc-5c9d-b4d0-0aea66b1cc9d"))
-  (no_connect (at 878.84 609.6) (uuid "5b5cbb3b-e7c9-5c1c-8d8b-ed364df20991"))
-  (no_connect (at 881.38 635) (uuid "198ec526-4e9d-586a-bbe3-ca8cf3bab654"))
+  (no_connect (at 1122.68 607.06) (uuid "df584b6c-31c3-5ff0-b222-1a574f51d3eb"))
+  (no_connect (at 1122.68 609.6) (uuid "042ada12-2cac-5855-91a2-ff38f54e9c6c"))
+  (no_connect (at 1125.22 635) (uuid "6280da74-2463-5a9c-8b5f-df2605248f38"))
   (global_label "ETH_TOCAP"
     (shape passive)
-    (at 881.38 637.54 0)
+    (at 1125.22 637.54 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "fecd3a02-bfe2-5220-ac1a-aef107a914b8")
+    (uuid "a6784dc6-cc62-5f69-99b5-239f689139cd")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 637.54 0)
+      (at 1125.22 637.54 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_1V2O"
     (shape passive)
-    (at 881.38 640.08 0)
+    (at 1125.22 640.08 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "b4ffa5ee-dc53-562e-9653-14500fb62e56")
+    (uuid "423ad063-a1cf-5078-9543-974a905dbeff")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 640.08 0)
+      (at 1125.22 640.08 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 850.9 640.08 180)
+    (at 1094.74 640.08 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "ceb97e1e-e396-5253-8ff1-4983c17d4b5e")
+    (uuid "5d50fbea-dd49-5571-8f03-89cb36f4f848")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 640.08 0)
+      (at 1094.74 640.08 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 881.38 619.76) (uuid "b7bb52a7-8e3d-5a92-81f8-3a72e945719c"))
+  (no_connect (at 1125.22 619.76) (uuid "06a48645-b369-55aa-8102-f187f78969f1"))
   (global_label "ETH_LLNK"
     (shape passive)
-    (at 881.38 622.3 0)
+    (at 1125.22 622.3 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "0e38a150-5ac4-5b21-92d1-b46d220ff0a3")
+    (uuid "23c658a2-0e34-5d40-9408-e2a7693bfb41")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 622.3 0)
+      (at 1125.22 622.3 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 881.38 624.84) (uuid "9914280b-6cc4-527e-846c-d68abf4c13cb"))
+  (no_connect (at 1125.22 624.84) (uuid "c75ed9e9-3305-5eef-b18e-f57862932c97"))
   (global_label "ETH_LACT"
     (shape passive)
-    (at 881.38 627.38 0)
+    (at 1125.22 627.38 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "05eb8a41-bbe3-5cff-bf15-791da2886e18")
+    (uuid "b45a9ce2-12fb-58b2-a2ce-5d545990b8b3")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 881.38 627.38 0)
+      (at 1125.22 627.38 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "+3V3_AON"
     (shape passive)
-    (at 863.6 584.2 90)
+    (at 1107.44 584.2 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "209d20f6-bed5-55e5-b39f-618116684218")
+    (uuid "7b3eb713-2103-54f6-a474-b3477337555a")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 863.6 584.2 0)
+      (at 1107.44 584.2 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 863.6 645.16 270)
+    (at 1107.44 645.16 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "0c97a664-691d-5498-8586-8638f36ba937")
+    (uuid "0e7c66a2-c921-5ce7-a2b4-831abbfafcd0")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 863.6 645.16 0)
+      (at 1107.44 645.16 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_XI"
     (shape passive)
-    (at 850.9 617.22 180)
+    (at 1094.74 617.22 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "ac66934d-0cbb-5b5d-a258-82ecedde7233")
+    (uuid "ee3ce7a3-5c13-5ca7-b8fb-a61fe3227fc1")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 617.22 0)
+      (at 1094.74 617.22 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_XO"
     (shape passive)
-    (at 850.9 619.76 180)
+    (at 1094.74 619.76 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "5afba9fc-0a45-563e-8787-3747fd1ec29c")
+    (uuid "1bc2ee11-0ef4-5e1f-b57f-2c8184f66c78")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 619.76 0)
+      (at 1094.74 619.76 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_CSn"
     (shape passive)
-    (at 850.9 589.28 180)
+    (at 1094.74 589.28 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "122cc5c2-f113-5b3a-931a-eb690aa11d55")
+    (uuid "105754ca-7231-5d33-bd4e-75649270a51c")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 589.28 0)
+      (at 1094.74 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SD_SCK"
     (shape passive)
-    (at 850.9 591.82 180)
+    (at 1094.74 591.82 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "3ec10d35-1ca6-50cd-a7e0-24789360b2cb")
+    (uuid "b6fc113a-1d40-5406-ba1e-92338efc1fb8")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 591.82 0)
+      (at 1094.74 591.82 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SD_MISO"
     (shape passive)
-    (at 850.9 594.36 180)
+    (at 1094.74 594.36 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "df584b6c-31c3-5ff0-b222-1a574f51d3eb")
+    (uuid "6fabf207-d4c3-5abd-b5bd-79ca391153b9")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 594.36 0)
+      (at 1094.74 594.36 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "SD_MOSI"
     (shape passive)
-    (at 850.9 596.9 180)
+    (at 1094.74 596.9 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "042ada12-2cac-5855-91a2-ff38f54e9c6c")
+    (uuid "b4ba0ac9-7d25-5947-9e34-6bb3d5226c69")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 596.9 0)
+      (at 1094.74 596.9 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_INTn"
     (shape passive)
-    (at 850.9 599.44 180)
+    (at 1094.74 599.44 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "6280da74-2463-5a9c-8b5f-df2605248f38")
+    (uuid "99991d76-47f2-571a-8854-cc0e3e12f978")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 599.44 0)
+      (at 1094.74 599.44 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_RSTn"
     (shape passive)
-    (at 850.9 601.98 180)
+    (at 1094.74 601.98 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "a6784dc6-cc62-5f69-99b5-239f689139cd")
+    (uuid "cac3c467-b541-5a27-9037-6332add19022")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 850.9 601.98 0)
+      (at 1094.74 601.98 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 850.9 624.84) (uuid "423ad063-a1cf-5078-9543-974a905dbeff"))
-  (no_connect (at 850.9 627.38) (uuid "5d50fbea-dd49-5571-8f03-89cb36f4f848"))
-  (no_connect (at 850.9 629.92) (uuid "06a48645-b369-55aa-8102-f187f78969f1"))
-  (no_connect (at 850.9 632.46) (uuid "23c658a2-0e34-5d40-9408-e2a7693bfb41"))
-  (no_connect (at 850.9 635) (uuid "c75ed9e9-3305-5eef-b18e-f57862932c97"))
-  (no_connect (at 850.9 612.14) (uuid "b45a9ce2-12fb-58b2-a2ce-5d545990b8b3"))
-  (no_connect (at 850.9 609.6) (uuid "7b3eb713-2103-54f6-a474-b3477337555a"))
-  (no_connect (at 850.9 607.06) (uuid "0e7c66a2-c921-5ce7-a2b4-831abbfafcd0"))
-  (no_connect (at 878.84 612.14) (uuid "ee3ce7a3-5c13-5ca7-b8fb-a61fe3227fc1"))
-  (no_connect (at 878.84 614.68) (uuid "1bc2ee11-0ef4-5e1f-b57f-2c8184f66c78"))
+  (no_connect (at 1094.74 624.84) (uuid "dbfade49-700b-55f5-a8db-4934619f7951"))
+  (no_connect (at 1094.74 627.38) (uuid "6765a006-f016-5da9-8095-867fdb23a2a3"))
+  (no_connect (at 1094.74 629.92) (uuid "8ba89c2a-5114-5e24-b1e5-34fe058c8cfa"))
+  (no_connect (at 1094.74 632.46) (uuid "540b81e9-65d5-5dcb-936e-773c925220a5"))
+  (no_connect (at 1094.74 635) (uuid "9bb8abbf-6fc0-5d51-88c9-ccdb5590c223"))
+  (no_connect (at 1094.74 612.14) (uuid "4de969f7-3aab-5bf2-b017-d0a81ed3123a"))
+  (no_connect (at 1094.74 609.6) (uuid "e7dd033f-6a89-51a4-851b-3225bf2e1272"))
+  (no_connect (at 1094.74 607.06) (uuid "e92e18ea-35ab-5fde-acab-41dd8ce19251"))
+  (no_connect (at 1122.68 612.14) (uuid "f174afd1-4fe5-5951-905f-7875a62700d3"))
+  (no_connect (at 1122.68 614.68) (uuid "eaadcacd-b9dd-55a9-a477-c00127cef518"))
   (symbol
     (lib_id "Device:FerriteBead")
-    (at 916.94 589.28 0)
+    (at 1160.78 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "dc6d7338-30a5-5cac-846b-e1c84c9eee65")
-    (property "Reference" "L91" (at 919.48 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "BLM18PG121" (at 919.48 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "L91" (at 1163.32 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "BLM18PG121" (at 1163.32 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Inductor_SMD:L_0603_1608Metric"
-      (at 916.94 589.28 0)
+      (at 1160.78 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C14709" (at 916.94 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C14709" (at 1160.78 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 1314760 in stock on 2026-12-11"
-      (at 916.94 589.28 0)
+      (at 1160.78 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (instances
@@ -16781,87 +17135,41 @@
   )
   (global_label "+3V3_AON"
     (shape passive)
-    (at 916.94 585.47 90)
+    (at 1160.78 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "105754ca-7231-5d33-bd4e-75649270a51c")
+    (uuid "3d725366-05ce-577a-bb60-f5ad29556e66")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 916.94 585.47 0)
+      (at 1160.78 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 916.94 593.09 270)
+    (at 1160.78 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "b6fc113a-1d40-5406-ba1e-92338efc1fb8")
+    (uuid "0bbc527d-0183-5f10-9c64-ce969992dc1f")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 916.94 593.09 0)
+      (at 1160.78 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 934.72 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "708c1bfa-47ba-51a5-851a-d36df031fd90")
-    (property "Reference" "C1045" (at 937.26 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "10uF" (at 937.26 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
-      (at 934.72 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 934.72 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 934.72 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1045")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "ETH_3V3A"
-    (shape passive)
-    (at 934.72 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "6fabf207-d4c3-5abd-b5bd-79ca391153b9")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 934.72 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "GND"
-    (shape passive)
-    (at 934.72 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "b4ba0ac9-7d25-5947-9e34-6bb3d5226c69")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 934.72 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:C")
-    (at 949.96 589.28 0)
+    (at 1176.02 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "cd2f5fef-d80c-523f-8006-f1f540ba07ba")
-    (property "Reference" "C1046" (at 952.5 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 952.5 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 949.96 589.28 0)
+    (property "Reference" "C1046" (at 1178.56 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10uF" (at 1178.56 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
+      (at 1176.02 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 949.96 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 949.96 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 1176.02 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 1176.02 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -16873,41 +17181,41 @@
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 949.96 585.47 90)
+    (at 1176.02 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "99991d76-47f2-571a-8854-cc0e3e12f978")
+    (uuid "d6c95470-dcb7-5470-b214-9835233e50c8")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 949.96 585.47 0)
+      (at 1176.02 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 949.96 593.09 270)
+    (at 1176.02 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "cac3c467-b541-5a27-9037-6332add19022")
+    (uuid "b117fa03-cbc4-5280-9545-cf3ddb575dab")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 949.96 593.09 0)
+      (at 1176.02 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 965.2 589.28 0)
+    (at 1193.8 589.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "f267ce54-96e4-5e32-8055-c81990916893")
-    (property "Reference" "C1047" (at 967.74 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 967.74 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "C1047" (at 1196.34 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 1196.34 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 965.2 589.28 0)
+      (at 1193.8 589.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 965.2 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 965.2 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 1193.8 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 1193.8 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -16919,41 +17227,41 @@
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 965.2 585.47 90)
+    (at 1193.8 585.47 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "dbfade49-700b-55f5-a8db-4934619f7951")
+    (uuid "e94e36ae-aed5-5c86-8db8-21a9a33735dc")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 965.2 585.47 0)
+      (at 1193.8 585.47 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 965.2 593.09 270)
+    (at 1193.8 593.09 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "6765a006-f016-5da9-8095-867fdb23a2a3")
+    (uuid "52b014ad-70be-581c-a403-284450844f47")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 965.2 593.09 0)
+      (at 1193.8 593.09 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 982.98 589.28 0)
+    (at 35.56 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "79c6e8f8-0320-59eb-a485-a0b06afe47b9")
-    (property "Reference" "C1048" (at 985.52 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 985.52 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "C1048" (at 38.1 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 38.1 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 982.98 589.28 0)
+      (at 35.56 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 982.98 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 982.98 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 35.56 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 35.56 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -16965,41 +17273,41 @@
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 982.98 585.47 90)
+    (at 35.56 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "8ba89c2a-5114-5e24-b1e5-34fe058c8cfa")
+    (uuid "c66b79fb-d78d-5b88-8d65-a947455949da")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 982.98 585.47 0)
+      (at 35.56 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 982.98 593.09 270)
+    (at 35.56 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "540b81e9-65d5-5dcb-936e-773c925220a5")
+    (uuid "9990093d-5dfb-5532-a4a5-958e8a1f1e79")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 982.98 593.09 0)
+      (at 35.56 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 998.22 589.28 0)
+    (at 50.8 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "cea9cc4e-2963-5c23-98a0-0517a9759ed5")
-    (property "Reference" "C1049" (at 1000.76 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 1000.76 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "C1049" (at 53.34 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 53.34 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 998.22 589.28 0)
+      (at 50.8 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 998.22 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 998.22 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 50.8 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 50.8 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -17011,41 +17319,41 @@
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 998.22 585.47 90)
+    (at 50.8 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "9bb8abbf-6fc0-5d51-88c9-ccdb5590c223")
+    (uuid "d4b69925-fa93-58b9-ae1e-e76dfcbe2db7")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 998.22 585.47 0)
+      (at 50.8 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 998.22 593.09 270)
+    (at 50.8 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "4de969f7-3aab-5bf2-b017-d0a81ed3123a")
+    (uuid "39d3f891-c9dc-5d55-8839-5d295cde8812")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 998.22 593.09 0)
+      (at 50.8 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 1013.46 589.28 0)
+    (at 68.58 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "fe5cbdea-635f-56be-8353-f418559a79c3")
-    (property "Reference" "C1050" (at 1016 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 1016 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "C1050" (at 71.12 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 71.12 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 1013.46 589.28 0)
+      (at 68.58 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 1013.46 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1013.46 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 68.58 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 68.58 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -17057,41 +17365,41 @@
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 1013.46 585.47 90)
+    (at 68.58 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "e7dd033f-6a89-51a4-851b-3225bf2e1272")
+    (uuid "74ff7d44-cb10-5bd7-b21c-cf7521b21e30")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1013.46 585.47 0)
+      (at 68.58 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 1013.46 593.09 270)
+    (at 68.58 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "e92e18ea-35ab-5fde-acab-41dd8ce19251")
+    (uuid "e3a709b3-c332-5876-b3fd-dd8d307c2d88")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1013.46 593.09 0)
+      (at 68.58 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 1031.24 589.28 0)
+    (at 83.82 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "564b9597-5fd2-5d94-a8b4-6cf9c57277f4")
-    (property "Reference" "C1051" (at 1033.78 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 1033.78 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "C1051" (at 86.36 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 86.36 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 1031.24 589.28 0)
+      (at 83.82 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 1031.24 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1031.24 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 83.82 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 83.82 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -17103,399 +17411,21 @@
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 1031.24 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "f174afd1-4fe5-5951-905f-7875a62700d3")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1031.24 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "GND"
-    (shape passive)
-    (at 1031.24 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "eaadcacd-b9dd-55a9-a477-c00127cef518")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1031.24 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:C")
-    (at 1046.48 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "273bff5a-ba09-5272-9da6-02769c60eaff")
-    (property "Reference" "C1052" (at 1049.02 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "100nF" (at 1049.02 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 1046.48 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 1046.48 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1046.48 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1052")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "+3V3_AON"
-    (shape passive)
-    (at 1046.48 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "3d725366-05ce-577a-bb60-f5ad29556e66")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1046.48 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "GND"
-    (shape passive)
-    (at 1046.48 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "0bbc527d-0183-5f10-9c64-ce969992dc1f")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1046.48 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:R")
-    (at 1061.72 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "799dfa49-f685-51af-8edd-adb69263dcb4")
-    (property "Reference" "R1097" (at 1064.26 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "12k4" (at 1064.26 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 1061.72 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 1061.72 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1061.72 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1097")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "ETH_EXRES"
-    (shape passive)
-    (at 1061.72 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "d6c95470-dcb7-5470-b214-9835233e50c8")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1061.72 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "GND"
-    (shape passive)
-    (at 1061.72 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "b117fa03-cbc4-5280-9545-cf3ddb575dab")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1061.72 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:C")
-    (at 1076.96 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "4fdbe9de-651b-5803-a6e4-b2b7e95c3d97")
-    (property "Reference" "C1053" (at 1079.5 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4.7uF" (at 1079.5 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
-      (at 1076.96 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 1076.96 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1076.96 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1053")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "ETH_TOCAP"
-    (shape passive)
-    (at 1076.96 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "e94e36ae-aed5-5c86-8db8-21a9a33735dc")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1076.96 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "GND"
-    (shape passive)
-    (at 1076.96 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "52b014ad-70be-581c-a403-284450844f47")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1076.96 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:C")
-    (at 1094.74 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "184d2e04-7537-597b-b2fc-01d7bda6cad9")
-    (property "Reference" "C1054" (at 1097.28 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "10nF" (at 1097.28 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 1094.74 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 1094.74 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1094.74 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1054")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "ETH_1V2O"
-    (shape passive)
-    (at 1094.74 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "c66b79fb-d78d-5b88-8d65-a947455949da")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1094.74 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "GND"
-    (shape passive)
-    (at 1094.74 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "9990093d-5dfb-5532-a4a5-958e8a1f1e79")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1094.74 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:R")
-    (at 1109.98 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "11e48bf9-2bcb-555f-8e30-9d686ba0e575")
-    (property "Reference" "R1098" (at 1112.52 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "10k" (at 1112.52 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 1109.98 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 1109.98 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1109.98 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1098")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "+3V3_AON"
-    (shape passive)
-    (at 1109.98 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "d4b69925-fa93-58b9-ae1e-e76dfcbe2db7")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1109.98 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "ETH_CSn"
-    (shape passive)
-    (at 1109.98 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "39d3f891-c9dc-5d55-8839-5d295cde8812")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1109.98 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:R")
-    (at 1125.22 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "4ea9c32d-8566-5e1b-850b-65dcd0b23c35")
-    (property "Reference" "R1099" (at 1127.76 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "10k" (at 1127.76 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 1125.22 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 1125.22 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1125.22 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1099")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "+3V3_AON"
-    (shape passive)
-    (at 1125.22 585.47 90)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "74ff7d44-cb10-5bd7-b21c-cf7521b21e30")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1125.22 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "ETH_INTn"
-    (shape passive)
-    (at 1125.22 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "e3a709b3-c332-5876-b3fd-dd8d307c2d88")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1125.22 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:R")
-    (at 1143 589.28 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "cc21ebcb-b9ad-528d-b320-627f6fad0d3b")
-    (property "Reference" "R1100" (at 1145.54 588.01 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "10k" (at 1145.54 590.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 1143 589.28 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 1143 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 1143 589.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1100")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "+3V3_AON"
-    (shape passive)
-    (at 1143 585.47 90)
+    (at 83.82 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
     (uuid "cf37811b-5ec3-5771-b144-fe49254fdf0e")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1143 585.47 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "ETH_RSTn"
-    (shape passive)
-    (at 1143 593.09 270)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "116ccc81-c74b-5754-8ee9-92d85618989a")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 1143 593.09 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (symbol
-    (lib_id "Device:Crystal_GND24")
-    (at 60.96 703.58 0)
-    (unit 1)
-    (exclude_from_sim no)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "0ed829f4-bb28-50c5-abda-be872dfd4ed6")
-    (property "Reference" "Y91" (at 60.96 697.23 0) (effects (font (size 1.27 1.27))))
-    (property "Value" "25MHz" (at 60.96 699.77 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm"
-      (at 60.96 703.58 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-    (property "LCSC" "unconfirmed" (at 60.96 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 60.96 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (instances
-      (project "jezebel"
-        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "Y91")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (global_label "ETH_XI"
-    (shape passive)
-    (at 57.15 703.58 180)
-    (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "d7a67e1f-23e7-55b2-815a-5d5d3735a31a")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 57.15 703.58 0)
+      (at 83.82 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 60.96 708.66 270)
+    (at 83.82 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "d49f3f16-9ed1-5a52-9632-ea5d9dcee2f0")
+    (uuid "116ccc81-c74b-5754-8ee9-92d85618989a")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 60.96 708.66 0)
-      (effects (font (size 1.27 1.27)) (hide yes))
-    )
-  )
-  (global_label "ETH_XO"
-    (shape passive)
-    (at 64.77 703.58 0)
-    (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "2c18b21d-3624-5c05-8aa3-224b32ae30a2")
-    (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 64.77 703.58 0)
+      (at 83.82 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
@@ -17507,9 +17437,9 @@
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "a2af0c34-d785-582a-9937-9a7d2b096d7e")
-    (property "Reference" "C1055" (at 101.6 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "18pF" (at 101.6 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "273bff5a-ba09-5272-9da6-02769c60eaff")
+    (property "Reference" "C1052" (at 101.6 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 101.6 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
       (at 99.06 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17519,17 +17449,17 @@
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1055")
+          (reference "C1052")
           (unit 1)
         )
       )
     )
   )
-  (global_label "ETH_XI"
+  (global_label "ETH_3V3A"
     (shape passive)
     (at 99.06 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "fcc0cd98-217b-5039-a580-b471dc3a3970")
+    (uuid "d7a67e1f-23e7-55b2-815a-5d5d3735a31a")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 99.06 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17539,7 +17469,7 @@
     (shape passive)
     (at 99.06 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "910176b0-90e8-5895-8db2-7b648ddcc8a3")
+    (uuid "d49f3f16-9ed1-5a52-9632-ea5d9dcee2f0")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 99.06 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17553,9 +17483,9 @@
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "bdaf5c4c-5768-5ff5-a8a1-bf6f441d03f7")
-    (property "Reference" "C1056" (at 119.38 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "18pF" (at 119.38 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "4fdbe9de-651b-5803-a6e4-b2b7e95c3d97")
+    (property "Reference" "C1053" (at 119.38 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "100nF" (at 119.38 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
       (at 116.84 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17565,17 +17495,17 @@
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "C1056")
+          (reference "C1053")
           (unit 1)
         )
       )
     )
   )
-  (global_label "ETH_XO"
+  (global_label "+3V3_AON"
     (shape passive)
     (at 116.84 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "7a17408b-f560-553e-b5e6-8a05e6139973")
+    (uuid "2c18b21d-3624-5c05-8aa3-224b32ae30a2")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 116.84 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17585,7 +17515,7 @@
     (shape passive)
     (at 116.84 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "d070c186-4f56-5570-82e3-c8b593d52ea5")
+    (uuid "fcc0cd98-217b-5039-a580-b471dc3a3970")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 116.84 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17599,9 +17529,9 @@
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "a01306e7-b0cc-54fe-847d-a0858e8ae1cb")
-    (property "Reference" "R1101" (at 134.62 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "1M" (at 134.62 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "cc21ebcb-b9ad-528d-b320-627f6fad0d3b")
+    (property "Reference" "R1100" (at 134.62 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "12k4" (at 134.62 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
       (at 132.08 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17611,44 +17541,44 @@
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1101")
+          (reference "R1100")
           (unit 1)
         )
       )
     )
   )
-  (global_label "ETH_XI"
+  (global_label "ETH_EXRES"
     (shape passive)
     (at 132.08 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "2852a99f-0b67-5bb9-a34e-300195cd67fb")
+    (uuid "910176b0-90e8-5895-8db2-7b648ddcc8a3")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 132.08 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "ETH_XO"
+  (global_label "GND"
     (shape passive)
     (at 132.08 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "72ef3557-c9df-58af-845b-7cd74035bf81")
+    (uuid "7a17408b-f560-553e-b5e6-8a05e6139973")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 132.08 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
-    (lib_id "Device:R")
+    (lib_id "Device:C")
     (at 147.32 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "d543fa5b-8440-5390-843e-396cc70aae1c")
-    (property "Reference" "R1102" (at 149.86 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "49R9" (at 149.86 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+    (uuid "184d2e04-7537-597b-b2fc-01d7bda6cad9")
+    (property "Reference" "C1054" (at 149.86 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4.7uF" (at 149.86 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
       (at 147.32 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -17657,75 +17587,75 @@
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1102")
+          (reference "C1054")
           (unit 1)
         )
       )
     )
   )
-  (global_label "ETH_TXP"
+  (global_label "ETH_TOCAP"
     (shape passive)
     (at 147.32 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "705253ab-1468-5642-b7e0-908467c3f984")
+    (uuid "d070c186-4f56-5570-82e3-c8b593d52ea5")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 147.32 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "ETH_3V3A"
+  (global_label "GND"
     (shape passive)
     (at 147.32 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "7cd439aa-e771-5ce7-aad8-b5e6e08c2619")
+    (uuid "2852a99f-0b67-5bb9-a34e-300195cd67fb")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 147.32 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
-    (lib_id "Device:R")
-    (at 162.56 706.12 0)
+    (lib_id "Device:C")
+    (at 165.1 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "f369bfff-94c3-5644-b6ad-b826597005cc")
-    (property "Reference" "R1103" (at 165.1 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "49R9" (at 165.1 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 162.56 706.12 0)
+    (uuid "a2af0c34-d785-582a-9937-9a7d2b096d7e")
+    (property "Reference" "C1055" (at 167.64 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10nF" (at 167.64 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 165.1 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 162.56 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 162.56 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 165.1 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 165.1 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1103")
+          (reference "C1055")
           (unit 1)
         )
       )
     )
   )
-  (global_label "ETH_TXN"
+  (global_label "ETH_1V2O"
     (shape passive)
-    (at 162.56 702.31 90)
+    (at 165.1 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "275eecdf-7d78-5756-a292-4ca897e1e10e")
+    (uuid "72ef3557-c9df-58af-845b-7cd74035bf81")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 162.56 702.31 0)
+      (at 165.1 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "ETH_3V3A"
+  (global_label "GND"
     (shape passive)
-    (at 162.56 709.93 270)
+    (at 165.1 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "be957774-4120-5b0f-946e-c01ad2cce166")
+    (uuid "705253ab-1468-5642-b7e0-908467c3f984")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 162.56 709.93 0)
+      (at 165.1 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
@@ -17737,9 +17667,9 @@
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "53ff79b7-9124-5b99-9d65-b1dad0e1cdc5")
-    (property "Reference" "R1104" (at 182.88 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "49R9" (at 182.88 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "a01306e7-b0cc-54fe-847d-a0858e8ae1cb")
+    (property "Reference" "R1101" (at 182.88 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10k" (at 182.88 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
       (at 180.34 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17749,27 +17679,27 @@
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1104")
+          (reference "R1101")
           (unit 1)
         )
       )
     )
   )
-  (global_label "ETH_RXP"
+  (global_label "+3V3_AON"
     (shape passive)
     (at 180.34 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "703c8f80-bbb8-5892-a3cb-375be4aea5d4")
+    (uuid "7cd439aa-e771-5ce7-aad8-b5e6e08c2619")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 180.34 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "ETH_RXC"
+  (global_label "ETH_CSn"
     (shape passive)
     (at 180.34 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "059e404d-0351-58e8-844d-8116a766877d")
+    (uuid "275eecdf-7d78-5756-a292-4ca897e1e10e")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 180.34 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17783,9 +17713,9 @@
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "e68aa936-f29f-5bf2-91b7-27b357fba78d")
-    (property "Reference" "R1105" (at 198.12 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "49R9" (at 198.12 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "d543fa5b-8440-5390-843e-396cc70aae1c")
+    (property "Reference" "R1102" (at 198.12 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10k" (at 198.12 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
       (at 195.58 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
@@ -17795,49 +17725,197 @@
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1105")
+          (reference "R1102")
           (unit 1)
         )
       )
     )
   )
-  (global_label "ETH_RXN"
+  (global_label "+3V3_AON"
     (shape passive)
     (at 195.58 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "d728eaf8-2175-583e-af8c-cf0c3be02fee")
+    (uuid "be957774-4120-5b0f-946e-c01ad2cce166")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 195.58 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (global_label "ETH_RXC"
+  (global_label "ETH_INTn"
     (shape passive)
     (at 195.58 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "3b053fcb-2db8-568b-b7b8-93a86fbbeaa0")
+    (uuid "703c8f80-bbb8-5892-a3cb-375be4aea5d4")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
       (at 195.58 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
-    (lib_id "Device:C")
+    (lib_id "Device:R")
     (at 210.82 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "e3de677c-f4bb-516a-bd58-242bcf5a9cfc")
-    (property "Reference" "C1057" (at 213.36 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "10nF" (at 213.36 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+    (uuid "f369bfff-94c3-5644-b6ad-b826597005cc")
+    (property "Reference" "R1103" (at 213.36 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10k" (at 213.36 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
       (at 210.82 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (property "LCSC" "unconfirmed" (at 210.82 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "not looked up" (at 210.82 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1103")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "+3V3_AON"
+    (shape passive)
+    (at 210.82 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "059e404d-0351-58e8-844d-8116a766877d")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 210.82 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "ETH_RSTn"
+    (shape passive)
+    (at 210.82 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "d728eaf8-2175-583e-af8c-cf0c3be02fee")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 210.82 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:Crystal_GND24")
+    (at 251.46 703.58 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "0ed829f4-bb28-50c5-abda-be872dfd4ed6")
+    (property "Reference" "Y91" (at 251.46 697.23 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "25MHz" (at 251.46 699.77 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm"
+      (at 251.46 703.58 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 251.46 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 251.46 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "Y91")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_XI"
+    (shape passive)
+    (at 247.65 703.58 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "3b053fcb-2db8-568b-b7b8-93a86fbbeaa0")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 247.65 703.58 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 251.46 708.66 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "2cd8a4cb-7aef-5d93-bc13-ccb7f81cb9ae")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 251.46 708.66 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "ETH_XO"
+    (shape passive)
+    (at 255.27 703.58 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "a6a18fbc-242e-52df-b38b-aa0eefa0ebe8")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 255.27 703.58 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:C")
+    (at 292.1 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "bdaf5c4c-5768-5ff5-a8a1-bf6f441d03f7")
+    (property "Reference" "C1056" (at 294.64 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "18pF" (at 294.64 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 292.1 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 292.1 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 292.1 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "C1056")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_XI"
+    (shape passive)
+    (at 292.1 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "69480da5-6878-51b9-99b6-4b351ba92607")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 292.1 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 292.1 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "a33faf2e-a586-5051-8207-36f2d2794765")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 292.1 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:C")
+    (at 307.34 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "e3de677c-f4bb-516a-bd58-242bcf5a9cfc")
+    (property "Reference" "C1057" (at 309.88 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "18pF" (at 309.88 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 307.34 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 307.34 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 307.34 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -17847,43 +17925,285 @@
       )
     )
   )
-  (global_label "ETH_RXC"
+  (global_label "ETH_XO"
     (shape passive)
-    (at 210.82 702.31 90)
+    (at 307.34 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "2cd8a4cb-7aef-5d93-bc13-ccb7f81cb9ae")
+    (uuid "604a7630-4cd4-52c6-91c7-dd0e34eb6597")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 210.82 702.31 0)
+      (at 307.34 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 210.82 709.93 270)
+    (at 307.34 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "a6a18fbc-242e-52df-b38b-aa0eefa0ebe8")
+    (uuid "5ff3d27e-ab77-5051-a90c-55f05099b1a6")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 210.82 709.93 0)
+      (at 307.34 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 322.58 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "53ff79b7-9124-5b99-9d65-b1dad0e1cdc5")
+    (property "Reference" "R1104" (at 325.12 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "1M" (at 325.12 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 322.58 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 322.58 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 322.58 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1104")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_XI"
+    (shape passive)
+    (at 322.58 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "82b7f74a-60a2-5eda-a4e4-6e91e98117ef")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 322.58 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "ETH_XO"
+    (shape passive)
+    (at 322.58 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "e3f18782-3f7a-59ce-9ce2-e12e67d6b17f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 322.58 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 340.36 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "e68aa936-f29f-5bf2-91b7-27b357fba78d")
+    (property "Reference" "R1105" (at 342.9 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "49R9" (at 342.9 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 340.36 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 340.36 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "DP83640 line network from the data sheet's figure 6-3; the jack's own centre-tap parts were not checked against it"
+      (at 340.36 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1105")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_TXP"
+    (shape passive)
+    (at 340.36 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "a489bbdb-d3c4-530a-9b29-0c538e6eac84")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 340.36 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "ETH_3V3A"
+    (shape passive)
+    (at 340.36 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "dabb94a7-4eda-590c-8f20-fed7681fb944")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 340.36 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 355.6 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "74513437-1589-514a-86ba-a462cf8b1b8b")
+    (property "Reference" "R1106" (at 358.14 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "49R9" (at 358.14 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 355.6 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 355.6 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "DP83640 line network from the data sheet's figure 6-3; the jack's own centre-tap parts were not checked against it"
+      (at 355.6 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1106")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_TXN"
+    (shape passive)
+    (at 355.6 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "27fc4517-f3aa-5815-b35a-a5b6a34a2ee4")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 355.6 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "ETH_3V3A"
+    (shape passive)
+    (at 355.6 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "517ad1e5-ce7c-5483-9889-9c9b1334b9d2")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 355.6 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 370.84 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "919e1b07-1040-5f37-9672-92e46622b5d6")
+    (property "Reference" "R1107" (at 373.38 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "49R9" (at 373.38 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 370.84 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 370.84 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "DP83640 line network from the data sheet's figure 6-3; the jack's own centre-tap parts were not checked against it"
+      (at 370.84 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1107")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_RXP"
+    (shape passive)
+    (at 370.84 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "38b9af70-153e-53ff-b7d8-e58c95ac8de0")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 370.84 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "ETH_RXC"
+    (shape passive)
+    (at 370.84 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "15bb528b-9dbd-5a8f-8a68-f3cd78a63639")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 370.84 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:R")
+    (at 388.62 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "eb6c2efb-8e8c-55d1-8c2e-870b17fc21dc")
+    (property "Reference" "R1108" (at 391.16 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "49R9" (at 391.16 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 388.62 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 388.62 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "DP83640 line network from the data sheet's figure 6-3; the jack's own centre-tap parts were not checked against it"
+      (at 388.62 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "R1108")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_RXN"
+    (shape passive)
+    (at 388.62 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "c0c6d81e-4bc0-50f1-b0ea-9d9dc9c0e174")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 388.62 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "ETH_RXC"
+    (shape passive)
+    (at 388.62 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "aa79270f-a1bc-541e-8475-ec46ab358f1f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 388.62 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:C")
-    (at 228.6 706.12 0)
+    (at 403.86 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "caf6304e-19e0-51a3-a527-37d3ab5a925c")
-    (property "Reference" "C1058" (at 231.14 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "10nF" (at 231.14 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Reference" "C1058" (at 406.4 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10nF" (at 406.4 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
-      (at 228.6 706.12 0)
+      (at 403.86 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 228.6 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 228.6 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 403.86 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 403.86 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
@@ -17893,44 +18213,90 @@
       )
     )
   )
-  (global_label "ETH_RCT"
+  (global_label "ETH_RXC"
     (shape passive)
-    (at 228.6 702.31 90)
+    (at 403.86 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "69480da5-6878-51b9-99b6-4b351ba92607")
+    (uuid "d1857963-a9d8-5a8a-bb20-fbbb951dbe8e")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 228.6 702.31 0)
+      (at 403.86 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 228.6 709.93 270)
+    (at 403.86 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "a33faf2e-a586-5051-8207-36f2d2794765")
+    (uuid "5df3f550-ad2e-55d4-9cc6-cc0cf4890f93")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 228.6 709.93 0)
+      (at 403.86 709.93 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "Device:C")
+    (at 419.1 706.12 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "3ccdb0fd-3344-536b-b6ec-55a16cc2e56d")
+    (property "Reference" "C1059" (at 421.64 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10nF" (at 421.64 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 419.1 706.12 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "unconfirmed" (at 419.1 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 419.1 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
+          (reference "C1059")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "ETH_RCT"
+    (shape passive)
+    (at 419.1 702.31 90)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "3c16ecb9-3b18-5969-89c6-b6d2b7c2bcb6")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 419.1 702.31 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 419.1 709.93 270)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "a4b46ce5-b48e-50ad-9460-143dab07a17f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 419.1 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Connector:RJ45_Hanrun_HR911105A_Horizontal")
-    (at 284.48 711.2 0)
+    (at 474.98 711.2 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "2a3f4a66-fd41-51b6-b0a0-eccb57e16ddb")
-    (property "Reference" "J94" (at 284.48 697.23 0) (effects (font (size 1.27 1.27))))
-    (property "Value" "SERVICE NET" (at 284.48 699.77 0) (effects (font (size 1.27 1.27))))
+    (property "Reference" "J94" (at 474.98 697.23 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "SERVICE NET" (at 474.98 699.77 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "Connector_RJ:RJ45_Hanrun_HR911105A_Horizontal"
-      (at 284.48 711.2 0)
+      (at 474.98 711.2 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "C12074" (at 284.48 711.2 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "C12074" (at 474.98 711.2 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "LCSC status" "JLCPCB part, 114001 in stock on 2026-12-11"
-      (at 284.48 711.2 0)
+      (at 474.98 711.2 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
     (instances
@@ -17944,146 +18310,146 @@
   )
   (global_label "ETH_TXP"
     (shape passive)
-    (at 264.16 703.58 180)
+    (at 454.66 703.58 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "604a7630-4cd4-52c6-91c7-dd0e34eb6597")
+    (uuid "25e32fba-d5fc-53c0-a712-beaba9801406")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 264.16 703.58 0)
+      (at 454.66 703.58 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_TXN"
     (shape passive)
-    (at 264.16 708.66 180)
+    (at 454.66 708.66 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "5ff3d27e-ab77-5051-a90c-55f05099b1a6")
+    (uuid "110cc8fd-3c5e-54fe-bdf4-86f3f48ad2b3")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 264.16 708.66 0)
+      (at 454.66 708.66 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_RXP"
     (shape passive)
-    (at 264.16 711.2 180)
+    (at 454.66 711.2 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "82b7f74a-60a2-5eda-a4e4-6e91e98117ef")
+    (uuid "727c9eea-29a9-5b3f-963b-69e5454a8264")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 264.16 711.2 0)
+      (at 454.66 711.2 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 264.16 706.12 180)
+    (at 454.66 706.12 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "e3f18782-3f7a-59ce-9ce2-e12e67d6b17f")
+    (uuid "15271428-5864-5b17-bc6a-1099e3effe54")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 264.16 706.12 0)
+      (at 454.66 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_RCT"
     (shape passive)
-    (at 264.16 713.74 180)
+    (at 454.66 713.74 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "a489bbdb-d3c4-530a-9b29-0c538e6eac84")
+    (uuid "cbce6f06-b16b-5c82-8b55-391b043bd30a")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 264.16 713.74 0)
+      (at 454.66 713.74 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_RXN"
     (shape passive)
-    (at 264.16 716.28 180)
+    (at 454.66 716.28 180)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "dabb94a7-4eda-590c-8f20-fed7681fb944")
+    (uuid "c8ced696-4081-5831-8976-6fe5c3baed16")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 264.16 716.28 0)
+      (at 454.66 716.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
-  (no_connect (at 304.8 711.2) (uuid "27fc4517-f3aa-5815-b35a-a5b6a34a2ee4"))
+  (no_connect (at 495.3 711.2) (uuid "c7e80eb1-caa4-5bd5-b010-cea4e8cef697"))
   (global_label "GND"
     (shape passive)
-    (at 294.64 721.36 270)
+    (at 485.14 721.36 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "517ad1e5-ce7c-5483-9889-9c9b1334b9d2")
+    (uuid "34289ca0-8af2-55ff-8e27-ae0c1fd781c2")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 294.64 721.36 0)
+      (at 485.14 721.36 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_LEDG"
     (shape passive)
-    (at 307.34 713.74 0)
+    (at 497.84 713.74 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "38b9af70-153e-53ff-b7d8-e58c95ac8de0")
+    (uuid "1a020d43-8d40-58c8-9d3c-f316e849d558")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 307.34 713.74 0)
+      (at 497.84 713.74 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_LLNK"
     (shape passive)
-    (at 307.34 716.28 0)
+    (at 497.84 716.28 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "15bb528b-9dbd-5a8f-8a68-f3cd78a63639")
+    (uuid "8f5213e9-7a45-58a2-b431-765ad42d6f67")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 307.34 716.28 0)
+      (at 497.84 716.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_LACT"
     (shape passive)
-    (at 307.34 706.12 0)
+    (at 497.84 706.12 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "c0c6d81e-4bc0-50f1-b0ea-9d9dc9c0e174")
+    (uuid "65adeaf4-42a5-57f8-9a42-c7743f5b3500")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 307.34 706.12 0)
+      (at 497.84 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_LEDY"
     (shape passive)
-    (at 307.34 703.58 0)
+    (at 497.84 703.58 0)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "aa79270f-a1bc-541e-8475-ec46ab358f1f")
+    (uuid "84f1b73a-1ebc-5326-ab47-fd69083200f2")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 307.34 703.58 0)
+      (at 497.84 703.58 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "GND"
     (shape passive)
-    (at 299.72 721.36 270)
+    (at 490.22 721.36 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "d1857963-a9d8-5a8a-bb20-fbbb951dbe8e")
+    (uuid "6ebd1075-bbdd-5646-9754-2080b74bf6be")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 299.72 721.36 0)
+      (at 490.22 721.36 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:R")
-    (at 342.9 706.12 0)
+    (at 535.94 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "74513437-1589-514a-86ba-a462cf8b1b8b")
-    (property "Reference" "R1106" (at 345.44 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "330R" (at 345.44 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "6e390991-9168-544e-973e-68f7288ae89f")
+    (property "Reference" "R1109" (at 538.48 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "330R" (at 538.48 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 342.9 706.12 0)
+      (at 535.94 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 342.9 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 342.9 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 535.94 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 535.94 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1106")
+          (reference "R1109")
           (unit 1)
         )
       )
@@ -18091,45 +18457,45 @@
   )
   (global_label "+3V3_AON"
     (shape passive)
-    (at 342.9 702.31 90)
+    (at 535.94 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "5df3f550-ad2e-55d4-9cc6-cc0cf4890f93")
+    (uuid "78b5da13-fffa-5d0b-96a2-454f9aa04bbc")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 342.9 702.31 0)
+      (at 535.94 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_LEDG"
     (shape passive)
-    (at 342.9 709.93 270)
+    (at 535.94 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "3c16ecb9-3b18-5969-89c6-b6d2b7c2bcb6")
+    (uuid "243a88c7-3c7d-5f8f-ac2c-0baf7dc4e18d")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 342.9 709.93 0)
+      (at 535.94 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "Device:R")
-    (at 358.14 706.12 0)
+    (at 551.18 706.12 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "919e1b07-1040-5f37-9672-92e46622b5d6")
-    (property "Reference" "R1107" (at 360.68 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "330R" (at 360.68 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (uuid "0567dca0-728e-5285-99e3-d113b2b68097")
+    (property "Reference" "R1110" (at 553.72 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "330R" (at 553.72 707.39 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
-      (at 358.14 706.12 0)
+      (at 551.18 706.12 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "LCSC" "unconfirmed" (at 358.14 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (property "LCSC status" "not looked up" (at 358.14 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC" "unconfirmed" (at 551.18 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "not looked up" (at 551.18 706.12 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "R1107")
+          (reference "R1110")
           (unit 1)
         )
       )
@@ -18137,40 +18503,40 @@
   )
   (global_label "+3V3_AON"
     (shape passive)
-    (at 358.14 702.31 90)
+    (at 551.18 702.31 90)
     (effects (font (size 1.27 1.27)) (justify left))
-    (uuid "a4b46ce5-b48e-50ad-9460-143dab07a17f")
+    (uuid "554f698a-1991-523b-a3fa-bc2ce84c15dc")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 358.14 702.31 0)
+      (at 551.18 702.31 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (global_label "ETH_LEDY"
     (shape passive)
-    (at 358.14 709.93 270)
+    (at 551.18 709.93 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "25e32fba-d5fc-53c0-a712-beaba9801406")
+    (uuid "cabd37ea-cd52-554b-993a-5db29a991887")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 358.14 709.93 0)
+      (at 551.18 709.93 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 375.92 703.58 0)
+    (at 566.42 703.58 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "109b0858-353a-53c7-8801-18d613f45358")
-    (property "Reference" "#FLG18" (at 378.46 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 378.46 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 375.92 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (uuid "cc52350a-0670-55cc-80db-fd0269fa9f66")
+    (property "Reference" "#FLG23" (at 568.96 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 568.96 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 566.42 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "#FLG18")
+          (reference "#FLG23")
           (unit 1)
         )
       )
@@ -18178,30 +18544,30 @@
   )
   (global_label "+3V3_AON"
     (shape passive)
-    (at 375.92 703.58 270)
+    (at 566.42 703.58 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "110cc8fd-3c5e-54fe-bdf4-86f3f48ad2b3")
+    (uuid "8a37b062-e193-5ae6-8b3b-99109a76a2eb")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 375.92 703.58 0)
+      (at 566.42 703.58 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 391.16 703.58 0)
+    (at 581.66 703.58 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "088e6494-2d76-5c48-ac77-3dc587c653d9")
-    (property "Reference" "#FLG19" (at 393.7 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 393.7 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 391.16 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (uuid "237f5f27-2dca-51a1-ad4e-e03cc5496454")
+    (property "Reference" "#FLG24" (at 584.2 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 584.2 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 581.66 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "#FLG19")
+          (reference "#FLG24")
           (unit 1)
         )
       )
@@ -18209,30 +18575,30 @@
   )
   (global_label "VBUS_DBG"
     (shape passive)
-    (at 391.16 703.58 270)
+    (at 581.66 703.58 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "727c9eea-29a9-5b3f-963b-69e5454a8264")
+    (uuid "fbe7032b-0d55-5923-9fa2-2d2fbf6bd89a")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 391.16 703.58 0)
+      (at 581.66 703.58 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 406.4 703.58 0)
+    (at 599.44 703.58 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "fc947963-992c-5afe-9a7c-8059a719309a")
-    (property "Reference" "#FLG20" (at 408.94 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 408.94 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 406.4 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (uuid "4d20857d-d62e-506a-bcc4-3ae1bfd07bee")
+    (property "Reference" "#FLG25" (at 601.98 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 601.98 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 599.44 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "#FLG20")
+          (reference "#FLG25")
           (unit 1)
         )
       )
@@ -18240,30 +18606,30 @@
   )
   (global_label "RTC_VBAT"
     (shape passive)
-    (at 406.4 703.58 270)
+    (at 599.44 703.58 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "15271428-5864-5b17-bc6a-1099e3effe54")
+    (uuid "7bf9c69e-a856-5e0b-baf1-9f3c7222cfb3")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 406.4 703.58 0)
+      (at 599.44 703.58 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 421.64 703.58 0)
+    (at 614.68 703.58 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "b653b3ee-6fb7-5c71-9744-59362f104095")
-    (property "Reference" "#FLG28" (at 424.18 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 424.18 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 421.64 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (uuid "a4c3d397-71fc-5f92-a8e8-539e451d8129")
+    (property "Reference" "#FLG33" (at 617.22 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 617.22 704.85 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 614.68 703.58 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/a8dc1b20-4656-50dd-9087-89ad1683307d"
-          (reference "#FLG28")
+          (reference "#FLG33")
           (unit 1)
         )
       )
@@ -18271,11 +18637,11 @@
   )
   (global_label "ETH_3V3A"
     (shape passive)
-    (at 421.64 703.58 270)
+    (at 614.68 703.58 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "cbce6f06-b16b-5c82-8b55-391b043bd30a")
+    (uuid "fa3c52aa-db77-5b63-8930-437006027617")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 421.64 703.58 0)
+      (at 614.68 703.58 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )

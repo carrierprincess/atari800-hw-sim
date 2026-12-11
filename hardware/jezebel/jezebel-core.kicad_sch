@@ -5,7 +5,7 @@
   (uuid "324b2dd7-8a43-5c22-b614-2a4e4706bdf6")
   (paper "User" 930 893.9)
   (title_block
-    (title "Jezebel: 130XE-compatible main board with chip sockets")
+    (title "Jezebel: ATX main board")
     (rev "0.1")
     (company "fujibench.com")
     (comment 1 "Atari core")
@@ -9134,7 +9134,7 @@
     (uuid "6effc56e-dab3-5486-bd41-f6c2f4676110")
     (property "Reference" "J2" (at 157.48 173.99 0) (effects (font (size 1.27 1.27))))
     (property "Value" "Monitor" (at 157.48 176.53 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:DIN-5_Monitor"
+    (property "Footprint" "jezebel:CUI_SDS-50J"
       (at 157.48 182.88 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -9440,7 +9440,7 @@
     (uuid "4011423e-d08b-5a5c-be73-1514744f2466")
     (property "Reference" "J8" (at 345.44 173.99 0) (effects (font (size 1.27 1.27))))
     (property "Value" "Keyboard" (at 345.44 176.53 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:Keyboard_1x24"
+    (property "Footprint" "jezebel:Atari_XE_Keyboard_1x24"
       (at 345.44 208.28 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -10933,7 +10933,7 @@
     (uuid "4e463afc-977c-5128-b7f1-ff0e5dafc38c")
     (property "Reference" "JB4" (at 767.08 173.99 0) (effects (font (size 1.27 1.27))))
     (property "Value" "ECI" (at 767.08 176.53 0) (effects (font (size 1.27 1.27))))
-    (property "Footprint" "jezebel:ECI_2x07_Edge"
+    (property "Footprint" "jezebel:Atari_ECI_2x07"
       (at 767.08 187.96 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
