@@ -1,0 +1,53 @@
+/* theme.css - every color, radius and typeface of the interface, in one place.
+ * Replace this file to change the theme; nothing else names a color.
+ *
+ * Theme "A - Instrument": a dark lab bench. The one amber accent means live or selected;
+ * everything else is quiet linework. Cables are colored by what they carry. */
+:root {
+  /* desk */
+  --desk: #15171a;
+  --desk-dot: #23272c;
+  /* surfaces, from the desk upward */
+  --surface-1: #1b1e22;      /* chrome: toolbar, palette, status line */
+  --surface-2: #22262b;      /* a box */
+  --surface-3: #292e34;      /* a control on a box */
+  --inset: #111315;          /* readouts and screens set into a box */
+  --line: #3b424b;
+  --line-strong: #6b747e;    /* hover */
+  /* text */
+  --text: #d9dde2;
+  --text-dim: #8a929b;
+  --text-faint: #6b747e;
+  /* the one accent: live or selected */
+  --accent: #f2a93b;
+  --ok: #62c07e;
+  --fault: #ff5a4d;
+  /* object families (palette icons) and cables, by what they carry */
+  --fam-computer: #d9dde2;
+  --fam-display: #b48be0;
+  --fam-media: #7b848e;
+  --fam-storage: #45b5a4;
+  --fam-network: #45b5a4;
+  --fam-control: #6a9fe0;
+  --fam-power: #d8645c;
+  --fam-instrument: #e08bb4;
+  --cable: #7b848e;
+  --cable-video: #b48be0;
+  --cable-cart: #7b848e;
+  --cable-probe: #e08bb4;
+  --cable-under: #111315;
+  /* states */
+  --led-on: #f2a93b;
+  --led-off: #3b424b;
+  --trace: #f2a93b;
+  --screen-off: #0c0d0f;
+
+  --radius: 6px;
+  --radius-sm: 4px;
+  --outline: 1.5px;
+  --outline-selected: 2.5px;
+  --grid: 8px;
+
+  --font-sans: "Adwaita Sans", "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Adwaita Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}

@@ -1,0 +1,258 @@
+"use client";
+
+// nodes.tsx - the objects on the desk. Each is a closed box with its ports on its edges.
+
+import { Handle, NodeResizeControl, Position, useReactFlow, type NodeProps, type NodeTypes } from "@xyflow/react";
+import { Maximize2, PanelTopClose, PanelTopOpen, Power, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { BenchCore, StatusMsg } from "@/lib/core";
+
+export type BenchContext = {
+  core: BenchCore | null;
+  status: StatusMsg | null;
+  scopeTarget: number;                    // what the oscilloscope's probe is on: 0 nothing
+  setFill: (tv: number | null) => void;
+  removeNode: (id: string) => void;
+};
+export const BenchCtx = createContext<BenchContext>({ core: null, status: null, scopeTarget: 0, setFill: () => {}, removeNode: () => {} });
+
+type Side = "left" | "right" | "top" | "bottom";
+const POS: Record<Side, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
+
+/** A port: a handle on the box's edge with its name beside it, inside the box. */
+function Port({ id, side, at, label, fam }: { id: string; side: Side; at: number; label: string; fam: string }) {
+  const along: CSSProperties = side === "left" || side === "right" ? { top: at } : { left: at };
+  return (
+    <>
+      <Handle id={id} type="source" position={POS[side]} style={{ ...along, borderColor: `var(--fam-${fam})` }} className="fb-port" />
+      <span className={`fb-port-label is-${side}`} style={along}>{label}</span>
+    </>
+  );
+}
+
+/** A box on the desk. One that can be opened (onOpen given) says so on its title strip, with the
+ * word, and opens on a double click of its body as well. */
+function Box({ id, title, sub, live, selected, extra, children, className = "", open, onOpen }:
+  { id: string; title: string; sub?: string; live?: boolean; selected?: boolean; extra?: boolean; children?: ReactNode; className?: string;
+    open?: boolean; onOpen?: (open: boolean) => void }) {
+  const { removeNode } = useContext(BenchCtx);
+  const toggle = () => {
+    if (!onOpen) return;
+    onOpen(!open);
+    window.dispatchEvent(new Event("fujibench:opened"));
+  };
+  return (
+    <div className={`fb-box ${selected ? "is-selected" : ""} ${open ? "is-open" : ""} ${className}`}
+      onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button, canvas, .nodrag")) toggle(); }}>
+      <header>
+        <i data-live={!!live} title={live ? "live" : undefined} />
+        <b>{title}</b>
+        {sub && <span>{sub}</span>}
+        {onOpen && (
+          <button className="nodrag fb-open" data-act="open" title={open ? "Close the box" : "Open the box and look inside"} onClick={toggle}>
+            {open ? <PanelTopClose size={12} /> : <PanelTopOpen size={12} />}{open ? "Close" : "Open"}
+          </button>
+        )}
+        {extra && <button className="nodrag fb-x" title="Take it off the desk" onClick={() => removeNode(id)}><X size={12} /></button>}
+      </header>
+      {children}
+    </div>
+  );
+}
+
+// ---- the computer ----
+
+const CONSOLE = [["RESET", 0], ["OPTION", 3], ["SELECT", 2], ["START", 1]] as const;
+
+const INSIDE = ["Board", "Schematic", "Manual", "Parts"] as const;
+
+function ComputerNode({ id, data, selected }: NodeProps) {
+  const { core, status } = useContext(BenchCtx);
+  const flow = useReactFlow();
+  const [tab, setTab] = useState(0);
+  const on = status?.status.power ?? false;
+  const open = !!data.open;
+  const consoleKeys = (
+    <div className="fb-console">
+      {CONSOLE.map(([name, sw]) => (
+        <button key={name} className="nodrag" title={`${name} key`}
+          onPointerDown={() => core?.consoleKey(sw, true)} onPointerUp={() => core?.consoleKey(sw, false)}
+          onPointerLeave={() => core?.consoleKey(sw, false)}>{name}</button>
+      ))}
+    </div>
+  );
+  return (
+    <Box id={id} title="Atari 800XL" live={on} selected={selected} className="fb-computer"
+      open={open} onOpen={(o) => flow.updateNodeData(id, { open: o })}>
+      {open ? (
+        <div className="fb-inside">
+          <nav className="nodrag">
+            {INSIDE.map((name, i) => <button key={name} data-on={tab === i} onClick={() => setTab(i)}>{name}</button>)}
+            {consoleKeys}
+          </nav>
+          <div className="fb-inside-panel" data-tab={INSIDE[tab]}>
+            {INSIDE[tab]}: not in this build yet.<br />The box opens and closes; what is inside it is still the old window&apos;s.
+          </div>
+        </div>
+      ) : (
+        <div className="fb-face">
+          {consoleKeys}
+          <div className="fb-keys" aria-hidden />
+        </div>
+      )}
+      <Port id="cart" side="top" at={104} label="Cartridge" fam="media" />
+      <Port id="monitor" side="right" at={72} label="Monitor" fam="display" />
+      <Port id="rf" side="right" at={104} label="RF" fam="display" />
+      <Port id="sio" side="left" at={72} label="SIO" fam="storage" />
+      <Port id="power" side="left" at={104} label="Power" fam="power" />
+      <Port id="joy1" side="bottom" at={72} label="Ctrl 1" fam="control" />
+      <Port id="joy2" side="bottom" at={200} label="Ctrl 2" fam="control" />
+    </Box>
+  );
+}
+
+// ---- the television ----
+
+/** A set's live picture, drawn as it arrives from the simulator. */
+export function TvPicture({ tv }: { tv: number }) {
+  const { core } = useContext(BenchCtx);
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!core || !cv) return;
+    const g = cv.getContext("2d", { alpha: false });
+    let pending: ImageData | null = null, raf = 0;
+    const draw = () => {
+      raf = 0;
+      if (!pending || !g) return;
+      if (cv.width !== pending.width || cv.height !== pending.height) { cv.width = pending.width; cv.height = pending.height; }
+      g.putImageData(pending, 0, 0);
+      pending = null;
+    };
+    const off = core.onFrame(tv, (f) => { pending = f.image; if (!raf) raf = requestAnimationFrame(draw); });
+    return () => { off(); if (raf) cancelAnimationFrame(raf); };
+  }, [core, tv]);
+  return <canvas ref={ref} className="fb-picture" width={768} height={240} data-tv={tv} />;
+}
+
+function TvNode({ id, data, selected }: NodeProps) {
+  const { core, setFill } = useContext(BenchCtx);
+  const flow = useReactFlow();
+  const tv = data.tv as number, on = data.on as boolean, input = data.input as 0 | 1;
+  return (
+    <Box id={id} title="NTSC TV" sub={tv ? `set ${tv + 1}` : undefined} live={on} selected={selected} extra={!!data.extra} className="fb-tv">
+      <div className="fb-screen"><TvPicture tv={tv} /></div>
+      <div className="fb-bezel">
+        <button className="nodrag fb-switch" data-on={on} data-act="tv-power" title={on ? "Switch the set off" : "Switch the set on"}
+          onClick={() => { core?.tvPower(tv, !on); flow.updateNodeData(id, { on: !on }); }}>
+          <Power size={12} />
+        </button>
+        <div className="fb-selector nodrag" role="group" title="Input selector">
+          {(["Antenna", "Video"] as const).map((name, i) => (
+            <button key={name} data-on={input === i} data-act={`tv-input-${i}`}
+              onClick={() => { core?.tvInput(tv, i as 0 | 1); flow.updateNodeData(id, { input: i }); }}>{name}</button>
+          ))}
+        </div>
+        <span className="fb-grow" />
+        <button className="nodrag fb-icon" data-act="tv-fill" title="Fill the window (F11)" onClick={() => setFill(tv)}><Maximize2 size={12} /></button>
+      </div>
+      <Port id="antenna" side="left" at={72} label="Ant" fam="display" />
+      <Port id="video" side="left" at={104} label="Video in" fam="display" />
+      <NodeResizeControl position="bottom-right" minWidth={240} minHeight={232} keepAspectRatio className="fb-resize" />
+    </Box>
+  );
+}
+
+// ---- the cartridge ----
+
+function CartNode({ id, data, selected }: NodeProps) {
+  return (
+    <Box id={id} title="Cartridge" sub={data.title as string} selected={selected} className="fb-cart">
+      <div className="fb-cart-label">{data.title as string}</div>
+      <Port id="edge" side="bottom" at={48} label="Edge" fam="media" />
+    </Box>
+  );
+}
+
+// ---- the oscilloscope ----
+
+const TIMEBASES = [5, 10, 20, 50, 100];     // microseconds a division
+
+function ScopeNode({ id, data, selected }: NodeProps) {
+  const { core, scopeTarget } = useContext(BenchCtx);
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [tb, setTb] = useState(2);
+  const [trig, setTrig] = useState(true);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!core || !cv) return;
+    const g = cv.getContext("2d")!;
+    const css = getComputedStyle(cv);
+    const W = cv.width, H = cv.height, DIV = 10;
+    const paint = (samples: Uint8Array | null, rate: number) => {
+      g.fillStyle = css.getPropertyValue("--screen-off");
+      g.fillRect(0, 0, W, H);
+      g.strokeStyle = css.getPropertyValue("--line");
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let i = 1; i < DIV; i++) { g.moveTo((i * W) / DIV + 0.5, 0); g.lineTo((i * W) / DIV + 0.5, H); }
+      for (let i = 1; i < 4; i++) { g.moveTo(0, (i * H) / 4 + 0.5); g.lineTo(W, (i * H) / 4 + 0.5); }
+      g.stroke();
+      if (!samples || !scopeTarget) return;
+      const n = Math.min(samples.length, Math.round(TIMEBASES[tb] * 1e-6 * DIV * rate));
+      const level = (s: number) => (s & 8 ? (s >> 4) / 15 : s & 2 ? 0.5 : s & 1 ? 0.85 : 0.1);
+      let start = 0;
+      if (trig) {                                 // falling edge through a quarter of full scale
+        for (let i = 1; i + n < samples.length; i++)
+          if (level(samples[i - 1]) > 0.2 && level(samples[i]) <= 0.2) { start = i; break; }
+      }
+      g.strokeStyle = css.getPropertyValue("--trace");
+      g.lineWidth = 1.5;
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = (i / n) * W, y = H - 8 - level(samples[start + i]) * (H - 16);
+        if (i) { g.lineTo(x, y); } else g.moveTo(x, y);
+      }
+      g.stroke();
+    };
+    paint(scopeTarget ? core.scopeData.last?.samples ?? null : null, core.scopeData.last?.rate ?? 1);
+    return core.scopeData.on((d) => paint(d.samples, d.rate));
+  }, [core, tb, trig, scopeTarget]);
+  return (
+    <Box id={id} title="Oscilloscope" live={scopeTarget > 0} selected={selected} extra={!!data.extra} className="fb-scope">
+      <canvas ref={ref} width={320} height={144} className="fb-trace" data-probe={scopeTarget} />
+      <div className="fb-bezel">
+        <button className="nodrag fb-text" data-act="scope-tb" title="Time base" onClick={() => setTb((tb + 1) % TIMEBASES.length)}>{TIMEBASES[tb]} us/div</button>
+        <button className="nodrag fb-text" data-on={trig} data-act="scope-trig" title="Trigger on a falling edge" onClick={() => setTrig(!trig)}>Trigger {trig ? "edge" : "free"}</button>
+        <span className="fb-grow" />
+        <span className="fb-readout">{scopeTarget === 1 ? "Monitor, video" : scopeTarget === 2 ? "RF" : "no probe"}</span>
+      </div>
+      <Port id="probe" side="left" at={72} label="Probe" fam="instrument" />
+    </Box>
+  );
+}
+
+// ---- chip state ----
+
+function InspectorNode({ id, data, selected }: NodeProps) {
+  const { status } = useContext(BenchCtx);
+  const s = status?.status;
+  const hex = (v: number | undefined, n: number) => (v === undefined ? "-".repeat(n) : v.toString(16).toUpperCase().padStart(n, "0"));
+  const flags = "NV-BDIZC".split("").map((f, i) => (s && s.p & (0x80 >> i) ? f : "."))
+    .join("");
+  return (
+    <Box id={id} title="Chip state" sub="800XL, 6502" live={!!s?.power} selected={selected} extra={!!data.extra} className="fb-inspector">
+      <dl>
+        <dt>PC</dt><dd data-reg="pc">{hex(s?.pc, 4)}</dd>
+        <dt>A</dt><dd>{hex(s?.a, 2)}</dd>
+        <dt>X</dt><dd>{hex(s?.x, 2)}</dd>
+        <dt>Y</dt><dd>{hex(s?.y, 2)}</dd>
+        <dt>S</dt><dd>{hex(s?.s, 2)}</dd>
+        <dt>P</dt><dd>{flags}</dd>
+      </dl>
+      <div className="fb-tabs"><b>6502</b><span>ANTIC</span><span>GTIA</span><span>POKEY</span><span>PIA</span></div>
+    </Box>
+  );
+}
+
+export const nodeTypes: NodeTypes = { computer: ComputerNode, tv: TvNode, cart: CartNode, scope: ScopeNode, inspector: InspectorNode };
