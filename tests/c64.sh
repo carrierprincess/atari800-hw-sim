@@ -27,6 +27,6 @@ if command -v x64sc > /dev/null && command -v xvfb-run > /dev/null; then
         -exitscreenshot "$OUT/vice_boot.png" > "$OUT/vice.log" 2>&1
     python3 -I tools/vice_shot_to_dots.py "$OUT/vice_boot.png" "$ROMS/colodore.vpl" "$OUT/vice_boot.dots" >> "$OUT/vice.log" 2>&1
 fi
-C64_VICE_DOTS="$OUT/vice_boot.dots" C64_SHOTS="$OUT" \
-    run c64-video tests/blocks/c64_video_test.c "$C64_SRC src/tv.c src/blocks/monitor/monitor.c src/png_out.c"
+export C64_VICE_DOTS="$OUT/vice_boot.dots" C64_SHOTS="$OUT"
+run c64-video tests/blocks/c64_video_test.c "$C64_SRC src/tv.c src/blocks/monitor/monitor.c src/png_out.c"
 exit $fail

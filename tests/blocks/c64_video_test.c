@@ -73,7 +73,7 @@ int main(void) {
     uint32_t frames;
     const uint8_t *dots = mos656x_frame(c64_vic(c), &frames);
     const int W = 63 * 8, H = 312;
-    snprintf(path, sizeof path, "%s/C64/colodore.vpl", "/usr/share/vice");
+    snprintf(path, sizeof path, "%s/colodore.vpl", dir);
     bool pal_ok = read_palette(path);
     CHECK(pal_ok);
     static uint32_t img[504 * 312];

@@ -158,6 +158,7 @@ static void plan_cycle(vic_t *v) {
         if (ln == 0) v->den30 = false;
     }
     if (c == 2 && ln == 0) raster_match(v);
+    if (c == 1 && ln == 0) v->vcbase = 0;
     if (ln == 0x30 && (d011 & 0x10)) v->den30 = true;
     v->badline = ln >= 0x30 && ln <= 0xF7 && (ln & 7) == (d011 & 7) && v->den30;
     if (v->badline) v->display = true;
@@ -368,6 +369,11 @@ static void vic_settle(block_t *b) {
             chip_bit(p, P_CAS, true);
             chip_out_bus(p, d_pins, 8, 0, false);
             drive_addr(v, v->addr1, false);
+        } else if (v->dot == 1) {
+            /* half a dot after RAS falls the address lines change over to the column */
+            drive_addr(v, v->addr1, true);
+        } else if (v->dot == 5 && v->own2) {
+            drive_addr(v, v->addr2, true);
         }
         return;
     }
@@ -394,7 +400,6 @@ static void vic_settle(block_t *b) {
         chip_bit(p, P_PHI0, false);
     } else if (v->dot == 1) {
         chip_bit(p, P_RAS, false);
-        drive_addr(v, v->kind1 == F_REFRESH ? v->addr1 : v->addr1, true);
     } else if (v->dot == 2) {
         if (v->kind1 != F_REFRESH) chip_bit(p, P_CAS, false);
     } else if (v->dot == 4) {
@@ -406,6 +411,8 @@ static void vic_settle(block_t *b) {
         chip_bit(p, P_CAS, true);
         chip_bit(p, P_PHI0, true);
         chip_bit(p, P_AEC, !v->own2);
+        /* a c-access reads at VC as it stands after this cycle's g-access has stepped it */
+        if (v->kind2 == F_C) v->addr2 = (uint16_t)(((v->reg[0x18] & 0xF0) << 6) | v->vc);
         if (v->own2) drive_addr(v, v->addr2, false);
         else release_addr(v);
     } else if (v->dot == 5) {
@@ -416,7 +423,6 @@ static void vic_settle(block_t *b) {
             if (v->cs_sel && v->cs_rw) chip_out_bus(p, d_pins, 8, reg_read(v, v->cs_reg), true);
         }
         chip_bit(p, P_RAS, false);
-        if (v->own2) drive_addr(v, v->addr2, true);
     } else if (v->dot == 6) {
         chip_bit(p, P_CAS, false);
     }
