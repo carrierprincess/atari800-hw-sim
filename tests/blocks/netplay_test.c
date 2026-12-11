@@ -114,6 +114,47 @@ static void shot(machine_t *m, const char *dir, const char *name) {
     else printf("picture %s (tick %d)\n", path, m->tick);
 }
 
+/* Read the monitor picture back as 40 x 24 text cells: lit = any pixel that is not
+ * the playfield color. A whole frame shows both ships (rows 3 and 20), the wall
+ * as an unbroken run of 4 cells (row 11) and both status rows; a frame the
+ * program was still drawing while the beam passed shows less. */
+static bool whole_picture(machine_t *m, char *why, size_t n) {
+    static uint32_t px[GTIA_SCREEN_W * GTIA_SCREEN_H];
+    atari800_monitor(m->a, px);
+    uint32_t bg = px[(GTIA_SCREEN_H / 2) * GTIA_SCREEN_W + GTIA_SCREEN_W / 2];
+    int x0 = GTIA_SCREEN_W, y0 = GTIA_SCREEN_H;
+    for (int y = 0; y < GTIA_SCREEN_H; y++)
+        for (int x = 0; x < GTIA_SCREEN_W; x++)
+            if (px[y * GTIA_SCREEN_W + x] == bg) {
+                if (x < x0) x0 = x;
+                if (y < y0) y0 = y;
+            }
+    bool lit[24][40];
+    for (int r = 0; r < 24; r++)
+        for (int c = 0; c < 40; c++) {
+            lit[r][c] = false;
+            for (int j = 0; j < 8 && !lit[r][c]; j++)
+                for (int i = 0; i < 8; i++) {
+                    int x = x0 + 8 * c + i, y = y0 + 8 * r + j;
+                    if (x < GTIA_SCREEN_W && y < GTIA_SCREEN_H && px[y * GTIA_SCREEN_W + x] != bg) {
+                        lit[r][c] = true;
+                        break;
+                    }
+                }
+        }
+    int ship1 = 0, ship0 = 0, run = 0, wall = 0, top = 0, bot = 0;
+    for (int c = 0; c < 40; c++) {
+        ship1 += lit[3][c];
+        ship0 += lit[20][c];
+        top += lit[0][c];
+        bot += lit[22][c];
+        run = lit[11][c] ? run + 1 : 0;
+        if (run > wall) wall = run;
+    }
+    snprintf(why, n, "ships %d/%d, wall %d cells, status rows %d/%d lit cells", ship1, ship0, wall, top, bot);
+    return ship1 >= 1 && ship0 >= 1 && wall >= 4 && top >= 20 && bot >= 15;
+}
+
 static void press(machine_t *m, char ch, machine_t *other, double *t_next) {
     int akey = 0;
     bool shift = false;
@@ -127,6 +168,20 @@ static void press(machine_t *m, char ch, machine_t *other, double *t_next) {
     atari800_key_up(m->a, akey);
 }
 
+/* Pictures checked frame by frame while watch_pics is set (whole_picture). */
+static bool watch_pics;
+static int torn, looked;
+static char tw[256], torn_dir[512];
+static void shot(machine_t *m, const char *dir, const char *name);
+static void watch_frame(machine_t *m) {
+    char w[160];
+    looked++;
+    if (!whole_picture(m, w, sizeof w) && !torn++) {
+        snprintf(tw, sizeof tw, "%s at tick %d: %s", m->label, m->tick, w);
+        shot(m, torn_dir, "torn.png");
+    }
+}
+
 /* One video frame of each machine, then wait until real time catches up. */
 static double behind;
 static void frame(machine_t *x, machine_t *y, double *t_next) {
@@ -134,6 +189,10 @@ static void frame(machine_t *x, machine_t *y, double *t_next) {
     atari800_run(y->a, atari800_frame_cycles(y->a));
     read_status(x);
     read_status(y);
+    if (watch_pics) {
+        watch_frame(x);
+        watch_frame(y);
+    }
     *t_next += (double)atari800_frame_cycles(x->a) / atari800_cpu_hz(x->a);
     double wait = *t_next - now_s();
     if (wait > 0) {
@@ -273,6 +332,11 @@ int main(int argc, char **argv) {
           A->good, A->bad, A->pushes, B->bad, B->pushes);
     printf("stalled frames: ROXXI %d, CANDI %d; d = %d\n", A->stalls, B->stalls, A->d);
 
+    /* from here on every picture must be whole, read back from the monitor: 120 frames of
+       play, and in base mode the forced desync, the state push and the 1,200 ticks after it */
+    snprintf(torn_dir, sizeof torn_dir, "%s", out);
+    watch_pics = true;
+    for (f = 0; f < 120; f++) frame(A, B, &t_next);
     /* pictures at the same tick */
     for (f = 0; f < 120 && A->tick != B->tick; f++) frame(A, B, &t_next);
     char name[64];
@@ -313,6 +377,14 @@ int main(int argc, char **argv) {
         shot(A, out, "healed-roxxi.png");
         shot(B, out, "healed-candi.png");
     }
+    watch_pics = false;
+    uint8_t late_a = atari800_dram_peek(A->a, STATUS + 33), late_b = atari800_dram_peek(B->a, STATUS + 33);
+    CHECK(late_a == 0 && late_b == 0, "every part of every draw was written before the beam reached its rows "
+          "(late parts: ROXXI %u, CANDI %u; ROXXI's last draw: top row done on line %u, field on %u, bottom row "
+          "on %u)", late_a, late_b, 2u * atari800_dram_peek(A->a, STATUS + 34),
+          2u * atari800_dram_peek(A->a, STATUS + 35), 2u * atari800_dram_peek(A->a, STATUS + 32));
+    CHECK(torn == 0, "pictures whole: %d of %d frames showed both ships, the 4-cell wall and both status rows%s%s",
+          looked - torn, looked, torn ? "; first torn: " : "", tw);
     char why[256];
     CHECK(graph_audit(A->g, why, sizeof why) == 0 && graph_audit(B->g, why, sizeof why) == 0,
           "graph audit: every object is a block, every connection a cable");
