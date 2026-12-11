@@ -1976,7 +1976,7 @@ static long flash_file(const fujinet_t *f, const char *name, uint8_t *data, long
 }
 
 /* ---- The modem behind R: AT commands, TCP, telnet, concurrent mode ----
- * From the FujiNet project (fujinet-pc/lib/device/sio/modem.cpp and modem.h, lib/telnet/libtelnet.c,
+ * From the FujiNet project (fujinet-firmware/lib/device/sio/modem.cpp and modem.h, lib/telnet/libtelnet.c,
  * lib/config/fnc_phonebook.cpp, lib/bus/sio/sio.cpp, commit
  * a1e381289f71b4dfef4f135ca7135de4f381096c): the AT command table in its order, the result
  * codes, the help text, the phonebook, sio_write/sio_stream/sio_status/sio_listen and
