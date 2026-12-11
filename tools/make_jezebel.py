@@ -107,12 +107,18 @@ LCSC = {
     "ADS7830IPWR":       ("C161747",  3581),
     "INA180A3IDBVR":     ("C122882",  58823),
     "SN74LV1T34DBVR":    ("C100024",  10631),
+    "TPS56628DDAR":      ("C485522",  6817),
+    "SMMS0650-1R5M":     ("C149579",  1871),
+    "HMS0603-2R2":       ("C967697",  8577),
     "PI6C557-05BLE":     ("C212303",  1550),
     "LMK00334RTVR":      ("C201644",  984),
     "7V25000025":        ("C331600",  564),
 }
 UNCONFIRMED = {
     "lane reference clock": "read: PI6C557-05B and LMK00334 data sheets (pins, select tables, terminations). NOT read: AMD UG482 (the 100 nF coupling at each MGTREFCLK input and whether an HCSL swing suits it are from memory); what the LMK00334 wants on an unused OSCin (left open); the crystal's own data sheet (7V25000025: 18 pF by the stock listing). SATA from a 100 MHz reference is unchecked",
+    "FPGA supply currents": "ASSUMED, not from a data sheet: AMD DS181 could not be fetched and the power estimator was not run (FPGA_EST in the generator: 1.5 A core, 0.25 A auxiliary, 0.1 A a 3.3 V bank, 0.2 A a 2.5 V bank, 0.25 A each transceiver supply, per FPGA)",
+    "TPS56628 inductors": "SMMS0650-1R5M (1.5 uH) and HMS0603-2R2 (2.2 uH): current ratings from the stock listing (10 A class), data sheets and drawings NOT read; the footprint is a 0630-size stand-in",
+    "transceiver supplies": "+1V0_MGT and +1V2 are switching converters with a bead and capacitors at each FPGA; AMD's ripple limit for MGTAVCC and MGTAVTT (UG482) was not read, and the supply order among core, MGTAVCC and MGTAVTT is as remembered",
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
     "39281083": "the 8-pin 12 V header (Molex Mini-Fit Jr 2x4): a search for 39281083 found nothing; pinout from memory of the EPS12V specification",
     "ATX connectors": "the 24-pin and 8-pin pinouts are from memory of the ATX12V and EPS12V specifications, not re-read; 6 A per contact is assumed",
@@ -348,7 +354,7 @@ MAIN_RULES = {
 FPGA_OF = {"audio": "cleo", "comms": "cleo", "io": "cleo", "proto": "f3", "video": "cleo", "modem": "f3"}
 FPGA_OF_NET = {"VID_HDO": "fpga", "SL4_": "f3", "SL5_": "f3", "SL6_": "f3", "CM1_X": "f3", "CM2_X": "f3",
                "CM1_CSI": "f3", "CM2_CSI": "f3"}
-RAIL_NETS = {"GND", "+5V", "+3V3", "+3V3_AON", "+1V8", "+2V5", "+1V2", "+1V0", "+12V", "-12V"}
+RAIL_NETS = {"GND", "+5V", "+3V3", "+3V3_AON", "+1V8", "+2V5", "+1V2", "+1V0", "+1V0_MGT", "+12V", "-12V"}
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
 NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0, "guard": []}
 
@@ -903,7 +909,7 @@ def fpga(key="fpga"):
     c("0.47uF", px + "VCCADC"); c("100nF", px + "VCCADC")
     # Transceiver supplies: 1.0 V and 1.2 V through a bead each, and each quad's 100 ohm calibration
     # resistor to MGTAVTT. All eight transceivers are powered.
-    part(key, "L%d" % (base + 1), "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V0", "2": px + "MGTAVCC"}, bom="BLM18PG121SN1D")
+    part(key, "L%d" % (base + 1), "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V0_MGT" if MAIN else "+1V0", "2": px + "MGTAVCC"}, bom="BLM18PG121SN1D")
     part(key, "L%d" % (base + 2), "Device:FerriteBead", "BLM18PG121", "Inductor_SMD:L_0603_1608Metric", {"1": "+1V2", "2": px + "MGTAVTT"}, bom="BLM18PG121SN1D")
     c("4.7uF", px + "MGTAVCC", 2); c("100nF", px + "MGTAVCC", 4); c("4.7uF", px + "MGTAVTT", 2); c("100nF", px + "MGTAVTT", 4)
     r("100R", px + "MGTRREF_213", px + "MGTAVTT"); r("100R", px + "MGTRREF_216", px + "MGTAVTT")
@@ -1038,6 +1044,32 @@ def lane_refclock(r, c):
 LOW_RAILS = [("+1V0", "1.0", "U75", "66k5", "20mR", "EN_1V0"), ("+1V8", "1.8", "U76", "200k", "20mR", "EN_1V8"),
              ("+3V3", "3.3", "U77", "453k", "20mR", "EN_3V3"), ("+2V5", "2.5", "U78", "316k", "20mR", "EN_2V5"),
              ("+1V2", "1.2", "U79", "100k", None, "EN_1V2")]
+# The main board has three FPGAs, so its heavier rails use a 6 A converter fed from +12V: TPS56628 (TI SLVSC94A,
+# read 2026-12-11: HSOP-8 pins 1 EN, 2 VFB, 3 VREG5, 4 PG, 5 GND, 6 SW, 7 VBST, 8 VIN and the pad; 4.5 to 18 V in;
+# 0.765 V reference (757 to 773 mV); EN high above 1.6 V, low under 0.6 V, 200k to 800k to ground inside, 18 V
+# allowed; current limit 6.6 A at least; 650 kHz; table 1: R2 22.1k with R1 6.81k for 1.0 V, 49.9k for 2.5 V,
+# 73.2k for 3.3 V; 1.5 uH (1.0 V) or 2.2 uH (2.5 and 3.3 V); 22 to 68 uF out; over 10 uF in; 1 uF on VREG5;
+# 0.1 uF VBST to SW; PG open drain, 25k to 150k to VREG5). (converter: upper resistor, inductor, its stock key)
+BIG_RAILS = {"U75": ("6k81", "1.5uH", "SMMS0650-1R5M"), "U77": ("73k2", "2.2uH", "HMS0603-2R2"), "U78": ("49k9", "2.2uH", "HMS0603-2R2")} if MAIN else {}
+if MAIN:
+    # the transceivers' 1.0 V is its own converter (MGTAVCC of all three FPGAs, through a bead each); +1V2 has only
+    # their termination supply (MGTAVTT) and 10 mA of the display's pull-ups. Both start with EN_1V2.
+    LOW_RAILS = [(n, v, u, up, "2mR" if u in BIG_RAILS else sh, en) for n, v, u, up, sh, en in LOW_RAILS] + [("+1V0_MGT", "1.0", "U87", "66k5", None, "EN_1V2")]
+# What the FPGAs and the other first sheets draw, PER FPGA, in amps. ASSUMED: AMD's DS181 could not be fetched and
+# the power estimator was not run. Core and block RAM 1.5 A (a full, fast design; the quiescent figure is a few
+# tenths), auxiliary 0.25 A, 0.1 A for each 3.3 V bank (50 pins at 2 mA average), 0.2 A for each 2.5 V bank (LVDS
+# drivers), 0.25 A each for the transceivers' 1.0 V and 1.2 V with up to four lanes running.
+FPGA_EST = {"core": 1.5, "aux": 0.25, "bank33": 0.1, "bank25": 0.2, "mgtavcc": 0.25, "mgtavtt": 0.25}
+OWN_OTHER = {"+3V3": 0.1 + 0.13 + 3 * 0.14, "+2V5": 0.2}      # flashes and oscillators (assumed); the lane clock tree (data sheets); two CDCLVD1208 (assumed)
+def own_loads():
+    """The first sheets' own load on each low rail: the three FPGAs (FPGA_EST) and what stands beside them."""
+    own = {"+1V0": 0.0, "+1V8": 0.0, "+3V3": OWN_OTHER["+3V3"], "+2V5": OWN_OTHER["+2V5"], "+1V0_MGT": 0.0, "+1V2": 0.0}
+    for fk in ("fpga", "cleo", "f3"):
+        own["+1V0"] += FPGA_EST["core"]; own["+1V8"] += FPGA_EST["aux"]; own["+1V0_MGT"] += FPGA_EST["mgtavcc"]; own["+1V2"] += FPGA_EST["mgtavtt"]
+        for b in ("13", "14", "15", "16", "34", "35"):
+            own[SUPPLY_OF[fk][b]] += FPGA_EST["bank33"] if SUPPLY_OF[fk][b] == "+3V3" else FPGA_EST["bank25"]
+    return own
+
 # What the service controller can hold off: (hold net, the enable node its transistor pulls low, what stops)
 HOLDS = [("HOLD_VIN", "EF_UV", "the fuse: everything after VIN"), ("HOLD_5V", "BUCK_EN", "+5V and all below it"),
          ("HOLD_1V0", "EN_1V0", "+1V0"), ("HOLD_1V8", "EN_1V8", "+1V8"), ("HOLD_3V3", "EN_3V3", "+3V3"),
@@ -1061,6 +1093,7 @@ POWER_SOURCES = [
     ("U74 TPS54560B", "every value around it", "TI TPS54560B data sheet, the 5 V 5 A 400 kHz example (read for stage 2)"),
     ("U75-U79 SY8089A1", "pins 1 EN, 2 GND, 3 LX, 4 IN, 5 FB; 0.6 V reference; RL 100k and RH from the formula; 1.0 uH; 10 uF in; 2 x 22 uF out; 22 pF feed-forward", "Silergy AN_SY8089A1 rev 0.0, pin table, selection table, application section"),
     ("U86 SN74LV1T34", "pins 1 NC, 2 A, 3 GND, 4 Y, 5 VCC; VIH 1.39 V (3 V to 3.3 V), 1.48 V (3.6 V); VIL 0.65 V; input to 5.5 V; edges 20 ns/V or faster, hence the 10k and 330k feedback. PWR_OK reads high at or under 1.43 V and low at or above 0.56 V, against the PC supply's 2.4 V and 0.4 V (those two figures as the owner gave them)", "TI SN74LV1T34 data sheet, pin table 5-1, tables 6.3 and 6.5"),
+    ("U75, U77, U78 TPS56628", "pins 1 EN, 2 VFB, 3 VREG5, 4 PG, 5 GND, 6 SW, 7 VBST, 8 VIN; 4.5 to 18 V in; 0.765 V reference; EN high above 1.6 V with 200k to 800k to ground inside; limit 6.6 A at least; R2 22.1k, R1 6.81k / 49.9k / 73.2k and 1.5 uH / 2.2 uH / 2.2 uH for 1.0 / 2.5 / 3.3 V; 22 to 68 uF out; over 10 uF in; 1 uF on VREG5; 0.1 uF VBST to SW", "TI TPS56628 data sheet SLVSC94A: pin table, electrical table, table 1, figure 17"),
     ("U80 TPS3839L30", "2.63 V falling threshold (2.564 to 2.669 V), 26 mV hysteresis, push-pull output", "TI TPS3839 data sheet"),
     ("D51, D53 SMBJ28A, D52 SMBJ20A", "28 V and 20 V stand-off; 45.4 V and 32.4 V clamp at full pulse current", "the JLCPCB stock listing, not a data sheet"),
 ]
@@ -1239,8 +1272,21 @@ def power():
     # (1.0 V) to 0.94 uH (3.3 V) from 5 V. At least 10 uF at IN; 22 pF across the upper feedback
     # resistor as in its typical circuit. EN is high above 1.2 V and must not float.
     sy = box_symbol("SY8089A1", [(1, "EN"), (2, "GND"), (3, "LX"), (4, "IN"), (5, "FB")])
+    tps = box_symbol("TPS56628", [(1, "EN"), (2, "VFB"), (3, "VREG5"), (4, "PG"), (5, "GND"), (6, "SW"), (7, "VBST"), (8, "VIN"), (9, "PAD")])
     for net, volts, u, upper, shunt, en in LOW_RAILS:
         reg, sw, fb = (net + "_REG") if shunt else net, "%s_SW" % u, "%s_FB" % u
+        if u in BIG_RAILS:
+            # TPS56628 from +12V, the data sheet's table 1 values; the feedback is taken after the 2 milliohm shunt
+            upper, ind, ind_bom = BIG_RAILS[u]
+            part("power", u, tps, "TPS56628", "Package_SO:HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.1mm_ThermalVias",
+                 {"EN": en, "VFB": fb, "VREG5": "%s_VREG5" % u, "PG": "%s_PG" % u, "GND": "GND", "PAD": "GND", "SW": sw, "VBST": "%s_BST" % u, "VIN": "+12V"},
+                 bom="TPS56628DDAR")
+            part("power", "L%d" % (50 + int(u[1:]) - 74), "Device:L", ind, "Inductor_SMD:L_Changjiang_FXL0630", {"1": sw, "2": reg}, bom=ind_bom)
+            c("10uF 25V", "+12V", count=2, fp=C1206); c("100nF 50V", "+12V"); c("1uF", "%s_VREG5" % u); c("100nF", "%s_BST" % u, sw)
+            r("100k", "%s_PG" % u, "%s_VREG5" % u); c("22uF", reg, count=3)
+            r(upper, net, fb); r("22k1", fb, "GND")
+            r(shunt, reg, net, R2512)
+            continue
         part("power", u, sy, "SY8089A1", "Package_TO_SOT_SMD:SOT-23-5",
              {"EN": en, "GND": "GND", "LX": sw, "IN": "+5V", "FB": fb}, bom="SY8089A1AAC")
         part("power", "L%d" % (50 + int(u[1:]) - 74), "Device:L", "1.0uH", OWN + "L_Bourns_SRP4020TA_4.5x4.1mm", {"1": sw, "2": reg}, bom="SRP4020TA-1R0M")
@@ -1253,7 +1299,18 @@ def power():
     r("10k", "+1V0", "SEQ_B1"); r("100k", "+5V", "SEQ_A"); r("100k", "SEQ_A", "SEQ_B2"); r("100k", "+5V", "EN_1V8")
     part("power", "Q52", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B1", "E": "GND", "C": "SEQ_A"})
     part("power", "Q53", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B2", "E": "GND", "C": "EN_1V8"})
-    for en in ("EN_3V3", "EN_2V5", "EN_1V2"): r("10k", "+1V8", en); c("100nF", en)
+    if MAIN:
+        # +3V3 and +2V5 are TPS56628s, whose enable wants 1.6 V and has 200k to ground inside: 10k from +1V8 would
+        # leave under 0.1 V of margin, so +1V8 switches them through two transistors each way as +1V0 does +1V8,
+        # with 47k to +5V on each enable (4.0 V at the pin at worst). EN_1V0's 100k over 100k gives 2.0 V at worst.
+        r("10k", "+1V8", "SEQ_B3"); r("100k", "+5V", "SEQ_C")
+        part("power", "Q62", "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "SEQ_B3", "E": "GND", "C": "SEQ_C"})
+        for q, en in (("Q63", "EN_3V3"), ("Q64", "EN_2V5")):
+            r("100k", "SEQ_C", "%s_B" % q); r("47k", "+5V", en); c("100nF", en)
+            part("power", q, "Transistor_BJT:MMBT3904", "MMBT3904", SOT23, {"B": "%s_B" % q, "E": "GND", "C": en})
+        r("10k", "+1V8", "EN_1V2"); c("100nF", "EN_1V2")
+    else:
+        for en in ("EN_3V3", "EN_2V5", "EN_1V2"): r("10k", "+1V8", en); c("100nF", en)
     # Holds: one N-channel FET on each enable node, its gate pulled low by 100k. With the gate low or
     # open (no controller, a blank one, one in reset) the FET is off and the chain above starts the
     # rails by itself in the same order as before. A high on a hold net stops that rail.
@@ -1549,7 +1606,7 @@ def svc():
 
 XINT_JOIN = []      # other sheets' own interrupt nets, filled as the sheet modules load
 
-POWER_FLAGS = [("power", n) for n in ("+12V", "+12V_SL", "+3V3_PC", "-12V")] if MAIN else []
+POWER_FLAGS = [("power", n) for n in ("+12V", "+12V_SL", "+3V3_PC", "-12V", "+1V0_MGT")] if MAIN else []
 POWER_FLAGS += [("core", "GND"), ("core", "+5A"), ("core", "+5C"), ("core", "+5D"), ("core", "U20G_VCC"),
                ("core", "U22_VCC"), ("venus", "VCCIO_34"), ("venus", "VCCIO_35"),
                ("fpga", "MGTAVCC"), ("fpga", "MGTAVTT"), ("fpga", "VCCADC"), ("fpga", "MGTRREF_213"), ("fpga", "MGTRREF_216"),
@@ -2013,8 +2070,8 @@ RATINGS_MAIN = [("+12V", 10.0, "fuse F51, 10 A; two 24-pin contacts at 6 A (assu
                 ("+12V_SL", 40.0, "fuses F54 and F56, 20 A each, one per 8-pin connector; eight contacts at 6 A (assumed)"),
                 ("+5V", 25.0, "fuse F52, 25 A; five 24-pin contacts at 6 A (assumed) are 30 A"), ("+3V3_PC", 20.0, "fuse F53, 20 A; four 24-pin contacts are 24 A"),
                 ("-12V", 0.3, "a PC supply's -12 V is usually 0.3 to 0.8 A (from memory); fuse F55 is 0.5 A"),
-                ("+3V3", 2.0, "U77 SY8089A1 from +5V"), ("+1V8", 2.0, "U76 SY8089A1"), ("+2V5", 2.0, "U78 SY8089A1"), ("+1V2", 2.0, "U79 SY8089A1"),
-                ("+1V0", 2.0, "U75 SY8089A1"), ("+3V3_AON", 1.0, "U97 LMR38010 from the standby 5 V")]
+                ("+3V3", 6.0, "U77 TPS56628 from +12V"), ("+1V8", 2.0, "U76 SY8089A1 from +5V"), ("+2V5", 6.0, "U78 TPS56628 from +12V"), ("+1V2", 2.0, "U79 SY8089A1 from +5V"),
+                ("+1V0", 6.0, "U75 TPS56628 from +12V"), ("+1V0_MGT", 2.0, "U87 SY8089A1 from +5V"), ("+3V3_AON", 1.0, "U97 LMR38010 from the standby 5 V")]
 
 def main_budget():
     w = ["### Board FPGA pins, by bank\n", "Every request of a sheet on this board has a ball. The build stops if a bank group runs out.\n",
@@ -2085,15 +2142,25 @@ def main_budget():
                  + ", ".join("`%s`" % n for _, n, _ in SOM_UNASSIGNED) + ".\n")
     w.append("### Amps asked of each rail\n")
     w.append("Each sheet's own estimate at the limits it sets, not a measurement, and not the expected load: the slot figures are\n"
-             "all six slots and the PC card slot at their switch limits at once. The first sheets' own load (the three FPGAs among them) is not in the sum.\n")
+             "all six slots and the PC card slot at their switch limits at once. The column \"FPGAs\" is the three FPGAs and the parts beside them,\n"
+             "**assumed, not from AMD's data sheet (DS181 could not be fetched) or its power estimator**: per FPGA %.1f A core, %.2f A auxiliary, %.1f A a 3.3 V bank,\n"
+             "%.1f A a 2.5 V bank, %.2f A on each transceiver supply; plus the lane clock tree and the flashes on +3V3. On +12V and +5V that column is the\n"
+             "low-rail converters' input current at these loads (88 %% and 85 %% efficiency assumed). The Atari sockets, the module and the bus bridge are still not in the sum.\n"
+             % (FPGA_EST["core"], FPGA_EST["aux"], FPGA_EST["bank33"], FPGA_EST["bank25"], FPGA_EST["mgtavcc"]))
     def rails_of(m):
         rule = MAIN_RULES.get(m.KEY, {})
         r = dict(rule.get("rails", getattr(m, "RAILS", {})))
         return {rule.get("rename", {}).get(k, k): v for k, v in r.items()}
     rails = [r for r, _, _ in RATINGS_MAIN]
-    w.append("| Rail | " + " | ".join(m.TITLE for m in MODULES) + " | Asked | Rating | From | |\n| --- |" + " --- |" * (len(MODULES) + 4))
+    w.append("| Rail | " + " | ".join(m.TITLE for m in MODULES) + " | FPGAs | Asked | Rating | From | |\n| --- |" + " --- |" * (len(MODULES) + 5))
+    own = own_loads()
+    low = {r: own.get(r, 0.0) + sum(rails_of(m).get(r) or 0 for m in MODULES) for r in own}
+    volts = {n: float(v) for n, v, *_ in LOW_RAILS}
+    own["+12V"] = sum(volts[n] * low[n] for n, v, u, *_ in LOW_RAILS if u in BIG_RAILS) / 0.88 / 12.0
+    own["+5V"] = sum(volts[n] * low[n] for n, v, u, *_ in LOW_RAILS if u not in BIG_RAILS) / 0.85 / 5.0
+    NOTES["low_rail_asked"] = low
     for r, a, src in RATINGS_MAIN:
-        vals = [rails_of(m).get(r) for m in MODULES]
+        vals = [rails_of(m).get(r) for m in MODULES] + [own.get(r)]
         total = sum(v for v in vals if v)
         w.append("| %s | %s | %.2f | %.1f A | %s | %s |" % (r, " | ".join("%.2f" % v if v else "" for v in vals), total, a, src, "over" if total > a else "within"))
     return w
@@ -2445,9 +2512,15 @@ def write_readme(path, counts, nets):
                 ("+5V", "5.0 V", "the 24-pin connector, fuse F52 (15 A), 2 milliohm shunt", "15 A fuse", "the Atari chips, the module, the five low rails, USB, slots"),
                 ("+3V3_PC", "3.3 V", "the 24-pin connector, fuse F53 (15 A), 2 milliohm shunt", "15 A fuse", "slots and the M.2 sockets only"),
                 ("-12V", "-12 V", "the 24-pin connector, 0.5 A resettable fuse, 0.5 ohm sense", "about 0.3 A from a PC supply (from memory)", "slots"),
-                ("+3V3_AON", "3.3 V", "LMR38010 from the standby 5 V through a 1.1 A resettable fuse", "1 A converter rating", "service controller and everything it watches with")] + RAILS_NOTE[2:]
+                ("+3V3_AON", "3.3 V", "LMR38010 from the standby 5 V through a 1.1 A resettable fuse", "1 A converter rating", "service controller and everything it watches with"),
+                ("+1V0", "1.0 V", "TPS56628 (U75) from +12V", "6 A converter rating (limit 6.6 A at least)", "core and block RAM of the three FPGAs: 4.5 A assumed (1.5 A each; DS181 not read, estimator not run)"),
+                ("+1V8", "1.8 V", "SY8089A1 (U76) from +5V, after +1V0", "2 A rating", "FPGA auxiliary and XADC, 0.75 A assumed, and the sheets' 0.52 A"),
+                ("+3V3", "3.3 V", "TPS56628 (U77) from +12V, after +1V8", "6 A rating", "ten 3.3 V FPGA banks (1.0 A assumed), flashes, oscillators, the lane clock tree (0.55 A) and the sheets' loads at their limits: see the budget"),
+                ("+2V5", "2.5 V", "TPS56628 (U78) from +12V, after +1V8", "6 A rating", "eight 2.5 V FPGA banks (1.6 A assumed), the two reference fan-outs, the level bank"),
+                ("+1V2", "1.2 V", "SY8089A1 (U79) from +5V, after +1V8", "2 A rating", "the transceivers' termination supply MGTAVTT, through a bead and capacitors at each FPGA: 0.75 A assumed; 10 mA of display pull-ups"),
+                ("+1V0_MGT", "1.0 V", "SY8089A1 (U87) from +5V, with +1V2", "2 A rating", "the transceivers' MGTAVCC only, through a bead and capacitors at each FPGA: 0.75 A assumed")]
     for row in rows: w.append("| `%s` | %s | %s | %s | %s |" % row)
-    w.append("\nOrder: 5 V, then +1V0, then +1V8, then +3V3, +2V5 and +1V2 together.\n")
+    w.append("\nOrder: 5 V, then +1V0, then +1V8, then +3V3, +2V5, +1V2%s together.\n" % (" and +1V0_MGT" if MAIN else ""))
     w.append("### Where the power sheet's values come from\n\nData sheets read on 2026-12-11.\n\n| Part | Values | Source |\n| --- | --- | --- |")
     for row in POWER_SOURCES:
         if MAIN and row[0].startswith(("U70", "U71", "Q50", "U73", "U74", "D51", "U81")): continue
@@ -2462,7 +2535,7 @@ def write_readme(path, counts, nets):
                  "`HOLD_5V` does nothing on this board. PWR_OK is read on U93 (`VIN_PG`) through the buffer U86. The case's power switch is an input to the\n"
                  "controller (`BTN_POWER`, U93 P13) and does nothing by itself. Read back: +12 V, +5 V and +3.3 V at the connector\n"
                  "(U81), +1V0, +1V8 and +3V3 (U82), the 8-pin 12 V (U84), -12 V voltage and current (U112 inputs 5 and 6).\n"
-                 "**Not read: +2V5 and +1V2 currents.** There is no -5 V: a card that needs it makes it.\n")
+                 "**Not read: +2V5, +1V2 and +1V0_MGT currents.** There is no -5 V: a card that needs it makes it.\n")
         w.append("**12 V budget.** The 24-pin connector's two +12 V contacts (12 A at the assumed 6 A each) carry the two compute\n"
                  "sockets (about 7.4 A with both at 40 W) and the four fans (3.2 A at their fuses): 10.6 A. The slots' +12 V is\n"
                  "the 8-pin connector's, through one 15 A fuse: each slot may take 5 A, so three slots at full load use all of\n"
@@ -2615,7 +2688,7 @@ BEFORE_LAYOUT = [
     "No audit of each custom symbol and footprint against its data sheet; 17 parts had no footprint at the last ERC before this pass and FOOTPRINTS.md's corrections are not applied.",
     "Clocks: the 100 MHz lane reference is drawn (one generator, three buffers) but SATA's reference frequency is not settled (a GTP usually wants 150 MHz for it; UG482 not read), the FPGA inputs' 100 nF coupling is from memory, and the tree's jitter is not worked out.",
     "USB: each compute socket's second USB 2.0 port (a host port) reaches nothing. The host transceiver's reset is on module processor pin MIO53 (else MIO52), whose use on the module itself is not checked: no ALINX document was found on disk. The root hub's unused-port strap is from memory.",
-    "Supplies: the +3V3 converter (2 A) is asked for about 4 A before the three FPGAs; +1V0, +1V8, +1V2 and +2V5 are not re-sized for three FPGAs and no per-FPGA estimate is made; the transceiver supplies are fed through beads from those rails.",
+    "Supplies: +1V0, +3V3 and +2V5 are now 6 A converters from +12V and the transceivers have their own 1.0 V converter, but every FPGA current is an assumption (DS181 not fetched, the power estimator not run), +3V3 is asked for 5.6 A of its 6 A when every sheet is at its limit (see the budget), the two inductors' data sheets are not read, and the transceiver rails are switching converters behind beads with their ripple unchecked.",
     "Slot power: the switch limits are as before; -12 V is asked for 3.6 A against about 0.3 A and no converter is added; three rail fuses have no supplier number.",
     "The PC card slot's connector drawing, the 75 W figures and the contact table are from memory; its 3.3Vaux is on the switched 3.3 V.",
     "PAL clock sources and the PAL/NTSC switch, the ECI ribbon header, the Jetson socket's pin-by-pin check, its network jack pads and its larger supply, and the front-panel audio driver are not drawn.",
