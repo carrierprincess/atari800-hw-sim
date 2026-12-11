@@ -17,8 +17,8 @@ run cart tests/blocks/cart_test.c src/blocks/cart/cart.c src/graph/graph.c firmw
 # simulator's sources (SIM_SRC in CMakeLists.txt, plus the cartridge block the computers use)
 # are compiled with warnings off, since they are not written to -Werror.
 MACHINE_SRC="src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c
-  src/flux.c src/paste.c src/analog.c src/atari800.c src/atari800_board_data.c
-  src/atari800xl_board_data.c src/atari130xe_board_data.c src/d810_board_data.c
+  src/flux.c src/paste.c src/analog.c src/blocks/atari800/atari800.c src/blocks/atari800/atari800_board_data.c
+  src/blocks/atari800/atari800xl_board_data.c src/blocks/atari800/atari130xe_board_data.c src/d810_board_data.c
   src/bench.c src/sio_cable.c src/antic.c src/gtia.c src/pokey.c src/pia6520.c src/cartridge.c src/sio_disk.c
   src/drive810.c src/drive810_board.c src/fd1771.c src/riot6532.c src/png_out.c src/chips_impl.c
   src/logic.c roms/altirraos_800.c roms/altirraos_xl.c roms/altirra_basic.c

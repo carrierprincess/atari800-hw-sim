@@ -1,6 +1,6 @@
 /* logic.c - logic analyzer record, trigger and serial decoding (see logic.h). */
 #include "logic.h"
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

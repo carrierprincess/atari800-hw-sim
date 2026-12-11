@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 #include "bench_cart.h"
 #include "bench_joystick.h"
 #include "blocks/joystick/joystick.h"

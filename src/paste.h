@@ -7,7 +7,7 @@
 #ifndef PASTE_H
 #define PASTE_H
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 
 typedef struct {
     char    *text;

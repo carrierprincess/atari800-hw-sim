@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-gen_atari800_board.py - generate src/atari800_board_data.c from the official
+gen_atari800_board.py - generate src/blocks/atari800/atari800_board_data.c from the official
 Atari 400/800 Home Computer Field Service Manual (May 1983) schematics and
 factory PCB silkscreens:
 
@@ -14,7 +14,7 @@ Also routes physical 2-layer PCB copper traces (top & bottom copper + inter-boar
 umbilical/backplane connections) for every electrical net across all 7 boards.
 
 Usage:
-    python3 tools/gen_atari800_board.py > src/atari800_board_data.c
+    python3 tools/gen_atari800_board.py > src/blocks/atari800/atari800_board_data.c
 """
 import heapq
 import math

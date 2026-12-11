@@ -34,7 +34,7 @@
  *   Z105:removed      R403:open         X101:open          CARD_RAM2:removed
  *   CARD_RAM3:removed RESET:pressed     OPTION:pressed */
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 #include "paste.h"
 #include "cartridge.h"
 #include "bench_cart.h"

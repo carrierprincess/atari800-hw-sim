@@ -43,7 +43,7 @@
  *     - At end of PHI2, LSI register writes/reads (ANTIC, GTIA, POKEY, PIA) commit,
  *       POKEY steps one PHI2 clock, and 6502 (or ANTIC DMA) samples D0..D7. */
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 #include "bench_cart.h"
 #include "bench.h"
 #include "atari800_roms.h"

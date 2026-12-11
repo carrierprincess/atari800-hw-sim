@@ -14,7 +14,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 #include "bench_cart.h"
 #include "blocks/cart/cart.h"
 #include "gtia.h"

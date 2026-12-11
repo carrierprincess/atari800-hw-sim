@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-gen_atari130xe_board.py - generate src/atari130xe_board_data.c for the Atari 130XE bench.
+gen_atari130xe_board.py - generate src/blocks/atari800/atari130xe_board_data.c for the Atari 130XE bench.
 
 The 130XE main board is C070067 (16 x 4164 DRAM, 128K). data/atari130xe_board.json holds its parts, pads
 and netlist (see the file's "source"); the copper is routed here by the same maze router as the 800's
 boards. The 810 and the FujiNet are separate boards that the bench places beside it.
 
 Usage:
-    python3 tools/gen_atari130xe_board.py > src/atari130xe_board_data.c
+    python3 tools/gen_atari130xe_board.py > src/blocks/atari800/atari130xe_board_data.c
 """
 import json
 import os

@@ -1,6 +1,6 @@
 /* vidout.c - composite video and RF from the board's video tap. See vidout.h. */
 #include "vidout.h"
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 #include <math.h>
 #include <string.h>
 

@@ -7,7 +7,7 @@
 #ifndef BENCH_MONITOR_H
 #define BENCH_MONITOR_H
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 #include "blocks/monitor/monitor.h"
 
 enum { VCABLE_NONE = 0, VCABLE_RF, VCABLE_MONITOR };

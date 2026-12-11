@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-gen_atari800xl_board.py - generate src/atari800xl_board_data.c for the Atari 800XL bench.
+gen_atari800xl_board.py - generate src/blocks/atari800/atari800xl_board_data.c for the Atari 800XL bench.
 
 The 800XL main board comes from data/atari800xl_board.json: the netlist of Atari schematic C061852
 (domestic build, note 7 PAL parts not fitted) placed on the copper of the Atari 800XL PCB remake v1.1
@@ -11,7 +11,7 @@ The 810 drive and the FujiNet are the same boards as on the 800 bench (built and
 gen_atari800_board.py), cabled to the XL's SIO jack J1.
 
 Usage:
-    python3 tools/gen_atari800xl_board.py > src/atari800xl_board_data.c
+    python3 tools/gen_atari800xl_board.py > src/blocks/atari800/atari800xl_board_data.c
 """
 import json
 import os

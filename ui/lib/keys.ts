@@ -1,6 +1,6 @@
 // keys.ts - from the browser's keyboard to the Atari's.
 //
-// The numbers are the simulator's keyboard matrix keys (AKEY_* in src/atari800.h).
+// The numbers are the simulator's keyboard matrix keys (AKEY_* in src/blocks/atari800/atari800.h).
 
 export const AKEY = {
   ESC: 1, BACKSPACE: 14, BREAK: 15, TAB: 16, MINUS: 27, EQUAL: 28, RETURN: 29, CTRL: 30,

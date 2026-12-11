@@ -7,7 +7,7 @@
 #ifndef BENCH_FUJINET_H
 #define BENCH_FUJINET_H
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 
 bool bench_fujinet_attached(const atari800_t *a);
 /* Plugs it into the computer's SIO jack, or into the 810's chain jack when the 810's cable is in

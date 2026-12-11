@@ -72,7 +72,7 @@ The tests: `tests/units.sh`, `tests/smoke.sh`, `tests/faults.sh` and `tests/boar
 
 ## License
 
-fujibench is released under the [MIT License](LICENSE). The bundled parts listed below keep their own licenses. The 800XL board geometry (`data/atari800xl_board.json` and the generated `src/atari800xl_board_data.c`) comes from the 800XL PCB remake and stays under its CC BY-SA 2.0 license.
+fujibench is released under the [MIT License](LICENSE). The bundled parts listed below keep their own licenses. The 800XL board geometry (`data/atari800xl_board.json` and the generated `src/blocks/atari800/atari800xl_board_data.c`) comes from the 800XL PCB remake and stays under its CC BY-SA 2.0 license.
 
 ## Credits
 

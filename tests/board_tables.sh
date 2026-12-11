@@ -16,9 +16,9 @@ check() { # name, table in src, board file, symbol, generator options...
     else echo "FAIL  board-table $name   ($table differs from $board; see $OUT/$name.c)"
          diff "$OUT/$name.c" "$table" | head -6; fail=$((fail + 1)); fi
 }
-check atari800xl src/atari800xl_board_data.c hardware/atari800xl/atari800xl.kicad_pcb bd_atari800xl \
+check atari800xl src/blocks/atari800/atari800xl_board_data.c hardware/atari800xl/atari800xl.kicad_pcb bd_atari800xl \
     --title "ATARI 800XL MAIN BOARD (C061852)" --y0 40 --top-margin 14 --no-net-ref NF
-check atari130xe src/atari130xe_board_data.c hardware/atari130xe/atari130xe.kicad_pcb bd_atari130xe \
+check atari130xe src/blocks/atari800/atari130xe_board_data.c hardware/atari130xe/atari130xe.kicad_pcb bd_atari130xe \
     --title "ATARI 130XE MAIN BOARD (C070067)" --y0 40 --top-margin 14
 check vbxe21 src/vbxe_board_data.c hardware/vbxe21/vbxe21.kicad_pcb bd_vbxe \
     --title "VIDEOBOARD XE 2.1" --ref-prefix VB_

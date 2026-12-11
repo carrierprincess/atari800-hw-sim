@@ -5,7 +5,7 @@
 #ifndef BENCH_CART_H
 #define BENCH_CART_H
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 
 /* The name of the cartridge in the computer's left slot, or NULL when the slot is empty. */
 const char *bench_cart_in(const atari800_t *a);

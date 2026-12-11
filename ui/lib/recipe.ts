@@ -137,7 +137,7 @@ export function missingParts(r: Recipe): string[] {
       if (!(MODELS as readonly string[]).includes(s.model as string)) why.add(`needs the ${s.model} in the web version`);
       if (s.standard === "SECAM") why.add("needs SECAM parts and sets");
       // The simulator feeds the PAL GTIA its 4.43 MHz color clock only on the 130XE board
-      // (src/atari800.c, the PAL pin): a PAL 800 or 800XL comes out gray, color killed.
+      // (src/blocks/atari800/atari800.c, the PAL pin): a PAL 800 or 800XL comes out gray, color killed.
       if (s.standard === "PAL" && (s.model === "800" || s.model === "800XL")) why.add("needs PAL color on this board: the simulator gives only the 130XE's PAL GTIA its 4.43 MHz clock, so the picture is gray");
       if (s.fault) why.add("needs faults and the opened box (board, schematic) in the web version");
     }

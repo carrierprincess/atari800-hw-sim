@@ -6,7 +6,7 @@
 #ifndef BENCH_JOYSTICK_H
 #define BENCH_JOYSTICK_H
 
-#include "atari800.h"
+#include "blocks/atari800/atari800.h"
 
 /* Puts a stick on the bench, unplugged; or takes one off, cable and all, and frees it. */
 block_t *bench_joystick_add(void);
