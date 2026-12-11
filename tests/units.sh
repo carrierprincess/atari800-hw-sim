@@ -13,6 +13,8 @@ run pio tests/pio/pio_test.c src/pio.c
 run cart-mapper firmware/cart/mapper_test.c firmware/cart/mapper.c
 run graph tests/blocks/graph_test.c src/graph/graph.c
 run pin-run tests/blocks/pin_run_test.c src/net_sim.c src/graph/graph.c -lm
+run seat tests/blocks/seat_test.c src/graph/graph.c
+run port_in_run tests/blocks/port_in_run_test.c src/graph/graph.c
 run cart tests/blocks/cart_test.c src/blocks/cart/cart.c src/graph/graph.c firmware/cart/mapper.c
 run srambo tests/blocks/srambo_test.c src/blocks/srambo/srambo.c src/chips/as6c4008.c src/graph/graph.c
 # A test that needs a whole computer. The test itself is held to -Werror like the others; the

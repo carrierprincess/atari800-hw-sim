@@ -60,6 +60,10 @@ struct port {
     /* A socket a plug goes straight into (a cartridge slot, a controller jack): any link made to
      * it is tight. */
     bool        tight;
+    /* A chip socket ("dip-N") that holds a smaller package with its pin 1 at the top row, as a
+     * programmer's ZIF lever socket does; a board socket holds one bottom-justified, its last
+     * rows filled (graph_link_seated). */
+    bool        top_aligned;
 
     /* PORT_WIRES: pins are numbered from 1; entry 0 is unused. */
     int      npins;
@@ -132,10 +136,16 @@ struct link {
     link_transfer_fn transfer;          /* NULL: each end sees what the other drives */
     void   *model;                      /* the transfer function's state: owned by the link, freed with it */
     ps_t    at;                         /* when it last carried */
+    /* A chip package in a chip socket of more pins, or turned round: seat[k] is the socket pin
+     * under pin k of `plug` (k = 1..n, the plug's pin count; entry 0 unused), and seat[n + 1 + j]
+     * the plug pin over socket pin j (0: an empty hole). NULL when every pin is in its own hole.
+     * Owned by the link. */
+    int16_t *seat;
+    port_t  *plug;
 };
 
-#define GRAPH_MAX_BLOCKS 32
-#define GRAPH_MAX_LINKS  64
+#define GRAPH_MAX_BLOCKS 128
+#define GRAPH_MAX_LINKS  256
 
 struct graph {
     block_t *blocks[GRAPH_MAX_BLOCKS];
@@ -155,6 +165,16 @@ port_t  *block_port(block_t *b, const char *name);
 /* Why two ports cannot be joined, or NULL if they can. */
 const char *link_refusal(const port_t *a, const port_t *b);
 link_t  *graph_link(graph_t *g, port_t *a, port_t *b);
+/* The pin count of a chip package or socket family ("dip-28" is 28), or 0 for any other family.
+ * A chip socket takes a package of its own pin count or fewer. */
+int      dip_pins(const char *family);
+/* Puts a chip package into a chip socket (both of a "dip-N" family) the way a hand can: its pin 1
+ * `rows` rows down from the socket's pin 1 (-1: where it goes by default, the top for a
+ * top_aligned socket and bottom-justified for any other), and turned round when `reversed`. The
+ * package's pins then sit in the socket's holes under them; holes left empty carry nothing.
+ * graph_link is graph_link_seated(g, a, b, -1, false). NULL when it will not go in (see
+ * link_refusal), or rows puts pins past the socket's end. */
+link_t  *graph_link_seated(graph_t *g, port_t *a, port_t *b, int rows, bool reversed);
 void     graph_unlink(graph_t *g, port_t *p);
 
 /* Checks that the bench is made of blocks and links only: every link joins two ports that name
@@ -171,6 +191,8 @@ void     graph_carry(graph_t *g);
  * far end drives in answer to out[] as it now stands, with no time passing. Through a tight
  * link the far block settles first, so a bus read completes within the cycle that asked. */
 void     port_exchange(port_t *p);
+/* (A far block settled by port_exchange, or by a tight link after a step, is first brought up to
+ * the time of the block that asked, so a settle reads `now` as the moment its inputs changed.) */
 /* For a block that sets the pace of what is plugged into one of its ports: the link carries, the
  * far block runs one step of its own on what it then sees, and the link carries again with that
  * step's time gone by. */
@@ -193,6 +215,10 @@ bool     port_init_signal(port_t *p, block_t *owner, const char *name, const cha
 bool     port_init_source(port_t *p, block_t *owner, const char *name, const char *family, void *src);
 /* Gives a wire port's pins their analog runs (port.run), each empty. */
 bool     port_init_runs(port_t *p);
+
+/* The analog run the far end of p's link puts on pin k of p (through a chip seated off its own
+ * holes too), or NULL when nothing there puts one out. */
+const pin_run_t *port_in_run(const port_t *p, int k);
 void     port_free(port_t *p);
 
 #endif

@@ -37,8 +37,11 @@ const char *link_refusal(const port_t *a, const port_t *b) {
     if (!a || !b) return "no such port";
     if (a == b) return "a port cannot be joined to itself";
     if (a->kind != b->kind) return "the two ports are different kinds of connector";
-    if (strcmp(a->family, b->family)) return "the plug does not fit that socket";
-    if (a->kind == PORT_WIRES && a->npins != b->npins) return "the connectors have different pin counts";
+    /* a chip package goes into a chip socket of its own pin count or more */
+    if (strcmp(a->family, b->family) && !(dip_pins(a->family) && dip_pins(b->family)))
+        return "the plug does not fit that socket";
+    if (a->kind == PORT_WIRES && a->npins != b->npins && !dip_pins(a->family))
+        return "the connectors have different pin counts";
     if (a->kind == PORT_SIGNAL && !((a->dir == PORT_OUT && b->dir == PORT_IN) || (a->dir == PORT_IN && b->dir == PORT_OUT)))
         return "a signal goes from an output to an input";
     /* one plug to a socket, but a signal output may be shared out among several inputs */
@@ -56,11 +59,46 @@ static void port_let_go(port_t *p) {
     if (p->owner && p->owner->cls->plugged) p->owner->cls->plugged(p->owner, p);
 }
 
-link_t *graph_link(graph_t *g, port_t *a, port_t *b) {
+int dip_pins(const char *family) {
+    if (!family || strncmp(family, "dip-", 4)) return 0;
+    int n = atoi(family + 4);
+    return n > 0 && n % 2 == 0 ? n : 0;
+}
+
+/* Which socket pin is under pin k of an n pin package whose pin 1 is `rows` rows down an m pin
+ * socket: the left row runs down from pin 1, the right row up to pin n, facing each other. */
+static int seat_pin(int k, int n, int m, int rows, bool reversed) {
+    if (reversed) k = (k - 1 + n / 2) % n + 1;     /* turned round: pin 1 where pin n/2 + 1 belongs */
+    return k <= n / 2 ? k + rows : m - n + k - rows;
+}
+
+link_t *graph_link(graph_t *g, port_t *a, port_t *b) { return graph_link_seated(g, a, b, -1, false); }
+
+link_t *graph_link_seated(graph_t *g, port_t *a, port_t *b, int rows, bool reversed) {
     if (link_refusal(a, b) || g->nlinks >= GRAPH_MAX_LINKS) return NULL;
+    int16_t *seat = NULL;
+    port_t *plug = NULL;
+    if (a->kind == PORT_WIRES && dip_pins(a->family) && dip_pins(b->family)) {
+        plug = a->npins <= b->npins ? a : b;
+        port_t *sock = plug == a ? b : a;
+        int n = plug->npins, m = sock->npins, spare = (m - n) / 2;
+        if (rows < 0) rows = sock->top_aligned ? 0 : spare;
+        if (rows > spare) return NULL;
+        if (rows || reversed || n != m) {
+            /* seat[1..n]: the socket pin under each plug pin; then seat[n+1+j], j = 1..m: the plug
+             * pin over each socket pin, 0 for an empty hole */
+            seat = calloc((size_t)n + 1 + (size_t)m + 1, sizeof *seat);
+            if (!seat) return NULL;
+            for (int k = 1; k <= n; k++) {
+                seat[k] = (int16_t)seat_pin(k, n, m, rows, reversed);
+                seat[n + 1 + seat[k]] = (int16_t)k;
+            }
+        } else plug = NULL;
+    }
     link_t *l = &g->links[g->nlinks++];
     memset(l, 0, sizeof *l);
     l->a = a; l->b = b; l->at = g->now;
+    l->seat = seat; l->plug = plug;
     l->tight = a->tight || b->tight;
     a->link = b->link = l;
     if (a->kind == PORT_SIGNAL) {
@@ -85,6 +123,7 @@ void graph_unlink(graph_t *g, port_t *p) {
     if (!l) return;
     port_t *a = l->a, *b = l->b;
     free(l->model);                     /* a link owns its model (a cable's state) */
+    free(l->seat);
     int at = (int)(l - g->links);
     /* the links are kept packed: the last one takes the freed place */
     g->links[at] = g->links[--g->nlinks];
@@ -137,6 +176,21 @@ static bool carry_one(link_t *l, ps_t now) {
         l->at = now;
         return false;
     }
+    if (l->seat) {                              /* a chip seated off its own holes */
+        port_t *plug = l->plug, *sock = plug == a ? b : a;
+        bool changed = false;
+        const int16_t *over = l->seat + plug->npins + 1;
+        for (int j = 1; j <= sock->npins; j++) {
+            drive_t d = over[j] ? plug->out[over[j]] : DRV_Z;   /* an empty hole carries nothing */
+            if (sock->in[j] != d) { sock->in[j] = d; changed = true; }
+        }
+        for (int k = 1; k <= plug->npins; k++) {
+            drive_t d = sock->out[l->seat[k]];
+            if (plug->in[k] != d) { plug->in[k] = d; changed = true; }
+        }
+        l->at = now;
+        return changed;
+    }
     size_t n = (size_t)a->npins * sizeof(drive_t);
     bool changed = memcmp(b->in + 1, a->out + 1, n) || memcmp(a->in + 1, b->out + 1, n);
     if (changed) {
@@ -161,6 +215,8 @@ static void settle_tight(graph_t *g, block_t *stepped) {
             if (!l->tight || (l->a->owner != stepped && l->b->owner != stepped)) continue;
             if (!carry_one(l, stepped->now)) continue;
             changed = true;
+            if (l->a->owner->now < stepped->now) l->a->owner->now = stepped->now;
+            if (l->b->owner->now < stepped->now) l->b->owner->now = stepped->now;
             if (l->a->owner->cls->settle) l->a->owner->cls->settle(l->a->owner);
             if (l->b->owner->cls->settle) l->b->owner->cls->settle(l->b->owner);
         }
@@ -174,6 +230,7 @@ void port_exchange(port_t *p) {
     port_t *far = l->a == p ? l->b : l->a;
     carry_one(l, l->at);
     if (l->tight && far->owner->cls->settle) {
+        if (far->owner->now < p->owner->now) far->owner->now = p->owner->now;   /* it settles at this moment */
         far->owner->cls->settle(far->owner);
         carry_one(l, l->at);
     }
@@ -287,6 +344,19 @@ bool port_init_runs(port_t *p) {
     if (p->kind != PORT_WIRES) return false;
     if (!p->run) p->run = calloc((size_t)p->npins + 1, sizeof *p->run);
     return p->run != NULL;
+}
+
+const pin_run_t *port_in_run(const port_t *p, int k) {
+    const link_t *l = p->link;
+    if (!l || p->kind != PORT_WIRES || k < 1 || k > p->npins) return NULL;
+    const port_t *far = l->a == p ? l->b : l->a;
+    int j = k;
+    if (l->seat) {
+        if (l->plug == p) j = l->seat[k];
+        else j = l->seat[far->npins + 1 + k];
+    }
+    if (!j || !far->run || !far->run[j].n) return NULL;
+    return &far->run[j];
 }
 
 void port_free(port_t *p) {
