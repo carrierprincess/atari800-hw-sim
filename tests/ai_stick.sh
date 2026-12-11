@@ -6,14 +6,14 @@
 #   VCS_ROMS     folder of cartridge images (default /home/user/dev/research/references/atari2600/roms);
 #                the test uses pong-miertink-ai/pong-ai.bin (MIT, Alessandro Miertschink, built
 #                from the game's source; see its SOURCE.txt)
-#   STICK_MODEL  a stick model file for that game (default /home/user/dev/projects/fujirl/models/Roxxi.stick,
+#   STICK_MODEL  a stick model file for that game (default /home/user/dev/projects/fujirl/models/Destinee.stick,
 #                written by fujirl's export_stick.py)
 #   STICK_SHOTS  where the pictures go (default /home/user/dev/temp/fujirl)
 # Without them the test cannot run, and that is reported as a failure.
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-stick.XXXXXX")
 ROMS=${VCS_ROMS:-/home/user/dev/research/references/atari2600/roms}
-MODEL=${STICK_MODEL:-/home/user/dev/projects/fujirl/models/Roxxi.stick}
+MODEL=${STICK_MODEL:-/home/user/dev/projects/fujirl/models/Destinee.stick}
 SHOTS=${STICK_SHOTS:-/home/user/dev/temp/fujirl}
 mkdir -p "$SHOTS"
 fail=0
