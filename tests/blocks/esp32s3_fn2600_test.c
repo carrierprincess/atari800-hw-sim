@@ -1,7 +1,7 @@
 /* esp32s3_fn2600_test.c - the FujiNet 2600 cartridge's ESP32-S3 on its USB channel, alone.
  *
  * A test block stands where the RP2354A is: the device end of a usb-cdc link, with the ESP32-S3
- * block (powered) at the host end. It sends FujiBus packets in SLIP framing and checks the
+ * module (powered, firmware "fujinet-2600") at the host end. It sends FujiBus packets in SLIP framing and checks the
  * answers: the packet layout against the FujiNet document's reference vector, the Fuji device's
  * host slots and an unknown command, and an N: unit end to end against a TCP server this test
  * runs on the loopback: OPEN, WRITE, STATUS, READ (with CR LF translated to LF) and CLOSE. */
@@ -10,7 +10,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "blocks/esp32s3_fn2600/esp32s3_fn2600.h"
+#include "blocks/esp32s3/esp32s3.h"
+#include "blocks/esp32s3/fw_fujinet_2600.h"
 #include "fn_netio.h"
 #include "links/usb_cdc.h"
 
@@ -63,7 +64,8 @@ static int answer(uint8_t *out) {
 
 int main(void) {
     graph_init(&g);
-    block_t *esp = esp32s3_fn2600_create();
+    block_t *esp = esp32s3_create();
+    CHECK(esp && !block_set(esp, "firmware", "fujinet-2600"));
     dev.blk.cls = &DEV;
     dev.blk.self = &dev;
     snprintf(dev.blk.name, sizeof dev.blk.name, "device");
@@ -77,8 +79,8 @@ int main(void) {
     link_t *l = graph_link(&g, block_port(esp, "USB"), &dev.usb);
     CHECK(l && usb_cdc_link_attach(l));
     port_t *pw = block_port(esp, "PINS");
-    pw->in[ESF_3V3] = DRIVE(S_SUPPLY, 1);
-    pw->in[ESF_GND] = DRIVE(S_SUPPLY, 0);
+    pw->in[2] = pw->in[3] = DRIVE(S_SUPPLY, 1);           /* 3V3, EN */
+    pw->in[1] = pw->in[40] = pw->in[41] = DRIVE(S_SUPPLY, 0);
     esp->cls->settle(esp);
     graph_run(&g, 60000000000ull);                          /* past the enumeration time */
     CHECK(dev.end.connected);
@@ -132,8 +134,8 @@ int main(void) {
     n = answer(a);
     CHECK(n == 6 && a[1] == 0x15);                          /* the first close of a session */
 
-    esp32s3_fn2600_state_t st;
-    esp32s3_fn2600_state(esp, &st);
+    fn2600_state_t st;
+    fn2600_state(esp, &st);
     printf("ESP32-S3: %u packets, %u ACK, %u NAK, %u bad\n", st.packets, st.acks, st.naks, st.bad);
     CHECK(st.bad == 0);
     netio_close(peer);

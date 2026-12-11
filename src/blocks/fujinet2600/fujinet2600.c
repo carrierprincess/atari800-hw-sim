@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "blocks/esp32s3_fn2600/esp32s3_fn2600.h"
+#include "blocks/esp32s3/esp32s3.h"
 #include "blocks/rp2354a_fn2600/rp2354a_fn2600.h"
 #include "links/usb_cdc.h"
 
@@ -37,8 +37,9 @@ static void fn_settle(block_t *b) {
         f->supplied = on;
         rp->in[RPF_IOVDD] = rail;
         rp->in[RPF_GND] = gnd;
-        esp->in[ESF_3V3] = rail;
-        esp->in[ESF_GND] = gnd;
+        esp->in[2] = rail;                                   /* 3V3 */
+        esp->in[3] = rail;                                   /* EN, pulled up from the same rail */
+        esp->in[1] = esp->in[40] = esp->in[41] = gnd;        /* GND, GND, EPAD */
         f->esp->cls->settle(f->esp);
     }
     rp->in[RPF_GP(RPF_GP_VSENSE)] = e->in[VCSC_VCC];
@@ -94,7 +95,8 @@ block_t *fujinet2600_create(void) {
     f->blk.ports = &f->edge;
     f->blk.nports = 1;
     f->rp = rp2354a_fn2600_create();
-    f->esp = esp32s3_fn2600_create();
+    f->esp = esp32s3_create();
+    if (f->esp && block_set(f->esp, "firmware", "fujinet-2600")) { f->esp->cls->destroy(f->esp); f->esp = NULL; }
     graph_init(&f->board);
     link_t *usb = NULL;
     if (!f->rp || !f->esp || !graph_add(&f->board, f->rp) || !graph_add(&f->board, f->esp) ||

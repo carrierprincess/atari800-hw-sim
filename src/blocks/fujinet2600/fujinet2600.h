@@ -8,7 +8,7 @@
  * Its board joins two chip blocks and the cartridge edge:
  *   - the RP2354A (blocks/rp2354a_fn2600), with A0-A12 on GP2-GP14 and D0-D7 on GP15-GP22 wired
  *     straight to the edge (no buffer, no direction pin), and the console's +5 V on GP27 (VSENSE);
- *   - the ESP32-S3 module (blocks/esp32s3_fn2600), the USB host;
+ *   - the ESP32-S3 module (blocks/esp32s3, firmware "fujinet-2600"), the USB host;
  *   - between them a USB cable's worth of wiring carrying the CDC channel (links/usb_cdc.h, a link
  *     on the cartridge's own small bench).
  * Both chips run from the board's 3.3 V regulator, fed here by the edge's +5 V only: the board's

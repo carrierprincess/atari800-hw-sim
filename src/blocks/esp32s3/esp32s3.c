@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "links/chip_pins.h"
+#include "fw_fujinet_2600.h"
 #include "fw_fujinet_kim1.h"
 
 enum { P_GND = 1, P_3V3 = 2, P_EN = 3, P_GND2 = 40, P_EPAD = 41 };
@@ -23,11 +24,12 @@ const char ESP32S3_PIN_LIST[] =
     "IO46:X IO9:X IO10:X IO11:X IO12:X IO13:X IO14:X IO21:X IO47:X IO48:X IO45:X IO0:X IO35:X IO36:X "
     "IO37:X IO38:X IO39:X IO40:X IO41:X IO42:X RXD0:X TXD0:X IO2:X IO1:X GND:P EPAD:P";
 
-static const esp32s3_fw_t *const firmwares[] = { &FW_FUJINET_KIM1 };
+static const esp32s3_fw_t *const firmwares[] = { &FW_FUJINET_KIM1, &FW_FUJINET_2600 };
 
 typedef struct {
     block_t blk;
-    port_t  pins;
+    port_t  ports[2];                   /* PINS, USB */
+    usb_cdc_end_t usb;
     const esp32s3_fw_t *fw;
     void   *fw_state;
     bool    running;
@@ -35,6 +37,8 @@ typedef struct {
 } mod_t;
 
 static mod_t *self(const block_t *b) { return b->self; }
+#define PINS(m) (&(m)->ports[0])
+#define USBP(m) (&(m)->ports[1])
 
 int esp32s3_pad_of_gpio(int gpio) {
     for (int k = 1; k <= ESP32S3_NPADS; k++) if (pad_gpio[k] == gpio) return k;
@@ -47,19 +51,23 @@ static bool supplied(const port_t *p) {
 }
 
 static void put_pins(mod_t *m) {
-    port_t *p = &m->pins;
+    port_t *p = PINS(m);
     for (int k = 1; k <= ESP32S3_NPADS; k++)
         p->out[k] = pad_gpio[k] >= 0 && m->running ? m->gout[pad_gpio[k]] : DRV_Z;
+    bool host = m->running && m->fw->usb;
+    m->usb.attached = host;
+    USBP(m)->out[USB_VBUS] = host ? DRV_HI : DRV_Z;            /* the host gives the bus its 5 V */
+    USBP(m)->out[USB_GND] = DRV_LO;
 }
 
 /* The supply and EN as they stand: the firmware starts when both come up and stops when either
  * goes. */
 static void mod_settle(block_t *b) {
     mod_t *m = self(b);
-    bool on = supplied(&m->pins) && m->fw;
+    bool on = supplied(PINS(m)) && m->fw;
     if (on && !m->running) {
         memset(m->gout, DRV_Z, sizeof m->gout);
-        m->fw->boot(m->fw_state, b->now);
+        m->fw->boot(m->fw_state, b->now, &m->usb);
     }
     m->running = on;
     put_pins(m);
@@ -67,12 +75,12 @@ static void mod_settle(block_t *b) {
 
 static ps_t mod_step(block_t *b) {
     mod_t *m = self(b);
-    ps_t t = b->now + ESP32S3_STEP_PS;
+    ps_t t = b->now + (m->fw && m->fw->step_ps ? m->fw->step_ps : ESP32S3_STEP_PS);
     mod_settle(b);
     if (m->running) {
-        port_t *p = &m->pins;
+        port_t *p = PINS(m);
         for (int k = 1; k <= ESP32S3_NPADS; k++) if (pad_gpio[k] >= 0) m->gin[pad_gpio[k]] = p->in[k];
-        m->fw->run(m->fw_state, t, m->gin, m->gout);
+        m->fw->run(m->fw_state, t, m->gin, m->gout, &m->usb);
         put_pins(m);
     }
     return t;
@@ -89,13 +97,14 @@ static const char *mod_set(block_t *b, const char *key, const char *value) {
         m->fw = fw;
         m->fw_state = fw ? fw->create() : NULL;
         m->running = false;
+        put_pins(m);
         return NULL;
     }
     if (!m->fw) return "unknown parameter";
     return m->fw->set(m->fw_state, key, value);
 }
 
-void *esp32s3_firmware(block_t *b) { return self(b)->fw_state; }
+void *esp32s3_firmware(const block_t *b) { return self(b)->fw_state; }
 bool esp32s3_running(const block_t *b) { return self(b)->running; }
 
 block_t *esp32s3_create(void) {
@@ -104,10 +113,12 @@ block_t *esp32s3_create(void) {
     m->blk.cls = &ESP32S3_BLOCK;
     m->blk.self = m;
     snprintf(m->blk.name, sizeof m->blk.name, "ESP32-S3-WROOM-1");
-    if (!port_init_wires(&m->pins, &m->blk, "PINS", "pins-esp32s3-wroom1", ESP32S3_NPADS)) { free(m); return NULL; }
+    if (!port_init_wires(PINS(m), &m->blk, "PINS", "pins-esp32s3-wroom1", ESP32S3_NPADS) ||
+        !port_init_wires(USBP(m), &m->blk, "USB", USB_CDC_FAMILY, USB_PINS)) { free(m); return NULL; }
+    USBP(m)->media = &m->usb;
     memset(m->gout, DRV_Z, sizeof m->gout);
-    m->blk.ports = &m->pins;
-    m->blk.nports = 1;
+    m->blk.ports = m->ports;
+    m->blk.nports = 2;
     return &m->blk;
 }
 
@@ -116,7 +127,8 @@ static block_t *create_default(void) { return esp32s3_create(); }
 static void mod_destroy(block_t *b) {
     mod_t *m = self(b);
     if (m->fw) m->fw->destroy(m->fw_state);
-    port_free(&m->pins);
+    port_free(PINS(m));
+    port_free(USBP(m));
     free(m);
 }
 

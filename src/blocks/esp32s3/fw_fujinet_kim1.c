@@ -142,7 +142,7 @@ static const char *start_load(fw_t *f, const char *name, int go) {
     uint8_t *data = NULL;
     size_t len = 0;
     const char *why = read_file(f, name, &data, &len);
-    if (why) { snprintf(f->status, sizeof f->status, "load %s: %s", name, why); free(data); return why; }
+    if (why) { snprintf(f->status, sizeof f->status, "load %.80s: %.60s", name, why); free(data); return why; }
     size_t i = 0;
     while (i < len && (data[i] == 0 || data[i] == ' ' || data[i] == '\r' || data[i] == '\n')) i++;
     uint8_t *tape = NULL;
@@ -155,7 +155,7 @@ static const char *start_load(fw_t *f, const char *name, int go) {
         tape = fnkim_tape_encode((uint16_t)(data[0] | data[1] << 8), data + 2, len - 2, &tlen);
     } else {
         free(data);
-        snprintf(f->status, sizeof f->status, "load %s: too short", name);
+        snprintf(f->status, sizeof f->status, "load %.120s: too short", name);
         return "too short";
     }
     free(data);
@@ -177,7 +177,7 @@ static const char *start_load(fw_t *f, const char *name, int go) {
     }
     push(f, OP_DONE, 0);
     free(tape);
-    snprintf(f->status, sizeof f->status, "loading %s", name);
+    snprintf(f->status, sizeof f->status, "loading %.120s", name);
     return NULL;
 }
 
@@ -317,7 +317,8 @@ static void fw_destroy(void *p) {
     free(f);
 }
 
-static void fw_boot(void *p, ps_t now) {
+static void fw_boot(void *p, ps_t now, usb_cdc_end_t *usb) {
+    (void)usb;
     fw_t *f = p;
     f->now = now;
     f->tx_bit = -1;
@@ -329,7 +330,8 @@ static void fw_boot(void *p, ps_t now) {
     snprintf(f->status, sizeof f->status, "waiting for the KIM prompt");
 }
 
-static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t out[ESP32S3_NGPIO]) {
+static void fw_run(void *p, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t out[ESP32S3_NGPIO], usb_cdc_end_t *usb) {
+    (void)usb;
     fw_t *f = p;
     f->now = now;
     drive_t rx = in[FNKIM_GPIO_RXD];

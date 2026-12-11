@@ -34,7 +34,8 @@ if ! { gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/vcs.o" tests/bl
        gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/fn.o" tests/blocks/fujinet2600_test.c &&
        gcc -std=gnu11 -O2 -w $inc -o "$OUT/fn_test" "$OUT/fn.o" $VCS_SRC src/blocks/fujinet2600/fujinet2600.c src/blocks/rp2354a_fn2600/rp2354a_fn2600.c \
            src/blocks/rp2354a_fn2600/display.c \
-           src/blocks/esp32s3_fn2600/esp32s3_fn2600.c src/usb_cdc_link.c src/tnfs.c src/fn_netio.c \
+           src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujinet_kim1.c \
+           src/usb_cdc_link.c src/tnfs.c src/fn_netio.c \
            -lm -lpthread; } > "$OUT/build.log" 2>&1; then
     echo "FAIL  build   (see $OUT/build.log)"; exit 1
 fi
@@ -87,8 +88,10 @@ else echo "FAIL  fujinet2600-config   (see $OUT/fn.out)"; fail=$((fail + 1)); fi
 
 # The cartridge's ESP32-S3 alone on its USB channel: FujiBus packets, the Fuji device, N1 over TCP
 if gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp.o" tests/blocks/esp32s3_fn2600_test.c &&
-   gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_blk.o" src/blocks/esp32s3_fn2600/esp32s3_fn2600.c &&
-   gcc -std=gnu11 -O1 -w -Isrc -o "$OUT/esp_test" "$OUT/esp.o" "$OUT/esp_blk.o" src/usb_cdc_link.c src/tnfs.c \
+   gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_blk.o" src/blocks/esp32s3/esp32s3.c &&
+   gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_fw.o" src/blocks/esp32s3/fw_fujinet_2600.c &&
+   gcc -std=gnu11 -O1 -Wall -Wextra -Werror -Isrc -c -o "$OUT/esp_kim.o" src/blocks/esp32s3/fw_fujinet_kim1.c &&
+   gcc -std=gnu11 -O1 -w -Isrc -o "$OUT/esp_test" "$OUT/esp.o" "$OUT/esp_blk.o" "$OUT/esp_fw.o" "$OUT/esp_kim.o" src/usb_cdc_link.c src/tnfs.c \
        src/fn_netio.c src/graph/graph.c -lm -lpthread &&
    timeout 60 "$OUT/esp_test" > "$OUT/esp.out" 2>&1
 then echo "PASS  esp32s3-fn2600   ($(grep '^ESP32-S3' "$OUT/esp.out"))"

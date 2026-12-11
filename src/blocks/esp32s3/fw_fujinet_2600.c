@@ -1,5 +1,5 @@
-/* esp32s3_fn2600.c - the FujiNet 2600 cartridge's ESP32-S3: see esp32s3_fn2600.h. */
-#include "esp32s3_fn2600.h"
+/* fw_fujinet_2600.c - the FujiNet 2600 cartridge's ESP32-S3 firmware: see fw_fujinet_2600.h. */
+#include "fw_fujinet_2600.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -9,7 +9,6 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-#include "links/chip_pins.h"
 #include "links/usb_cdc.h"
 #include "fn_netio.h"
 #include "tnfs.h"
@@ -48,10 +47,8 @@ typedef struct {
 } unit_t;
 
 typedef struct {
-    block_t  blk;
-    port_t   ports[2];                  /* PINS, USB */
-    usb_cdc_end_t end;
-    bool     running;
+    usb_cdc_end_t *end;                 /* the module's USB port */
+    ps_t     now;                       /* the time of the loop pass running */
     char     sd_root[1024];
     /* hosts and slots */
     char     hosts[HOSTS][32];
@@ -77,9 +74,6 @@ typedef struct {
     uint32_t ssid_sets;
 } s3_t;
 
-static s3_t *self(const block_t *b) { return b->self; }
-#define PINS(s) (&(s)->ports[0])
-#define USB(s)  (&(s)->ports[1])
 
 static void copy_padded(uint8_t *dst, const char *src, int n) {
     memset(dst, 0, (size_t)n);
@@ -104,7 +98,7 @@ static void boot(s3_t *s) {
     s->dir_count = s->dir_pos = 0;
     s->in_len = s->pending_len = 0;
     s->in_frame = s->esc = false;
-    usb_cdc_flush(&s->end);
+    usb_cdc_flush(s->end);
     for (int i = 0; i < 8; i++) {
         net_close(&s->net[i]);
         s->net[i].ever_opened = s->net[i].closed_once = false;
@@ -136,7 +130,7 @@ static void answer(s3_t *s, bool ack, const uint8_t *data, int n) {
     }
     s->pending[o++] = SLIP_END;
     s->pending_len = o;
-    s->answer_at = s->blk.now + ANSWER_PS;
+    s->answer_at = s->now + ANSWER_PS;
     if (ack) s->acks++; else s->naks++;
 }
 
@@ -543,7 +537,7 @@ static void take_packet(s3_t *s) {
 
 static void poll_usb(s3_t *s) {
     int c;
-    while ((c = usb_cdc_get(&s->end)) >= 0) {
+    while ((c = usb_cdc_get(s->end)) >= 0) {
         if (c == SLIP_END) {
             if (s->in_frame && s->in_len) { s->in_frame = false; take_packet(s); continue; }
             s->in_frame = true;
@@ -557,31 +551,32 @@ static void poll_usb(s3_t *s) {
     }
 }
 
-static void s3_settle(block_t *b) {
-    s3_t *s = self(b);
-    bool powered = chip_powered(PINS(s), ESF_3V3, ESF_GND);
-    if (powered && !s->running) { s->running = true; boot(s); }
-    if (!powered) s->running = false;
-    s->end.attached = s->running;
-    USB(s)->out[USB_VBUS] = s->running ? DRV_HI : DRV_Z;       /* the host gives the bus its 5 V */
-    USB(s)->out[USB_GND] = DRV_LO;
+/* ---- the firmware as the module runs it ---- */
+
+static void fw_boot(void *fw, ps_t now, usb_cdc_end_t *usb) {
+    s3_t *s = fw;
+    s->end = usb;
+    s->now = now;
+    boot(s);
 }
 
-static ps_t s3_step(block_t *b) {
-    s3_t *s = self(b);
-    if (s->running) {
-        if (s->pending_len && b->now >= s->answer_at) {
-            for (int i = 0; i < s->pending_len; i++) usb_cdc_put(&s->end, s->pending[i]);
-            s->pending_len = 0;
-        }
-        if (!s->pending_len) poll_usb(s);
+static void fw_run(void *fw, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t out[ESP32S3_NGPIO], usb_cdc_end_t *usb) {
+    (void)in; (void)out;                /* this board uses none of the module's GPIOs */
+    s3_t *s = fw;
+    s->end = usb;
+    s->now = now;
+    if (s->pending_len && now >= s->answer_at) {
+        for (int i = 0; i < s->pending_len; i++) usb_cdc_put(s->end, s->pending[i]);
+        s->pending_len = 0;
     }
-    return b->now + STEP_PS;
+    if (!s->pending_len) poll_usb(s);
 }
 
-void esp32s3_fn2600_state(const block_t *b, esp32s3_fn2600_state_t *out) {
-    const s3_t *s = self(b);
-    out->running = s->running;
+void fn2600_state(const block_t *module, fn2600_state_t *out) {
+    const s3_t *s = esp32s3_firmware(module);
+    memset(out, 0, sizeof *out);
+    out->running = esp32s3_running(module);
+    if (!s) return;
     out->packets = s->packets;
     out->acks = s->acks;
     out->naks = s->naks;
@@ -592,8 +587,8 @@ void esp32s3_fn2600_state(const block_t *b, esp32s3_fn2600_state_t *out) {
     memcpy(out->ssid, s->ssid, sizeof out->ssid);
 }
 
-static const char *s3_set(block_t *b, const char *key, const char *value) {
-    s3_t *s = self(b);
+static const char *fw_set(void *fw, const char *key, const char *value) {
+    s3_t *s = fw;
     if (!strcmp(key, "sd")) {
         snprintf(s->sd_root, sizeof s->sd_root, "%s", value);
         return NULL;
@@ -601,33 +596,28 @@ static const char *s3_set(block_t *b, const char *key, const char *value) {
     return "unknown parameter";
 }
 
-static void s3_destroy(block_t *b) {
-    s3_t *s = self(b);
+static const char *fw_status(const void *fw) {
+    const s3_t *s = fw;
+    return s->packets ? "answering FujiBus" : "waiting for FujiBus";
+}
+
+static void fw_destroy(void *fw) {
+    s3_t *s = fw;
     for (int i = 0; i < HOSTS; i++) if (s->tnfs[i]) tnfs_umount(s->tnfs[i]);
     for (int i = 0; i < 8; i++) net_close(&s->net[i]);
     free(s->dir);
-    port_free(PINS(s));
-    port_free(USB(s));
     free(s);
 }
 
-block_t *esp32s3_fn2600_create(void) {
+static void *fw_create(void) {
     s3_t *s = calloc(1, sizeof *s);
     if (!s) return NULL;
-    s->blk.cls = &ESP32S3_FN2600_BLOCK;
-    s->blk.self = s;
     s->rng = 0x2600F00Dull;
     for (int i = 0; i < 8; i++) s->net[i].sock = -1;
-    snprintf(s->blk.name, sizeof s->blk.name, "ESP32-S3");
-    if (!port_init_wires(PINS(s), &s->blk, "PINS", "pins-esp32s3-module", ESF_PINS) ||
-        !port_init_wires(USB(s), &s->blk, "USB", USB_CDC_FAMILY, USB_PINS)) { free(s); return NULL; }
-    USB(s)->media = &s->end;
-    s->blk.ports = s->ports;
-    s->blk.nports = 2;
-    return &s->blk;
+    return s;
 }
 
-const block_class_t ESP32S3_FN2600_BLOCK = {
-    .type = "esp32s3-fn2600", .title = "ESP32-S3 (FujiNet 2600)",
-    .create = esp32s3_fn2600_create, .destroy = s3_destroy, .settle = s3_settle, .step = s3_step, .set = s3_set,
+const esp32s3_fw_t FW_FUJINET_2600 = {
+    .name = "fujinet-2600", .step_ps = STEP_PS, .usb = true,
+    .create = fw_create, .destroy = fw_destroy, .boot = fw_boot, .run = fw_run, .set = fw_set, .status = fw_status,
 };

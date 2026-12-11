@@ -7,13 +7,21 @@
  *   31 IO38  32 IO39  33 IO40  34 IO41  35 IO42  36 RXD0 (IO44)    37 TXD0 (IO43)   38 IO2
  *   39 IO1   40 GND   41 EPAD (GND)
  *
+ * Ports:
+ *   PINS  family "pins-esp32s3-wroom1", the 41 pads above.
+ *   USB   family "usb-cdc" (links/usb_cdc.h), the chip's USB (IO19 D-, IO20 D+) as the host end
+ *         of a CDC channel. A firmware that uses it (esp32s3_fw_t.usb) gets the end's byte
+ *         queues, and the module puts 5 V on VBUS while that firmware runs.
+ *
  * The module carries its own 40 MHz crystal and flash, so it keeps its own time: whatever board
- * it sits on steps it (its step hook), and between steps its pins hold. It runs while 3V3 is
+ * it sits on steps it (its step hook), in the firmware's own loop time, and between steps its
+ * pins hold. It runs while 3V3 is
  * held up (a supply, S_STRONG or more) and EN is high; it starts its firmware from the beginning
  * each time both come up, and lets every pin go while either is down.
  *
  * What it runs is the firmware the module was flashed with, the block's parameter "firmware":
  *   "fujinet-kim1"   the FujiNet for the KIM-1 (fw_fujinet_kim1.h).
+ *   "fujinet-2600"   the FujiNet 2600 cartridge's FujiBus side (fw_fujinet_2600.h).
  * A module with no firmware runs nothing and drives nothing. Other parameters are the
  * firmware's own (passed on to it): the user's hands on the FujiNet and its SD card. */
 #ifndef BLOCKS_ESP32S3_H
@@ -23,6 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "graph/block.h"
+#include "links/usb_cdc.h"
 
 #define ESP32S3_NPADS 41
 #define ESP32S3_NGPIO 49
@@ -30,18 +39,22 @@
 extern const block_class_t ESP32S3_BLOCK;
 extern const char ESP32S3_PIN_LIST[];
 
-/* The time one step of the module covers. */
+/* The time one step of the module covers when the firmware names none. */
 #define ESP32S3_STEP_PS 2000000ull
 
 /* A firmware, as the module runs it: levels in, drives out, by GPIO number. A GPIO the firmware
  * does not drive is DRV_Z. in[] holds what the board drives on each GPIO's pad (DRV_Z when
- * nothing does). */
+ * nothing does). run() is called once per loop pass (step_ps), now being the end of the pass;
+ * usb is the USB port's end. */
 typedef struct esp32s3_fw {
     const char *name;
+    ps_t        step_ps;                                        /* the loop time; 0 for ESP32S3_STEP_PS */
+    bool        usb;                                            /* it runs the USB port as a host */
     void       *(*create)(void);
     void        (*destroy)(void *fw);
-    void        (*boot)(void *fw, ps_t now);                    /* power-up or EN released */
-    void        (*run)(void *fw, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t out[ESP32S3_NGPIO]);
+    void        (*boot)(void *fw, ps_t now, usb_cdc_end_t *usb);   /* power-up or EN released */
+    void        (*run)(void *fw, ps_t now, const drive_t in[ESP32S3_NGPIO], drive_t out[ESP32S3_NGPIO],
+                       usb_cdc_end_t *usb);
     const char *(*set)(void *fw, const char *key, const char *value);
     const char *(*status)(const void *fw);
 } esp32s3_fw_t;
@@ -50,7 +63,7 @@ block_t *esp32s3_create(void);
 /* The pad of a GPIO, 0 when the module does not bring it out. */
 int      esp32s3_pad_of_gpio(int gpio);
 /* For the board it sits on and the bench window: the firmware's state, NULL with none. */
-void    *esp32s3_firmware(block_t *b);
+void    *esp32s3_firmware(const block_t *b);
 bool     esp32s3_running(const block_t *b);
 
 #endif
