@@ -265,6 +265,24 @@ static void fn_destroy(block_t *b) {
     free(f);
 }
 
+/* Settings kept in the module's flash (fnconfig.ini): the firmware reads them when it boots. */
+static const char *fn_set(block_t *b, const char *key, const char *value) {
+    fnb_t *f = self(b);
+    if (!value) value = "";
+    char *end;
+    long v = strtol(value, &end, 10);
+    if (!strcmp(key, "hsioindex")) {            /* -1 (off, the default) or 0..10 */
+        if (!value[0] || *end || !fujinet_set_hsio_config(&f->fn, (int)v)) return "hsioindex is -1 (off) or 0 to 10";
+        return NULL;
+    }
+    if (!strcmp(key, "apetime")) {              /* enable_apetime: the clock on device $45 */
+        if (!value[0] || *end || (v != 0 && v != 1)) return "apetime is 0 or 1";
+        f->fn.apetime = v == 1;
+        return NULL;
+    }
+    return "no such parameter (hsioindex, apetime)";
+}
+
 static const board_data_t *fn_board(block_t *b) { (void)b; return &bd_fujinet; }
 static net_sim_t *fn_sim(block_t *b) { return &self(b)->sim; }
 static const char *fn_board_file(block_t *b) { (void)b; return "hardware/fujinet/fujinet.kicad_pcb"; }
@@ -273,7 +291,7 @@ const block_class_t FUJINET_BLOCK = {
     .type = "fujinet", .title = "FujiNet",
     .create = fn_create, .destroy = fn_destroy,
     .power = fn_power, .step = fn_step, .settle = fn_settle, .plugged = fn_plugged,
-    .board = fn_board, .sim = fn_sim, .board_file = fn_board_file,
+    .board = fn_board, .sim = fn_sim, .board_file = fn_board_file, .set = fn_set,
 };
 
 bool fujinet_blk_usb_power(const block_t *b) { return self(b)->usb; }
