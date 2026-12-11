@@ -14,6 +14,9 @@ The game is described by a spec file (JSON, kept with the training code, not her
       "lives": {"addr": "0xb9"},                         optional; given to wrappers as info["lives"]
       "done": {"addr": "0xa0", "eq": 2},                 or a list: any one of them ends the game
       "actions": [[0], ["up"], ["down"]]                 the stick switches each action holds
+      "noop_max": 0,                                     optional: caps the idle steps after a reset
+      "shaping": {"alive": 0.01, "death": -1}            optional, training only (shaped=True):
+                                                         added per step, and when the game ends
     }
 
 Observation: the picture, cropped to the backend's view of the active screen (VIEW below), turned
@@ -90,11 +93,14 @@ class FujiEnv(gym.Env):
 
     def __init__(self, spec, backend="stella", frameskip=4, sticky=0.25, noop_max=30,
                  max_frames=108000, seed=1, render_mode=None, view=None, backend_kw=None, delay=0,
-                 phase=None):
+                 phase=None, shaped=False):
         self.spec = load_spec(spec) if isinstance(spec, str) else spec
         self.b = BACKENDS[backend](self.spec["rom_path"], seed=seed, **(backend_kw or {}))
         self.view = view if view is not None else VIEW.get((backend, self.spec["machine"]))
         self.frameskip, self.sticky, self.noop_max, self.max_frames = frameskip, sticky, noop_max, max_frames
+        if "noop_max" in self.spec:
+            self.noop_max = min(self.noop_max, int(self.spec["noop_max"]))
+        self.shaping = self.spec.get("shaping", {}) if shaped else {}
         # frames before a decision reaches the stick's switches: a player watching the set sees a
         # frame only after it ends, which on the bench is after the game has read the stick for
         # the next one (the AI stick: its tuner finds the end of a field 4-9 lines into the next)
@@ -198,5 +204,9 @@ class FujiEnv(gym.Env):
         reward = float(s - self.score)
         self.score = s
         terminated = matches(self.b, self.spec["done"])
+        if self.shaping:
+            reward += self.shaping.get("alive", 0.0)
+            if terminated:
+                reward += self.shaping.get("death", 0.0)
         truncated = self.frames >= self.max_frames
         return self.obs84(g), reward, terminated, truncated, self._info()
