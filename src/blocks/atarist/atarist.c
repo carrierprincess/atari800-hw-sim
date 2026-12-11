@@ -1,6 +1,6 @@
 /* atarist.c - the Atari 520ST main board (C070231) as a block: see atarist.h.
  *
- * The board machinery (chips on their pads, connectors, the closed box) is the C64 board's
+ * The board machinery (chips on their pads, connectors) is the C64 board's
  * (blocks/c64/c64.c), each board keeping its own copy as the boards here do. */
 #include "atarist.h"
 
@@ -108,15 +108,6 @@ typedef struct st {
     uint64_t  vwr;
     int       clk8_pin;
     bool      last_clk8;
-    /* the closed box */
-    bool      closed;
-    struct fnet *fnets;
-    int       nfnets;
-    int16_t   fnet_of[MAX_CHIPS][MAX_PINS + 1];
-    drive_t   last[MAX_CHIPS][MAX_PINS + 1];
-    int      *fnet_of_root;
-    struct cpin { int16_t k, f; int pin; uint8_t kind; } outs[MAX_CHIPS][MAX_PINS], outer_in[MAX_CHIPS][MAX_PINS];
-    int       nouts[MAX_CHIPS], nouter_in[MAX_CHIPS];
 } st_t;
 
 static st_t *self(const block_t *b) { return b->self; }
@@ -239,12 +230,9 @@ static bool conn_seat(st_t *c, conn_t *cn, const char *ref, port_t *pt, const ch
 
 /* Plugging something in makes the connector's pads part of the board; pulling it out takes them
  * out again, after letting go of everything the plug drove. */
-static void closed_rebuild(st_t *c);
 static void conn_live(st_t *c, conn_t *cn, bool live) {
     net_sim_t *s = &c->sim;
     if (live == cn->live) return;
-    bool was_closed = c->closed;
-    if (was_closed) atarist_set_closed(&c->blk, false);
     sim_part_t *p = &s->parts[cn->part];
     if (!live) {
         for (int k = 1; k <= cn->port->npins; k++) {
@@ -265,8 +253,6 @@ static void conn_live(st_t *c, conn_t *cn, bool live) {
     cn->live = live;
     net_sim_rebuild(s);
     if (live) { net_sim_mark_dirty(s, cn->part); net_sim_settle(s); }
-    closed_rebuild(c);
-    if (was_closed) atarist_set_closed(&c->blk, true);
 }
 
 static void st_plugged(block_t *b, port_t *pt) {
@@ -496,256 +482,10 @@ static size_t jack_read(const atarist_video_jack_t *j, atarist_video_reader_t *r
 }
 
 /* ------------------------------------------------------------------------ */
-/* Closed box                                                                */
-/* ------------------------------------------------------------------------ */
-
-/* With the box closed the chips are the same blocks with the same state, settled by the same
- * code in the same order, but the nets that join only chips (and the resistors holding them up)
- * are carried straight from one chip's port to the next: each such net keeps the list of chip
- * pins that drive it and read it, works out what each reader is given when a driver changes, by
- * the solver's own rules (strongest wins, low wins a tie, a net nobody drives keeps its level and
- * reads high on a TTL input), and wakes the net's readers through the solver's queue when its
- * level changes or it starts or stops floating, as the solver would. So the machine runs the
- * same, edge for edge, without the solver's bookkeeping on those nets: no faults, open pins or
- * probes there. Nets that reach anything else (the connectors, the reset capacitor) stay with the
- * solver. Opening the box hands every chip output back to the solver and settles it once;
- * closing it reads the solver's levels into the carried nets. Either can happen between any two
- * clock edges. */
-typedef struct { int16_t chip, k; } fpin_t;
-typedef struct fnet {
-    drive_t level;              /* last resolved level, kept while nothing drives the net */
-    bool    floating;
-    int     root;               /* the solver's net, whose readers are woken as the solver would */
-    drive_t pull;               /* what the resistors on it drive */
-    int     nd, nr;
-    fpin_t *drv, *rd;
-    uint8_t *sense;
-    int16_t *self_drv;          /* for each reader, its own entry among the drivers, or -1 */
-} fnet_t;
-
-static drive_t fnet_resolve(const st_t *c, const fnet_t *n, int skip_chip, int skip_k) {
-    drive_t d = n->pull;
-    for (int i = 0; i < n->nd; i++) {
-        if (n->drv[i].chip == skip_chip && n->drv[i].k == skip_k) continue;
-        drive_t o = c->chip[n->drv[i].chip]->ports[0].out[n->drv[i].k];
-        if (DRV_STRENGTH(o) > S_Z) d = drive_join(d, o);
-    }
-    return d;
-}
-
-/* What each chip pin on the net is given, as the solver would give it (chip_eval): an input
- * reads the net's level, held strongly; a pin that also drives is given what the rest of the net
- * drives, or, when that is nothing, the net's level held by no one. A net nobody drives keeps its
- * last level, and a TTL input on it reads high. */
-static void fnet_update(st_t *c, int id) {
-    fnet_t *n = &c->fnets[id];
-    drive_t all = fnet_resolve(c, n, -1, -1);
-    bool floating = DRV_STRENGTH(all) == S_Z;
-    bool changed = floating != n->floating || (!floating && DRV_LEVEL(all) != DRV_LEVEL(n->level));
-    n->floating = floating;
-    if (!floating) n->level = all;
-    for (int i = 0; i < n->nr; i++) {
-        int ci = n->rd[i].chip, k = n->rd[i].k;
-        int lvl = floating && (n->sense[i] & 2) ? 1 : DRV_LEVEL(n->level);
-        drive_t d;
-        if (n->sense[i] & 4) {
-            int sd = n->self_drv[i];
-            /* leaving out a pin that drives nothing changes nothing */
-            d = sd < 0 || DRV_STRENGTH(c->chip[ci]->ports[0].out[k]) == S_Z ? all : fnet_resolve(c, n, ci, k);
-            if (DRV_STRENGTH(d) == S_Z) d = DRIVE(S_Z, lvl);
-        } else {
-            d = DRIVE(S_STRONG, lvl);
-        }
-        port_t *pt = &c->chip[ci]->ports[0];
-        pt->in[k] = d;
-    }
-    /* the solver wakes a net's readers when its level changes or it starts or stops floating */
-    if (changed) {
-        const sim_net_t *sn = &c->sim.nets[n->root];
-        for (int i = 0; i < sn->nreaders; i++) net_sim_mark_dirty(&c->sim, sn->readers[i]);
-    }
-}
-
-/* Settles chip i and passes on what changed on its pins. */
-static void closed_settle(st_t *c, int i) {
-    block_t *b = c->chip[i];
-    port_t *pt = &b->ports[0];
-    bridge_t *br = &c->bridge[i];
-    (void)br;
-    b->cls->settle(b);
-    const struct cpin *op = c->outs[i];
-    for (int j = 0, n = c->nouts[i]; j < n; j++) {
-        int k = op[j].k;
-        drive_t o = pt->out[k];
-        if (op[j].f >= 0) {
-            if (o != c->last[i][k]) { c->last[i][k] = o; fnet_update(c, op[j].f); }
-        } else {
-            net_sim_drive(&c->sim, op[j].pin, o);
-        }
-    }
-}
-
-/* The solver asks a chip to look at its pins on solver nets. */
-static void closed_eval(net_sim_t *s, sim_part_t *p) {
-    bridge_t *br = p->user;
-    st_t *c = br->board;
-    int i = (int)(br - c->bridge);
-    port_t *pt = &br->chip->ports[0];
-    for (int j = 0, n = c->nouter_in[i]; j < n; j++) {
-        int k = c->outer_in[i][j].k, pin = c->outer_in[i][j].pin;
-        if (c->outer_in[i][j].kind == BP_BOTH) {
-            drive_t d = net_rest(s, pin);
-            pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
-        } else {
-            pt->in[k] = DRIVE(S_STRONG, net_sim_read(s, pin));
-        }
-    }
-    closed_settle(c, i);
-}
-
-static void closed_run(st_t *c) { net_sim_settle(&c->sim); }
-
-/* Finds the nets that join only chips and resistors, once, when the board is built. */
-static void closed_build(st_t *c) {
-    net_sim_t *s = &c->sim;
-    int chip_of_part[SIM_MAX_PARTS];
-    for (int i = 0; i < s->nparts; i++) chip_of_part[i] = -1;
-    for (int i = 0; i < c->nchips; i++) chip_of_part[c->part[i]] = i;
-    int *id_of_root = malloc(sizeof(int) * (size_t)s->nnets);
-    bool *outer = calloc((size_t)s->nnets, 1);
-    for (int r = 0; r < s->nnets; r++) id_of_root[r] = -1;
-    /* a net is the solver's if any part on it other than a chip does something */
-    for (int q = 0; q < s->npins; q++) {
-        int root = s->pins[q].root, part = s->pins[q].part;
-        if (root < 0 || part < 0) continue;
-        if (s->nets[root].rail != RAIL_NONE) { outer[root] = true; continue; }
-        if (chip_of_part[part] >= 0) continue;
-        const sim_part_t *p = &s->parts[part];
-        bool pull = p->eval == network_eval || p->kind == PART_RESISTOR;
-        if (p->eval && !pull) outer[root] = true;
-    }
-    c->fnets = calloc((size_t)s->nnets, sizeof *c->fnets);
-    c->nfnets = 0;
-    for (int i = 0; i < c->nchips; i++) for (int k = 0; k <= MAX_PINS; k++) c->fnet_of[i][k] = -1;
-    for (int i = 0; i < c->nchips; i++) {
-        bridge_t *br = &c->bridge[i];
-        for (int j = 0; j < br->n; j++) {
-            int k = br->pins[j].k, kind = br->pins[j].kind, pin = br->pins[j].pin;
-            if (kind == BP_OPEN || kind == BP_POWER) continue;
-            int root = s->pins[pin].root;
-            if (root < 0 || outer[root]) continue;
-            if (id_of_root[root] < 0) { id_of_root[root] = c->nfnets; c->fnets[c->nfnets++].root = root; }
-            fnet_t *n = &c->fnets[id_of_root[root]];
-            c->fnet_of[i][k] = (int16_t)id_of_root[root];
-            if (kind == BP_OUT || kind == BP_BOTH) {
-                n->drv = realloc(n->drv, sizeof *n->drv * (size_t)(n->nd + 1));
-                n->drv[n->nd++] = (fpin_t){ (int16_t)i, (int16_t)k };
-            }
-            if (kind == BP_IN || kind == BP_BOTH) {
-                n->rd = realloc(n->rd, sizeof *n->rd * (size_t)(n->nr + 1));
-                n->sense = realloc(n->sense, (size_t)(n->nr + 1));
-                n->rd[n->nr] = (fpin_t){ (int16_t)i, (int16_t)k };
-                n->sense[n->nr++] = (uint8_t)(((s->pins[pin].flags & PIN_SENSE) ? 1 : 0) | ((s->pins[pin].flags & PIN_TTL) ? 2 : 0) |
-                                              (kind == BP_BOTH ? 4 : 0));
-            }
-        }
-    }
-    for (int i = 0; i < c->nchips; i++) {
-        bridge_t *br = &c->bridge[i];
-        c->nouts[i] = c->nouter_in[i] = 0;
-        for (int j = 0; j < br->n; j++) {
-            int k = br->pins[j].k, kind = br->pins[j].kind;
-            struct cpin cp = { (int16_t)k, c->fnet_of[i][k], br->pins[j].pin, (uint8_t)kind };
-            if (kind == BP_OUT || kind == BP_BOTH) c->outs[i][c->nouts[i]++] = cp;
-            if ((kind == BP_IN || kind == BP_BOTH) && cp.f < 0) c->outer_in[i][c->nouter_in[i]++] = cp;
-        }
-    }
-    for (int f = 0; f < c->nfnets; f++) {
-        fnet_t *n = &c->fnets[f];
-        n->self_drv = malloc(sizeof *n->self_drv * (size_t)(n->nr ? n->nr : 1));
-        for (int i = 0; i < n->nr; i++) {
-            n->self_drv[i] = -1;
-            for (int j = 0; j < n->nd; j++)
-                if (n->drv[j].chip == n->rd[i].chip && n->drv[j].k == n->rd[i].k) n->self_drv[i] = (int16_t)j;
-        }
-    }
-    /* the resistors' drives, as the solver has them */
-    for (int q = 0; q < s->npins; q++) {
-        int root = s->pins[q].root, part = s->pins[q].part;
-        if (root < 0 || part < 0 || id_of_root[root] < 0 || chip_of_part[part] >= 0) continue;
-        fnet_t *n = &c->fnets[id_of_root[root]];
-        n->pull = drive_join(n->pull, s->pins[q].eff);
-    }
-    c->fnet_of_root = id_of_root;
-    free(outer);
-}
-
-static void closed_free(st_t *c) {
-    for (int f = 0; f < c->nfnets; f++) { free(c->fnets[f].drv); free(c->fnets[f].rd); free(c->fnets[f].sense); free(c->fnets[f].self_drv); }
-    free(c->fnets);
-    free(c->fnet_of_root);
-    c->fnets = NULL;
-    c->fnet_of_root = NULL;
-    c->nfnets = 0;
-}
-
-/* After the board's wiring changed (a plug went in or came out), with the box open. */
-static void closed_rebuild(st_t *c) {
-    closed_free(c);
-    closed_build(c);
-}
-
-/* Opens or closes the box, between two edges of the clock. */
-void atarist_set_closed(block_t *b, bool closed) {
-    st_t *c = self(b);
-    net_sim_t *s = &c->sim;
-    if (closed == c->closed) return;
-    if (closed) {
-        for (int i = 0; i < c->nchips; i++) {
-            port_t *pt = &c->chip[i]->ports[0];
-            for (int k = 0; k <= MAX_PINS && k <= pt->npins; k++) c->last[i][k] = pt->out[k];
-        }
-        for (int f = 0; f < c->nfnets; f++) {
-            fnet_t *n = &c->fnets[f];
-            if (!n->nr) continue;
-            int k = n->rd[0].k;
-            bridge_t *br = &c->bridge[n->rd[0].chip];
-            for (int j = 0; j < br->n; j++)
-                if (br->pins[j].k == k) n->level = DRIVE(S_Z, s->nets[n->root].level);
-            n->floating = s->nets[n->root].strength == S_Z;
-        }
-        for (int i = 0; i < c->nchips; i++) s->parts[c->part[i]].eval = closed_eval;
-        c->closed = true;
-        for (int f = 0; f < c->nfnets; f++) fnet_update(c, f);
-        closed_run(c);
-    } else {
-        closed_run(c);
-        for (int i = 0; i < c->nchips; i++) {
-            bridge_t *br = &c->bridge[i];
-            port_t *pt = &br->chip->ports[0];
-            for (int j = 0; j < br->n; j++)
-                if (br->pins[j].kind != BP_OPEN && br->pins[j].kind != BP_POWER)
-                    net_sim_drive(s, br->pins[j].pin, pt->out[br->pins[j].k]);
-            s->parts[c->part[i]].eval = chip_eval;
-            net_sim_mark_dirty(s, c->part[i]);
-        }
-        c->closed = false;
-        net_sim_settle(s);
-    }
-}
-
-
-/* ------------------------------------------------------------------------ */
 /* Running                                                                   */
 /* ------------------------------------------------------------------------ */
 
 static int probe_pin(st_t *c, int pin) {
-    int root = c->sim.pins[pin].root;
-    if (c->closed && root >= 0 && c->fnet_of_root[root] >= 0) {
-        const fnet_t *f = &c->fnets[c->fnet_of_root[root]];
-        if (f->floating && (c->sim.pins[pin].flags & PIN_TTL)) return 1;
-        return DRV_LEVEL(f->level);
-    }
     return net_sim_read(&c->sim, pin);
 }
 
@@ -757,6 +497,13 @@ static ps_t st_step(block_t *b) {
     c->now = (ps_t)((double)c->edges * 1e12 / (2.0 * c->osc_hz));
     rc_check(c);
     conn_check(c);
+    /* a chip in a ROM socket gives its word only once its access time has passed since the
+     * address and selects came: while one is selected (pin 20, /CE, low) its plug looks again at
+     * every edge, so time passes for it as the 68000 waits */
+    for (int i = CONN_U2; i <= CONN_U7; i++) {
+        conn_t *cn = &c->conn[i];
+        if (cn->live && cn->pin[20] >= 0 && !net_sim_read(&c->sim, cn->pin[20])) net_sim_mark_dirty(&c->sim, cn->part);
+    }
     net_sim_mark_dirty(&c->sim, c->osc_part);
     bool y1 = (uint64_t)((double)c->now * (2.0 * Y1_HZ * 1e-12)) & 1;
     if (y1 != c->y1) { c->y1 = y1; net_sim_mark_dirty(&c->sim, c->y1_part); }
@@ -932,7 +679,6 @@ block_t *atarist_create(const atarist_params_t *prm, char *msg, size_t msglen) {
     for (int i = 0; i < c->sim.nparts; i++)
         if (c->sim.parts[i].eval) net_sim_mark_dirty(&c->sim, i);
     net_sim_settle(&c->sim);
-    closed_build(c);
     c->blk.ports = c->ports;
     c->blk.nports = ST_NPORTS;
     snprintf(msg, msglen, "520ST (%s) on board C070231", c->pal ? "PAL" : "NTSC");
@@ -942,7 +688,6 @@ block_t *atarist_create(const atarist_params_t *prm, char *msg, size_t msglen) {
 static void st_destroy(block_t *b) {
     st_t *c = self(b);
     for (int i = 0; i < c->nchips; i++) c->chip[i]->cls->destroy(c->chip[i]);
-    closed_free(c);
     net_sim_free(&c->sim);
     for (int i = 0; i < ST_NPORTS; i++) port_free(&c->ports[i]);
     free(c->ring);

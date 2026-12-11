@@ -48,9 +48,6 @@ port_t *atarist_port(block_t *b, int which);
 
 /* Runs the machine for n cycles of the 68000's 8 MHz clock. */
 void atarist_run_cycles(block_t *b, uint64_t n);
-/* Opens or closes the box: closed, the nets that join only chips are carried straight from pin
- * to pin (see c64.c's "Closed box"); the machine runs the same, edge for edge. */
-void atarist_set_closed(block_t *b, bool closed);
 
 /* For probes: the level on a net by its name on the board ("XRESET", "8MHZ"); -1 if none. */
 int atarist_probe(block_t *b, const char *net);

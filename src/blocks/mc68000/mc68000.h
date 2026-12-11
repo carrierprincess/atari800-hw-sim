@@ -54,4 +54,11 @@ const m68000_t *mc68000_cpu(const block_t *b);
 /* For a test bench only: start from these registers at the next bus cycle boundary. */
 void mc68000_set_regs(block_t *b, const m68000_regs_t *r);
 
+/* For instruments and for comparing two runs: called as each action ends, with the action, the
+ * word read (reads and acknowledges), how it ended, its clocks and the CLK periods since power
+ * came on as it ended. NULL stops it. */
+typedef void (*mc68000_trace_fn)(void *user, const m68000_bus_t *a, uint16_t data, int status, int clocks,
+                                 uint64_t cycle);
+void mc68000_set_trace(block_t *b, mc68000_trace_fn fn, void *user);
+
 #endif

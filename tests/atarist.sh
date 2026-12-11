@@ -12,7 +12,8 @@
 #                     zip in the references folder)
 # The boot tests run a whole 520ST for about 18 s of its time (some 15 minutes here) and put
 # their pictures beside Hatari's in ST_SHOTS (default /home/user/dev/temp/fuji-st/shots).
-# A test whose referee or ROM is missing says "not run" and counts as a failure.
+# A test whose referee is missing says "not run" and counts as a failure; a boot test with no
+# TOS image says SKIP (not run), as the 2600's Stella cases do.
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d /tmp/fujibench-atarist.XXXXXX)
 fail=0
@@ -84,11 +85,12 @@ chiptest atarist_keyboard tests/blocks/atarist_keyboard_test.c src/chips/hd6301.
 chiptest atarist_mouse tests/blocks/atarist_mouse_test.c src/blocks/atarist_mouse/atarist_mouse.c
 
 # The 520ST on the bench: the board block with its chips, the SM124 on its monitor socket, the
-# keyboard on its lead and a mouse in its mouse port, the TOS image in the six ROM sockets.
+# keyboard on its lead and a mouse in its mouse port, the TOS image burned onto six 27C256s by the
+# EPROM programmer and put in the six ROM sockets.
 # Powered on and run to the desktop; the monitor's picture is compared with Hatari's (the same
 # TOS, a 520ST with a monochrome monitor) at fixed fields. At field 1200 the desktop must match
-# Hatari's to the pixel. Then the mouse rolls 200 steps right and 100 up, and the pointer must
-# have gone right and up on the screen.
+# Hatari's to the pixel. Then the mouse rolls 200 steps right and 100 up (in Hatari, the same
+# counts given to its IKBD), and the pointer must move as far as Hatari's does.
 SHOTS=${ST_SHOTS:-/home/user/dev/temp/fuji-st/shots}
 HATARI=${HATARI:-$(command -v hatari || echo /home/user/dev/temp/fuji-st/hatari-build/src/hatari)}
 FIELDS="150 300 600 900 1200"
@@ -100,30 +102,39 @@ ST_SRC="src/blocks/atarist/atarist.c src/blocks/atarist/board_data.c src/blocks/
     src/blocks/sn7474/sn7474.c src/blocks/ttl7400/ttl7400.c src/blocks/ne556/ne556.c src/blocks/dram41256/dram41256.c
     src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c
     src/graph/state.c src/png_out.c src/blocks/sm124/sm124.c src/blocks/atarist_keyboard/atarist_keyboard.c
-    src/blocks/atarist_mouse/atarist_mouse.c src/blocks/hd6301/hd6301.c src/chips/hd6301.c"
+    src/blocks/atarist_mouse/atarist_mouse.c src/blocks/hd6301/hd6301.c src/chips/hd6301.c
+    src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c src/chips/chip_record.c
+    src/blocks/eprom_programmer/eprom_programmer.c"
 boot_built=0
-if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $INC -o "$OUT/atarist_boot" tests/blocks/atarist_boot_test.c \
+if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $INC -Itests/blocks -o "$OUT/atarist_boot" tests/blocks/atarist_boot_test.c \
        $ST_SRC src/graph/graph.c -lm -lpthread 2> "$OUT/atarist_boot.log" &&
    python3 tools/ikbd/asm6301.py tools/ikbd/ikbd.s -o "$OUT/ikbd.bin" >> "$OUT/atarist_boot.log" 2>&1
 then boot_built=1; fi
 
 boottest() {
     local name=$1 image=$2
-    if [ -z "$image" ] || [ ! -r "$image" ]; then notrun "$name" "no TOS image${image:+ at $image}"; return; fi
+    if [ -z "$image" ] || [ ! -r "$image" ]; then
+        echo "SKIP  $name   (not run: no TOS image${image:+ at $image})"; return
+    fi
     if [ $boot_built = 0 ]; then echo "FAIL  $name   (does not build, see $OUT/atarist_boot.log)"; fail=$((fail + 1)); return; fi
     if [ ! -x "$HATARI" ]; then notrun "$name" "no Hatari at $HATARI"; return; fi
     local d="$SHOTS/$name" h="$OUT/$name-hatari"
     mkdir -p "$d" "$h"
     echo "      $name: $(sha256sum "$image" | cut -c1-64)  $image"
     : > "$h/run.ini"
-    for f in $FIELDS; do
+    for f in $FIELDS 1300; do
         echo "b VBL = $f :trace :file $h/shot$f.ini" >> "$h/run.ini"
         echo "screenshot $h/hatari$f.png" > "$h/shot$f.ini"
     done
     (SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$HATARI" --tos "$image" --machine st --memsize 0 \
          --monitor mono --sound off --drive-a off --drive-b off --statusbar off --drive-led off --confirm-quit no \
-         --parse "$h/run.ini" --run-vbls 1210 > "$h/hatari.log" 2>&1) &
+         --cmd-fifo "$h/fifo" --parse "$h/run.ini" --run-vbls 1310 > "$h/hatari.log" 2>&1) &
     local hpid=$!
+    # Hatari's mouse: the same 200 counts right and 100 up, given to its IKBD through the command
+    # FIFO once its field 1200 is saved (Hatari runs on while the shell waits, so the move lands a
+    # few fields after 1200; the desktop is still then)
+    (until [ -s "$h/hatari1200.png" ] || ! kill -0 $hpid 2>/dev/null; do sleep 1; done
+     [ -p "$h/fifo" ] && echo "hatari-event mousemove 200 -100" > "$h/fifo") &
     "$OUT/atarist_boot" "$image" "$OUT/ikbd.bin" "$d" "$(echo $FIELDS | tr ' ' ,),1300" move=1200:200,-100 \
         > "$d/run.txt" 2>&1
     local ran=$?
@@ -141,13 +152,17 @@ boottest() {
         echo "FAIL  $name   (the desktop at field 1200 is not Hatari's, see $d/side1200.png)"; fail=$((fail + 1)); return
     fi
     echo "PASS  $name   (the desktop at field 1200 matches Hatari's; pictures in $d)"
-    local moved
+    local moved ref
     moved=$(python3 tests/atarist_pointer.py "$d/field1200.png" "$d/field1300.png")
-    echo "      $name mouse: $moved"
-    set -- $moved
-    if [ "$1" = MOVED ] && [ "$2" -gt 0 ] && [ "$3" -lt 0 ]
-    then echo "PASS  $name-mouse   (the pointer went right and up: ${moved#MOVED })"
-    else echo "FAIL  $name-mouse   (the mouse rolled right and up; the pointer: $moved)"; fail=$((fail + 1)); fi
+    [ -f "$h/hatari1300.png" ] && cp "$h/hatari1300.png" "$d/hatari1300.png"
+    ref=$(python3 tests/atarist_pointer.py "$d/hatari1200.png" "$d/hatari1300.png" 2>&1)
+    echo "      $name mouse, ours:   $moved"
+    echo "      $name mouse, Hatari: $ref"
+    local a b
+    a=$(echo "$moved" | cut -d' ' -f1-3); b=$(echo "$ref" | cut -d' ' -f1-3)
+    if [ "${a%% *}" = MOVED ] && [ "$a" = "$b" ]
+    then echo "PASS  $name-mouse   (the pointer moved as Hatari's: ${a#MOVED })"
+    else echo "FAIL  $name-mouse   (ours ${a:-nothing}, Hatari's ${b:-nothing})"; fail=$((fail + 1)); fi
 }
 EMUTOS_ZIP=/home/user/dev/research/references/atarist/roms/emutos/emutos-192k-1.4.zip
 if [ -z "$A800HW_ST_EMUTOS" ] && [ -r "$EMUTOS_ZIP" ]; then

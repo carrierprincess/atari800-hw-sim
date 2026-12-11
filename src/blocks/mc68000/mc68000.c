@@ -52,6 +52,8 @@ typedef struct {
     bool     bg_out;
     bool     reset_out;                 /* the RESET instruction is driving /RESET */
     uint64_t cycles;                    /* CLK periods since power came on */
+    mc68000_trace_fn trace;
+    void    *trace_user;
 } cpu_t;
 
 static cpu_t *self(const block_t *b) { return b->self; }
@@ -105,6 +107,7 @@ static void drive(cpu_t *c) {
 }
 
 static void finish_action(cpu_t *c) {
+    if (c->trace) c->trace(c->trace_user, c->act, c->rdata, c->status, c->clocks, c->cycles);
     m68000_done(&c->cpu, c->rdata, c->status, c->clocks);
     c->act = NULL;
     c->bs = BS_NONE;
@@ -303,6 +306,12 @@ void mc68000_set_regs(block_t *b, const m68000_regs_t *r) {
     m68000_set_regs(&c->cpu, r);
     c->act = NULL;
     c->bs = BS_NONE;
+}
+
+void mc68000_set_trace(block_t *b, mc68000_trace_fn fn, void *user) {
+    cpu_t *c = self(b);
+    c->trace = fn;
+    c->trace_user = user;
 }
 
 const block_class_t MC68000_BLOCK = {
