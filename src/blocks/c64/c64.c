@@ -782,11 +782,11 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
     }
     c->cpu = mos6510_create(MOS6510_8500);
     c->vic = mos656x_create(prm->pal ? VIC_8565 : VIC_8562);
-    /* where the VIC-II's counters come up: chosen so that when the power-on reset lets go, the
-     * beam stands where VICE x64sc's does at the same moment (line 0, cycle 7 at $FCE2, the end
-     * of the reset sequence's seven cycles after /RESET rises), so a boot can be compared with
-     * it cycle by cycle */
-    if (c->vic && prm->pal) mos656x_power_up_beam(c->vic, 300, 53);
+    /* where the VIC-II's counters come up: the real power-up phase is undefined, so it is
+     * chosen so that when the power-on reset lets go, the beam stands where VICE x64sc's does at
+     * the same moment (line 0, cycle 7 at the first fetch, $FCE2, nine cycles after the one in
+     * which /RESET rises), so a boot can be compared with it cycle by cycle */
+    if (c->vic && prm->pal) mos656x_power_up_beam(c->vic, 300, 51);
     c->clk = mos8701_create(prm->pal);
     c->dram[0] = dram41464_create();
     c->dram[1] = dram41464_create();

@@ -293,6 +293,23 @@ int main(int argc, char **argv) {
         return fails ? 1 : 0;
     }
 
+    if (argc > 3 && !strcmp(argv[2], "run")) {          /* a program on the flash: LOAD, RUN, its screen */
+        char line[200];
+        snprintf(line, sizeof line, "LOAD\"%s\",8\n", argv[3]);
+        ms = run_line(&g, c, kb, line, 180000);
+        dump(c, "run-loaded");
+        CHECK(!screen_has(c, "ERROR"));
+        c64_keyboard_type(kb, "RUN\n");
+        const char *until = argc > 4 ? argv[4] : "READY.";
+        int s;
+        for (s = 0; s < 600 && !screen_has(c, until); s++) graph_run(&g, g.now + 1000 * MS);
+        graph_run(&g, g.now + 500 * MS);
+        dump(c, "run-end");
+        printf("firmware log:\n%s\n", fujinet_c64_log(fn));
+        CHECK(screen_has(c, until));
+        printf("%s: RUN %s, %d s of C64 time, %.1f s\n", fails ? "FAIL" : "PASS", argv[3], s, now_s() - t0);
+        return fails ? 1 : 0;
+    }
     if (argc > 3 && !strcmp(argv[2], "load")) {         /* LOAD"<name>",8 alone, for a look at the bus */
         char line[200];
         snprintf(line, sizeof line, "LOAD\"%s\",8\n", argv[3]);

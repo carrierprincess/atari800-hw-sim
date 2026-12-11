@@ -29,6 +29,11 @@ const char MOS6510_PIN_LIST[] =
 #define FALL_OFF_6510 350000u
 #define FALL_OFF_8500 1500000u
 
+/* Cycles between the end of the cycle in which /RES is first seen high and the start of the
+ * core's reset sequence: measured on the 6502's transistor netlist (visual6502, perfect6502),
+ * where the first opcode is fetched nine cycles after the one in which /RES rises. */
+#define RES_WAIT 2
+
 typedef struct {
     block_t  blk;
     port_t   pins;
@@ -41,6 +46,7 @@ typedef struct {
     bool     rdy_low;           /* RDY as sampled at the end of this cycle's PHI1 */
     bool     started;
     bool     in_reset;          /* /RES is low: the processor is held, its sequence not started */
+    uint8_t  res_wait;          /* cycles still held after /RES rose, before the sequence */
     uint8_t  ddr, data;         /* the port registers */
     uint8_t  bit6, bit7;        /* charge on the unbonded P6, P7 */
     uint64_t fall6, fall7;      /* cycle the charge is gone */
@@ -124,12 +130,18 @@ static void clock_edge(cpu_t *c, bool phi0, int data) {
         /* /RES low: the processor stays in reset, reading (R/W high) without moving on, however
          * long the line is held; the port's direction register is cleared */
         c->in_reset = true;
+        c->res_wait = RES_WAIT;
         c->ddr = 0;
         c->bus = (c->bus & ~(M6502_SYNC | M6502_RES)) | M6502_RW;
+    } else if (c->in_reset && c->res_wait) {
+        /* /RES has risen: it passes the input synchronizer, then the sequence's first step (the
+         * forced opcode fetch) is a read cycle of its own */
+        c->res_wait--;
+        c->bus = (c->bus & ~(M6502_SYNC | M6502_RES)) | M6502_RW;
     } else if (c->in_reset) {
-        /* /RES has risen: the reset sequence runs once, seven cycles (the step that would fetch an
-         * opcode, the next byte, three stack reads with S counting down, and the vector at
-         * $FFFC-$FFFD) before the first opcode fetch, as on the 6502's data sheet */
+        /* then the reset sequence runs once: the next byte, three stack reads with S counting
+         * down and the vector at $FFFC-$FFFD, and the first opcode is fetched in the ninth cycle
+         * after the one in which /RES rose, as the 6502's netlist (visual6502) does it */
         c->in_reset = false;
         c->bus = m6502_tick(&c->cpu, in | M6502_SYNC | M6502_RES);
     } else {
@@ -246,5 +258,5 @@ static const char *chip_load(block_t *b, state_in_t *in) {
 const block_class_t MOS6510_BLOCK = {
     .type = "mos6510", .title = "6510 processor",
     .create = create_default, .destroy = cpu_destroy, .power = cpu_power, .settle = cpu_settle,
-    .state_version = 2, .save = chip_save, .load = chip_load,
+    .state_version = 3, .save = chip_save, .load = chip_load,
 };
