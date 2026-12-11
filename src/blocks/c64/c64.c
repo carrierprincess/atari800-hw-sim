@@ -727,6 +727,10 @@ static const char *c64_set(block_t *b, const char *key, const char *value) {
     return "unknown parameter";
 }
 
+static void c64_params(block_t *b, void (*put)(void *ctx, const char *key, const char *value), void *ctx) {
+    put(ctx, "power", self(b)->on ? "on" : "off");
+}
+
 static void c64_settle(block_t *b) {
     c64_t *c = self(b);
     conn_check(c);
@@ -959,7 +963,7 @@ const block_class_t C64_BLOCK = {
     .type = "c64", .title = "Commodore 64",
     .destroy = c64_destroy, .step = c64_step, .settle = c64_settle, .plugged = c64_plugged, .sim = c64_sim,
     .power = c64_power, .set = c64_set,
-    .state_version = 1, .save = c64_save, .load = c64_load, .child = c64_child,
+    .state_version = 2, .save = c64_save, .load = c64_load, .child = c64_child, .params = c64_params,
 };
 
 /* For probes: the level on a net by its name on the board ("/A15", "PHI2"); -1 if there is none. */

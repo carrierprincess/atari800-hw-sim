@@ -26,7 +26,14 @@ static block_t *make(void *ctx, const char *type, const char *name, const state_
                      char *why, size_t len) {
     (void)ctx;
     (void)name;
-    if (!strcmp(type, "c64")) return make_c64(why, len);
+    if (!strcmp(type, "c64")) {
+        block_t *b = make_c64(why, len);
+        for (int i = 0; b && i < nparams; i++) {
+            const char *no = block_set(b, params[i].key, params[i].value);
+            if (no) { snprintf(why, len, "a c64 cannot be made with %s %s: %s", params[i].key, params[i].value, no); C64_BLOCK.destroy(b); return NULL; }
+        }
+        return b;
+    }
     if (!strcmp(type, "tv")) return state_make_block(&MONITOR_BLOCK, params, nparams, why, len);
     snprintf(why, len, "no %s on this bench", type);
     return NULL;
@@ -50,6 +57,11 @@ static void frame(graph_t *g) {
     monitor_run(find(g, "tv"), 0, 0);
 }
 
+/* SW1 */
+static void power(graph_t *g, bool on) {
+    block_set(find(g, "c64"), "power", on ? "on" : "off");
+}
+
 static uint32_t pc(graph_t *g) {
     mos6510_regs_t r;
     mos6510_regs(c64_cpu(find(g, "c64")), &r);
@@ -63,6 +75,6 @@ static uint64_t picture(graph_t *g) {
 
 int main(int argc, char **argv) {
     static const proof_machine_t pm = { .name = "c64", .n = 140, .m = 20, .build = build, .make = make, .frame = frame,
-                                        .pc = pc, .picture = picture };
+                                        .pc = pc, .picture = picture, .power = power };
     return proof_main(&pm, argc, argv);
 }
