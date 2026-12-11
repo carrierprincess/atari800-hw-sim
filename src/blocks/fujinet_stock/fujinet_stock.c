@@ -3,11 +3,16 @@
  * The bytes between the ESP32's UART and NetSIO are handled as the FujiNet project's Altirra
  * device does it (fujinet-emulator-bridge/altirra-custom-device/netsio.atdevice, commit
  * 59d41f803cfbc42e2232cf1278e1abfd977bda6b), since that is what the firmware's NetSIO side is
- * built and tested against: the five command-frame bytes go as COMMAND ON and one data block
- * after the checksum byte; COMMAND going high sends COMMAND OFF with a sync request and the
- * device's ACK follows at once; the data frame of a write is held to the size the device names,
+ * built and tested against: the five command-frame bytes go as one data block after the
+ * checksum byte; COMMAND going high sends COMMAND OFF with a sync request and the device's ACK
+ * follows at once; the data frame of a write is held to the size the device names,
  * and its last byte goes with a sync request, its ACK about 1 ms (1800 machine cycles) later;
- * other bytes go one by one; nothing is sent toward the computer while it holds COMMAND low. */
+ * other bytes go one by one; nothing is sent toward the computer while it holds COMMAND low.
+ * One change from that device: COMMAND ON goes when the COMMAND pin falls, as the ESP32 sees
+ * the pin itself, not after the fifth byte. The Altirra device gets its bytes from the
+ * emulated POKEY whole, at whatever rate; here they come through the ESP32's UART, and at the
+ * wrong rate a frame comes out short or garbled. The firmware must still see the command, so
+ * that it counts the bad frames and falls back to the other rate, as it does on the board. */
 #define _GNU_SOURCE
 #include "fujinet_stock.h"
 
@@ -22,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -88,6 +94,7 @@ typedef struct {
     uint64_t  steps;
     char      program[PATH_MAX], sd[PATH_MAX], config[PATH_MAX], dir[PATH_MAX];
     char      status[256];
+    FILE     *netsio_log;
 } fsb_t;
 
 static fsb_t *self(const block_t *b) { return b->self; }
@@ -223,6 +230,8 @@ static void fw_start(fsb_t *f) {
         int devnull = open("/dev/null", O_RDONLY);
         if (devnull >= 0) dup2(devnull, 0);
         setpgid(0, 0);
+        prctl(PR_SET_PDEATHSIG, SIGKILL);       /* the module goes when the bench does */
+        if (getppid() == 1) _exit(127);
         if (chdir(cwd) < 0) _exit(127);
         char *argv[10];
         int n = 0;
@@ -290,17 +299,17 @@ static void esp_eval(net_sim_t *s, sim_part_t *p) {
     pin_out(s, p, 5, DRV_PULLUP);
 }
 static const ic_type_t IC_ESP32_STOCK = {
-    "ESP32-WROVER",
-    "GND:P 3V3:P EN:m IO36:m IO39:B IO34:m IO35:m IO32:m IO33:B IO25:m IO26:O IO27:O IO14:m IO12:m "
+    .name = "ESP32-WROVER",
+    .pins = "GND:P 3V3:P EN:m IO36:m IO39:B IO34:m IO35:m IO32:m IO33:B IO25:m IO26:O IO27:O IO14:m IO12:m "
     "GND:P IO13:m SD2:m SD3:m CMD:m CLK:m SD0:m SD1:m IO15:m IO2:m IO0:m IO4:m NC:m NC:m IO5:m "
     "IO18:m IO19:m NC:m IO21:O RXD0:m TXD0:m IO22:O IO23:m GND:P",
-    esp_eval, 0, 0, 0, TECH_CMOS, 0
+    .eval = esp_eval, .tech = TECH_CMOS,
 };
 
 static void diode_eval(net_sim_t *s, sim_part_t *p) {
     pin_out(s, p, 2, pin_in(s, p, 1) == 1 ? DRV_HI : DRV_Z);
 }
-static const ic_type_t IC_STOCK_DIODE = { "DIODE", "A:M K:O", diode_eval, 0, 0, 0, TECH_CMOS, 0 };
+static const ic_type_t IC_STOCK_DIODE = { .name = "DIODE", .pins = "A:M K:O", .eval = diode_eval, .tech = TECH_CMOS };
 
 static void plug_eval(net_sim_t *s, sim_part_t *p) {
     fsb_t *f = p->user;
@@ -308,15 +317,15 @@ static void plug_eval(net_sim_t *s, sim_part_t *p) {
         if (pin != SIO_GND_A && pin != SIO_GND_B) pin_out(s, p, pin, f->plug_drv[pin]);
 }
 static const ic_type_t IC_STOCK_PLUG = {
-    "SIO PLUG", "1:B 2:B 3:B 4:m 5:B 6:m 7:B 8:B 9:B 10:B 11:B 12:B 13:B",
-    plug_eval, 0, 0, 0, TECH_CMOS, 0
+    .name = "SIO PLUG", .pins = "1:B 2:B 3:B 4:m 5:B 6:m 7:B 8:B 9:B 10:B 11:B 12:B 13:B",
+    .eval = plug_eval, .tech = TECH_CMOS,
 };
 
 static void usb_eval(net_sim_t *s, sim_part_t *p) {
     fsb_t *f = p->user;
     pin_out(s, p, 2, f->usb ? DRIVE(S_SUPPLY, 1) : DRV_PULLDN);
 }
-static const ic_type_t IC_STOCK_USB = { "USB-C", "GND:m VBUS:O", usb_eval, 0, 0, 0, TECH_CMOS, 0 };
+static const ic_type_t IC_STOCK_USB = { .name = "USB-C", .pins = "GND:m VBUS:O", .eval = usb_eval, .tech = TECH_CMOS };
 
 static int rail_of(const char *net) { return !strcmp(net, "FN$GND") ? RAIL_GND : RAIL_NONE; }
 
@@ -441,7 +450,6 @@ static void got_byte(fsb_t *f, uint8_t b, bool cmd_low, double t) {
         if (--f->write_left == 0) {
             if (cmd_low) {                      /* the command frame's checksum byte */
                 f->out_buf[f->out_len++] = b;
-                netsio_hub_send(f->hub, NETSIO_COMMAND_ON, NULL, 0);
                 out_flush(f);
             } else {                            /* the last byte of a write's data frame */
                 out_flush(f);
@@ -465,6 +473,7 @@ static void command_edge(fsb_t *f, bool low, double t) {
     if (low) {
         out_flush(f);                           /* a short data frame goes as it is */
         f->write_left = 5;
+        netsio_hub_send(f->hub, NETSIO_COMMAND_ON, NULL, 0);
         return;
     }
     out_flush(f);                               /* a short command frame goes as it is */
@@ -491,9 +500,11 @@ static void uart_rx(fsb_t *f, uint8_t level, bool cmd_low, double t) {
         while (f->rx_busy && t >= f->rx_next) {
             if (f->rx_bit < 8) f->rx_shift |= (unsigned)level << f->rx_bit;
             else {
+                /* a byte with a low stop bit is still put in the FIFO, its frame error flagged
+                 * (ESP-IDF's UART driver hands it to the firmware like any other) */
                 f->rx_busy = false;
-                if (level) got_byte(f, (uint8_t)f->rx_shift, cmd_low, t);
-                else f->framing_errors++;
+                if (!level) f->framing_errors++;
+                got_byte(f, (uint8_t)f->rx_shift, cmd_low, t);
             }
             f->rx_bit++;
             f->rx_next += f->bit_ps;
@@ -657,6 +668,12 @@ static block_t *fs_create(void) {
     if (!mkdtemp(f->dir)) f->dir[0] = 0;
     f->hub = netsio_hub_open();
     if (!f->hub) log_line(f, "cannot open the NetSIO hub's socket");
+    else if (getenv("FUJIBENCH_NETSIO_LOG") && f->dir[0]) {   /* every NetSIO datagram, for study */
+        char path[PATH_MAX + 16];
+        snprintf(path, sizeof path, "%s/netsio.log", f->dir);
+        f->netsio_log = fopen(path, "w");
+        netsio_hub_trace(f->hub, f->netsio_log);
+    }
 
     net_sim_desc_t desc = { .rail_of = rail_of, .kind_of = kind_of, .cycles_per_us = FN_CPU_HZ / 1e6 };
     net_sim_t *s = &f->sim;
@@ -693,6 +710,7 @@ static void fs_destroy(block_t *b) {
     fsb_t *f = self(b);
     fw_stop(f);
     netsio_hub_close(f->hub);
+    if (f->netsio_log) fclose(f->netsio_log);
     net_sim_free(&f->sim);
     port_free(&f->sio);
     pthread_mutex_destroy(&f->log_mu);

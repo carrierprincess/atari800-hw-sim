@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "fw_fujinet_apple2.h"
+#include "fw_fujinet_iec.h"
 
 enum { P_GND = 1, P_3V3 = 2, P_EN = 3 };
 
@@ -23,6 +24,9 @@ const char ESP32_WROVER_E_PIN_LIST[] =
 /* the firmwares a module can be flashed with; NULL ends the list */
 static const esp32s3_fw_t *const firmwares[] = {
     &FW_FUJINET_APPLE2,
+    &FW_FUJINET_IEC_FUJIAPPLE,
+    &FW_FUJINET_IEC_FUJIAPPLE_FORK,
+    &FW_FUJINET_IEC_NUGGET,
     NULL,
 };
 

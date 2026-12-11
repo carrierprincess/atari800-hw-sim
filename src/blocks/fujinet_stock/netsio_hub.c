@@ -47,6 +47,7 @@ struct netsio_hub {
     volatile int waiting;            /* q_count, read without the lock */
 
     netsio_stats_t st;
+    FILE *trace;
 };
 
 static double now_s(void) {
@@ -55,7 +56,17 @@ static double now_s(void) {
     return (double)t.tv_sec + t.tv_nsec * 1e-9;
 }
 
+static void trace(netsio_hub_t *h, char dir, const uint8_t *buf, size_t n) {
+    FILE *f = h->trace;
+    if (!f) return;
+    fprintf(f, "%.6f %c", now_s(), dir);
+    for (size_t i = 0; i < n; i++) fprintf(f, " %02X", buf[i]);
+    fputc('\n', f);
+    fflush(f);
+}
+
 static void send_to(netsio_hub_t *h, const struct sockaddr_in *to, const uint8_t *buf, size_t n) {
+    trace(h, '>', buf, n);
     sendto(h->fd, buf, n, MSG_NOSIGNAL, (const struct sockaddr *)to, sizeof *to);
 }
 
@@ -88,6 +99,7 @@ static bool same_peer(const struct sockaddr_in *a, const struct sockaddr_in *b) 
 /* One datagram from the device (hub.py NetSIOHandler.handle and NetSIOHub.handle_device_msg). */
 static void handle(netsio_hub_t *h, const uint8_t *d, int n, const struct sockaddr_in *from) {
     if (n < 1) return;
+    trace(h, '<', d, (size_t)n);
     uint8_t id = d[0];
     const uint8_t *arg = d + 1;
     int na = n - 1;
@@ -287,6 +299,12 @@ bool netsio_hub_pop(netsio_hub_t *h, netsio_msg_t *m) {
     }
     pthread_mutex_unlock(&h->mu);
     return got;
+}
+
+void netsio_hub_trace(netsio_hub_t *h, FILE *f) {
+    pthread_mutex_lock(&h->mu);
+    h->trace = f;
+    pthread_mutex_unlock(&h->mu);
 }
 
 netsio_stats_t netsio_hub_stats(const netsio_hub_t *h) {

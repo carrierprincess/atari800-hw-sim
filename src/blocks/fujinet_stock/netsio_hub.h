@@ -64,6 +64,11 @@ bool netsio_hub_sync(netsio_hub_t *h, uint8_t id, const uint8_t *arg, int n, int
 int  netsio_hub_waiting(const netsio_hub_t *h);
 bool netsio_hub_pop(netsio_hub_t *h, netsio_msg_t *m);
 
+/* Writes every datagram each way to f (NULL to stop): wall-clock seconds, '>' to the device or
+ * '<' from it, then its bytes in hex. */
+#include <stdio.h>
+void netsio_hub_trace(netsio_hub_t *h, FILE *f);
+
 /* Counts of what went each way, for a look at the block. */
 typedef struct { uint64_t to_device, from_device, syncs, sync_timeouts, dropped; } netsio_stats_t;
 netsio_stats_t netsio_hub_stats(const netsio_hub_t *h);
