@@ -18,6 +18,9 @@
 #include "blocks/sn74125/sn74125.h"
 #include "blocks/ttl7400/ttl7400.h"
 #include "blocks/ne556/ne556.h"
+#include "blocks/lm565/lm565.h"
+#include "blocks/lm311/lm311.h"
+#include "analog.h"
 
 extern const board_data_t bd_kim1;
 
@@ -28,6 +31,7 @@ extern const board_data_t bd_kim1;
 enum { BP_OPEN, BP_IN, BP_OUT, BP_BOTH, BP_POWER };
 typedef struct {
     block_t *chip;
+    block_t *board;
     int      n;
     struct { uint8_t k, kind; int pin; } pins[64];
 } bridge_t;
@@ -59,7 +63,36 @@ typedef struct {
 } rc_t;
 
 /* What each seated chip is, so a cold start can bring a fresh one up in its place. */
-enum { MK_6502, MK_6530, MK_74145, MK_74125, MK_7400, MK_556, MK_6102 };
+enum { MK_6502, MK_6530, MK_74145, MK_74125, MK_7400, MK_556, MK_6102, MK_565, MK_311 };
+
+/* The cassette stages' analog parts, solved as circuits (analog.h) from the board table: each
+ * part's value and nets as the table has them. */
+#define TAPE_TICK_EDGES 8                       /* the stages step every 4 us */
+#define TAPE_DT         (TAPE_TICK_EDGES * HALF_PS * 1e-12)
+#define TAPE_MAX_PARTS  16
+typedef struct {
+    an_ckt_t ckt;
+    int      npart, part[TAPE_MAX_PARTS], elem[TAPE_MAX_PARTS];
+    bool     dc_done;
+} tape_ckt_t;
+
+/* a run the board puts on one of its own pads: a node's voltage, or the current into a pin */
+typedef struct { int pad; pin_run_t run; } board_run_t;
+
+typedef struct {
+    tape_ckt_t in, pll, out, sup;
+    /* sources and injections in the circuits */
+    int e_aud, e_vcc_in, e_v12, e_v11, e_v8, e_ref, e_tin, e_i7, e_i9, e_out;
+    /* nets */
+    int n_aud, n_12, n_11, n_dem, n_r, n_c, n_ref, n_tin, n_tout, n_in2, n_in3, n_cmpp, n_cmpn, n_audh, n_audl;
+    /* the pads the board's own runs are put on */
+    board_run_t in2, in3, v11, dem, ir, c9, cmpp, cmpn;
+    int     conn_l;                             /* the AUDIO IN contact's pad */
+    double  v11v;                               /* the 565's supply as last solved (NAN: none) */
+    int     v12_seen;                           /* +12 V as last looked at: -1 not yet, 0 off, 1 on */
+    int     audh_pin, audl_pin;                 /* the application port's pins for A-P, A-M */
+    double  vr1;                                /* VR1's setting, ohms */
+} tape_t;
 
 typedef struct kim {
     block_t   blk;
@@ -89,6 +122,10 @@ typedef struct kim {
     uint64_t  lit;          /* bit 7 * digit + segment */
     double    ema[42];      /* each segment's smoothed brightness as of ema_at */
     ps_t      ema_at[42];
+    /* the cassette stages */
+    block_t  *u27, *u28;
+    int       u27_part, u28_part;
+    tape_t    tape;
 } kim_t;
 
 static kim_t *self(const block_t *b) { return b->self; }
@@ -97,8 +134,9 @@ static kim_t *self(const block_t *b) { return b->self; }
 /* Chips on their pads (as on the 2600's board: blocks/atari2600)            */
 /* ------------------------------------------------------------------------ */
 
-static void bridge_init(net_sim_t *s, sim_part_t *p, bridge_t *br, block_t *chip) {
+static void bridge_init(net_sim_t *s, sim_part_t *p, bridge_t *br, block_t *chip, block_t *board) {
     br->chip = chip;
+    br->board = board;
     br->n = 0;
     port_t *pt = &chip->ports[0];
     for (int k = 1; k <= pt->npins && br->n < 64; k++) {
@@ -115,6 +153,8 @@ static void bridge_init(net_sim_t *s, sim_part_t *p, bridge_t *br, block_t *chip
         br->pins[br->n].kind = kind;
         br->pins[br->n].pin = pin;
         br->n++;
+        /* an analog output: its run reaches the net through the pad */
+        if (pt->run && pin >= 0) net_sim_pin_run(s, pin, &pt->run[k]);
     }
 }
 
@@ -132,8 +172,10 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
     bridge_t *br = p->user;
     block_t *b = br->chip;
     port_t *pt = &b->ports[0];
+    b->now = br->board->now;
     for (int i = 0; i < br->n; i++) {
         int k = br->pins[i].k, pin = br->pins[i].pin;
+        if (pt->in_run && pin >= 0) port_present_run(pt, k, net_sim_pin_in_run(s, pin, &pt->in_sum[k]));
         switch (br->pins[i].kind) {
         case BP_BOTH: {
             drive_t d = net_rest(s, pin);
@@ -213,6 +255,8 @@ static block_t *make_chip(kim_t *v, int maker, int arg) {
     case MK_7400:  return ttl7400_create(arg);
     case MK_556:   return ne556_create();
     case MK_6102:  return sram6102_create();
+    case MK_565:   return lm565_create();
+    case MK_311:   return lm311_create();
     }
     return NULL;
 }
@@ -230,7 +274,7 @@ static block_t *seat(kim_t *v, const char *ref, int maker, int arg, const char *
     v->part[i] = part;
     v->type[i] = (ic_type_t){ chip->name, pins, chip_eval, 0, 0, 0, TECH_NMOS };
     ic_bind_type(&v->sim, part, &v->type[i]);
-    bridge_init(&v->sim, &v->sim.parts[part], &v->bridge[i], chip);
+    bridge_init(&v->sim, &v->sim.parts[part], &v->bridge[i], chip, &v->blk);
     v->sim.parts[part].user = &v->bridge[i];
     return chip;
 }
@@ -326,6 +370,8 @@ static int kind_of(const char *ref) {
         if ((n >= 26 && n <= 32) || (n >= 41 && n <= 46)) return PART_LINK;   /* series resistors */
         if (n == 12 || n == 13) return PART_OTHER;                           /* the RC networks' */
         if (n == 47) return PART_OTHER;                                      /* Q7's base shunt */
+        if (n == 6 || n == 8 || (n >= 9 && n <= 11) || n == 14 || n == 15 || n == 33 || n == 34 ||
+            (n >= 50 && n <= 52)) return PART_OTHER;                         /* the cassette stages' */
         return PART_RESISTOR;
     }
     return PART_OTHER;
@@ -412,6 +458,323 @@ void kim1_display_segments(block_t *b, uint8_t seg[6]) {
 }
 
 /* ------------------------------------------------------------------------ */
+/* The cassette stages                                                       */
+/* ------------------------------------------------------------------------ */
+
+/* A part's value as the board table marks it: "10K", "2K2", "5M", "47", "6.8nF", "1uF". */
+static double part_value(const char *s) {
+    char *end;
+    double x = strtod(s, &end);
+    double mult = 1;
+    switch (*end) {
+    case 'K': mult = 1e3; break;
+    case 'M': mult = 1e6; break;
+    case 'R': mult = 1; break;
+    case 'm': mult = 1e-3; break;
+    case 'u': mult = 1e-6; break;
+    case 'n': mult = 1e-9; break;
+    case 'p': mult = 1e-12; break;
+    default: return x;
+    }
+    if (end[1] >= '0' && end[1] <= '9') {               /* "2K2" */
+        double frac = strtod(end + 1, NULL);
+        int digits = (int)strspn(end + 1, "0123456789");
+        x += frac / pow(10, digits);
+    }
+    return x * mult;
+}
+
+static const char *net_short(const kim_t *v, int net) {
+    const char *n = v->sim.nets[net].name;
+    return strchr(n, '$') ? strchr(n, '$') + 1 : n;
+}
+
+/* The node of a part's pad k (1-based) in circuit c. */
+static int pad_node(kim_t *v, an_ckt_t *c, int part, int k) {
+    int pin = part_pin(&v->sim.parts[part], k);
+    if (pin < 0) return 0;
+    return an_node(c, net_short(v, v->sim.pins[pin].net));
+}
+
+/* Adds the board's part ref to circuit t: R, C, a 1N914, or VR1 (a pot). */
+static int tape_part(kim_t *v, tape_ckt_t *t, const char *ref) {
+    char full[24];
+    snprintf(full, sizeof full, "KIM_%s", ref);
+    int part = net_sim_find_part(&v->sim, full);
+    if (part < 0 || t->npart >= TAPE_MAX_PARTS) return -1;
+    const bd_comp_t *bc = &bd_kim1.comps[part];
+    an_ckt_t *c = &t->ckt;
+    int a = pad_node(v, c, part, 1), b = pad_node(v, c, part, 2), e;
+    if (ref[0] == 'C' && ref[1] == 'R') {
+        e = an_add(c, AN_D, ref, a, b, 0, 0);
+        c->e[e].dio = AN_1N4148;                         /* the 1N914 is the 1N4148's die */
+    } else if (ref[0] == 'C') {
+        e = an_add(c, AN_C, ref, a, b, 0, part_value(bc->value));
+    } else if (!strcmp(ref, "VR1")) {
+        e = an_add(c, AN_POT, ref, a, b, pad_node(v, c, part, 3), part_value(bc->value));
+    } else {
+        e = an_add(c, AN_R, ref, a, b, 0, part_value(bc->value));
+    }
+    t->part[t->npart] = part;
+    t->elem[t->npart++] = e;
+    return e;
+}
+
+/* A part out of circuit (removed, or a pad open) is open in its circuit. */
+static void tape_faults(kim_t *v, tape_ckt_t *t) {
+    bool changed = false;
+    for (int i = 0; i < t->npart; i++) {
+        const sim_part_t *p = &v->sim.parts[t->part[i]];
+        bool out = p->removed;
+        for (int k = 0; k < p->npins && !out; k++) out = v->sim.pins[p->first_pin + k].fault == PF_OPEN;
+        int f = out ? AN_OPEN : AN_OK;
+        if (t->ckt.e[t->elem[i]].fault != f) { t->ckt.e[t->elem[i]].fault = f; changed = true; }
+    }
+    if (changed) an_changed(&t->ckt);
+}
+
+/* A source that is there or not: an open source has no say on its node. */
+static void tape_source(tape_ckt_t *t, int e, bool there, double value) {
+    an_elem_t *x = &t->ckt.e[e];
+    int f = there ? AN_OK : AN_OPEN;
+    if (x->fault != f) { x->fault = f; an_changed(&t->ckt); }
+    x->value = there ? value : 0;
+}
+
+static int board_pad(kim_t *v, const char *ref, int k) {
+    char full[24];
+    snprintf(full, sizeof full, "KIM_%s", ref);
+    int part = net_sim_find_part(&v->sim, full);
+    return part < 0 ? -1 : part_pin(&v->sim.parts[part], k);
+}
+
+static void board_run_init(kim_t *v, board_run_t *r, const char *ref, int k, bool sum) {
+    r->pad = board_pad(v, ref, k);
+    memset(&r->run, 0, sizeof r->run);
+    r->run.sum = sum;
+    if (r->pad >= 0) net_sim_pin_run(&v->sim, r->pad, &r->run);
+}
+
+static void board_run_put(board_run_t *r, double x, ps_t at) {
+    r->run.v[0] = (float)x;
+    r->run.n = 1;
+    r->run.rate = 1.0 / TAPE_DT;
+    r->run.at = at;
+    r->run.seq++;
+}
+
+/* What the chips put on one of the board's nets, the board's own run there left out. */
+static const pin_run_t *chip_run(kim_t *v, int net, const board_run_t *own, pin_run_t *sum) {
+    return net < 0 ? NULL : net_sim_net_run_except(&v->sim, net, own ? own->pad : -1, sum);
+}
+
+static double run_mean(const pin_run_t *r) {
+    double s = 0;
+    for (int i = 0; i < r->n; i++) s += r->v[i];
+    return s / r->n;
+}
+
+static int find_net(kim_t *v, const char *name) {
+    char full[32];
+    snprintf(full, sizeof full, "KIM$%s", name);
+    return net_sim_find_net(&v->sim, full);
+}
+
+static bool net_is(const kim_t *v, int net, int level, int strength) {
+    if (net < 0) return false;
+    const sim_net_t *n = &v->sim.nets[net];
+    if (n->root >= 0) n = &v->sim.nets[n->root];
+    return !n->contention && n->strength >= strength && n->level == level;
+}
+
+/* The +12 V the application connector brings in, as a voltage (NAN: none). */
+static double tape_v12(kim_t *v) {
+    tape_t *tp = &v->tape;
+    return net_is(v, tp->n_12, 1, S_STRONG) ? 12.0 : NAN;
+}
+
+static void tape_build(kim_t *v) {
+    tape_t *tp = &v->tape;
+    tp->n_aud = find_net(v, "AUDIN");   tp->n_12 = find_net(v, "+12V");    tp->n_11 = find_net(v, "+11V");
+    tp->n_dem = find_net(v, "DEM");     tp->n_r = find_net(v, "PLL_R");    tp->n_c = find_net(v, "PLL_C");
+    tp->n_ref = find_net(v, "PLL_REF"); tp->n_tin = find_net(v, "TAPE_IN"); tp->n_tout = find_net(v, "TAPE_OUT");
+    tp->n_in2 = find_net(v, "PLL_IN2"); tp->n_in3 = find_net(v, "PLL_IN3");
+    tp->n_cmpp = find_net(v, "CMP_P");  tp->n_cmpn = find_net(v, "CMP_N");
+    tp->n_audh = find_net(v, "AUD_H");  tp->n_audl = find_net(v, "AUD_L");
+
+    /* receive: the input network, on +5 V */
+    an_ckt_t *c = &tp->in.ckt;
+    an_init(c);
+    static const char *const in_parts[] = { "C6", "R8", "R14", "CR1", "CR2", "R15" };
+    for (size_t i = 0; i < sizeof in_parts / sizeof *in_parts; i++) tape_part(v, &tp->in, in_parts[i]);
+    tp->e_aud = an_add(c, AN_V, "AUDIN", an_node(c, "AUDIN"), 0, 0, 0);
+    tp->e_vcc_in = an_add(c, AN_V, "+5V", an_node(c, "+5V"), 0, 0, 5.0);
+
+    /* receive: the 565's supply, +12 V through CR4 and CR3 (their current is what the chip and R1
+     * draw, so the drop is the diodes' own law, solved directly) */
+    c = &tp->sup.ckt;
+    an_init(c);
+    tape_part(v, &tp->sup, "CR4");
+    tape_part(v, &tp->sup, "CR3");
+
+    /* receive: the VCO's timing parts, the loop filter, the ladder and the comparator's inputs */
+    c = &tp->pll.ckt;
+    an_init(c);
+    c->be = true;
+    static const char *const pll_parts[] = { "R50", "VR1", "C13", "C14", "C12", "R9", "C9", "R10", "C10", "R11",
+                                             "C11", "R51", "R52", "C8" };
+    for (size_t i = 0; i < sizeof pll_parts / sizeof *pll_parts; i++) tape_part(v, &tp->pll, pll_parts[i]);
+    tp->e_v12 = an_add(c, AN_V, "+12V", an_node(c, "+12V"), 0, 0, 12.0);
+    tp->e_v11 = an_add(c, AN_V, "+11V", an_node(c, "+11V"), 0, 0, 0);
+    tp->e_v8 = an_add(c, AN_V, "U27.8", an_node(c, "PLL_R"), 0, 0, 0);
+    tp->e_ref = an_add(c, AN_V, "U27.6", an_node(c, "PLL_REF"), 0, 0, 0);
+    tp->e_tin = an_add(c, AN_V, "TAPE_IN", an_node(c, "TAPE_IN"), 0, 0, 5.0);
+    tp->e_i7 = an_add(c, AN_I, "U27.7", 0, an_node(c, "DEM"), 0, 0);
+    tp->e_i9 = an_add(c, AN_I, "U27.9", 0, an_node(c, "PLL_C"), 0, 0);
+    an_elem_t *pot = an_find(c, "VR1");
+    if (pot) pot->p[0] = tp->vr1 / pot->value;
+
+    /* send: TAPE_OUT to AUDIO OUT HI and LO */
+    c = &tp->out.ckt;
+    an_init(c);
+    static const char *const out_parts[] = { "C4", "R6", "R34", "R33" };
+    for (size_t i = 0; i < sizeof out_parts / sizeof *out_parts; i++) tape_part(v, &tp->out, out_parts[i]);
+    tp->e_out = an_add(c, AN_V, "TAPE_OUT", an_node(c, "TAPE_OUT"), 0, 0, 0);
+
+    /* the board's runs: each node's voltage on one passive's pad; pin 8's current on VR1's */
+    board_run_init(v, &tp->in2, "R14", 2, false);
+    board_run_init(v, &tp->in3, "R15", 2, false);
+    board_run_init(v, &tp->v11, "CR3", 2, false);
+    board_run_init(v, &tp->dem, "C12", 1, false);
+    board_run_init(v, &tp->ir, "VR1", 1, true);
+    board_run_init(v, &tp->c9, "C13", 1, false);
+    board_run_init(v, &tp->cmpp, "R51", 2, false);
+    board_run_init(v, &tp->cmpn, "R11", 2, false);
+    tp->conn_l = part_pin(&v->sim.parts[v->conn[KIM_PORT_APP].part], kim1_edge_pin("L"));
+    tp->audh_pin = kim1_edge_pin("P");
+    tp->audl_pin = kim1_edge_pin("M");
+    tp->in.dc_done = tp->pll.dc_done = tp->out.dc_done = tp->sup.dc_done = false;
+    tp->v12_seen = -1;
+}
+
+static void tape_ckt_step(tape_ckt_t *t) {
+    if (!t->dc_done) {
+        if (!an_dc(&t->ckt)) return;
+        an_tran_begin(&t->ckt, TAPE_DT);
+        t->dc_done = true;
+        return;
+    }
+    an_tran_step(&t->ckt);
+}
+
+/* One step of the cassette stages, at time t: the circuits move on with what the chips put out
+ * over the last step, the board's runs take the new voltages, and the 565 and 311 settle. */
+static void tape_tick(kim_t *v, ps_t t) {
+    tape_t *tp = &v->tape;
+    net_sim_t *s = &v->sim;
+    pin_run_t sum;
+
+    /* AUDIO IN: what reaches contact L through the application connector */
+    const pin_run_t *in = port_in_run(&v->ports[KIM_PORT_APP], kim1_edge_pin("L"));
+    if (tp->conn_l >= 0) net_sim_pin_run(s, tp->conn_l, in);
+    const pin_run_t *aud = chip_run(v, tp->n_aud, NULL, &sum);
+    double vaud = 0;
+    if (aud) {                                          /* the sample at t, or the last before it */
+        long k = aud->rate > 0 && t >= aud->at ? (long)((double)(t - aud->at) * 1e-12 * aud->rate) : 0;
+        if (k >= aud->n) k = aud->n - 1;
+        vaud = aud->v[k];
+    }
+    tape_faults(v, &tp->in);
+    tape_source(&tp->in, tp->e_aud, aud != NULL, vaud);
+    tape_ckt_step(&tp->in);
+
+    /* +12 V coming or going powers the 311 up or down: the solver looks at every part's supply */
+    double v12 = tape_v12(v);
+    if ((int)!isnan(v12) != tp->v12_seen) {
+        tp->v12_seen = !isnan(v12);
+        bool changed = false;
+        for (int i = 0; i < s->nparts; i++) {
+            uint8_t power = s->parts[i].power;
+            net_sim_update_part_power(s, i);
+            changed |= s->parts[i].power != power;
+        }
+        if (changed) {
+            net_sim_rebuild(s);
+            for (int i = 0; i < s->nparts; i++) if (s->parts[i].eval) net_sim_mark_dirty(s, i);
+            net_sim_settle(s);
+        }
+    }
+
+    /* the supply: +12 V, and the 565's own draw (the current its pin 10 puts out) plus R1's */
+    const pin_run_t *draw = chip_run(v, tp->n_11, &tp->v11, &sum);
+    an_ckt_t *pc = &tp->pll.ckt;
+    an_elem_t *r50 = an_find(pc, "R50");
+    double load = (draw && draw->sum ? -run_mean(draw) : 0) +
+                  (r50 && r50->fault == AN_OK ? (an_v(pc, r50->n[0]) - an_v(pc, r50->n[1])) / r50->value : 0);
+    tape_faults(v, &tp->sup);
+    bool v12_there = !isnan(v12);
+    bool diodes = tp->sup.ckt.e[0].fault == AN_OK && tp->sup.ckt.e[1].fault == AN_OK;
+    if (!v12_there || !diodes) tp->v11v = NAN;
+    else {
+        if (load < 0) load = 0;
+        double drop = 0;
+        for (int i = 0; i < 2; i++) {
+            const an_diode_model_t *m = &tp->sup.ckt.e[i].dio;
+            drop += m->n * 0.025852 * log(load / m->is + 1) + load * m->rs;
+        }
+        tp->v11v = v12 - drop;
+    }
+
+    /* the VCO's parts and the filters, with what U27 put out over the last step */
+    tape_faults(v, &tp->pll);
+    tape_source(&tp->pll, tp->e_v12, v12_there, v12);
+    tape_source(&tp->pll, tp->e_v11, !isnan(tp->v11v), tp->v11v);
+    const pin_run_t *r;
+    r = chip_run(v, tp->n_r, &tp->ir, &sum);
+    tape_source(&tp->pll, tp->e_v8, r && !r->sum, r ? r->v[r->n - 1] : 0);
+    r = chip_run(v, tp->n_ref, NULL, &sum);
+    tape_source(&tp->pll, tp->e_ref, r && !r->sum, r ? r->v[r->n - 1] : 0);
+    r = chip_run(v, tp->n_dem, &tp->dem, &sum);
+    tp->pll.ckt.e[tp->e_i7].value = r && r->sum ? run_mean(r) : 0;
+    r = chip_run(v, tp->n_c, &tp->c9, &sum);
+    tp->pll.ckt.e[tp->e_i9].value = r && r->sum ? run_mean(r) : 0;
+    bool tin_lo = net_is(v, tp->n_tin, 0, S_STRONG), tin_hi = net_is(v, tp->n_tin, 1, S_RES);
+    tape_source(&tp->pll, tp->e_tin, tin_lo || tin_hi, tin_lo ? 0.2 : 5.0);
+    tape_ckt_step(&tp->pll);
+
+    /* send: TAPE_OUT as the 7400 puts it out, high or low */
+    tape_faults(v, &tp->out);
+    bool out_hi = net_is(v, tp->n_tout, 1, S_RES), out_lo = net_is(v, tp->n_tout, 0, S_STRONG);
+    tape_source(&tp->out, tp->e_out, out_hi || out_lo, out_hi ? 5.0 : 0.2);
+    tape_ckt_step(&tp->out);
+    port_t *app = &v->ports[KIM_PORT_APP];
+    an_ckt_t *c = &tp->out.ckt;
+    float h = (float)an_v(c, an_node(c, "AUD_H")), l = (float)an_v(c, an_node(c, "AUD_L"));
+    pin_drive_samples(app, tp->audh_pin, &h, 1, 1.0 / TAPE_DT, t);
+    pin_drive_samples(app, tp->audl_pin, &l, 1, 1.0 / TAPE_DT, t);
+
+    /* the new voltages on the board's pads */
+    c = &tp->in.ckt;
+    board_run_put(&tp->in2, an_v(c, an_node(c, "PLL_IN2")), t);
+    board_run_put(&tp->in3, an_v(c, an_node(c, "PLL_IN3")), t);
+    c = &tp->pll.ckt;
+    if (isnan(tp->v11v)) tp->v11.run.n = 0; else board_run_put(&tp->v11, tp->v11v, t);
+    board_run_put(&tp->dem, an_v(c, an_node(c, "DEM")), t);
+    board_run_put(&tp->c9, an_v(c, an_node(c, "PLL_C")), t);
+    board_run_put(&tp->cmpp, an_v(c, an_node(c, "CMP_P")), t);
+    board_run_put(&tp->cmpn, an_v(c, an_node(c, "CMP_N")), t);
+    /* the current R1 (and C14) draw into pin 8: what the source standing for the pin gives */
+    an_elem_t *e8 = &c->e[tp->e_v8];
+    if (e8->fault == AN_OK && e8->br >= 0) board_run_put(&tp->ir, c->x[e8->br], t);
+    else tp->ir.run.n = 0;
+
+    if (v->u27_part >= 0) net_sim_mark_dirty(s, v->u27_part);
+    if (v->u28_part >= 0) net_sim_mark_dirty(s, v->u28_part);
+    net_sim_mark_dirty(s, v->conn[KIM_PORT_APP].part);
+    net_sim_settle(s);
+}
+
+/* ------------------------------------------------------------------------ */
 /* Running                                                                   */
 /* ------------------------------------------------------------------------ */
 
@@ -429,6 +792,10 @@ static ps_t kim_step(block_t *b) {
     if (!v->osc) {
         net_sim_mark_dirty(&v->sim, v->part[0]);
         net_sim_settle(&v->sim);
+    }
+    if (v->edges % TAPE_TICK_EDGES == 0) {
+        b->now = t;
+        tape_tick(v, t);
     }
     watch_display(v, t);
     return t;
@@ -483,6 +850,15 @@ static const char *kim_set(block_t *b, const char *key, const char *value) {
     kim_t *v = self(b);
     int k = -1;
     bool closed;
+    if (!strcmp(key, "vr1")) {
+        char *end;
+        double ohms = strtod(value, &end);
+        if (end == value || *end || ohms < 0 || ohms > 5000) return "ohms, 0 to 5000";
+        v->tape.vr1 = ohms;
+        an_elem_t *pot = an_find(&v->tape.pll.ckt, "VR1");
+        if (pot) { pot->p[0] = ohms / pot->value; an_changed(&v->tape.pll.ckt); }
+        return NULL;
+    }
     if (!strcmp(key, "sst")) {
         k = KEY_SST;
         if (!strcmp(value, "on")) closed = true;
@@ -553,7 +929,9 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
               seat(v, "KIM_U16", MK_7400, TTL_7404, TTL_7404_PIN_LIST) &&
               seat(v, "KIM_U17", MK_7400, TTL_7406, TTL_7404_PIN_LIST) &&
               seat(v, "KIM_U26", MK_7400, TTL_7438, TTL_7400_PIN_LIST) &&
-              seat(v, "KIM_U25", MK_556, 0, NE556_PIN_LIST);
+              seat(v, "KIM_U25", MK_556, 0, NE556_PIN_LIST) &&
+              (v->u27 = seat(v, "KIM_U27", MK_565, 0, LM565_PIN_LIST)) &&
+              (v->u28 = seat(v, "KIM_U28", MK_311, 0, LM311_PIN_LIST));
     for (int i = 0; ok && i < 8; i++) {
         char ref[16];
         snprintf(ref, sizeof ref, "KIM_U%d", 5 + i);
@@ -613,12 +991,17 @@ block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
     }
     bool wired = port_init_wires(&v->ports[KIM_PORT_APP], &v->blk, "APPLICATION", KIM1_APP_FAMILY, KIM1_EDGE_PINS) &&
                  port_init_wires(&v->ports[KIM_PORT_EXP], &v->blk, "EXPANSION", KIM1_EXP_FAMILY, KIM1_EDGE_PINS);
+    wired = wired && port_init_runs(&v->ports[KIM_PORT_APP]);
     for (int i = 0; i < KIM_NPORTS; i++) v->ports[i].tight = true;
     if (!wired || !conn_seat(v, &v->conn[KIM_PORT_APP], "KIM_J_APP", &v->ports[KIM_PORT_APP]) ||
         !conn_seat(v, &v->conn[KIM_PORT_EXP], "KIM_J_EXP", &v->ports[KIM_PORT_EXP])) {
         snprintf(msg, msglen, "a connector could not be wired");
         return NULL;
     }
+    v->u27_part = net_sim_find_part(&v->sim, "KIM_U27");
+    v->u28_part = net_sim_find_part(&v->sim, "KIM_U28");
+    v->tape.vr1 = KIM1_VR1_FACTORY;
+    tape_build(v);
     net_sim_rebuild(&v->sim);
     for (int i = 0; i < v->sim.nparts; i++) net_sim_update_part_power(&v->sim, i);
     for (int i = 0; i < v->sim.nparts; i++)
@@ -644,9 +1027,12 @@ void kim1_power_on(block_t *b) {
         old->cls->destroy(old);
         v->chip[i] = fresh;
         v->type[i].name = fresh->name;
-        bridge_init(&v->sim, &v->sim.parts[v->part[i]], &v->bridge[i], fresh);
+        bridge_init(&v->sim, &v->sim.parts[v->part[i]], &v->bridge[i], fresh, &v->blk);
+        if (old == v->u27) v->u27 = fresh;
+        if (old == v->u28) v->u28 = fresh;
     }
     for (int i = 0; i < 2; i++) { v->rc[i].v = 0; v->rc[i].high = false; }
+    v->tape.in.dc_done = v->tape.pll.dc_done = v->tape.out.dc_done = v->tape.sup.dc_done = false;
     v->lit = 0;
     for (int i = 0; i < 42; i++) { v->ema[i] = 0; v->ema_at[i] = b->now; }
     for (int i = 0; i < v->sim.nparts; i++)
@@ -658,9 +1044,13 @@ static void kim_destroy(block_t *b) {
     kim_t *v = self(b);
     for (int i = 0; i < v->nchips; i++) v->chip[i]->cls->destroy(v->chip[i]);
     net_sim_free(&v->sim);
+    an_free(&v->tape.in.ckt); an_free(&v->tape.pll.ckt); an_free(&v->tape.out.ckt); an_free(&v->tape.sup.ckt);
     for (int i = 0; i < KIM_NPORTS; i++) port_free(&v->ports[i]);
     free(v);
 }
+
+static const board_data_t *kim_board(block_t *b) { (void)b; return &bd_kim1; }
+static net_sim_t *kim_sim(block_t *b) { return &self(b)->sim; }
 
 /* A KIM-1 put down with no chips from the collection: U2 and U3 are bare pads. */
 static block_t *create_default(void) {
@@ -671,5 +1061,5 @@ static block_t *create_default(void) {
 const block_class_t KIM1_BLOCK = {
     .type = "kim1", .title = "KIM-1",
     .create = create_default, .destroy = kim_destroy, .step = kim_step, .settle = kim_settle, .plugged = kim_plugged,
-    .set = kim_set,
+    .set = kim_set, .board = kim_board, .sim = kim_sim,
 };

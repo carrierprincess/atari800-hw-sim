@@ -1,5 +1,6 @@
 #!/bin/bash
-# The KIM-1's tests: its board of chip blocks, driven from its own keypad, checked against MAME.
+# The KIM-1's tests: its board of chip blocks, driven from its own keypad, checked against MAME;
+# its cassette interface, with tapes passed both ways between it and MAME.
 #
 # Needs, outside the repository (the 6530 mask ROMs are MOS's and never ship with fujibench):
 #   KIM1_ROMS   folder holding 6530-002.bin and 6530-003.bin (default
@@ -20,14 +21,17 @@ fail=0
 SRC="src/blocks/kim1/kim1.c src/blocks/kim1/board_data.c src/blocks/kim1_hookup/kim1_hookup.c
   src/blocks/mos6502/mos6502.c src/blocks/mos6530/mos6530.c src/blocks/sn74145/sn74145.c
   src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c src/blocks/ttl7400/ttl7400.c
-  src/blocks/ne556/ne556.c src/chips/riot6530.c src/chips/riot6532.c src/png_out.c
+  src/blocks/ne556/ne556.c src/blocks/lm565/lm565.c src/blocks/lm311/lm311.c src/blocks/cassette_deck/cassette_deck.c
+  src/analog.c src/chips/riot6530.c src/chips/riot6532.c src/png_out.c
   src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c src/graph/graph.c src/graph/state.c"
 OWN="tests/blocks/kim1_test.c src/blocks/kim1/kim1.c src/blocks/kim1_hookup/kim1_hookup.c src/blocks/mos6502/mos6502.c
   src/blocks/mos6530/mos6530.c src/blocks/sn74145/sn74145.c src/blocks/sram6102/sram6102.c src/blocks/sn74125/sn74125.c
-  src/blocks/ttl7400/ttl7400.c src/blocks/ne556/ne556.c src/chips/riot6530.c"
+  src/blocks/ttl7400/ttl7400.c src/blocks/ne556/ne556.c src/chips/riot6530.c tests/blocks/kim1_tape_test.c
+  src/blocks/lm565/lm565.c src/blocks/lm311/lm311.c src/blocks/cassette_deck/cassette_deck.c"
 inc="-Isrc -Isrc/chips -Iroms -Ithird_party"
 if ! { for f in $OWN; do gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -fsyntax-only "$f" || exit 1; done &&
-       gcc -std=gnu11 -O2 -w $inc -o "$OUT/kim1_test" tests/blocks/kim1_test.c $SRC -lm -lpthread; } > "$OUT/build.log" 2>&1; then
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/kim1_test" tests/blocks/kim1_test.c $SRC -lm -lpthread &&
+       gcc -std=gnu11 -O2 -w $inc -o "$OUT/kim1_tape_test" tests/blocks/kim1_tape_test.c $SRC -lm -lpthread; } > "$OUT/build.log" 2>&1; then
     echo "FAIL  build   (see $OUT/build.log)"; exit 1
 fi
 
@@ -59,6 +63,55 @@ else
        python3 -I tests/kim1_compare.py "$OUT/ours.txt" "$OUT/mame.txt" > "$OUT/program.cmp" 2>&1
     then echo "PASS  program-mame   ($(tail -1 "$OUT/program.cmp"); MAME $("$MAME" -version 2>/dev/null))"
     else echo "FAIL  program-mame   (see $OUT/program.cmp and $OUT/mame.log)"; fail=$((fail + 1)); fi
+fi
+
+# The cassette interface (manual chapter 2 and Appendix E), through the board's own 565 and 311
+# stages and a cassette recorder on AUDIO OUT HIGH and AUDIO IN. Each run takes a few minutes, so
+# they go side by side: first a DUMP and LOAD of 16 bytes here (its tape saved as a WAV) while
+# MAME's kim1 dumps the same bytes to its own WAV; then each machine loads the other's tape, and
+# the board is loaded with VR1 turned far off its factory center, C13 (the VCO capacitor) open,
+# and no +12 V on A-N, each of which must fail to load.
+TBYTES=3C0B5279E0AFB65D84F31A212817FE85
+tape() { env KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_TAPE_BYTES=$TBYTES "$@"; }
+if [ -f "$U2" ] && [ -f "$U3" ]; then
+    MKEYS="AD 0 0 F 1 DA 0 0 AD 0 2 0 0 DA"
+    for i in 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30; do MKEYS="$MKEYS ${TBYTES:$i:1} ${TBYTES:$((i+1)):1} +"; done
+    MKEYS="$MKEYS AD 1 7 F 5 DA 0 0 + 0 2 + 1 0 + 0 2 + 0 1 @rec $OUT/mame-dump.wav AD 1 8 0 0 GO @wait 900 @stop"
+    tape KIM1_TAPE_SAVE="$OUT/ours-dump.wav" "$OUT/kim1_tape_test" > "$OUT/tape.out" 2>&1 & p1=$!
+    { command -v "$MAME" > /dev/null &&
+      KIM_KEYS="$MKEYS" KIM_OUT="$OUT/mame-dump.txt" timeout 600 "$MAME" kim1 -rompath "$OUT/roms" -video none -sound none \
+          -nothrottle -skip_gameinfo -noplugins -autoboot_script tests/kim1_tape_referee.lua > "$OUT/mame-dump.log" 2>&1; } & p2=$!
+    wait $p1; r1=$?; wait $p2
+    if [ $r1 = 0 ]; then echo "PASS  tape-dump-load   ($(grep -h 'AUDIO OUT' "$OUT/tape.out"); $(grep -h '^load' "$OUT/tape.out"))"
+    else echo "FAIL  tape-dump-load   (see $OUT/tape.out)"; fail=$((fail + 1)); fi
+    pids=()
+    if [ -s "$OUT/mame-dump.wav" ]; then
+        tape KIM1_TAPE_PLAY="$OUT/mame-dump.wav" KIM1_TAPE_LIMIT_S=25 "$OUT/kim1_tape_test" > "$OUT/tape-from-mame.out" 2>&1 & pids+=($!)
+    fi
+    if [ -s "$OUT/ours-dump.wav" ]; then
+        KIM_KEYS="AD 0 0 F 1 DA 0 0 AD 1 7 F 9 DA 0 1 AD 1 8 7 3 @play GO @wait 900" KIM_OUT="$OUT/mame-load.txt" \
+            timeout 600 "$MAME" kim1 -rompath "$OUT/roms" -cass "$OUT/ours-dump.wav" -video none -sound none -nothrottle \
+            -skip_gameinfo -noplugins -autoboot_script tests/kim1_tape_referee.lua > "$OUT/mame-load.log" 2>&1 & pids+=($!)
+        for c in "vr1:KIM1_TAPE_VR1=0" "c13:KIM1_TAPE_FAULT=KIM_C13:removed" "no12v:KIM1_TAPE_12V=off"; do
+            tape KIM1_TAPE_PLAY="$OUT/ours-dump.wav" KIM1_TAPE_EXPECT=fail "${c#*:}" "$OUT/kim1_tape_test" > "$OUT/tape-${c%%:*}.out" 2>&1 & pids+=($!)
+        done
+    fi
+    for p in "${pids[@]}"; do wait $p; done
+    if [ -s "$OUT/mame-dump.wav" ] && grep -q PASS "$OUT/tape-from-mame.out"
+    then echo "PASS  tape-from-mame   (MAME's DUMP, loaded here: $(grep -h '^load' "$OUT/tape-from-mame.out"))"
+    else echo "FAIL  tape-from-mame   (see $OUT/mame-dump.log and $OUT/tape-from-mame.out)"; fail=$((fail + 1)); fi
+    if [ -f "$OUT/mame-load.txt" ] && grep -q "^digits 3F 3F 3F 3F" "$OUT/mame-load.txt" &&
+       grep -q "^0200 $(echo $TBYTES | sed 's/../& /g; s/ $//')\$" "$OUT/mame-load.txt"
+    then echo "PASS  tape-to-mame   (this board's DUMP, loaded by MAME: 0000 shown, 16 of 16 bytes back at 0200)"
+    else echo "FAIL  tape-to-mame   (see $OUT/mame-load.log and $OUT/mame-load.txt)"; fail=$((fail + 1)); fi
+    for c in "vr1:VR1 at 0 ohms" "c13:C13 open" "no12v:no +12 V on A-N"; do
+        f="$OUT/tape-${c%%:*}.out"
+        if [ -f "$f" ] && grep -q PASS "$f"
+        then echo "PASS  tape-${c%%:*}   (${c#*:}: $(grep -h '^load' "$f"))"
+        else echo "FAIL  tape-${c%%:*}   (see $f)"; fail=$((fail + 1)); fi
+    done
+else
+    echo "FAIL  tape   (not run: no ROM files)"; fail=$((fail + 1))
 fi
 
 # the 20 mA loop: a teletype stand-in types RUBOUT at 300 baud, the monitor answers "KIM"

@@ -61,6 +61,10 @@ typedef struct { kim1_chip_t u2, u3; } kim1_build_t;
 #define KIM1_CPU_HZ       1000000.0
 #define KIM1_FRAME_CYCLES 16667
 
+/* VR1, the 565's frequency adjustment, as set at the factory (Appendix E: the loop's free-running
+ * frequency half way between 2400 and 3700 Hz): its resistance in ohms, of 5000. */
+#define KIM1_VR1_FACTORY  2327.0
+
 /* Builds a KIM-1 with the chips in build (NULL: both positions empty). NULL, with the reason in
  * msg, when a chip does not fit its position: a part that is not a 6530 mask this model knows,
  * or contents that are not the 1024 bytes of one. */

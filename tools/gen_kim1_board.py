@@ -23,9 +23,21 @@ ground by R47 220R, CR5 and C5 330nF; Q7's collector (KBD_IN, R17 1K up) is the 
 through the printer magnet into A-U (PTR), the 7438's open collector (U26C), clamped by CR6.
 C1 and CR7 on the loop supply are not modeled.
 
-Not here yet: the cassette's analog stages (the 565 PLL U27 and the 311 comparator U28; the
-comparator's output net TAPE_IN is on the board with its pull-up R16 and nothing driving it).
-The regulator is not on the board (the manual's power supply is off-board).
+The cassette stages (the Rockwell sheet; Appendix E of the User Manual):
+  - receive: AUDIO IN (A-L) through C6 220nF and R8 10K into the 565 PLL U27's input pin 2, held
+    at +5V by R14 1K with the clamp diodes CR1/CR2 (1N914) across it; pin 3 at +5V through R15 1K.
+    The 565 runs on +11V: +12V (contact A-N) through CR4 and CR3 (1N914), C7 100nF across them.
+    Its VCO: R1 = R50 2K2 + VR1 5K (a rheostat: wiper tied to the R50 end) from +11V to pin 8,
+    C1 = C13 22nF on pin 9; C14 1nF from pin 7 to pin 8; pins 4 and 5 strapped. The loop filter is
+    C12 47nF from pin 7 (DEM_OUT) to +12V; then three stages of 10K (R9, R10, R11) and 6.8nF (C9,
+    C10, C11, to +12V) into the LM311 U28's inverting input (pin 3); REF_OUT (pin 6) through R51
+    30K to its + input (pin 2), with R52 5M from its output for hysteresis. The 311 (V+ on +12V,
+    pins 1 and 4 to ground) is open collector onto TAPE_IN, pulled up by R16 1K: PLL TEST
+    (expansion contact X) and the 7438 that makes PB7 of the -002. C8 100nF decouples +12V.
+  - send: TAPE_OUT (U15C, R40 560R up) through C4 1uF and R6 3K3 to AUDIO OUT HI (A-P), R34 2K2 on
+    to AUDIO OUT LO (A-M), and R33 47R to ground.
+C15-C17 (+5V decoupling) are not on the board. The regulator is not on the board (the manual's
+power supply is off-board).
 
 Reference designators are the manual's. The 560 ohm pull-ups on K6 and K7 are named R36 and R37
 from the parts list's R35-R40 run (the scans do not show their labels legibly). Pad positions
@@ -198,6 +210,39 @@ two("CR6", "1N4001", "GND", "PTR", 70, 134)
 two("R49", "150", "+5V", "KBD_R", 70, 138)
 two("R48", "150", "+5V", "PTR_R", 70, 142)
 
+# the cassette receive stage: U27 565 (14-pin DIP: pins 11-14 not connected), U28 LM311
+dip("U27", "565", ["GND", "PLL_IN2", "PLL_IN3", "VCO", "VCO", "PLL_REF", "DEM", "PLL_R", "PLL_C", "+11V",
+                   None, None, None, None], 85, 130)
+dip("U28", "LM311", ["GND", "CMP_P", "CMP_N", "GND", None, None, "TAPE_IN", "+12V"], 85, 150)
+two("C6", "220nF", "AUDIN", "AUD_X", 100, 150)
+two("R8", "10K", "AUD_X", "PLL_IN2", 100, 154)
+two("R14", "1K", "+5V", "PLL_IN2", 100, 158)
+two("CR1", "1N914", "+5V", "PLL_IN2", 100, 162)
+two("CR2", "1N914", "PLL_IN2", "+5V", 100, 166)
+two("R15", "1K", "+5V", "PLL_IN3", 100, 170)
+two("CR4", "1N914", "+12V", "+12V_D", 115, 150)
+two("CR3", "1N914", "+12V_D", "+11V", 115, 154)
+two("C7", "100nF", "+12V", "+11V", 115, 158)
+two("R50", "2K2", "+11V", "VR1_B", 115, 162)
+row("VR1", "5K", "POT", ["PLL_R", "VR1_B", "VR1_B"], 115, 166)
+two("C13", "22nF", "PLL_C", "GND", 115, 170)
+two("C14", "1nF", "DEM", "PLL_R", 130, 150)
+two("C12", "47nF", "DEM", "+12V", 130, 154)
+two("R9", "10K", "DEM", "FLT1", 130, 158)
+two("C9", "6.8nF", "FLT1", "+12V", 130, 162)
+two("R10", "10K", "FLT1", "FLT2", 130, 166)
+two("C10", "6.8nF", "FLT2", "+12V", 130, 170)
+two("R11", "10K", "FLT2", "CMP_N", 145, 150)
+two("C11", "6.8nF", "CMP_N", "+12V", 145, 154)
+two("R51", "30K", "PLL_REF", "CMP_P", 145, 158)
+two("R52", "5M", "TAPE_IN", "CMP_P", 145, 162)
+two("C8", "100nF", "+12V", "GND", 145, 166)
+# the cassette send stage
+two("C4", "1uF", "TAPE_OUT", "AUD_C", 160, 150)
+two("R6", "3K3", "AUD_C", "AUD_H", 160, 154)
+two("R34", "2K2", "AUD_H", "AUD_L", 160, 158)
+two("R33", "47", "AUD_L", "GND", 160, 162)
+
 # X1 1 MHz crystal, between the 6502's PHI0 input and the 7404 (U16F) that closes the loop
 row("X1", "1 MHz", "XTAL", ["PHI0", "/O2"], 10, 60)
 
@@ -209,7 +254,7 @@ APP = {1: "GND", 2: "PA3", 3: "PA2", 4: "PA1", 5: "PA4", 6: "PA5", 7: "PA6", 8: 
        "L": "AUDIN", "M": "AUD_L", "N": "+12V", "P": "AUD_H", "R": "KBD_R", "S": "PTR_R", "T": "TTY_KBD", "U": "PTR",
        "V": "ROW3", "W": "COLG", "X": "ROW2", "Y": "COLC", "Z": "ROW1"}
 EXP = {1: "SYNC", 2: "RDY", 3: "PHI1", 4: "/IRQ", 5: "RO", 6: "/NMI", 7: "/RES", 16: "K6", 17: "SST",
-       21: "+5V", 22: "GND", "U": "O2", "V": "RW", "W": "/RW", "X": "PLL_TEST", "Y": "/O2", "Z": "RAMRW"}
+       21: "+5V", 22: "GND", "U": "O2", "V": "RW", "W": "/RW", "X": "TAPE_IN", "Y": "/O2", "Z": "RAMRW"}
 for i in range(8):
     EXP[8 + i] = "D%d" % (7 - i)
 LETTERS = "ABCDEFHJKLMNPRSTUVWXYZ"
