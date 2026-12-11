@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "graph/state.h"
 #include "tnfs.h"
 
 #define PS_PER_S       1000000000000ull
@@ -393,7 +394,64 @@ const uint8_t *fnkim_typed(const void *p, size_t *len) {
     return f->typed;
 }
 
+/* ---- save states ----
+ *
+ * Everything the firmware holds: its settings (the line rate, the SD folder's path), the line's
+ * receiver and transmitter mid-character, the printout, what it has typed, and the work queue
+ * with the paper tape being sent. The host's sockets and files are not state, and none is open
+ * between two runs: a load reads its file (from the SD folder or over TNFS) whole into the queue
+ * and closes it when the "load" is given, so the tape left to send is in the queue. */
+static const state_keep_t save_keep[] = {
+    STATE_KEEP(fw_t, print), STATE_KEEP(fw_t, cprint), STATE_KEEP(fw_t, typed), STATE_KEEP(fw_t, ctyped),
+    STATE_KEEP(fw_t, ops), STATE_KEEP(fw_t, cops),
+};
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void fw_save(const void *p, state_out_t *o) {
+    const fw_t *f = p;
+    state_put_struct(o, "FujiNet KIM-1", f, 0, sizeof *f, save_keep, SAVE_NKEEP);
+    state_blob(o, f->print, f->nprint);
+    state_blob(o, f->typed, f->ntyped);
+    state_blob(o, f->ops, f->nops * sizeof *f->ops);
+}
+
+static bool fw_load(void *p, state_in_t *in) {
+    fw_t *f = p;
+    if (!state_get_struct(in, "FujiNet KIM-1", f, 0, sizeof *f, save_keep, SAVE_NKEEP)) return false;
+    size_t n;
+    uint8_t *b = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return false;
+    if (n != f->nprint) { free(b); return state_fail(in, "its printout is %zu bytes, not %zu", n, f->nprint); }
+    f->nprint = 0;
+    grow((void **)&f->print, &f->cprint, n + 1, 1);
+    if (n) memcpy(f->print, b, n);
+    f->print[n] = 0;
+    f->nprint = n;
+    free(b);
+    b = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return false;
+    if (n != f->ntyped) { free(b); return state_fail(in, "what it typed is %zu bytes, not %zu", n, f->ntyped); }
+    if (n) {
+        grow((void **)&f->typed, &f->ctyped, n, 1);
+        memcpy(f->typed, b, n);
+    }
+    free(b);
+    b = state_get_blob_alloc(in, &n);
+    if (!state_ok(in)) return false;
+    if (n != f->nops * sizeof *f->ops || f->head > f->nops) {
+        free(b);
+        return state_fail(in, "its work queue is %zu bytes for %zu entries", n, f->nops);
+    }
+    if (n) {
+        grow((void **)&f->ops, &f->cops, f->nops, sizeof *f->ops);
+        memcpy(f->ops, b, n);
+    }
+    free(b);
+    return true;
+}
+
 const esp32s3_fw_t FW_FUJINET_KIM1 = {
     .name = "fujinet-kim1", .create = fw_create, .destroy = fw_destroy, .boot = fw_boot, .run = fw_run,
     .set = fw_set, .status = fw_status,
+    .state_version = 1, .save = fw_save, .load = fw_load,
 };

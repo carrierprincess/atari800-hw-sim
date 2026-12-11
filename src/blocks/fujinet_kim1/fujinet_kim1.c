@@ -8,6 +8,8 @@
 #include "board_data.h"
 #include "ic_models.h"
 #include "net_sim.h"
+#include "net_sim_state.h"
+#include "graph/state.h"
 #include "links/kim1_edge.h"
 #include "blocks/esp32s3/esp32s3.h"
 #include "blocks/esp32s3/fw_fujinet_kim1.h"
@@ -469,8 +471,45 @@ static void fnk_destroy(block_t *b) {
     free(v);
 }
 
+/* ---- save states ----
+ *
+ * The three chips are saved by the graph as blocks of their own, on their parts (U1, U6, U7). The
+ * board's own record: its solver, what its edge sockets last saw, the KB/TTY jumper, when the
+ * module runs next, and the card's small bench: its clock and the eMMC bus between the RP2354B
+ * and the eMMC (when it last carried, and its model). */
+static block_t *fnk_child(block_t *b, int i, const char **where) {
+    fnk_t *v = self(b);
+    block_t *c = i == 0 ? v->mcu : i == 1 ? v->rp : i == 2 ? v->mmc : NULL;
+    if (where && c) *where = v->sim.parts[i == 0 ? v->mcu_part : i == 1 ? v->rp_part : v->mmc_part].ref;
+    return c;
+}
+
+static void fnk_save(block_t *b, state_out_t *o) {
+    fnk_t *v = self(b);
+    net_sim_save(&v->sim, o);
+    for (int i = 0; i < NPORTS; i++) state_blob(o, v->conn[i].seen, sizeof v->conn[i].seen);
+    for (int j = 0; j < NJP; j++) state_u8(o, v->jp_closed[j]);
+    state_u64(o, v->mcu_next);
+    state_u64(o, v->card.now);
+    state_u64(o, v->card.links[0].at);
+    emmc_link_save(&v->card.links[0], o);
+}
+
+static const char *fnk_load(block_t *b, state_in_t *in) {
+    fnk_t *v = self(b);
+    if (!net_sim_load(&v->sim, in)) return NULL;
+    for (int i = 0; i < NPORTS; i++) state_get_blob(in, v->conn[i].seen, sizeof v->conn[i].seen);
+    for (int j = 0; j < NJP; j++) v->jp_closed[j] = state_get_u8(in);
+    v->mcu_next = state_get_u64(in);
+    v->card.now = state_get_u64(in);
+    v->card.links[0].at = state_get_u64(in);
+    if (state_ok(in)) emmc_link_load(&v->card.links[0], in);
+    return NULL;
+}
+
 const block_class_t FUJINET_KIM1_BLOCK = {
     .type = "fujinet-kim1", .title = "FujiNet for the KIM-1",
     .create = fujinet_kim1_create, .destroy = fnk_destroy, .step = fnk_step, .settle = fnk_settle,
     .plugged = fnk_plugged, .set = fnk_set, .board = fnk_board, .sim = fnk_sim,
+    .state_version = 1, .save = fnk_save, .load = fnk_load, .child = fnk_child,
 };

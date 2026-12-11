@@ -4,11 +4,13 @@
 
 #include <fcntl.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "graph/state.h"
 #include "links/chip_pins.h"
 #include "links/emmc.h"
 
@@ -40,6 +42,7 @@ typedef struct {
     bool     powered;
     /* the contents */
     int      fd;                            /* an image file, or -1 */
+    char     image[512];                    /* its path ("" for none) */
     uint8_t *chunk[NCHUNKS];                /* without one: the written chunks, NULL reads erased */
     /* registers */
     uint8_t  cid[16], csd[16], ext_csd[512];
@@ -392,9 +395,13 @@ static const char *mmc_set(block_t *b, const char *key, const char *value) {
     if (!strcmp(key, "image")) {
         if (m->fd >= 0) close(m->fd);
         m->fd = -1;
+        m->image[0] = 0;
         if (!*value) return NULL;
+        if (strlen(value) >= sizeof m->image) return "the image's path is too long";
         m->fd = open(value, O_RDWR | O_CREAT, 0644);
-        return m->fd < 0 ? "cannot open the image" : NULL;
+        if (m->fd < 0) return "cannot open the image";
+        snprintf(m->image, sizeof m->image, "%s", value);
+        return NULL;
     }
     return "unknown parameter";
 }
@@ -427,7 +434,51 @@ block_t *emmc_create(void) {
     return &m->blk;
 }
 
+/* ---- save states ----
+ *
+ * The chip's own record: its bus end, supply, registers, where it is in a command or a transfer,
+ * and its contents. An image file is not state: it is kept by its path, written in place as the
+ * chip runs, and opened again by that path on load. Without one, the written 64 KB chunks are
+ * saved, each with its number. */
+static const state_keep_t save_keep[] = { STATE_KEEP(mmc_t, fd), STATE_KEEP(mmc_t, chunk) };
+#define SAVE_NKEEP ((int)(sizeof save_keep / sizeof save_keep[0]))
+
+static void mmc_save(block_t *b, state_out_t *o) {
+    const mmc_t *m = self(b);
+    state_put_struct(o, "eMMC", m, offsetof(mmc_t, end), sizeof *m, save_keep, SAVE_NKEEP);
+    uint32_t n = 0;
+    for (size_t i = 0; i < NCHUNKS; i++) n += m->chunk[i] != NULL;
+    state_u32(o, m->fd >= 0 ? 0 : n);
+    for (size_t i = 0; m->fd < 0 && i < NCHUNKS; i++)
+        if (m->chunk[i]) {
+            state_u32(o, (uint32_t)i);
+            state_put(o, m->chunk[i], (size_t)CHUNK_SECS * EMMC_BLOCK);
+        }
+}
+
+static const char *mmc_load(block_t *b, state_in_t *in) {
+    mmc_t *m = self(b);
+    if (!state_get_struct(in, "eMMC", m, offsetof(mmc_t, end), sizeof *m, save_keep, SAVE_NKEEP)) return NULL;
+    if (m->fd >= 0) close(m->fd);
+    m->fd = -1;
+    for (size_t i = 0; i < NCHUNKS; i++) { free(m->chunk[i]); m->chunk[i] = NULL; }
+    if (m->image[0] && (m->fd = open(m->image, O_RDWR | O_CREAT, 0644)) < 0) {
+        snprintf(in->why, sizeof in->why, "cannot open its image %.200s", m->image);
+        return in->why;
+    }
+    uint32_t n = state_get_u32(in);
+    for (uint32_t k = 0; k < n && state_ok(in); k++) {
+        uint32_t i = state_get_u32(in);
+        if (!state_ok(in)) break;
+        if (i >= NCHUNKS || m->chunk[i]) return "its contents are damaged";
+        if (!(m->chunk[i] = malloc((size_t)CHUNK_SECS * EMMC_BLOCK))) return "out of memory";
+        state_get(in, m->chunk[i], (size_t)CHUNK_SECS * EMMC_BLOCK);
+    }
+    return NULL;
+}
+
 const block_class_t EMMC_FEMDRW008G_BLOCK = {
     .type = "emmc-femdrw008g", .title = "eMMC 8 GB (FEMDRW008G-88A39)",
     .create = emmc_create, .destroy = mmc_destroy, .settle = mmc_settle, .step = mmc_step, .set = mmc_set,
+    .state_version = 1, .save = mmc_save, .load = mmc_load,
 };

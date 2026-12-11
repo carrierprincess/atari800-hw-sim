@@ -77,5 +77,10 @@ static inline uint16_t emmc_crc16(const uint8_t *p, int n) {
 
 /* Gives a link between two emmc ports its model; false when out of memory. */
 bool emmc_link_attach(link_t *l);
+/* The link model's state (graph/state.h): the bus clocks not yet spent. */
+struct state_out;
+struct state_in;
+void emmc_link_save(const link_t *l, struct state_out *o);
+bool emmc_link_load(link_t *l, struct state_in *in);
 
 #endif

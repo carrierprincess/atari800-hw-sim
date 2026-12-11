@@ -3,6 +3,8 @@
 
 #include <stdlib.h>
 
+#include "graph/state.h"
+
 typedef struct {
     double clocks;                      /* bus clocks the elapsed time allows, not yet spent */
 } emmc_model_t;
@@ -49,4 +51,15 @@ bool emmc_link_attach(link_t *l) {
     l->model = m;
     l->transfer = emmc_transfer;
     return true;
+}
+
+void emmc_link_save(const link_t *l, state_out_t *o) {
+    const emmc_model_t *m = l->model;
+    state_f64(o, m->clocks);
+}
+
+bool emmc_link_load(link_t *l, state_in_t *in) {
+    emmc_model_t *m = l->model;
+    m->clocks = state_get_f64(in);
+    return state_ok(in);
 }

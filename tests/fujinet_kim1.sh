@@ -137,7 +137,7 @@ else echo "FAIL  card-chip   (see $OUT/kim1card.log)"; fail=$((fail + 1)); fi
 # The expansion card's eMMC alone on its bus: identification, EXT_CSD, bus width, block reads and
 # writes, CRC errors, erase, a power cycle
 if gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Isrc -o "$OUT/emmc_test" tests/blocks/emmc_test.c src/blocks/emmc/emmc.c \
-       src/emmc_link.c src/graph/graph.c > "$OUT/emmc.log" 2>&1 && timeout 60 "$OUT/emmc_test" >> "$OUT/emmc.log" 2>&1
+       src/emmc_link.c src/graph/graph.c src/graph/state.c > "$OUT/emmc.log" 2>&1 && timeout 60 "$OUT/emmc_test" >> "$OUT/emmc.log" 2>&1
 then echo "PASS  emmc   ($(grep '^eMMC:' "$OUT/emmc.log"))"
 else echo "FAIL  emmc   (see $OUT/emmc.log)"; fail=$((fail + 1)); fi
 

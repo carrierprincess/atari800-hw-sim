@@ -80,5 +80,19 @@ if tools/fn5200_firmware_data.sh "${FN5200_FW:-}" "$OUT/fn5200_flash.bin" > "$OU
     FN5200_SD="$OUT/fn5200_sd" FN5200_PROOF=config run fujinet5200-config tests/blocks/savestate_fn5200_test.c "$FN52_SRC"
     FN5200_SD="$OUT/fn5200_sd_game" FN5200_PROOF=game run fujinet5200-game tests/blocks/savestate_fn5200_test.c "$FN52_SRC"
 else echo "FAIL  fujinet5200   (no flash or game: see $OUT/fn5200_flash.log; game $BB_IMG)"; fail=$((fail + 1)); fi
+# The KIM-1 with the FujiNet for the KIM-1 at both connectors, saved while the FujiNet sends sum.prg
+# (our own, tests/fujinet_kim1/sum.s) as paper tape over the teletype; the card runs its firmware
+# (the loader built and put in a flash file as tests/fujinet_kim1.sh does). The 6530 dumps as the
+# KIM-1's own proof finds them; ca65 and ld65 are needed.
+FNK_RP=$(sed -n '/^RP_SRC="/,/"$/p' tests/fujinet_kim1.sh | tr -d '"' | sed 's/^RP_SRC=//')
+FNK_SRC=$(sed -n '/^SRC="/,/"$/p' tests/fujinet_kim1.sh | tr -d '"' | sed 's/^SRC=//')
+FNK_SRC=${FNK_SRC//\$RP_SRC/$FNK_RP}
+mkdir -p "$OUT/fnk_sd"
+if { ca65 -o "$OUT/fnk_sum.o" tests/fujinet_kim1/sum.s && ld65 -C tests/fujinet_kim1/prg.cfg -o "$OUT/fnk_sd/sum.prg" "$OUT/fnk_sum.o" &&
+     ca65 -o "$OUT/fnk_loader.o" src/blocks/rp2350/kim1card/loader.s &&
+     ld65 -C src/blocks/rp2350/kim1card/loader.cfg -o "$OUT/fnk_loader.bin" "$OUT/fnk_loader.o" &&
+     python3 -I tools/kim1card_flash.py "$OUT/fnk_loader.bin" "$OUT/fnk_card.bin"; } > "$OUT/fnk_asm.log" 2>&1; then
+    FNK_SD="$OUT/fnk_sd" FNK_CARD="$OUT/fnk_card.bin" run fujinet-kim1 tests/blocks/savestate_fnkim1_test.c "$FNK_SRC"
+else echo "FAIL  fujinet-kim1   (the test program or the card's loader did not build: see $OUT/fnk_asm.log)"; fail=$((fail + 1)); fi
 [ $fail = 0 ] && rm -rf "$OUT"
 exit $((fail > 0))
