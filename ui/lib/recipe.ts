@@ -25,13 +25,14 @@
 //
 // Block kinds and their settings:
 //   computer   model ("800" | "800XL" | "130XE" | "Apple II Plus"), standard, fault (a hidden fault)
-//              ports cart, monitor, rf, sio, power, joy1, joy2 (Atari); monitor, disk (Apple)
+//              ports cart, monitor, rf, sio, power, joy1, joy2, joy3, joy4 (Atari); monitor, disk (Apple)
 //   tv         standard, on (mains switch), input ("video" | "antenna"); ports antenna, video
 //   cart       image ("basic" | "fuji-basic" | "fujios"); port edge
 //   drive      an Atari 810 (a recipe never holds a diskette); ports sio, chain
 //   fujinet    port sio                      disk2   Apple Disk II drive; port drive
 //   scope      port probe                    inspector   chip state; no ports
 //   psu        bench power supply; port out
+//   joystick   an Atari joystick; port plug (into a computer's joy1..joy4, joy3 and joy4 on the 800 only)
 //
 // A saved or shared bench is a recipe in this same format. A recipe is only a starting bench:
 // once loaded it is edited like any other.
@@ -41,7 +42,7 @@ export const RECIPE_VERSION = 1;
 export type Standard = "NTSC" | "PAL" | "SECAM";
 export type Device = "drive" | "fujinet" | "instruments";
 export type Purpose = "play" | "program" | "learn" | "repair";
-export type BlockKind = "computer" | "tv" | "cart" | "drive" | "fujinet" | "disk2" | "scope" | "inspector" | "psu";
+export type BlockKind = "computer" | "tv" | "cart" | "drive" | "fujinet" | "disk2" | "scope" | "inspector" | "psu" | "joystick";
 export type RecipeBlock = { id: string; kind: BlockKind; x: number; y: number; w?: number; h?: number; settings?: Record<string, unknown> };
 export type PortRef = { block: string; port: string };
 export type RecipeCable = { from: PortRef; to: PortRef };
@@ -58,7 +59,7 @@ const MODELS = [...ATARI_MODELS, "Apple II Plus"];
 const CARTS = ["basic", "fuji-basic", "fujios"];
 
 const PORTS: Record<BlockKind, string[]> = {
-  computer: ["cart", "monitor", "rf", "sio", "power", "joy1", "joy2", "disk"],
+  computer: ["cart", "monitor", "rf", "sio", "power", "joy1", "joy2", "joy3", "joy4", "disk"],
   tv: ["antenna", "video"],
   cart: ["edge"],
   drive: ["sio", "chain"],
@@ -67,6 +68,7 @@ const PORTS: Record<BlockKind, string[]> = {
   scope: ["probe"],
   inspector: [],
   psu: ["out"],
+  joystick: ["plug"],
 };
 
 const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0;

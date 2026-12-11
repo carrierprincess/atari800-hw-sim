@@ -173,6 +173,11 @@ const handlers = {
     tvIds.clear();
     M._wc_machine_remove();
     hasMachine = false;
+    // the blocks the page put down by kind (joysticks): off the bench too
+    for (const b of JSON.parse(str(M._wc_bench_json())).blocks) {
+      if (b.type !== "joystick") continue;
+      const p = cstr(b.name); M._wc_block_remove(p); M._free(p);
+    }
     scopeTarget = 0;
     postMessage({ t: "reply", rid: m.rid });
     postBench();
@@ -239,6 +244,24 @@ const handlers = {
     scopeTarget = M._wc_scope_probe(m.target) ? m.target : 0;
     postMessage({ t: "reply", rid: m.rid, ok: scopeTarget === m.target });
   },
+  blockAdd(m) {
+    const p = cstr(m.type);
+    const name = str(M._wc_block_add(p));
+    M._free(p);
+    postMessage({ t: "reply", rid: m.rid, name });
+    postBench();
+  },
+  blockRemove(m) { const p = cstr(m.name); M._wc_block_remove(p); M._free(p); postBench(); },
+  link(m) {
+    const ps = [m.a, m.pa, m.b, m.pb].map(cstr);
+    const why = str(M._wc_link(...ps));
+    ps.forEach((p) => M._free(p));
+    postMessage({ t: "reply", rid: m.rid, why });
+    postBench();
+  },
+  unlink(m) { const b = cstr(m.block), p = cstr(m.port); M._wc_unlink(b, p); M._free(b); M._free(p); postBench(); },
+  joystick(m) { const p = cstr(m.name); M._wc_joystick_set(p, m.bits); M._free(p); },
+  audit(m) { postMessage({ t: "reply", rid: m.rid, why: str(M._wc_audit()) }); },
   threads(m) { postMessage({ t: "reply", rid: m.rid, threads: M._wc_tv_threads() }); },
   text(m) { postMessage({ t: "reply", rid: m.rid, text: str(M._wc_screen_text()) }); },
 };

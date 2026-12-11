@@ -3,7 +3,7 @@
 // nodes.tsx - the objects on the desk. Each is a closed box with its ports on its edges.
 
 import { Handle, NodeResizeControl, Position, useReactFlow, type NodeProps, type NodeTypes } from "@xyflow/react";
-import { Maximize2, PanelTopClose, PanelTopOpen, Power, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Maximize2, PanelTopClose, PanelTopOpen, Power, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { BenchCore, StatusMsg } from "@/lib/core";
 
@@ -109,8 +109,9 @@ function ComputerNode({ id, data, selected }: NodeProps) {
       <Port id="rf" side="right" at={104} label="RF" fam="display" />
       <Port id="sio" side="left" at={72} label="SIO" fam="storage" />
       <Port id="power" side="left" at={104} label="Power" fam="power" />
-      <Port id="joy1" side="bottom" at={72} label="Ctrl 1" fam="control" />
-      <Port id="joy2" side="bottom" at={200} label="Ctrl 2" fam="control" />
+      {(model === "800" ? [56, 120, 184, 248] : [72, 200]).map((at, i) => (
+        <Port key={i} id={`joy${i + 1}`} side="bottom" at={at} label={`Ctrl ${i + 1}`} fam="control" />
+      ))}
     </Box>
   );
 }
@@ -224,6 +225,41 @@ function DriveNode({ id, data, selected }: NodeProps) {
   );
 }
 
+// ---- the joystick ----
+
+export const STICK = { up: 1, down: 2, left: 4, right: 8, fire: 16 } as const;
+
+/** An Atari joystick: its plug and its five switches. The buttons on its face are the stick and
+ * the fire button; with the box selected, the arrow keys and the space bar are too. */
+function JoystickNode({ id, data, selected }: NodeProps) {
+  const { core, status } = useContext(BenchCtx);
+  const name = data.name as string;
+  const held = (data.held as number) || 0;
+  const flow = useReactFlow();
+  const set = (bits: number) => { core?.joystick(name, bits); flow.updateNodeData(id, { held: bits }); };
+  const hold = (bit: number) => ({
+    onPointerDown: () => set(held | bit), onPointerUp: () => set(held & ~bit), onPointerLeave: () => { if (held & bit) set(held & ~bit); },
+  });
+  const dir = (bit: number, icon: ReactNode, area: string, label: string) => (
+    <button className="nodrag fb-stick-dir" data-on={!!(held & bit)} data-act={`stick-${label}`} title={label} style={{ gridArea: area }} {...hold(bit)}>{icon}</button>
+  );
+  return (
+    <Box id={id} title="Joystick" sub={name} live={!!data.cabled && !!status?.status?.power} selected={selected} extra className="fb-joystick">
+      <div className="fb-stick">
+        <div className="fb-stick-pad">
+          {dir(STICK.up, <ArrowUp size={12} />, "u", "up")}
+          {dir(STICK.left, <ArrowLeft size={12} />, "l", "left")}
+          <i className="fb-stick-knob" data-held={held & 15} style={{ gridArea: "c" }} />
+          {dir(STICK.right, <ArrowRight size={12} />, "r", "right")}
+          {dir(STICK.down, <ArrowDown size={12} />, "d", "down")}
+        </div>
+        <button className="nodrag fb-stick-fire" data-on={!!(held & STICK.fire)} data-act="stick-fire" title="Fire" {...hold(STICK.fire)}>Fire</button>
+      </div>
+      <Port id="plug" side="top" at={64} label="Plug" fam="control" />
+    </Box>
+  );
+}
+
 // ---- the oscilloscope ----
 
 const TIMEBASES = [5, 10, 20, 50, 100];     // microseconds a division
@@ -305,4 +341,4 @@ function InspectorNode({ id, data, selected }: NodeProps) {
   );
 }
 
-export const nodeTypes: NodeTypes = { computer: ComputerNode, tv: TvNode, cart: CartNode, drive: DriveNode, scope: ScopeNode, inspector: InspectorNode };
+export const nodeTypes: NodeTypes = { computer: ComputerNode, tv: TvNode, cart: CartNode, drive: DriveNode, joystick: JoystickNode, scope: ScopeNode, inspector: InspectorNode };

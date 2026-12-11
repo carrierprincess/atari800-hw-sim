@@ -11,7 +11,7 @@ import {
   type Connection, type Edge, type Node, type OnSelectionChangeParams,
 } from "@xyflow/react";
 import {
-  Activity, BookOpen, CircleHelp, Cpu, Disc, Gauge, Keyboard, Maximize, MemoryStick, Pause, Play, Power,
+  Activity, BookOpen, CircleHelp, Cpu, Disc, Gamepad2, Gauge, Keyboard, Maximize, MemoryStick, Pause, Play, Power,
   RotateCcw, Tv, Wifi,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -22,11 +22,12 @@ import {
   type BlockKind, type Device, type Recipe, type RecipeBlock, type Standard,
 } from "@/lib/recipe";
 import { RECIPE_FILES } from "@/recipes";
-import { BenchCtx, nodeTypes, TvPicture, type BenchContext } from "./nodes";
-import { RecipePanel, toRow, type RecipeRow } from "./Recipes";
+import { BenchCtx, nodeTypes, STICK, TvPicture, type BenchContext } from "./nodes";
+import { RecipePanel, recipesOpenAtStart, toRow, type RecipeRow } from "./Recipes";
 
 type CableData = { kind: "video"; tv: number; jack: 0 | 1; input: 0 | 1; live?: boolean; why?: string }
-  | { kind: "cart" } | { kind: "scope"; target: number } | { kind: "sio" };
+  | { kind: "cart" } | { kind: "scope"; target: number } | { kind: "sio" }
+  | { kind: "ctrl"; stick: string; computer: string; jack: string; live?: boolean; why?: string };
 type End = { type: string; node: Node; handle: string };
 
 /** The recipes that come with the page, each checked as a file from outside would be. */
@@ -41,6 +42,9 @@ const BUILT_IN: { rows: RecipeRow[]; problems: string[] } = (() => {
 })();
 
 const CART_WHICH: Record<string, number> = { basic: 1, "fuji-basic": 2 };
+const STICK_KEYS: Record<string, number> = {
+  ArrowUp: STICK.up, ArrowDown: STICK.down, ArrowLeft: STICK.left, ArrowRight: STICK.right, Space: STICK.fire,
+};
 
 /** What a cable between two ports is, or null when no such cable exists. */
 function classify(a: End, b: End): CableData | null {
@@ -52,6 +56,9 @@ function classify(a: End, b: End): CableData | null {
   if (p && p[0].handle === "cart") return { kind: "cart" };
   p = pair("computer", "drive");
   if (p && p[0].handle === "sio" && p[1].handle === "sio") return { kind: "sio" };
+  p = pair("computer", "joystick");
+  if (p && /^joy[1-4]$/.test(p[0].handle) && p[1].handle === "plug")
+    return { kind: "ctrl", stick: p[1].node.data.name as string, computer: (p[0].node.data.model as string) || "800XL", jack: `CTRL ${p[0].handle.slice(3)}` };
   p = pair("computer", "scope");
   if (p && (p[0].handle === "monitor" || p[0].handle === "rf")) return { kind: "scope", target: p[0].handle === "monitor" ? 1 : 2 };
   return null;
@@ -63,6 +70,7 @@ const PALETTE = [
   { kind: "cart", label: "Cartridge", icon: MemoryStick, fam: "media", live: true },
   { kind: "drive", label: "Atari 810 drive", icon: Disc, fam: "storage", live: true },
   { kind: "fujinet", label: "FujiNet", icon: Wifi, fam: "network", live: false },
+  { kind: "joystick", label: "Joystick", icon: Gamepad2, fam: "control", live: true },
   { kind: "scope", label: "Oscilloscope", icon: Activity, fam: "instrument", live: true },
   { kind: "inspector", label: "Chip state", icon: Cpu, fam: "instrument", live: true },
 ] as const;
@@ -72,6 +80,9 @@ function Desk() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [showRecipes, setShowRecipes] = useState(false);
+  // Closed by the person on the empty desk, or set not to open at start in this browser.
+  const [recipesShut, setRecipesShut] = useState(false);
+  useEffect(() => { if (!recipesOpenAtStart()) setRecipesShut(true); }, []);
   const [extraRows, setExtraRows] = useState<RecipeRow[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -87,6 +98,7 @@ function Desk() {
   const flow = useReactFlow();
   const typing = useRef(false);          // keys go to the Atari
   const selectedTv = useRef<number | null>(null);
+  const selectedStick = useRef<{ id: string; name: string } | null>(null);
   const held = useRef(new Map<string, KeyStroke>());
   const serial = useRef(1);
 
@@ -139,6 +151,11 @@ function Desk() {
       setPower(true);
     } else if (data.kind === "scope") {
       await core.scope(data.target);
+    } else if (data.kind === "ctrl") {
+      const why = await core.link(data.stick, "PLUG", data.computer, data.jack);
+      if (why) say(`${data.stick} to ${data.jack}: ${why}`);
+      setEdges((es) => es.map((x) => (x.id === id ? { ...x, data: { ...data, live: why === "", why } } : x)));
+      setNodes((ns) => ns.map((n) => (n.type === "joystick" && n.data.name === data.stick ? { ...n, data: { ...n.data, cabled: why === "" } } : n)));
     } else if (data.kind === "sio") {
       core.drivePlug(true);
       setNodes((ns) => ns.map((n) => (n.type === "drive" ? { ...n, data: { ...n.data, cabled: true } } : n)));
@@ -161,6 +178,10 @@ function Desk() {
       if (d?.kind === "video" && d.live) core.unplug(d.tv, d.input);
       else if (d?.kind === "cart") { core.cartRemove(); setPower(true); }
       else if (d?.kind === "scope") core.scope(0);
+      else if (d?.kind === "ctrl") {
+        if (d.live) core.unlink(d.stick, "PLUG");
+        setNodes((ns) => ns.map((n) => (n.type === "joystick" && n.data.name === d.stick ? { ...n, data: { ...n.data, cabled: false } } : n)));
+      }
       else if (d?.kind === "sio") {
         core.drivePlug(false);
         setNodes((ns) => ns.map((n) => (n.type === "drive" ? { ...n, data: { ...n.data, cabled: false } } : n)));
@@ -176,6 +197,7 @@ function Desk() {
     setNodes((ns) => ns.filter((x) => x.id !== id));
     if (n.type === "tv") core.tvRemove(n.data.tv as number);
     if (n.type === "drive") core.diskEject();
+    if (n.type === "joystick") core.blockRemove(n.data.name as string);
   }, [core, flow, setEdges, setNodes, unplug]);
 
   const setCart = useCallback(async (id: string, image: string) => {
@@ -217,6 +239,10 @@ function Desk() {
     } else if (kind === "cart") {
       if (flow.getNodes().some((n) => n.type === "cart")) { say("The bench has one cartridge."); return; }
       setNodes((ns) => [...ns, { id: `cart-${serial.current++}`, type: "cart", position, data: { extra: true, image: "basic", fujios: fujios.current }, deletable: false }]);
+    } else if (kind === "joystick") {
+      const name = await core.blockAdd("joystick");
+      if (!name) { say("The bench has no room for another block."); return; }
+      setNodes((ns) => [...ns, { id: `stick-${serial.current++}`, type: "joystick", position, data: { name, held: 0 }, deletable: false }]);
     } else if (kind === "inspector") {
       setNodes((ns) => [...ns, { id: `inspector-${serial.current++}`, type: "inspector", position, data: { extra: true }, deletable: false }]);
     }
@@ -225,6 +251,8 @@ function Desk() {
   // ---- keyboard ----
   const onSelectionChange = useCallback(({ nodes: sel }: OnSelectionChangeParams) => {
     typing.current = sel.some((n) => n.type === "tv" || n.type === "computer");
+    const st = sel.find((n) => n.type === "joystick");
+    selectedStick.current = st ? { id: st.id, name: st.data.name as string } : null;
     const tv = sel.find((n) => n.type === "tv");
     selectedTv.current = tv ? (tv.data.tv as number) : null;
     if (!typing.current) { core?.keysUp(); held.current.clear(); }
@@ -239,6 +267,15 @@ function Desk() {
         return;
       }
       if (fill !== null && e.code === "Escape") { e.preventDefault(); setFill(null); return; }
+      const st = selectedStick.current;
+      if (st && e.code in STICK_KEYS) {            // the selected joystick: arrows move it, space fires
+        e.preventDefault();
+        const n = flow.getNode(st.id);
+        const bits = ((n?.data.held as number) || 0) | STICK_KEYS[e.code];
+        core.joystick(st.name, bits);
+        flow.updateNodeData(st.id, { held: bits });
+        return;
+      }
       if (!(typing.current || fill !== null)) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) return;
@@ -252,6 +289,14 @@ function Desk() {
       stroke.forEach((k) => core.key(k, true));
     };
     const up = (e: KeyboardEvent) => {
+      const st = selectedStick.current;
+      if (st && e.code in STICK_KEYS) {
+        const n = flow.getNode(st.id);
+        const bits = ((n?.data.held as number) || 0) & ~STICK_KEYS[e.code];
+        core.joystick(st.name, bits);
+        flow.updateNodeData(st.id, { held: bits });
+        return;
+      }
       if (e.code in CONSOLE_KEYS) { core.consoleKey(CONSOLE_KEYS[e.code], false); return; }
       const stroke = held.current.get(e.code);
       if (!stroke) return;
@@ -267,7 +312,7 @@ function Desk() {
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", blur);
     };
-  }, [core, fill]);
+  }, [core, fill, flow]);
 
   // ---- recipes ----
   const loadRecipe = useCallback(async (r: Recipe) => {
@@ -307,6 +352,9 @@ function Desk() {
         if (!on) core.tvPower(tv, false);
         core.tvInput(tv, input as 0 | 1);
         made.push({ id: b.id, type: "tv", position, width: b.w ?? 448, height: b.h ?? 392, data: { tv, on, input, standard: s.standard, extra: tv !== firstTv }, deletable: false });
+      } else if (b.kind === "joystick") {
+        const name = await core.blockAdd("joystick");
+        made.push({ id: b.id, type: "joystick", position, data: { name, held: 0 }, deletable: false });
       } else if (b.kind === "cart") made.push({ id: b.id, type: "cart", position, data: { image: s.image, fujios: fujios.current, extra: true }, deletable: false });
       else made.push({ id: b.id, type: b.kind, position, data: { extra: true }, deletable: false });
     }
@@ -411,6 +459,8 @@ function Desk() {
   const ctx: BenchContext = useMemo(() => ({ core, status, scopeTarget, setFill, removeNode, setCart, insertDisk }),
     [core, status, scopeTarget, removeNode, setCart, insertDisk]);
   const empty = nodes.length === 0;
+  const recipesOpen = showRecipes || (empty && !recipesShut);
+  const closeRecipes = () => { setShowRecipes(false); setRecipesShut(true); };
   const rows = useMemo(() => [...extraRows, ...BUILT_IN.rows], [extraRows]);
 
   const st = status?.status;
@@ -435,8 +485,8 @@ function Desk() {
         </ReactFlow>
 
         <nav className="fb-palette" aria-label="Objects">
-          {PALETTE.map((p, i) => (
-            <div key={p.kind} className={`fb-palette-item ${p.live ? "" : "is-off"} ${i === 5 ? "has-rule" : ""}`}
+          {PALETTE.map((p) => (
+            <div key={p.kind} className={`fb-palette-item ${p.live ? "" : "is-off"} ${p.kind === "scope" ? "has-rule" : ""}`}
               style={{ color: `var(--fam-${p.fam})` }} draggable={p.live} data-kind={p.kind}
               title={p.live ? `${p.label}: drag onto the desk` : `${p.label}: not in this build yet`}
               onDragStart={(e) => { e.dataTransfer.setData("application/x-fujibench", p.kind); e.dataTransfer.effectAllowed = "copy"; }}>
@@ -461,15 +511,15 @@ function Desk() {
             <Gauge size={16} /><span>{fast ? "Fast" : "Real time"}</span>
           </button>
           <i />
-          <button className={showRecipes || empty ? "is-on" : ""} title="Recipes: ready-made benches, and saving this one" data-act="recipes"
-            onClick={() => setShowRecipes(!showRecipes)}><BookOpen size={16} /><span>Recipes</span></button>
+          <button className={recipesOpen ? "is-on" : ""} title="Recipes: ready-made benches, and saving this one" data-act="recipes"
+            onClick={() => (recipesOpen ? closeRecipes() : setShowRecipes(true))}><BookOpen size={16} /><span>Recipes</span></button>
           <button title="Fit view" data-act="fit" onClick={() => flow.fitView({ padding: 0.24, maxZoom: 0.8, duration: 300 })}><Maximize size={16} /><span>Fit view</span></button>
           <button className={help ? "is-on" : ""} title="Help" data-act="help" onClick={() => setHelp(!help)}><CircleHelp size={16} /><span>Help</span></button>
         </div>
 
-        {(showRecipes || empty) && (
-          <RecipePanel rows={rows} problems={[...BUILT_IN.problems, ...problems]} canClose={!empty} canSave={!empty && !loading}
-            onClose={() => setShowRecipes(false)} onLoad={(row) => loadRecipe(row.recipe)}
+        {recipesOpen && (
+          <RecipePanel rows={rows} problems={[...BUILT_IN.problems, ...problems]} canClose canSave={!empty && !loading}
+            onClose={closeRecipes} onLoad={(row) => loadRecipe(row.recipe)}
             onSaveFile={saveFile} onCopyLink={copyLink} onOpenFile={openFile} />
         )}
 

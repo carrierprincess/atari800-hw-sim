@@ -160,6 +160,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .fb-slot-label { position: absolute; left: 8px; right: 8px; bottom: 2px; font-family: var(--font-mono); font-size: 9px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-drive-row { display: flex; align-items: center; height: 24px; }
 .fb-cable-sio .react-flow__edge-path { stroke: var(--fam-storage); }
+.fb-cable-ctrl .react-flow__edge-path { stroke: var(--fam-control); }
+
+/* ---- joystick ---- */
+.fb-joystick { width: 168px; height: 160px; }
+.fb-stick { flex: 1; display: flex; align-items: center; gap: 16px; padding: 24px 16px 16px; }
+.fb-stick-pad { display: grid; grid-template-areas: ". u ." "l c r" ". d ."; grid-template-columns: repeat(3, 24px); grid-template-rows: repeat(3, 24px); gap: 2px; }
+.fb-stick-dir { display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text-dim); }
+.fb-stick-dir[data-on="true"], .fb-stick-fire[data-on="true"] { background: var(--fam-control); color: var(--surface-1); border-color: var(--fam-control); }
+.fb-stick-knob { width: 14px; height: 14px; margin: auto; border-radius: 50%; background: var(--inset); border: 1px solid var(--line-strong); }
+.fb-stick-fire { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-3); color: var(--fam-power); font-size: 10px; font-weight: 600; padding: 0; }
 select.fb-cart-label { width: calc(100% - 32px); border: 0; padding: 0 4px; text-align: center; }
 
 /* ---- recipes ---- */

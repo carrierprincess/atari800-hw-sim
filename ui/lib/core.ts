@@ -124,6 +124,16 @@ export class BenchCore {
   cartRemove() { this.send({ t: "cartRemove" }); }
   /** 0 off, 1 the monitor jack's video pin, 2 the RF jack. */
   async scope(target: number) { return (await this.ask<{ ok: boolean }>({ t: "scope", target })).ok; }
+  /** Puts a block of a kind ("joystick") down; resolves to its name on the bench, or "". */
+  async blockAdd(type: string) { return (await this.ask<{ name: string }>({ t: "blockAdd", type })).name; }
+  blockRemove(name: string) { this.send({ t: "blockRemove", name }); }
+  /** A cable from one block's port to another's, by name. Resolves to "" or the bench's refusal. */
+  async link(a: string, pa: string, b: string, pb: string) { return (await this.ask<{ why: string }>({ t: "link", a, pa, b, pb })).why; }
+  unlink(block: string, port: string) { this.send({ t: "unlink", block, port }); }
+  /** The switches held on a joystick: 1 up, 2 down, 4 left, 8 right, 16 fire. */
+  joystick(name: string, bits: number) { this.send({ t: "joystick", name, bits }); }
+  /** The graph audit: "" when the bench is blocks and cables only. */
+  async audit() { return (await this.ask<{ why: string }>({ t: "audit" })).why; }
   async screenText() { return (await this.ask<{ text: string }>({ t: "text" })).text; }
 }
 

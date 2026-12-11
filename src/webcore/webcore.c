@@ -29,6 +29,7 @@
 #include "cartridge.h"
 #include "vidout.h"
 #include "blocks/monitor/monitor.h"
+#include "blocks/joystick/joystick.h"
 #include "paste.h"
 
 #define WC_MAX_TVS 4
@@ -92,6 +93,7 @@ WC_EXPORT void wc_machine_remove(void) {
     if (bench_cart_in(board)) bench_cart_pull(board);
     board->scope_pin = -1;
     board->pin_slice = 0;
+    graph_remove(bench_graph(), &board->blk);       /* its cables come out with it */
     atari800_t *gone = board;
     board = NULL;
     board_on = false;
@@ -109,6 +111,7 @@ WC_EXPORT int wc_machine(int model, int pal) {
     wc_machine_remove();
     board = model == 0 ? atari800_create(true) : model == 2 ? atari800_create_xe(true) : atari800_create_xl(true);
     if (!board) return 0;
+    if (!graph_add(bench_graph(), &board->blk)) { atari800_destroy(board); board = NULL; return 0; }
     if (pal) atari800_set_pal_fitted(board, true);
     board->disk1.stay_off = true;      /* a diskette goes in a drive; only its cable puts it on the bus */
     atari800_power_on(board);
@@ -199,11 +202,6 @@ WC_EXPORT void wc_paste(const char *text) {
     if (board && board_on) paste_begin(&paste, board, text);
 }
 WC_EXPORT int wc_paste_left(void) { return (int)paste_left(&paste); }
-
-/* A joystick in port 0..3: bit 0 up, 1 down, 2 left, 3 right, 4 fire. */
-WC_EXPORT void wc_joystick(int port, int bits) {
-    if (board && port >= 0 && port < 4) atari800_set_joystick(board, port, (uint8_t)bits);
-}
 
 /* Runs the bench for n video frames of the computer and returns how many it ran. Each set then
  * takes what arrived on its selected input; a set with nothing arriving runs on noise. */
@@ -466,6 +464,91 @@ WC_EXPORT int wc_scope_size(void) { return SCOPE_SAMPLES; }
 WC_EXPORT unsigned wc_scope_pos(void) { return board ? board->scope_pos : 0; }
 WC_EXPORT double wc_scope_rate(void) { return board ? atari800_cpu_hz(board) * ATARI_STEPS_PER_CYCLE : 0; }
 
+/* ---- blocks and cables ----
+ *
+ * Any block the page puts down that has no calls of its own above is made, cabled and taken away
+ * through these, by its name on the bench (the name wc_bench_json lists). The computer is on the
+ * bench under its model's name ("800", "800XL", "130XE") from wc_machine to wc_machine_remove. */
+
+static const block_class_t *const KINDS[] = { &JOYSTICK_BLOCK };
+
+static block_t *made[GRAPH_MAX_BLOCKS];         /* the blocks made by wc_block_add */
+
+static block_t *block_named(const char *name) {
+    graph_t *g = bench_graph();
+    for (int i = 0; i < g->nblocks; i++)
+        if (name && !strcmp(g->blocks[i]->name, name)) return g->blocks[i];
+    return NULL;
+}
+
+/* Puts a block of a kind ("joystick") on the bench, with nothing cabled. Returns its name on the
+ * bench ("Joystick 2"), or "" for a kind there is none of or a full bench. */
+WC_EXPORT const char *wc_block_add(const char *type) {
+    static char name[24];
+    const block_class_t *cls = NULL;
+    for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++)
+        if (type && !strcmp(KINDS[i]->type, type)) cls = KINDS[i];
+    if (!cls) return "";
+    int slot = -1;
+    for (int i = 0; i < GRAPH_MAX_BLOCKS && slot < 0; i++) if (!made[i]) slot = i;
+    if (slot < 0) return "";
+    block_t *b = cls->create();
+    if (!b) return "";
+    for (int n = 1; ; n++) {
+        snprintf(b->name, sizeof b->name, "%s %d", cls->title, n);
+        if (!block_named(b->name)) break;
+    }
+    if (!graph_add(bench_graph(), b)) { cls->destroy(b); return ""; }
+    made[slot] = b;
+    snprintf(name, sizeof name, "%s", b->name);
+    return name;
+}
+
+/* Takes a block made by wc_block_add off the bench, cables and all. */
+WC_EXPORT void wc_block_remove(const char *name) {
+    block_t *b = block_named(name);
+    for (int i = 0; b && i < GRAPH_MAX_BLOCKS; i++) {
+        if (made[i] != b) continue;
+        graph_remove(bench_graph(), b);
+        b->cls->destroy(b);
+        made[i] = NULL;
+        return;
+    }
+}
+
+/* Plugs a cable from one block's port into another's, by name ("Joystick 1" "PLUG", "800XL"
+ * "CTRL 1"). Returns "" when the bench took it, or the bench's reason for refusing it. */
+WC_EXPORT const char *wc_link(const char *block_a, const char *port_a, const char *block_b, const char *port_b) {
+    block_t *a = block_named(block_a), *b = block_named(block_b);
+    if (!a || !b) return "no such block";
+    port_t *pa = block_port(a, port_a), *pb = block_port(b, port_b);
+    const char *why = link_refusal(pa, pb);
+    if (why) return why;
+    return graph_link(bench_graph(), pa, pb) ? "" : "the bench has no room for another cable";
+}
+
+/* Pulls the cable out of a block's port. */
+WC_EXPORT void wc_unlink(const char *block, const char *port) {
+    block_t *b = block_named(block);
+    port_t *p = b ? block_port(b, port) : NULL;
+    if (p) graph_unlink(bench_graph(), p);
+}
+
+/* The switches held on a joystick: bit 0 up, 1 down, 2 left, 3 right, 4 fire. */
+WC_EXPORT void wc_joystick_set(const char *name, int bits) {
+    block_t *b = block_named(name);
+    if (b && b->cls == &JOYSTICK_BLOCK) joystick_set(b, (uint8_t)bits);
+}
+
+/* The graph audit (graph_audit): "" when the bench is blocks and cables only, else the first
+ * fault found. */
+WC_EXPORT const char *wc_audit(void) {
+    static char why[160];
+    why[0] = 0;
+    graph_audit(bench_graph(), why, sizeof why);
+    return why;
+}
+
 /* ---- what is on the bench ---- */
 
 static void jstr(const char *s) {
@@ -502,16 +585,13 @@ static void jblock(const block_t *b, bool listed, const char *detail) {
 }
 
 /* The bench as JSON, read from the bench graph: every block with its ports, and every link.
- * The computer is a block with real ports, and the links name it, but it is not in the graph's
- * own list of blocks (the window keeps the computers itself), so it is added here from the
- * board and says so. "by_hand" lists what the page shows that no block or port stands for. */
+ * "by_hand" lists what the page shows that no block or port stands for. */
 WC_EXPORT const char *wc_bench_json(void) {
     graph_t *g = bench_graph();
     jlen = 0;
     jbuf[0] = 0;
     jput("{\"blocks\":[");
     int n = 0;
-    if (board) { jblock(&board->blk, false, NULL); n++; }
     for (int i = 0; i < g->nblocks; i++) {
         jput("%s", n++ ? "," : "");
         jblock(g->blocks[i], true, bench_block_detail(g->blocks[i]));
@@ -531,8 +611,7 @@ WC_EXPORT const char *wc_bench_json(void) {
         jstr(l->a->family);
         jput(",\"tight\":%s}", l->tight ? "true" : "false");
     }
-    jput("],\"by_hand\":[\"the computer's controller jacks 1 and 2\",\"the computer's power jack and supply\","
-         "\"the computer's place in the graph's block list\"]}");
+    jput("],\"by_hand\":[\"the computer's power jack and supply\"]}");
     return jbuf;
 }
 
