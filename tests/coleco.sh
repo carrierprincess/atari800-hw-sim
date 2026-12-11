@@ -14,11 +14,13 @@ OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-coleco.XXXXXX")
 BIOS=${COLECO_BIOS:-/home/user/dev/research/references/coleco/roms/coleco/313_10031-4005_73108a.u2}
 ZIPS=${COLECO_ZIPS:-/home/user/dev/research/references/coleco/roms/zips}
 MAME_BIN=${MAME:-mame}
+# a freely distributed homebrew game from the owner's catalog (never in the repository)
+JURL=${COLECO_JURL:-/home/user/dev/temp/catalog-2025-2026/files/coleco/jurl-colecovision-full-v1.1A.rom}
 SHOTS=${CV_SHOTS:-/home/user/dev/temp/fuji-coleco}
 mkdir -p "$SHOTS"
 fail=0
 CV_SRC="src/blocks/colecovision/colecovision.c src/blocks/colecovision/board_data.c src/blocks/z80/z80.c
-  src/chips/z80_impl.c src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c src/chips/chip_record.c src/blocks/sram2114/sram2114.c src/blocks/sn74138/sn74138.c
+  src/chips/z80_impl.c src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c src/chips/chip_record.c src/blocks/eprom_programmer/eprom_programmer.c src/blocks/coleco_cart/coleco_cart.c src/blocks/coleco_cart/board_data.c src/blocks/sram2114/sram2114.c src/blocks/sn74138/sn74138.c
   src/blocks/sn7405/sn7405.c src/blocks/sn7474/sn7474.c src/blocks/sn74541/sn74541.c src/blocks/ttl7400/ttl7400.c
   src/blocks/ttl/ttl.c src/blocks/tms9928a/tms9928a.c src/chips/tms9928a.c src/blocks/dram4116/dram4116.c
   src/blocks/sn76489/sn76489.c src/chips/sn76489.c src/blocks/monitor/monitor.c src/tv.c src/png_out.c
@@ -34,7 +36,8 @@ fi
 CHIPS_SRC="src/blocks/dram4116/dram4116.c src/blocks/sn7405/sn7405.c src/blocks/sn74138/sn74138.c src/blocks/sn7474/sn7474.c
   src/blocks/sn74541/sn74541.c src/blocks/sn76489/sn76489.c src/chips/sn76489.c src/graph/graph.c src/graph/state.c"
 for t in "coleco-chips tests/blocks/coleco_chips_test.c $CHIPS_SRC" \
-         "tms9928a tests/blocks/tms9928a_test.c src/blocks/tms9928a/tms9928a.c src/chips/tms9928a.c src/graph/graph.c src/graph/state.c"; do
+         "tms9928a tests/blocks/tms9928a_test.c src/blocks/tms9928a/tms9928a.c src/chips/tms9928a.c src/graph/graph.c src/graph/state.c" \
+         "z80-pins tests/blocks/z80_pins_test.c src/blocks/z80/z80.c src/chips/z80_impl.c src/graph/graph.c src/graph/state.c"; do
     set -- $t
     name=$1 src=$2; shift 2
     if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -o "$OUT/$name" "$src" "$@" -lm > "$OUT/$name.log" 2>&1 &&
@@ -48,6 +51,10 @@ if python3 -I tools/gen_colecovision_board.py > "$OUT/board_data.c" 2> "$OUT/boa
    cmp -s "$OUT/board_data.c" src/blocks/colecovision/board_data.c
 then echo "PASS  board-table colecovision"
 else echo "FAIL  board-table colecovision   (src/blocks/colecovision/board_data.c differs from tools/gen_colecovision_board.py)"; fail=$((fail + 1)); fi
+if python3 -I tools/gen_coleco_cart_board.py > "$OUT/cart_board_data.c" 2>> "$OUT/board.log" &&
+   cmp -s "$OUT/cart_board_data.c" src/blocks/coleco_cart/board_data.c
+then echo "PASS  board-table coleco-cart"
+else echo "FAIL  board-table coleco-cart   (src/blocks/coleco_cart/board_data.c differs from tools/gen_coleco_cart_board.py)"; fail=$((fail + 1)); fi
 
 # the hand controller cabled to controller jack 1: its contacts reach the board's input lines
 if [ -f "$BIOS" ] &&
@@ -83,6 +90,23 @@ else
        python3 -I tests/coleco_compare.py "$OUT/ours" "$OUT/mame" 20 99 2 "$SHOTS" bios-title > "$OUT/title.cmp" 2>&1
     then echo "PASS  bios-title-mame   ($(tail -1 "$OUT/title.cmp"); while drawing: $(tail -1 "$OUT/drawing.cmp"))"
     else echo "FAIL  bios-title-mame   (see $OUT/title.cmp and $OUT/mame.log)"; fail=$((fail + 1)); fi
+fi
+
+# Jurl, burned onto a 27C128 through the programmer and played from a 16K cartridge board: its
+# header (55 AA) starts it at once, and by frame 200 it shows its title. MAME runs the same image
+# from -cart; every pixel of frames 200-299 must match (ours n = MAME n - 2, as above).
+if [ ! -f "$JURL" ]; then
+    echo "FAIL  jurl   (not run: no image at $JURL)"; fail=$((fail + 1))
+else
+    if CV_BIOS="$BIOS" CV_CART="$JURL" CV_FRAMES=300 CV_DUMP="$(seq -s, 200 299)" CV_OUT="$OUT/jurl" "$OUT/cv_test" > "$OUT/jurl.out" 2>&1 &&
+       command -v "$MAME_BIN" > /dev/null &&
+       (cd "$OUT" && CV_MAME_OUT="$OUT/mjurl" CV_MAME_DUMP="$(seq -s, 198 297)" CV_MAME_FRAMES=298 \
+        "$MAME_BIN" coleco -rompath "$ZIPS" -cart "$JURL" -video none -sound none -nothrottle -skip_gameinfo \
+        -autoboot_script "$OLDPWD/tests/coleco_mame.lua" > "$OUT/mjurl.log" 2>&1) &&
+       python3 -I tests/coleco_compare.py "$OUT/jurl" "$OUT/mjurl" 200 299 2 "$SHOTS" jurl > "$OUT/jurl.cmp" 2>&1
+    then echo "PASS  jurl-mame   ($(grep 'real time' "$OUT/jurl.out"); $(tail -1 "$OUT/jurl.cmp"))"
+    else echo "FAIL  jurl-mame   (see $OUT/jurl.out, $OUT/jurl.cmp and $OUT/mjurl.log)"; fail=$((fail + 1)); fi
+    cp "$OUT/jurl_00299_tv.png" "$SHOTS/jurl_tv.png" 2>/dev/null
 fi
 
 # CV_KEEP=1 keeps the frames and logs for a look after a pass
