@@ -38,12 +38,38 @@ typedef struct {
     /* last good read of the status block */
     int  phase, seat, d, tick, good, bad, pushes, stalls, hold, left;
     uint8_t st[ST_LEN];
-    /* (tick -> state) history for comparing at equal ticks */
+    /* (tick -> state) history for comparing at equal ticks, from the game's own log of
+       every tick it ran (lg_n, lg_lo, lg_hi, lg_st in its label file) */
+    uint8_t lg_seen;
+    int  lg_overrun;            /* frames in which more than 32 new entries were found */
     int  hist_tick[HIST];
     uint8_t hist_st[HIST][ST_LEN];
 } machine_t;
 
 static uint16_t st_addr;    /* the sim state, from the label file */
+static uint16_t lg_n_addr, lg_lo_addr, lg_hi_addr, lg_st_addr;   /* the game's tick log */
+#define LG_SLOTS 32
+
+/* Take every entry the game logged since the last call. The machine is stopped between
+ * frames, and the game moves lg_n only after an entry is complete. */
+static void drain_log(machine_t *m) {
+    if (atari800_dram_peek(m->a, STATUS) != 'N' || atari800_dram_peek(m->a, STATUS + 1) != 'P')
+        return;                 /* the game has not cleared its RAM yet */
+    uint8_t n = atari800_dram_peek(m->a, lg_n_addr);
+    uint8_t fresh = (uint8_t)(n - m->lg_seen);
+    if (fresh > LG_SLOTS) {
+        m->lg_overrun++;
+        m->lg_seen = (uint8_t)(n - LG_SLOTS);
+    }
+    for (; m->lg_seen != n; m->lg_seen++) {
+        int k = m->lg_seen % LG_SLOTS;
+        int t = atari800_dram_peek(m->a, (uint16_t)(lg_lo_addr + k)) |
+                atari800_dram_peek(m->a, (uint16_t)(lg_hi_addr + k)) << 8;
+        m->hist_tick[t % HIST] = t;
+        for (int i = 0; i < ST_LEN; i++)
+            m->hist_st[t % HIST][i] = atari800_dram_peek(m->a, (uint16_t)(lg_st_addr + k * ST_LEN + i));
+    }
+}
 
 static double now_s(void) {
     struct timespec ts;
@@ -98,10 +124,6 @@ static bool read_status(machine_t *m) {
     m->hold = b[14];
     m->left = b[15];
     memcpy(m->st, b + 16, ST_LEN);
-    if (m->phase == 2) {
-        m->hist_tick[m->tick % HIST] = m->tick;
-        memcpy(m->hist_st[m->tick % HIST], m->st, ST_LEN);
-    }
     return true;
 }
 
@@ -189,6 +211,8 @@ static void frame(machine_t *x, machine_t *y, double *t_next) {
     atari800_run(y->a, atari800_frame_cycles(y->a));
     read_status(x);
     read_status(y);
+    drain_log(x);
+    drain_log(y);
     if (watch_pics) {
         watch_frame(x);
         watch_frame(y);
@@ -207,10 +231,14 @@ static void frame(machine_t *x, machine_t *y, double *t_next) {
 /* Compare the two machines wherever both recorded the same tick. */
 static long compared, differed;
 static int first_diff = -1;
+static long missing;     /* ticks in the range that a machine's log does not have: unknowns */
 static void compare(machine_t *x, machine_t *y, int from, int to) {
     for (int t = from; t < to; t++) {
         int i = t % HIST;
-        if (x->hist_tick[i] != t || y->hist_tick[i] != t) continue;
+        if (x->hist_tick[i] != t || y->hist_tick[i] != t) {
+            missing++;
+            continue;
+        }
         compared++;
         if (memcmp(x->hist_st[i], y->hist_st[i], ST_LEN)) {
             differed++;
@@ -264,6 +292,16 @@ int main(int argc, char **argv) {
     int st = label_addr(lab, "ST");
     if (!xex || st < 0) { fprintf(stderr, "cannot read %s or the label ST in %s\n", xex_path, lab); return 2; }
     st_addr = (uint16_t)st;
+    int ln = label_addr(lab, "LG_N"), llo = label_addr(lab, "LG_LO"), lhi = label_addr(lab, "LG_HI"),
+        lst = label_addr(lab, "LG_ST");
+    if (ln < 0 || llo < 0 || lhi < 0 || lst < 0) {
+        printf("FAIL the game's tick log (LG_N, LG_LO, LG_HI, LG_ST) is not in %s\n", lab);
+        return 1;
+    }
+    lg_n_addr = (uint16_t)ln;
+    lg_lo_addr = (uint16_t)llo;
+    lg_hi_addr = (uint16_t)lhi;
+    lg_st_addr = (uint16_t)lst;
 
     machine_t *A = machine_new("ROXXI", xex, xlen, xex_path);
     machine_t *B = machine_new("CANDI", xex, xlen, xex_path);
@@ -319,14 +357,15 @@ int main(int argc, char **argv) {
         if (!progressing(A, B)) break;                                  /* give up: stuck */
     }
     double secs = now_s() - t_play;
-    compare(A, B, 0, ticks);
+    compare(A, B, 1, ticks);           /* the log names a tick by np_tick after it ran: 1 .. */
     int played = (A->tick < B->tick ? A->tick : B->tick) - start_tick;
     printf("played %d ticks in %.1f s: %.2f ticks/s; the bench fell behind real time by %.2f s\n",
            played, secs, played / secs, behind);
     CHECK(A->tick >= ticks && B->tick >= ticks, "%s: both reached tick %d (ROXXI %d, CANDI %d)", mode, ticks,
           A->tick, B->tick);
-    CHECK(differed == 0, "states equal at every tick both were seen at: %ld compared, %ld differed (first %d)",
-          compared, differed, first_diff);
+    CHECK(differed == 0 && missing == 0 && A->lg_overrun == 0 && B->lg_overrun == 0,
+          "states equal at every tick: %ld of %d compared, %ld differed (first %d), %ld missing, log overruns %d / %d",
+          compared, ticks - 1, differed, first_diff, missing, A->lg_overrun, B->lg_overrun);
     CHECK(A->bad == 0 && B->bad == 0 && A->pushes == 0 && B->pushes == 0,
           "checksums: %d agreed, 0 disagreed, 0 pushes (ROXXI bad %d push %d, CANDI bad %d push %d)",
           A->good, A->bad, A->pushes, B->bad, B->pushes);
@@ -366,11 +405,12 @@ int main(int argc, char **argv) {
             frame(A, B, &t_next);
             if (!progressing(A, B)) break;
         }
-        compared = differed = 0;
+        compared = differed = missing = 0;
         first_diff = -1;
         compare(A, B, from, from + 1200);
-        CHECK(compared > 0 && differed == 0, "after the push: states equal again, %ld ticks compared, %ld differed",
-              compared, differed);
+        CHECK(differed == 0 && missing == 0 && A->lg_overrun == 0 && B->lg_overrun == 0,
+              "after the push: states equal again at every tick, %ld of 1200 compared, %ld differed, %ld missing",
+              compared, differed, missing);
         CHECK(A->bad + B->bad == bad1 && A->good > good0, "after the push: %d more checksums agreed, none disagreed",
               A->good - good0);
         for (f = 0; f < 120 && A->tick != B->tick; f++) frame(A, B, &t_next);
