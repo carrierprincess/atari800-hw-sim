@@ -6,7 +6,9 @@
 //
 // For each machine and standard it puts the computer and a set of the same standard on the
 // bench, cables the monitor jack to VIDEO IN, runs it, and checks the computer's status (model,
-// PAL parts, lines a frame), the set's locks and line count, and that BASIC says READY. Then it
+// PAL parts, lines a frame), the set's locks and line count, and that BASIC says READY. The run
+// is at least 10 s of simulated time and must keep up with real time: below SMOKE_MIN_SPEED
+// percent (default 90) of it, on one thread with the set included, the check fails. Then it
 // cables an empty 810 to an 800XL and checks the drive is on the bus with no diskette. With
 // FUJIBENCH_DISK=path/to/real.atr it also inserts that disk, cold-starts, and prints the screen.
 // Exit status 1 when a check fails.
@@ -20,6 +22,7 @@ const str = (p) => M.UTF8ToString(p);
 const status = () => JSON.parse(str(M._wc_status_json()));
 const text = () => str(M._wc_screen_text());
 let failed = 0;
+const MIN_SPEED = Number(process.env.SMOKE_MIN_SPEED || 90);
 const check = (ok, what) => { console.log(`${ok ? "pass" : "FAIL"}  ${what}`); if (!ok) failed++; };
 const bytes = (buf, fn) => { const p = M._malloc(buf.length); M.HEAPU8.set(buf, p); try { return fn(p); } finally { M._free(p); } };
 const cstr = (s) => { const n = M.lengthBytesUTF8(s) + 1, p = M._malloc(n); M.stringToUTF8(s, p, n); return p; };
@@ -36,8 +39,8 @@ for (const [name, model] of process.env.ONLY ? MODELS.filter((m) => m[0] === pro
     const tv = M._wc_tv_add(pal);
     M._wc_tv_input(tv, 1);
     check(str(M._wc_tv_plug(tv, 1, 1)) === "", `${name} ${std}: monitor jack to VIDEO IN`);
+    const frames = Math.max(pal ? 400 : 450, Math.ceil(10 / M._wc_frame_seconds()));
     const t0 = performance.now();
-    const frames = pal ? 400 : 450;
     M._wc_run(frames);
     const ms = performance.now() - t0;
     const s = status();
@@ -48,7 +51,8 @@ for (const [name, model] of process.env.ONLY ? MODELS.filter((m) => m[0] === pro
     const scr = text();
     check(/READY/i.test(scr), `${name} ${std}: BASIC says READY`);
     if (!/READY/i.test(scr)) console.log("      screen:", JSON.stringify(scr.slice(0, 200)), "pc", s.pc.toString(16), "fast", s.fast);
-    console.log(`      ${frames} frames in ${ms.toFixed(0)} ms: ${((frames * M._wc_frame_seconds() * 1000) / ms * 100).toFixed(0)}% of real time (one thread, set included)`);
+    const sim = frames * M._wc_frame_seconds(), speed = (sim * 1000) / ms * 100;
+    check(speed >= MIN_SPEED, `${name} ${std}: ${speed.toFixed(0)}% of real time (${frames} frames, ${sim.toFixed(1)} s simulated in ${(ms / 1000).toFixed(1)} s, one thread, set included; at least ${MIN_SPEED}% passes)`);
     M._wc_tv_remove(tv);
   }
 }

@@ -41,7 +41,7 @@ Because the sets decode whatever arrives, the wrong pairing fails the way it doe
 
 PAL is a parts swap, as it was at the factory: the PAL ANTIC (CO14887, 312 lines), the PAL GTIA (CO14889) and the PAL master crystal. Color also needs the board's 4.43 MHz oscillator. The 130XE board carries it; the 800 and 800XL boards here are the NTSC ones and have no such oscillator, so a PAL GTIA on them gives a black-and-white picture.
 
-Run a PAL 130XE with `./fujibench --xe --pal`.
+On the page, choose a PAL recipe or the PAL standard for the computer; from the command line, `./fujibench --xe --pal --headless 300 --tv-shot pal.png` writes what a PAL set shows.
 
 ## Limits
 

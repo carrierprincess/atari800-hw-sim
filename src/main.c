@@ -1,15 +1,14 @@
-/* main.c - fujibench entry point (graphical workbench & headless test runner).
+/* main.c - the fujibench command-line program: the simulator run headless, for tests and tools.
+ * The bench to use by hand is the page in ui/.
  *
  * Usage:
- *   ./fujibench [cart.rom | cart.car | prog.xex] [--nobasic] [--fault SPEC]...
- *
  *   ./fujibench --headless FRAMES [--shot out.png] [--text] [--nets]
  *                     [--nobasic] [--fault SPEC]... [--at FRAME:SPEC]... [file]
  *
  * Environment:
  *   A800HW_TYPE=$'PRINT 2+2\n'   type text on the Atari 800 keyboard after boot
- *   A800HW_PASTE=$'10 PRINT 1\n'  paste text as the window's paste does: each key waits for the computer
- *   A800HW_COPY=1                 print what the window's copy-screen would put on the clipboard
+ *   A800HW_PASTE=$'10 PRINT 1\n'  paste text as the page's paste does: each key waits for the computer
+ *   A800HW_COPY=1                 print the text screen as a copy of it would read
  *   A800HW_OS_ROM=file            a 10K OS image for the 800 in place of the built-in one
  *   A800HW_TYPE_AT=1400           frame to start typing at (default: just after boot)
  *                                 a '~' in the typed text waits 60 frames before the next key,
@@ -23,12 +22,6 @@
  *   A800HW_CPU_TRACE=path:start_frame:frames   one text line per instruction in those frames
  *   A800HW_CART_TRACE=1           log every access the cartridge sees on its control page ($D5xx)
  *   A800HW_PIN_SLICE=2000         run the first N cycles of every frame at pin level, as the UI does
- *   A800HW_DISPLAYS=ntsc,pal:mon  the sets on the window's bench and each one's cable: rf (default), mon, none,
- *                                 or off (cabled, mains switch off); "none" for no sets
- *   A800HW_TV_PLACE=X,Y,W         put the first set at X,Y on the bench, W wide (mm from the computer board's origin)
- *   A800HW_TV_FULL=1              start with the first set's picture filling the window (F11 or Esc leaves)
- *   A800HW_LAYOUT=none            ignore and do not save the bench layout ($XDG_CONFIG_HOME/fujibench/bench-layout)
- *   A800HW_PALETTE=0|1            the Devices window closed or open, whatever the layout file says
  *   --tv-shot OUT.png [--tv ntsc|pal] [--tv-monitor] [--tv-cable rf|monitor|none] [--tv-off]
  *                                 headless: a television block cabled to the computer; its picture at the end.
  *                                 --tv-cable moves the cable without moving the set's input selector
@@ -41,8 +34,6 @@
  *   Z105:removed      R403:open         X101:open          CARD_RAM2:removed
  *   CARD_RAM3:removed RESET:pressed     OPTION:pressed */
 
-#include "app_icon.h"
-#include "sokol_headers.h"
 #include "atari800.h"
 #include "paste.h"
 #include "cartridge.h"
@@ -54,7 +45,6 @@
 #include "bench_monitor.h"
 #include "bench_joystick.h"
 #include "blocks/joystick/joystick.h"
-#include "ui.h"
 #include "machine.h"
 #include <math.h>
 #include <stdio.h>
@@ -71,9 +61,6 @@ static struct {
     bool xl;
     bool xe;
     const char *shot;
-    const char *screenshot;
-    const char *theme;
-    bool no_live;
     int  headless_frames;
     bool vbxe;
     const char *vbxe_shot;
@@ -83,20 +70,13 @@ static struct {
     bool tv_monitor;            /* use the monitor jack, not RF */
     const char *tv_cable;       /* where the set's cable is: "rf", "monitor" or "none"; NULL: the jack that suits its input */
     bool tv_off;                /* the set's mains switch is off */
-    int  ui_frames;
     const char *faults[64];
     int  nfaults;
     int  fault_after;
     struct { int frame; const char *spec; } at[64];
     int  nat;
-    const char *scope;
-    const char *inspect;
-    const char *pin[6];
     int fast;               /* -1 default, 0 off, 1 on */
     const char *rom810;
-    const char *hex[4];
-    int nhex;
-    bool disk_view;
     int simple_drive;
     const char *machine;        /* a computer from the catalog (machine.h) instead of an Atari */
     int no_flux;
@@ -104,12 +84,8 @@ static struct {
     bool fujinet;           /* plug the FujiNet into the SIO port */
     const char *fujinet_sd; /* folder served as the FujiNet's SD host */
     const char *save_disk;
-    int npin;
-    bool view_set;
-    float vx, vy, vzoom;
-    bool browse;
     bool text, nets, regs;
-} args = { .ui_frames = 60, .fast = -1, .drive = -1, .tv_std = -1 };
+} args = { .fast = -1, .drive = -1, .tv_std = -1 };
 
 static atari800_t *board;
 
@@ -323,7 +299,7 @@ static int run_headless(void) {
 
         if (getenv("A800HW_PASTE")) {
             if (f == type_from) paste_begin(&hl_paste, board, getenv("A800HW_PASTE"));
-            for (int part = 0; part < 8; part++) {      /* stepped as often as the window does */
+            for (int part = 0; part < 8; part++) {      /* stepped as often as in real time */
                 paste_step(&hl_paste, board);
                 atari800_run(board, atari800_frame_cycles(board) / 8);
             }
@@ -457,179 +433,11 @@ static int run_headless(void) {
     return 0;
 }
 
-/* ------------------------------------------------------------------------ */
-/* Graphical Sokol Lifecycle                                                 */
-/* ------------------------------------------------------------------------ */
-
-static int ui_frame_cnt;
-static bool at_done[64];
-
-static struct nk_font_atlas custom_atlas;
-static sg_image custom_font_img;
-static sg_view  custom_font_view;
-static sg_sampler custom_font_smp;
-static snk_image_t custom_font_snk;
-static void *custom_ttf_data;
-
-static void setup_ui_font(void) {
-    static const char *const font_paths[] = {
-        "/assets/JetBrainsMono-Medium.ttf",
-        "web/assets/JetBrainsMono-Medium.ttf",
-        "/usr/share/fonts/TTF/JetBrainsMono-Medium.ttf",
-        "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
-        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-        "/usr/share/fonts/noto/NotoSansMono-Medium.ttf",
-        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-        "/System/Library/Fonts/SFNSMono.ttf",
-        "/System/Library/Fonts/Menlo.ttc",
-        NULL
-    };
-
-    FILE *f = NULL;
-    for (int i = 0; font_paths[i]; i++) {
-        f = fopen(font_paths[i], "rb");
-        if (f) break;
-    }
-    if (!f) return; /* keep sokol_nuklear's built-in fallback font */
-
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || sz > 16 * 1024 * 1024) { fclose(f); return; }
-
-    custom_ttf_data = malloc((size_t)sz);
-    if (!custom_ttf_data || fread(custom_ttf_data, 1, (size_t)sz, f) != (size_t)sz) {
-        free(custom_ttf_data);
-        custom_ttf_data = NULL;
-        fclose(f);
-        return;
-    }
-    fclose(f);
-
-    float dpi = sapp_dpi_scale();
-    if (dpi < 1.0f) dpi = 1.0f;
-    float bake_px = roundf(14.0f * dpi);
-    nk_font_atlas_init_default(&custom_atlas);
-    nk_font_atlas_begin(&custom_atlas);
-    struct nk_font_config cfg = nk_font_config(bake_px);
-    cfg.oversample_h = 3;
-    cfg.oversample_v = 2;
-    struct nk_font *font = nk_font_atlas_add_from_memory(&custom_atlas, custom_ttf_data, (nk_size)sz, bake_px, &cfg);
-    int w = 0, h = 0;
-    const void *pixels = nk_font_atlas_bake(&custom_atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
-    if (!pixels || w <= 0 || h <= 0 || !font) {
-        nk_font_atlas_clear(&custom_atlas);
-        free(custom_ttf_data);
-        custom_ttf_data = NULL;
-        return;
-    }
-
-    custom_font_smp = sg_make_sampler(&(sg_sampler_desc){
-        .min_filter = SG_FILTER_LINEAR,
-        .mag_filter = SG_FILTER_LINEAR,
-        .wrap_u = SG_WRAP_CLAMP_TO_EDGE,
-        .wrap_v = SG_WRAP_CLAMP_TO_EDGE,
-    });
-    custom_font_img = sg_make_image(&(sg_image_desc){
-        .width = w,
-        .height = h,
-        .pixel_format = SG_PIXELFORMAT_RGBA8,
-        .data.mip_levels[0] = {
-            .ptr = pixels,
-            .size = (size_t)(w * h) * sizeof(uint32_t),
-        },
-    });
-    custom_font_view = sg_make_view(&(sg_view_desc){ .texture.image = custom_font_img });
-    custom_font_snk  = snk_make_image(&(snk_image_desc_t){
-        .texture_view = custom_font_view,
-        .sampler = custom_font_smp,
-    });
-    struct nk_draw_null_texture null_tex;
-    nk_font_atlas_end(&custom_atlas, snk_nkhandle(custom_font_snk), &null_tex);
-    nk_font_atlas_cleanup(&custom_atlas);
-    font->handle.height /= dpi;
-
-    struct nk_context *ctx = snk_new_frame();
-    nk_style_set_font(ctx, &font->handle);
-    nk_style_hide_cursor(ctx);
-}
-
-static void app_init(void) {
-    stm_setup();
-    sg_setup(&(sg_desc){
-        .environment = sglue_environment(),
-        .logger.func = slog_func
-    });
-    snk_setup(&(snk_desc_t){
-        .dpi_scale = sapp_dpi_scale(),
-        .sample_count = sapp_sample_count(),
-        .max_vertices = 524288,
-        .enable_set_mouse_cursor = true,
-        .logger.func = slog_func
-    });
-    setup_ui_font();
-
-    const char *autoload_xex = NULL;
-    if (args.file) {
-        char info[128], msg[256];
-        bool bad = false;
-        const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
-        if (kind && !bad && !strcmp(kind, "cartridge")) {
-            if (!atari800_load_file(board, args.file, false, msg, sizeof(msg))) {
-                fprintf(stderr, "%s: %s\n", args.file, msg);
-                if (args.screenshot) exit(1);       /* the picture would be of something else */
-            }
-        } else
-            autoload_xex = args.file;
-    }
-    if (!args.fault_after) apply_initial_faults();
-
-#ifdef __EMSCRIPTEN__
-    /* The web page has no command line: start the bundled demo. */
-    if (!args.file) autoload_xex = "carts/fuji_demo.xex";
-#endif
-
-    ui_init(board, autoload_xex, args.scope);
-    /* A plain start (nothing named on the command line) opens on the start card. */
-    ui_show_start(!args.file && !args.fujinet && !args.inspect && !args.browse && !args.disk_view);
-    if (args.inspect)  ui_inspect(args.inspect);
-    for (int i = 0; i < args.nhex; i++) ui_hex(args.hex[i]);
-    if (args.disk_view) ui_disk_view();
-    for (int i = 0; i < args.npin; i++) ui_pin_card(args.pin[i]);
-    if (args.browse)   ui_browse();
-    if (args.view_set) ui_view(args.vx, args.vy, args.vzoom);
-    if (args.theme && !ui_board_theme(args.theme)) fprintf(stderr, "no board color theme named %s\n", args.theme);
-    if (args.no_live) ui_live_nets(false);
-}
-
-static void app_frame(void) {
-    int ef = ui_emulated_frame();
-    for (int i = 0; i < args.nat; i++) {
-        if (!at_done[i] && ef >= args.at[i].frame) {
-            ui_apply_fault(args.at[i].spec);
-            at_done[i] = true;
-        }
-    }
-    ui_frame();
-    ui_frame_cnt++;
-    if (args.screenshot && ef >= args.ui_frames && ui_frame_cnt >= 10) {
-        ui_save_screenshot(args.screenshot);
-        sapp_request_quit();
-    }
-}
-
-static void app_cleanup(void) {
-    ui_shutdown();
-    snk_shutdown();
-    sg_shutdown();
-    atari800_destroy(board);
-}
-
 static void usage(const char *prog) {
-    printf("Usage: %s [options] [cart.rom | cart.car | prog.xex]\n"
-           "  --headless FRAMES     run without a window for FRAMES NTSC video frames\n"
+    printf("Usage: %s --headless FRAMES [options] [cart.rom | cart.car | prog.xex | disk.atr]\n"
+           "The simulator from the command line, for tests and tools. The bench to use by hand is the\n"
+           "page in ui/.\n"
+           "  --headless FRAMES     run for FRAMES video frames\n"
            "  --nobasic             boot with Left Cartridge slot empty (Atari Memo Pad)\n"
            "  --fuji-basic          boot with the Fuji BASIC cartridge in the left slot\n"
            "  --800                 bench the Atari 800 board instead of the 800XL\n"
@@ -642,27 +450,17 @@ static void usage(const char *prog) {
            "  --fault SPEC          inject fault at power-on (repeatable)\n"
            "  --fault-after N       delay --fault injections until frame N\n"
            "  --at N:SPEC           inject fault or 'repair' at frame N\n"
-           "  --scope REF.PIN       attach oscilloscope to REF.PIN (e.g. A302.9)\n"
-           "  --inspect REF         open datasheet IC inspector on REF (graphical)\n"
-           "  --pin REF             pin a live state card to chip REF (repeatable)\n"
            "  --fast / --no-fast    run chips directly while nothing is faulted (default on)\n"
            "  --810-rom FILE        run the 810 drive on this 2K firmware instead of the built-in one\n"
-           "  --disk-view           open the 810 disk view (sector map, FM pulses, sector bytes)\n"
-           "  --hex PART            open a live hex editor on a chip (e.g. A401, S1_Z505, or\n"
-           "                        810ROM / 810RAM / 810RIOT for the drive); up to 4\n"
            "  --simple-drive        answer the disk protocol directly instead of running the 810's chips\n"
            "  --no-flux             hand the 810's controller whole bytes instead of reading magnetic flux\n"
            "  --drive / --no-drive  plug an empty 810 into the SIO cable / leave it off (a disk image plugs it in)\n"
            "  --fujinet             plug a FujiNet into the SIO port (it boots CONFIG on D1)\n"
            "  --fujinet-sd DIR      folder the FujiNet serves as its SD host\n"
-           "  --view X,Y,ZOOM       center board camera at X,Y mm and zoom factor\n"
-           "  --screenshot OUT.png  save full UI window screenshot after --frames N\n"
-           "  --frames N            UI frames before --screenshot (default 60)\n"
-           "  --theme NAME          board colors: \"Fujibench Dark\", \"Classic\", \"Fuji Green\", ...\n"
-           "  --no-live             color copper by the theme, not by live net state\n", prog);
+           , prog);
 }
 
-/* Run a computer from the catalog without a window: the same options as the Atari path where
+/* Runs a computer from the catalog: the same options as the Atari path where
  * they apply (--headless N, --text, --regs, A800HW_TYPE, A800HW_TYPE_AT). */
 static int run_machine_headless(const machine_ops_t *ops) {
     machine_t *m = ops->create();
@@ -718,15 +516,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--text"))    args.text = true;
         else if (!strcmp(a, "--nets"))    args.nets = true;
         else if (!strcmp(a, "--regs"))    args.regs = true;
-        else if (!strcmp(a, "--browse"))  args.browse = true;
         else if (!strcmp(a, "--headless") && i + 1 < argc) args.headless_frames = atoi(argv[++i]);
-        else if (!strcmp(a, "--frames")   && i + 1 < argc) args.ui_frames = atoi(argv[++i]);
         else if (!strcmp(a, "--shot")     && i + 1 < argc) args.shot = argv[++i];
-        else if (!strcmp(a, "--screenshot") && i + 1 < argc) args.screenshot = argv[++i];
-        else if (!strcmp(a, "--scope")    && i + 1 < argc) args.scope = argv[++i];
-        else if (!strcmp(a, "--inspect")  && i + 1 < argc) args.inspect = argv[++i];
-        else if (!strcmp(a, "--disk-view")) args.disk_view = true;
-        else if (!strcmp(a, "--hex") && i + 1 < argc) { if (args.nhex < 4) args.hex[args.nhex++] = argv[i + 1]; i++; }
         else if (!strcmp(a, "--fast"))    args.fast = 1;
         else if (!strcmp(a, "--no-fast")) args.fast = 0;
         else if (!strcmp(a, "--810-rom") && i + 1 < argc) { args.rom810 = argv[i + 1]; i++; }
@@ -747,7 +538,6 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--vbxe-shot") && i + 1 < argc) { args.vbxe = true; args.vbxe_shot = argv[++i]; }
         else if (!strcmp(a, "--fujinet-sd") && i + 1 < argc) args.fujinet_sd = argv[++i];
         else if (!strcmp(a, "--save-disk") && i + 1 < argc) args.save_disk = argv[++i];
-        else if (!strcmp(a, "--pin") && i + 1 < argc) { if (args.npin < 6) args.pin[args.npin++] = argv[i + 1]; i++; }
         else if (!strcmp(a, "--fault-after") && i + 1 < argc) args.fault_after = atoi(argv[++i]);
         else if (!strcmp(a, "--fault") && i + 1 < argc) {
             if (args.nfaults < 64) args.faults[args.nfaults++] = argv[++i];
@@ -758,13 +548,6 @@ int main(int argc, char **argv) {
                 args.at[args.nat].spec  = c + 1;
                 args.nat++;
             }
-        } else if (!strcmp(a, "--theme") && i + 1 < argc) {
-            args.theme = argv[++i];
-        } else if (!strcmp(a, "--no-live")) {
-            args.no_live = true;
-        } else if (!strcmp(a, "--view") && i + 1 < argc) {
-            if (sscanf(argv[++i], "%f,%f,%f", &args.vx, &args.vy, &args.vzoom) == 3)
-                args.view_set = true;
         } else if (a[0] != '-') {
             args.file = a;
         } else {
@@ -790,7 +573,7 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (args.headless_frames <= 0)
-            fprintf(stderr, "%s %s has no window yet; running it headless\n", ops->maker, ops->name);
+            fprintf(stderr, "%s %s: give --headless FRAMES\n", ops->maker, ops->name);
         return run_machine_headless(ops);
     }
     board = args.xe ? atari800_create_xe(with_basic) :
@@ -826,57 +609,11 @@ int main(int argc, char **argv) {
     /* Headless runs go faster than real time, so a network wait would stretch into an SIO timeout:
      * there the FujiNet answers in line (and the run stays repeatable). */
     if (args.headless_frames > 0) {
-        if (!getenv("A800HW_FN_ASYNC")) setenv("A800HW_FN_SYNC", "1", 0);   /* ASYNC: as in the window */
+        if (!getenv("A800HW_FN_ASYNC")) setenv("A800HW_FN_SYNC", "1", 0);   /* ASYNC: as it runs in real time */
         return run_headless();
     }
 
-    /* A file the bench cannot load is said so here too, and it ends a screenshot run as it ends
-     * a headless one: the picture would be of a computer that started something else. */
-    if (args.file) {
-        char info[128];
-        bool bad = false;
-        const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
-        if (!kind || bad) {
-            fprintf(stderr, "%s: %s\n", args.file, info[0] ? info : "not a kind of file the bench loads");
-            if (args.screenshot) { atari800_destroy(board); return 1; }
-        }
-    }
-
-    sapp_run(&(sapp_desc){
-        .init_cb = app_init,
-        .frame_cb = app_frame,
-        .cleanup_cb = app_cleanup,
-        .event_cb = ui_event,
-        .width = 1600,
-        .height = 980,
-#ifdef __EMSCRIPTEN__
-        .sample_count = 4,
-        .high_dpi = true,
-        .swap_interval = 1,
-        .disable_vsync = false,
-        .html5 = {
-            .canvas_selector = "#canvas",
-            .update_document_title = true,
-        },
-#else
-        .sample_count = 4,
-        .high_dpi = false,
-        .swap_interval = 2,
-        .disable_vsync = true,
-#endif
-        .enable_clipboard = true,
-        .clipboard_size = 1 << 18,
-        .window_title = "fujibench - Modular Hardware Simulator",
-        .icon.images = {
-            { .width = 16,  .height = 16,  .pixels = SAPP_RANGE(app_icon_16) },
-            { .width = 32,  .height = 32,  .pixels = SAPP_RANGE(app_icon_32) },
-            { .width = 64,  .height = 64,  .pixels = SAPP_RANGE(app_icon_64) },
-            { .width = 128, .height = 128, .pixels = SAPP_RANGE(app_icon_128) },
-        },
-        .enable_dragndrop = true,
-        .max_dropped_files = 1,
-        .max_dropped_file_path_length = 2048,
-        .logger.func = slog_func,
-    });
-    return 0;
+    fprintf(stderr, "this program runs only headless: give --headless FRAMES (the bench to use by hand is the page in ui/)\n");
+    atari800_destroy(board);
+    return 2;
 }

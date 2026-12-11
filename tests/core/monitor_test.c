@@ -19,6 +19,17 @@ static void run(atari800_t *a, block_t *m, int frames) {
     }
 }
 
+/* Runs the computer and every set cabled to it, as the bench does each frame. */
+static void run_all(atari800_t *a, block_t **sets, int n, int frames) {
+    for (int f = 0; f < frames; f++) {
+        atari800_run(a, atari800_frame_cycles(a));
+        for (int i = 0; i < n; i++)
+            if (!monitor_run(sets[i], 0, 0)) monitor_run_dead(sets[i], (double)atari800_frame_cycles(a) / atari800_cpu_hz(a));
+    }
+}
+
+static char why[160];
+
 static bool locked(block_t *m) {
     const tv_t *tv = monitor_tv(m);
     return tv->h_locked && tv->v_locked;
@@ -104,6 +115,49 @@ int main(void) {
     bench_monitor_remove(m);
     CHECK(bench_graph()->nlinks == links && !atari800_monitor_port(b)->link);
 
-    printf(fails ? "monitor: %d check(s) failed\n" : "monitor: ports, cable link, unplugged, wrong input, off and shared jack behave%.0d\n", fails);
+    /* sets of the wrong standard: an NTSC 130XE feeding PAL sets on the RF and the monitor jack
+     * (the picture rolls and has no color) beside an NTSC set that locks */
+    atari800_t *x = atari800_create_xe(true);
+    graph_add(bench_graph(), &x->blk);
+    block_t *nt = bench_monitor_add(TV_STD_NTSC), *prf = bench_monitor_add(TV_STD_PAL), *pmon = bench_monitor_add(TV_STD_PAL);
+    monitor_tv(nt)->input = TV_IN_MONITOR;
+    monitor_tv(pmon)->input = TV_IN_MONITOR;
+    bench_monitor_set_cable(nt, x, VCABLE_MONITOR);
+    bench_monitor_set_cable(prf, x, VCABLE_RF);
+    bench_monitor_set_cable(pmon, x, VCABLE_MONITOR);
+    block_t *sets[] = { nt, prf, pmon };
+    run_all(x, sets, 3, 200);
+    CHECK(locked(nt) && monitor_tv(nt)->color_on);
+    CHECK(!monitor_tv(prf)->v_locked && !monitor_tv(prf)->color_on);
+    CHECK(!monitor_tv(pmon)->v_locked && !monitor_tv(pmon)->color_on);
+    CHECK(!graph_audit(bench_graph(), why, sizeof why));
+    for (int i = 0; i < 3; i++) bench_monitor_remove(sets[i]);
+    graph_remove(bench_graph(), &x->blk);
+
+    /* a PAL 130XE on the monitor jack: the PAL set locks with color, the NTSC set does not lock */
+    atari800_t *xp = atari800_create_xe(true);
+    atari800_set_pal_fitted(xp, true);
+    graph_add(bench_graph(), &xp->blk);
+    block_t *pp = bench_monitor_add(TV_STD_PAL), *pn = bench_monitor_add(TV_STD_NTSC);
+    monitor_tv(pp)->input = TV_IN_MONITOR;
+    monitor_tv(pn)->input = TV_IN_MONITOR;
+    bench_monitor_set_cable(pp, xp, VCABLE_MONITOR);
+    bench_monitor_set_cable(pn, xp, VCABLE_MONITOR);
+    block_t *psets[] = { pp, pn };
+    run_all(xp, psets, 2, 200);
+    CHECK(locked(pp) && monitor_tv(pp)->color_on);
+    CHECK(!monitor_tv(pn)->v_locked && !monitor_tv(pn)->color_on);
+    CHECK(!graph_audit(bench_graph(), why, sizeof why));
+    for (int i = 0; i < 2; i++) bench_monitor_remove(psets[i]);
+
+    /* no sets on the bench: the computer still runs its frames (the OS clock at $14 moves) */
+    int t0 = atari800_dram_peek(xp, 0x14);
+    run_all(xp, NULL, 0, 30);
+    int t1 = atari800_dram_peek(xp, 0x14);
+    CHECK(((t1 - t0) & 0xFF) == 30);
+    CHECK(!graph_audit(bench_graph(), why, sizeof why));
+    graph_remove(bench_graph(), &xp->blk);
+
+    printf(fails ? "monitor: %d check(s) failed\n" : "monitor: ports, cable link, unplugged, wrong input, off, shared jack, wrong standard and no sets behave%.0d\n", fails);
     return fails != 0;
 }

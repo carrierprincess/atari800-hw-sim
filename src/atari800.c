@@ -47,7 +47,6 @@
 #include "bench_cart.h"
 #include "bench.h"
 #include "atari800_roms.h"
-#include "sokol/sokol_app.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -3270,71 +3269,6 @@ void atari800_set_console_switch(atari800_t *a, int sw, bool pressed) {
     if (sw >= 0 && sw < CON_SW_COUNT && a->console_sw[sw] != pressed) {
         a->console_sw[sw] = pressed;
         atari800_rebuild(a);
-    }
-}
-
-int atari800_host_key(int keycode) {
-    switch (keycode) {
-    case SAPP_KEYCODE_A: return AKEY_A;
-    case SAPP_KEYCODE_B: return AKEY_B;
-    case SAPP_KEYCODE_C: return AKEY_C;
-    case SAPP_KEYCODE_D: return AKEY_D;
-    case SAPP_KEYCODE_E: return AKEY_E;
-    case SAPP_KEYCODE_F: return AKEY_F;
-    case SAPP_KEYCODE_G: return AKEY_G;
-    case SAPP_KEYCODE_H: return AKEY_H;
-    case SAPP_KEYCODE_I: return AKEY_I;
-    case SAPP_KEYCODE_J: return AKEY_J;
-    case SAPP_KEYCODE_K: return AKEY_K;
-    case SAPP_KEYCODE_L: return AKEY_L;
-    case SAPP_KEYCODE_M: return AKEY_M;
-    case SAPP_KEYCODE_N: return AKEY_N;
-    case SAPP_KEYCODE_O: return AKEY_O;
-    case SAPP_KEYCODE_P: return AKEY_P;
-    case SAPP_KEYCODE_Q: return AKEY_Q;
-    case SAPP_KEYCODE_R: return AKEY_R;
-    case SAPP_KEYCODE_S: return AKEY_S;
-    case SAPP_KEYCODE_T: return AKEY_T;
-    case SAPP_KEYCODE_U: return AKEY_U;
-    case SAPP_KEYCODE_V: return AKEY_V;
-    case SAPP_KEYCODE_W: return AKEY_W;
-    case SAPP_KEYCODE_X: return AKEY_X;
-    case SAPP_KEYCODE_Y: return AKEY_Y;
-    case SAPP_KEYCODE_Z: return AKEY_Z;
-    case SAPP_KEYCODE_0: return AKEY_0;
-    case SAPP_KEYCODE_1: return AKEY_1;
-    case SAPP_KEYCODE_2: return AKEY_2;
-    case SAPP_KEYCODE_3: return AKEY_3;
-    case SAPP_KEYCODE_4: return AKEY_4;
-    case SAPP_KEYCODE_5: return AKEY_5;
-    case SAPP_KEYCODE_6: return AKEY_6;
-    case SAPP_KEYCODE_7: return AKEY_7;
-    case SAPP_KEYCODE_8: return AKEY_8;
-    case SAPP_KEYCODE_9: return AKEY_9;
-    case SAPP_KEYCODE_SPACE:         return AKEY_SPACE;
-    case SAPP_KEYCODE_ENTER:         return AKEY_RETURN;
-    case SAPP_KEYCODE_BACKSPACE:     return AKEY_BACKSPACE;
-    case SAPP_KEYCODE_ESCAPE:        return AKEY_ESC;
-    case SAPP_KEYCODE_TAB:           return AKEY_TAB;
-    case SAPP_KEYCODE_LEFT_SHIFT:    return AKEY_LSHIFT;
-    case SAPP_KEYCODE_RIGHT_SHIFT:   return AKEY_RSHIFT;
-    case SAPP_KEYCODE_LEFT_CONTROL:
-    case SAPP_KEYCODE_RIGHT_CONTROL: return AKEY_CTRL;
-    case SAPP_KEYCODE_CAPS_LOCK:     return AKEY_CAPS;
-    case SAPP_KEYCODE_GRAVE_ACCENT:  return AKEY_ATARI;
-    case SAPP_KEYCODE_PAUSE:
-    case SAPP_KEYCODE_F1:            return AKEY_BREAK;
-    case SAPP_KEYCODE_MINUS:         return AKEY_MINUS;
-    case SAPP_KEYCODE_EQUAL:         return AKEY_EQUAL;
-    case SAPP_KEYCODE_SEMICOLON:     return AKEY_SEMICOLON;
-    case SAPP_KEYCODE_APOSTROPHE:    return AKEY_PLUS;
-    case SAPP_KEYCODE_BACKSLASH:     return AKEY_ASTERISK;
-    case SAPP_KEYCODE_COMMA:         return AKEY_COMMA;
-    case SAPP_KEYCODE_PERIOD:        return AKEY_PERIOD;
-    case SAPP_KEYCODE_SLASH:         return AKEY_SLASH;
-    case SAPP_KEYCODE_LEFT_BRACKET:  return AKEY_LESS;
-    case SAPP_KEYCODE_RIGHT_BRACKET: return AKEY_GREATER;
-    default: return AKEY_NONE;
     }
 }
 

@@ -1,6 +1,6 @@
 # For tinkerers
 
-The simulator also runs without a window, so you can script it. It types into BASIC through the real keyboard circuit and saves the screen:
+The command-line program `./fujibench` runs the simulator headless, for tests and scripts. It types into BASIC through the real keyboard circuit and saves the screen:
 
 ```sh
 A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 400 --text --shot basic.png
@@ -12,13 +12,13 @@ A800HW_TYPE=$'PRINT 6*7\n' ./fujibench --headless 400 --text --shot basic.png
 Faults can be set from the command line, using the part names printed on each board:
 
 ```sh
-./fujibench --fault U4:removed            # 800XL: pull the BASIC ROM
-./fujibench --fault U9:removed            # 800XL: pull one of the 4164 RAM chips
-./fujibench --fault U17.20:open           # 800XL: lift one leg of the GTIA
-./fujibench --800 --fault CARD_RAM3:removed   # 800: pull the third memory card
-./fujibench --800 --fault A402:removed        # 800: pull a ROM chip
-./fujibench --800 --fault A301.20:open        # 800: lift one leg of the GTIA
-./fujibench --xe --fault U34:removed      # 130XE: pull the extended-memory chip
+./fujibench --fault U4:removed --headless 400 --text            # 800XL: pull the BASIC ROM
+./fujibench --fault U9:removed --headless 400 --text            # 800XL: pull one of the 4164 RAM chips
+./fujibench --fault U17.20:open --headless 400 --text           # 800XL: lift one leg of the GTIA
+./fujibench --800 --fault CARD_RAM3:removed --headless 400 --text   # 800: pull the third memory card
+./fujibench --800 --fault A402:removed --headless 400 --text        # 800: pull a ROM chip
+./fujibench --800 --fault A301.20:open --headless 400 --text        # 800: lift one leg of the GTIA
+./fujibench --xe --fault U34:removed --headless 400 --text      # 130XE: pull the extended-memory chip
 ```
 
 | Break | How |
@@ -37,7 +37,7 @@ The SIO cables can be set from the command line too: `CABLE0` is the 810's cable
 
 ```sh
 ./fujibench --fujinet --fault CABLE1:length=30,noise=150,impulses=200 --headless 700 --text --regs
-./fujibench --drive --fujinet --fault DRIVE_CODE:1        # the 810 as D2, the FujiNet behind it
+./fujibench --drive --fujinet --fault DRIVE_CODE:1 --headless 1500 --text   # the 810 as D2, the FujiNet behind it
 ```
 
 Cable keys are `length` (m), `pf` (per m), `noise` (mV rms), `impulses` (per second), `crosstalk` (%), `dropouts` (per second) and `ground` (ohms).

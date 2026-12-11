@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# Boot and television checks for every machine, headless and through the window's own frame loop.
+# Boot and television checks for every machine, run headless.
 #
 #   tests/smoke.sh            run everything
 #   A800HW_DISK=/path/dos20s.atr A800HW_DISK_EXPECT='SELECT ITEM OR RETURN FOR MENU'
 #                             the real disk the 810 boots; without it the run fails rather than skips
 #   SMOKE_NO_NET=1            skip the FujiNet boots (they need the internet)
-#   SMOKE_NO_WINDOW=1         skip the window checks (they need xvfb-run)
-#   SMOKE_MIN_SPEED=90        lowest window speed, in percent of real time, that passes
+#   SMOKE_MIN_SPEED=90        lowest speed of the web bench, in percent of real time, that passes
 #
 # Each check runs the real program and reads what it prints. Exit status is the number of failures.
 set -u
 cd "$(dirname "$0")/.."
 BIN=${FUJIBENCH:-./fujibench}
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/fujibench-smoke.XXXXXX")
-MIN_SPEED=${SMOKE_MIN_SPEED:-90}
 pass=0; fail=0; n=0
 pids=(); names=(); wants=(); nots=()
 
@@ -40,7 +38,7 @@ finish() {
 
 LOCKED='horizontal locked.*vertical locked.*color on'
 
-# --- headless boots: every machine, with the pin-level slice the window uses and one that used to hang
+# --- headless boots: every machine, with a pin-level slice in every frame and one that used to hang
 for m in "--800" "--xl" "--xe" "--xe --pal"; do
     for slice in 0 1000 2000 2114; do
         start "boot $m, pin slice $slice" "Ready" "" -- env A800HW_PIN_SLICE=$slice $BIN $m --headless 300 --text
@@ -62,7 +60,7 @@ start "PAL 130XE on a PAL set" "$LOCKED" "" -- $BIN --xe --pal --tv pal --headle
 start "PAL 130XE on an NTSC set has no color" "TV (" "color on" -- $BIN --xe --pal --tv ntsc --headless 200 --tv-shot "$OUT/tvx.png"
 finish
 
-# --- booting a real disk from the 810 over the SIO cable, on every machine, with the window's slices.
+# --- booting a real disk from the 810 over the SIO cable, on every machine, with pin-level slices.
 # The disk is never made up: A800HW_DISK names a real image and A800HW_DISK_EXPECT text it shows.
 if [ -n "${A800HW_DISK:-}" ] && [ -f "${A800HW_DISK:-}" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     for m in "--800" "--xl" "--xe"; do
@@ -120,39 +118,6 @@ if [ -z "${SMOKE_NO_NET:-}" ]; then
     finish
 fi
 
-# --- the window: same machines through the real frame loop, threads and the television panel
-if [ -z "${SMOKE_NO_WINDOW:-}" ] && command -v xvfb-run > /dev/null; then
-    for m in "--800" "--xl" "--xe" "--xe --pal"; do
-        n=$((n + 1)); log="$OUT/$n.log"
-        env -u WAYLAND_DISPLAY A800HW_STATS=1 timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" \
-            $BIN $m --frames 500 --screenshot "$OUT/win$n.png" > "$log" 2>&1
-        line=$(grep "^FBTEST" "$log" | tail -1)
-        speed=$(sed -n 's/.* speed=\([0-9]*\).*/\1/p' <<< "$line")
-        ok=1
-        grep -q "Ready" "$log" || ok=0
-        grep -q "h=1 v=1 color=1" <<< "$line" || ok=0
-        [ "${speed:-0}" -ge "$MIN_SPEED" ] || ok=0
-        if [ $ok = 1 ]; then pass=$((pass + 1)); printf 'PASS  window %s   (%s%% of real time)\n' "$m" "$speed"
-        else fail=$((fail + 1)); printf 'FAIL  window %s   (%s; see %s)\n' "$m" "${line:-no report}" "$log"; fi
-    done
-    # several sets on one computer: each shows what its own cable and standard give it
-    wintv() { # name, machine flags, displays, pattern the report must match
-        n=$((n + 1)); log="$OUT/$n.log"
-        env -u WAYLAND_DISPLAY A800HW_STATS=1 A800HW_DISPLAYS="$3" timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" \
-            $BIN $2 --frames 500 --screenshot "$OUT/win$n.png" > "$log" 2>&1
-        line=$(grep "^FBTEST" "$log" | tail -1)
-        if grep -q "$4" <<< "$line"; then pass=$((pass + 1)); printf 'PASS  %s\n' "$1"
-        else fail=$((fail + 1)); printf 'FAIL  %s   (%s; see %s)\n' "$1" "${line:-no report}" "$log"; fi
-    }
-    wintv "four sets on an NTSC 130XE: NTSC locks, PAL sets roll, unplugged set has nothing" "--xe" \
-        "ntsc,pal,pal:mon,ntsc:none" "h=1 v=1 color=1 .*displays=4 tv2=pal/rf/h./v0/c0 tv3=pal/mon/h./v0/c0 tv4=ntsc/none/h0/v0/c0"
-    wintv "PAL 130XE on the monitor jack: PAL set locks, NTSC set does not" "--xe --pal" \
-        "ntsc:mon,pal:mon" "v=0 color=0 .*displays=2 tv2=pal/mon/h1/v1/c1"
-    wintv "one set with its video cable unplugged: no lock, no color" "--xl" "ntsc:none" "h=0 v=0 color=0 .*displays=1"
-    wintv "one set switched off, cabled: no lock" "--xl" "ntsc:off" "h=0 v=0 color=0 .*displays=1"
-    wintv "no displays on the bench: the computer still runs" "--xl" "none" "displays=0"
-fi
-
 # Paste types on the keyboard and waits for each key to be taken; copy reads the screen back.
 # The listing that comes back must be the text that went in, wrapped line and all.
 pastecopy() { # name, machine flags
@@ -166,6 +131,27 @@ pastecopy() { # name, machine flags
 pastecopy "paste a program into the 800 and copy the listing back unchanged" "--800"
 pastecopy "paste a program into the 800XL and copy the listing back unchanged" "--xl"
 pastecopy "paste a program into the 130XE and copy the listing back unchanged" "--xe"
+
+# --- the web bench, the build people run: each machine and standard with one set cabled boots to
+# READY and keeps up with real time (tools/webcore_check.mjs; SMOKE_MIN_SPEED percent, default 90,
+# over at least 10 s of simulated time on one thread). Each of its checks counts here.
+if command -v node > /dev/null && { command -v emcc > /dev/null || [ -x /usr/lib/emscripten/emcc ]; }; then
+    log="$OUT/webcore.log"
+    if WEBCORE_ENV=node WEBCORE_THREADS=0 WEBCORE_OUT="$OUT/webcore" WEBCORE_BUILD="$OUT/webcore-obj" tools/build_webcore.sh > "$OUT/webcore-build.log" 2>&1; then
+        SMOKE_MIN_SPEED="${SMOKE_MIN_SPEED:-90}" node tools/webcore_check.mjs "$OUT/webcore/webcore.mjs" > "$log" 2>&1
+        while read -r word what; do
+            case "$word" in
+                pass) pass=$((pass + 1)); printf 'PASS  web bench: %s\n' "$what" ;;
+                FAIL) fail=$((fail + 1)); printf 'FAIL  web bench: %s   (see %s)\n' "$what" "$log" ;;
+            esac
+        done < "$log"
+        grep -q "check(s) failed\|all checks passed" "$log" || { fail=$((fail + 1)); echo "FAIL  web bench check did not finish (see $log)"; }
+    else
+        fail=$((fail + 1)); echo "FAIL  web bench build failed (see $OUT/webcore-build.log)"
+    fi
+else
+    fail=$((fail + 1)); echo "FAIL  web bench tests not run: they need node and emcc"
+fi
 
 echo "Summary: $pass passed, $fail failed (logs in $OUT)"
 exit $fail

@@ -24,7 +24,6 @@
 #include "logic.h"
 #include "sio_cable.h"
 #include "board_data.h"
-#include "pcb_art.h"
 #include "drive810_board.h"
 #include "chips_common.h"
 #include "m6502.h"
@@ -186,8 +185,6 @@ typedef struct atari800 {
         int zone0, pad0, trace0, via0;
     } bench_part[4];
     int n_bench_part;
-    pcb_art_src_t art_src[4];           /* the KiCad files of the boards on the bench that have one */
-    int n_art_src;
     /* SIO jacks on the bench: the computer's and the 810's two (J107, J108), and what the 810's
      * cable drives on each of their pins (drive_t). */
     int p_jack[3];
@@ -226,7 +223,7 @@ typedef struct atari800 {
     bool seen_col_lo,   seen_col_hi;
     int  sync_watchdog;             /* cycles since last composite sync pulse */
 
-    /* Real-time 44.1 kHz audio ring buffer (lock-free SPSC for sokol_audio) */
+    /* Real-time 44.1 kHz audio ring buffer (lock-free, one writer and one reader) */
     #define AUDIO_RING_SIZE 16384
     float    audio_ring[AUDIO_RING_SIZE];
     uint32_t audio_wr, audio_rd;
@@ -370,7 +367,6 @@ void atari800_set_console_switch(atari800_t *a, int sw, bool pressed);
 enum { JOY_UP = 1, JOY_DOWN = 2, JOY_LEFT = 4, JOY_RIGHT = 8, JOY_FIRE = 16 };
 /* Controller jack 0-3 ("CTRL 1".."CTRL 4") as a port of family "atari-controller", or NULL. */
 port_t *atari800_ctrl_port(atari800_t *a, int jack);
-int  atari800_host_key(int sokol_keycode);
 void atari800_host_char(int ch, int *out_akey, bool *out_shift);
 
 /* Cartridges, Floppy Disks (.atr), & Binary Load (.xex) */
@@ -463,9 +459,5 @@ double atari800_cpu_hz(const atari800_t *a);
 int atari800_frame_cycles(const atari800_t *a);
 double atari800_color_clock_hz(const atari800_t *a);    /* two per machine cycle */
 double atari800_subcarrier_hz(const atari800_t *a);     /* what GTIA makes chroma from */
-
-/* Lays the devices out in a column beside the machine, leaving no room for the ones that are not
- * shown (shown[i] is for bench_part[i]; the machine is part 0 and stays where it is). */
-void atari800_bench_arrange(atari800_t *a, const bool *shown);
 
 #endif

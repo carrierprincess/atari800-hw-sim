@@ -51,7 +51,7 @@ ${WEBCORE_EXTRA_SRC:-}
 threads=()
 if [ "${WEBCORE_THREADS:-1}" != 0 ]; then threads=(-pthread); fi
 CFLAGS="${threads[*]} -O3 -DNDEBUG -msimd128 -flto -Wall -Wextra -Wno-unused-parameter -Wno-unused-but-set-variable -Wno-sign-compare -Wno-unused-variable"
-INC="-I$root/src -I$root/chips -I$root/roms -I$root/third_party -I$root/firmware/cart"
+INC="-I$root/src -I$root/chips -I$root/roms -I$root/firmware/cart"
 
 mkdir -p "$out" "$bld/obj" "$bld/head"
 

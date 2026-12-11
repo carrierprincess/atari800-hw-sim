@@ -73,56 +73,7 @@ static const board_data_t *bench_load(atari800_t *a, const board_data_t *machine
         a->bench_part[i].zone0 = z; a->bench_part[i].pad0 = pa; a->bench_part[i].trace0 = tr; a->bench_part[i].via0 = vi;
         z += pl[i].bd->nzones; pa += pl[i].bd->npads; tr += pl[i].bd->ntraces; vi += pl[i].bd->nvias;
     }
-    /* the boards that are KiCad files, for the window to draw from */
-    static const struct { const board_data_t *bd; const char *path; float y0; const char *prefix; } files[] = {
-        { &bd_atari800xl, "hardware/atari800xl/atari800xl.kicad_pcb", 40.0f, NULL },
-        { &bd_atari130xe, "hardware/atari130xe/atari130xe.kicad_pcb", 40.0f, NULL },
-#ifdef HAVE_VBXE
-        { &bd_vbxe, "hardware/vbxe21/vbxe21.kicad_pcb", 0.0f, NULL },
-#endif
-    };
-    a->n_art_src = 0;
-    for (int i = 0, base = 0; i < n; base += pl[i].bd->nnets, i++)
-        for (size_t k = 0; k < sizeof files / sizeof files[0]; k++)
-            if (pl[i].bd == files[k].bd)
-                a->art_src[a->n_art_src++] = (pcb_art_src_t){ files[k].path, pl[i].bd, base, pl[i].dx, pl[i].dy, files[k].y0, files[k].prefix };
     return a->bench_bd;
-}
-
-#define BENCH_GAP 10.0f         /* between boards on the bench (mm) */
-
-void atari800_bench_arrange(atari800_t *a, const bool *shown) {
-    board_data_t *bd = a->bench_bd;
-    if (!bd || a->n_bench_part < 2) return;
-    const board_data_t *m = a->bench_part[0].bd;
-    /* a column to the left of the machine, starting level with the machine's top edge */
-    float top = m->zones[0].box[1] + a->bench_part[0].dy, left = m->outline[0] + a->bench_part[0].dx;
-    float out[4] = { m->outline[0], m->outline[1], m->outline[2], m->outline[3] };
-    for (int i = 1; i < a->n_bench_part; i++) {
-        const board_data_t *b = a->bench_part[i].bd;
-        float w = b->outline[2] - b->outline[0], h = b->outline[3] - b->outline[1];
-        /* a board that is not shown waits well off to the side, clear of the ones that are */
-        float nx = left - BENCH_GAP - w - b->outline[0] - (shown[i] ? 0.0f : 1000.0f), ny = top - b->zones[0].box[1];
-        float mx = nx - a->bench_part[i].dx, my = ny - a->bench_part[i].dy;
-        bd_zone_t *z = (bd_zone_t *)bd->zones + a->bench_part[i].zone0;
-        bd_pad_t *pa = (bd_pad_t *)bd->pads + a->bench_part[i].pad0;
-        bd_trace_t *tr = (bd_trace_t *)bd->traces + a->bench_part[i].trace0;
-        bd_via_t *vi = (bd_via_t *)bd->vias + a->bench_part[i].via0;
-        for (int k = 0; k < b->nzones; k++) { z[k].box[0] += mx; z[k].box[2] += mx; z[k].box[1] += my; z[k].box[3] += my; }
-        for (int k = 0; k < b->npads; k++) { pa[k].x += mx; pa[k].y += my; }
-        for (int k = 0; k < b->ntraces; k++) { tr[k].x0 += mx; tr[k].x1 += mx; tr[k].y0 += my; tr[k].y1 += my; }
-        for (int k = 0; k < b->nvias; k++) { vi[k].x += mx; vi[k].y += my; }
-        a->bench_part[i].dx = nx; a->bench_part[i].dy = ny;
-        for (int k = 0; k < a->n_art_src; k++)
-            if (a->art_src[k].bd == b) { a->art_src[k].dx = nx; a->art_src[k].dy = ny; }
-        if (shown[i]) top += h + BENCH_GAP;
-        float o[4] = { b->outline[0] + nx, b->outline[1] + ny, b->outline[2] + nx, b->outline[3] + ny };
-        if (o[0] < out[0]) out[0] = o[0];
-        if (o[1] < out[1]) out[1] = o[1];
-        if (o[2] > out[2]) out[2] = o[2];
-        if (o[3] > out[3]) out[3] = o[3];
-    }
-    memcpy(bd->outline, out, sizeof out);
 }
 
 /* ------------------------------------------------------------------------ */

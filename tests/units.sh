@@ -27,7 +27,7 @@ MACHINE_SRC="src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c
 FUJINET_SRC="src/blocks/fujinet/fujinet.c src/blocks/fujinet/esp32.c src/blocks/fujinet/board_data.c src/net_sim.c
   src/ic_models.c src/tnfs.c src/fn_netio.c src/core/graph.c roms/fujinet_autorun.c"
 run_machine() { # name, test source, the sources it stands on
-    local name=$1 inc="-Isrc -Ichips -Iroms -Ithird_party -Ifirmware/cart"
+    local name=$1 inc="-Isrc -Ichips -Iroms -Ifirmware/cart"
     if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/$name.o" "$2" 2> "$OUT/$name.log" &&
        gcc -std=gnu11 -O2 -w $inc -o "$OUT/$name" "$OUT/$name.o" $3 -lm -lpthread 2>> "$OUT/$name.log" &&
        "$OUT/$name" > "$OUT/$name.out" 2>&1
@@ -40,13 +40,13 @@ run_machine paths tests/core/paths_test.c "$MACHINE_SRC"
 run_machine monitor tests/core/monitor_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
 run_machine joystick tests/core/joystick_test.c "$MACHINE_SRC src/blocks/joystick/joystick.c src/bench_joystick.c"
 run_machine tv-rows tests/core/tv_rows_test.c "$MACHINE_SRC src/tv.c src/blocks/monitor/monitor.c src/bench_monitor.c"
-# The bench's own face does not name the board tool: no string literal in the window's source or
-# the command line's, and nothing in --help. Limits: it reads string literals in src/ui.c and
-# src/main.c only (comments are stripped first; text built at run time or kept in other files, and
-# the web page's shell, are not seen), and --help only when ./fujibench has been built.
-face=$(sed -e 's://.*$::' src/ui.c src/main.c | perl -0pe 's:/\*.*?\*/::gs' | grep -o '"[^"]*"' | grep -i kicad | grep -v '\.kicad_pcb"$')
-if [ -z "$face" ]; then echo "PASS  face wording   (no board tool's name in the window's or the command line's strings)"
-else echo "FAIL  face wording   (src/ui.c or src/main.c shows: $face)"; fail=$((fail + 1)); fi
+# The command line does not name the board tool: no string literal in its source and nothing in
+# --help. Limits: it reads string literals in src/main.c only (comments are stripped first; text
+# built at run time or kept in other files is not seen), and --help only when ./fujibench has been
+# built.
+face=$(sed -e 's://.*$::' src/main.c | perl -0pe 's:/\*.*?\*/::gs' | grep -o '"[^"]*"' | grep -i kicad | grep -v '\.kicad_pcb"$')
+if [ -z "$face" ]; then echo "PASS  face wording   (no board tool's name in the command line's strings)"
+else echo "FAIL  face wording   (src/main.c shows: $face)"; fail=$((fail + 1)); fi
 if [ -x ./fujibench ]; then
     if ./fujibench --help 2>&1 | grep -qi kicad
     then echo "FAIL  face wording   (--help names the board tool)"; fail=$((fail + 1))
