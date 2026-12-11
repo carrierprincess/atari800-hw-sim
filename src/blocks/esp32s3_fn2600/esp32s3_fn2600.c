@@ -11,6 +11,7 @@
 
 #include "links/chip_pins.h"
 #include "links/usb_cdc.h"
+#include "fn_netio.h"
 #include "tnfs.h"
 
 enum { SLIP_END = 0xC0, SLIP_ESC = 0xDB, SLIP_ESC_END = 0xDC, SLIP_ESC_ESC = 0xDD };
@@ -31,6 +32,19 @@ static const char *const default_hosts[HOSTS] = {
 };
 
 typedef struct { char name[256]; uint32_t size, mtime; bool is_dir; } dirent_t;
+
+/* One network unit, N1-N8. */
+enum { NP_NONE, NP_TCP, NP_HTTP };
+#define NET_RX_MAX 65536
+typedef struct {
+    int      proto;
+    int      sock;                      /* TCP: an fn_netio handle, -1 for none */
+    uint8_t  trans;                     /* 0 none, 1 CR, 2 LF, 3 CR LF: the line ending handed out */
+    uint8_t *rx;                        /* bytes waiting to be read (translated) */
+    int      rx_len;
+    bool     eof, ever_opened, closed_once;
+    uint8_t  err;
+} unit_t;
 
 typedef struct {
     block_t  blk;
@@ -57,6 +71,7 @@ typedef struct {
     uint32_t packets, acks, naks, bad;
     uint8_t  last_dev, last_cmd;
     uint64_t rng;
+    unit_t   net[8];
 } s3_t;
 
 static s3_t *self(const block_t *b) { return b->self; }
@@ -67,6 +82,8 @@ static void copy_padded(uint8_t *dst, const char *src, int n) {
     memset(dst, 0, (size_t)n);
     if (src) memcpy(dst, src, strnlen(src, (size_t)n - 1));
 }
+
+static void net_close(unit_t *u);
 
 static void boot(s3_t *s) {
     for (int i = 0; i < HOSTS; i++) {
@@ -83,6 +100,10 @@ static void boot(s3_t *s) {
     s->in_len = s->pending_len = 0;
     s->in_frame = s->esc = false;
     usb_cdc_flush(&s->end);
+    for (int i = 0; i < 8; i++) {
+        net_close(&s->net[i]);
+        s->net[i].ever_opened = s->net[i].closed_once = false;
+    }
 }
 
 /* ---- the answer ---- */
@@ -341,6 +362,132 @@ static void fuji(s3_t *s, uint8_t cmd, const uint32_t *f, int nf, const uint8_t 
 #undef P
 }
 
+/* ---- the network devices $71-$78 ---- */
+
+static void net_close(unit_t *u) {
+    if (u->sock >= 0) netio_close(u->sock);
+    u->sock = -1;
+    free(u->rx);
+    u->rx = NULL;
+    u->rx_len = 0;
+    u->proto = NP_NONE;
+    u->eof = false;
+}
+
+/* Bytes come in: line endings (CR, LF or CR LF) become the unit's, unless it translates none. */
+static void net_take(unit_t *u, const uint8_t *d, int n) {
+    if (!u->rx) u->rx = malloc(NET_RX_MAX);
+    if (!u->rx) return;
+    static const char *const ends[4] = { "", "\r", "\n", "\r\n" };
+    for (int i = 0; i < n && u->rx_len < NET_RX_MAX - 2; i++) {
+        if (u->trans && (d[i] == '\r' || d[i] == '\n')) {
+            if (d[i] == '\r' && i + 1 < n && d[i + 1] == '\n') i++;
+            for (const char *e = ends[u->trans & 3]; *e; e++) u->rx[u->rx_len++] = (uint8_t)*e;
+            continue;
+        }
+        u->rx[u->rx_len++] = d[i];
+    }
+}
+
+static void net_pull(unit_t *u) {
+    if (u->proto != NP_TCP || u->sock < 0) return;
+    uint8_t b[1024];
+    int n = 0;
+    while (u->rx_len < NET_RX_MAX - 1100 && (n = netio_recv(u->sock, b, sizeof b)) > 0) net_take(u, b, n);
+    if (n < 0) u->eof = true;
+}
+
+static bool net_open(unit_t *u, uint8_t trans, const uint8_t *pay, int np) {
+    char spec[PATH_LEN + 1];
+    int n = 0;
+    while (n < np && n < PATH_LEN && pay[n] && pay[n] != '\r' && pay[n] != '\n' && pay[n] != 0x9B) n++;
+    memcpy(spec, pay, (size_t)n);
+    spec[n] = 0;
+    const char *url = spec;
+    if ((url[0] == 'N' || url[0] == 'n') && (url[1] == ':' || (url[1] && url[2] == ':'))) url += url[1] == ':' ? 2 : 3;
+    net_close(u);
+    u->trans = trans & 3;
+    u->ever_opened = true;
+    u->err = 0;
+    if (!strncasecmp(url, "TCP://", 6)) {
+        char host[256];
+        int port = 0;
+        const char *h = url + 6, *c = strchr(h, ':');
+        if (!c) return false;
+        snprintf(host, sizeof host, "%.*s", (int)(c - h), h);
+        port = atoi(c + 1);
+        u->sock = netio_connect(host, port, &u->err);
+        if (u->sock < 0) return false;
+        u->proto = NP_TCP;
+        return true;
+    }
+    if (!strncasecmp(url, "HTTP://", 7) || !strncasecmp(url, "HTTPS://", 8)) {
+        uint8_t *body = NULL;
+        size_t len = 0;
+        char msg[200];
+        int rc = netio_http_get(url, &body, &len, msg, sizeof msg);
+        if (rc != FNE_SUCCESS) { u->err = (uint8_t)rc; free(body); return false; }
+        u->proto = NP_HTTP;
+        net_take(u, body, (int)(len > NET_RX_MAX ? NET_RX_MAX : len));
+        free(body);
+        u->eof = true;
+        return true;
+    }
+    return false;                       /* a protocol this model does not speak */
+}
+
+static void network(s3_t *s, uint8_t dev, uint8_t cmd, const uint32_t *f, int nf, const uint8_t *pay, int np) {
+    unit_t *u = &s->net[(dev - 0x71) & 7];
+    uint8_t buf[512];
+#define P(i) (nf > (i) ? f[i] : 0)
+    switch (cmd) {
+    case 'O':
+        answer(s, nf >= 2 && net_open(u, (uint8_t)P(1), pay, np), NULL, 0);
+        return;
+    case 'S': {
+        net_pull(u);
+        bool conn = u->proto == NP_TCP ? u->sock >= 0 && (netio_connected(u->sock) || u->rx_len) : u->rx_len > 0;
+        uint8_t st = !u->ever_opened ? 207 : (u->eof && !u->rx_len) ? 136 : 1;
+        buf[0] = (uint8_t)u->rx_len;
+        buf[1] = (uint8_t)(u->rx_len >> 8);
+        if (u->rx_len > 0xFFFF) buf[0] = buf[1] = 0xFF;
+        buf[2] = conn;
+        buf[3] = st;
+        answer(s, true, buf, 4);
+        return;
+    }
+    case 'R': {
+        net_pull(u);
+        int want = (int)P(0);
+        if (want > u->rx_len) want = u->rx_len;
+        if (want > 512) want = 512;
+        if (want <= 0) { answer(s, false, NULL, 0); return; }
+        memcpy(buf, u->rx, (size_t)want);
+        memmove(u->rx, u->rx + want, (size_t)(u->rx_len - want));
+        u->rx_len -= want;
+        answer(s, true, buf, want);
+        return;
+    }
+    case 'W': {
+        int n = (int)P(0) < np ? (int)P(0) : np;
+        if (n == 0) { answer(s, true, NULL, 0); return; }
+        answer(s, u->proto == NP_TCP && u->sock >= 0 && netio_send(u->sock, pay, n) == n, NULL, 0);
+        return;
+    }
+    case 'C': {
+        bool first = !u->closed_once;
+        u->closed_once = true;
+        net_close(u);
+        answer(s, !first, NULL, 0);     /* the first close of a session earns a harmless NAK */
+        return;
+    }
+    default:
+        answer(s, false, NULL, 0);
+        return;
+    }
+#undef P
+}
+
 /* A whole packet in: checked, taken apart, answered. A bad one is dropped. */
 static void take_packet(s3_t *s) {
     const uint8_t *p = s->in;
@@ -371,6 +518,7 @@ static void take_packet(s3_t *s) {
     s->last_dev = p[0];
     s->last_cmd = p[1];
     if (p[0] == 0x70) fuji(s, p[1], f, nf, p + at, n - at);
+    else if (p[0] >= 0x71 && p[0] <= 0x78) network(s, p[0], p[1], f, nf, p + at, n - at);
     else answer(s, false, NULL, 0);
 }
 
@@ -435,6 +583,7 @@ static const char *s3_set(block_t *b, const char *key, const char *value) {
 static void s3_destroy(block_t *b) {
     s3_t *s = self(b);
     for (int i = 0; i < HOSTS; i++) if (s->tnfs[i]) tnfs_umount(s->tnfs[i]);
+    for (int i = 0; i < 8; i++) net_close(&s->net[i]);
     free(s->dir);
     port_free(PINS(s));
     port_free(USB(s));
@@ -447,6 +596,7 @@ block_t *esp32s3_fn2600_create(void) {
     s->blk.cls = &ESP32S3_FN2600_BLOCK;
     s->blk.self = s;
     s->rng = 0x2600F00Dull;
+    for (int i = 0; i < 8; i++) s->net[i].sock = -1;
     snprintf(s->blk.name, sizeof s->blk.name, "ESP32-S3");
     if (!port_init_wires(PINS(s), &s->blk, "PINS", "pins-esp32s3-module", ESF_PINS) ||
         !port_init_wires(USB(s), &s->blk, "USB", USB_CDC_FAMILY, USB_PINS)) { free(s); return NULL; }
