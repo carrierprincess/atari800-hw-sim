@@ -68,6 +68,25 @@ instrument panel attached to the window.
 - Figures about the program itself (frame rate, percent of real time) are a quiet status line
   along the bottom edge of the desk.
 
+## Script blocks
+
+People can write their own blocks as scripts, the way a flowgraph editor has a block whose
+behavior is user code. A script block sits on the desk like any other, declares its own ports,
+and is cabled like any other.
+
+- A script declares ports by name, family and direction, and then reads its inputs and drives
+  its outputs: digital pins and buses at pin level, and sampled signals (video, audio, supply
+  voltage) as streams of values.
+- Uses: a custom peripheral on a controller or serial port, a test fixture that types keys and
+  checks the screen, a logger of bus traffic, a filter or distortion on a video or audio line
+  (a worn cable, a weak RF signal), a fault injected on a chosen net at a chosen moment.
+- A script block obeys the same rules as every block: it gets only what its cables carry, and a
+  miswired script shows the real symptom.
+- Scripts are saved with the bench, so a recipe can include them.
+- Open: the language. Proposal: Lua, embedded in the simulator core, so the same script runs in
+  the desktop program and in the browser, with a step budget so a runaway script cannot hang the
+  bench.
+
 ## Recipes
 
 A recipe is a ready-made bench: a saved set of blocks, positions and cables that loads in one
