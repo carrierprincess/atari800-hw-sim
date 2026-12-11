@@ -695,6 +695,23 @@ WC_EXPORT const char *wc_disk2_insert(const char *drive, const uint8_t *data, in
     return "";
 }
 
+/* Puts a ROM image (a file's bytes, from the owner) in a socket of a block on the bench: "rom"
+ * (12K) or "chargen" (2K) on an Apple II Plus, "p5" or "p6" (256 bytes each) on a Disk II card.
+ * Returns "" when the socket took it, or why not. A socket left empty shows what an empty socket
+ * does on the real board. */
+WC_EXPORT const char *wc_rom_set(const char *block, const char *socket, const uint8_t *data, int len) {
+    static char msg[200];
+    block_t *b = block_named(block);
+    if (!b || len < 0) return "no such block";
+    bool ok;
+    if (b->cls == &APPLE2_BLOCK && !strcmp(socket, "rom")) ok = apple2_set_rom(b, data, (size_t)len, msg, sizeof msg);
+    else if (b->cls == &APPLE2_BLOCK && !strcmp(socket, "chargen")) ok = apple2_set_chargen(b, data, (size_t)len, msg, sizeof msg);
+    else if (b->cls == &DISK2_CARD_BLOCK && !strcmp(socket, "p5")) ok = disk2_card_set_p5(b, data, (size_t)len, msg, sizeof msg);
+    else if (b->cls == &DISK2_CARD_BLOCK && !strcmp(socket, "p6")) ok = disk2_card_set_p6(b, data, (size_t)len, msg, sizeof msg);
+    else return "this block has no such ROM socket";
+    return ok ? "" : msg;
+}
+
 /* Takes the diskette out of a Disk II drive. */
 WC_EXPORT void wc_disk2_eject(const char *drive) {
     block_t *b = block_named(drive);
