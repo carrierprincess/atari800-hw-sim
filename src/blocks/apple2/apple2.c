@@ -471,8 +471,8 @@ static block_t *a2_create(void) {
     a->ports[APPLE2_PORT_GAME].tight = true;        /* a plug goes straight into the socket */
     a->jack = (video_jack_t){ .ctx = a, .read = jack_read };
     ok &= port_init_source(&a->ports[APPLE2_PORT_VIDEO], &a->blk, "VIDEO OUT", VIDEO_COMPOSITE_FAMILY, &a->jack);
-    ok &= port_init_signal(&a->ports[APPLE2_PORT_CASS_IN], &a->blk, "CASSETTE IN", AUDIO_FAMILY, PORT_IN, 0, 0);
-    ok &= port_init_signal(&a->ports[APPLE2_PORT_CASS_OUT], &a->blk, "CASSETTE OUT", AUDIO_FAMILY, PORT_OUT,
+    ok &= port_init_signal(&a->ports[APPLE2_PORT_CASS_IN], &a->blk, "CASSETTE IN", CASSETTE_FAMILY, PORT_IN, 0, 0);
+    ok &= port_init_signal(&a->ports[APPLE2_PORT_CASS_OUT], &a->blk, "CASSETTE OUT", CASSETTE_FAMILY, PORT_OUT,
                            APPLE2_CPU_HZ / AUDIO_DIV, AUDIO_SIZE);
     ok &= port_init_signal(&a->ports[APPLE2_PORT_SPEAKER], &a->blk, "SPEAKER", AUDIO_FAMILY, PORT_OUT,
                            APPLE2_CPU_HZ / AUDIO_DIV, AUDIO_SIZE);

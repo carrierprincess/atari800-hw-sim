@@ -4,15 +4,15 @@
  * switches and the video circuit. Everything else is a separate block cabled to the board's
  * connectors, which are its ports:
  *
- *   "SLOT 0".."SLOT 7"  the eight peripheral slots, family "apple2-slot" (links/apple_slot.h),
+ *   "SLOT 0".."SLOT 7"  the eight peripheral slots, family "apple-slot" (links/apple_slot.h),
  *                       tight: a card goes straight in. Every cycle the board puts the address
  *                       bus, R/W, PHI0, PHI1 and two Q3 edges on each slot that holds a card,
  *                       and the slot's own /DEVSEL and /IOSEL when the program touches its
  *                       addresses; what the cards put on the data bus is what the 6502 reads.
- *   "GAME I/O"          the 16 pin game socket, family "apple2-game" (links/apple_game.h).
+ *   "GAME I/O"          the 16 pin game socket, family "apple-game-io" (links/apple_game.h).
  *   "VIDEO OUT"         composite video, family "composite-video" (links/video.h).
- *   "CASSETTE IN"       family "audio-line" (links/audio.h), read at $C060.
- *   "CASSETTE OUT"      family "audio-line", toggled at $C020.
+ *   "CASSETTE IN"       family "cassette-audio" (links/audio.h), read at $C060.
+ *   "CASSETTE OUT"      family "cassette-audio", toggled at $C020.
  *   "SPEAKER"           family "audio-line", the speaker lead, toggled at $C030.
  *
  * Its parameters are its own: the RAM fitted (16K, 32K or 48K), the system ROM image (12K,

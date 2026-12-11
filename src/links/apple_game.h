@@ -1,4 +1,4 @@
-/* apple_game.h - port family "apple2-game": the Apple II 16 pin game I/O socket (J14).
+/* apple_game.h - port family "apple-game-io": the Apple II 16 pin game I/O socket (J14).
  *
  * The main board gives +5 V and ground, drives the four annunciator outputs and the /C040
  * strobe, and reads three push-button inputs (high = pressed; the board holds them low through
@@ -7,7 +7,7 @@
 #ifndef LINKS_APPLE_GAME_H
 #define LINKS_APPLE_GAME_H
 
-#define A2GAME_FAMILY "apple2-game"
+#define A2GAME_FAMILY "apple-game-io"
 #define A2GAME_PINS 16
 
 enum {

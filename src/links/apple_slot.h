@@ -1,4 +1,4 @@
-/* apple_slot.h - port family "apple2-slot": an Apple II peripheral slot and a card's edge.
+/* apple_slot.h - port family "apple-slot": an Apple II peripheral slot and a card's edge.
  *
  * The 50 contacts as the Apple II main board numbers each slot connector (hardware/apple2,
  * SLOT0-SLOT7). Every slot carries the whole address bus, R/W, the data bus, the clocks and the
@@ -8,7 +8,7 @@
 #ifndef LINKS_APPLE_SLOT_H
 #define LINKS_APPLE_SLOT_H
 
-#define A2SLOT_FAMILY "apple2-slot"
+#define A2SLOT_FAMILY "apple-slot"
 #define A2SLOT_PINS 50
 
 enum {

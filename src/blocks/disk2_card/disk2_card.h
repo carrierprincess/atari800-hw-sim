@@ -1,6 +1,6 @@
 /* disk2_card.h - the Apple Disk II interface card as a block.
  *
- * The card's edge goes into an Apple II peripheral slot: port "SLOT", family "apple2-slot"
+ * The card's edge goes into an Apple II peripheral slot: port "SLOT", family "apple-slot"
  * (links/apple_slot.h), a tight link. Its two drive headers are ports "DRIVE 1" and "DRIVE 2",
  * family "apple-disk-20" (links/apple_disk.h), each taking a drive's ribbon cable.
  *
