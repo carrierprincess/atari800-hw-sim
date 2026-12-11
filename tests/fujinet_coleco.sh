@@ -42,5 +42,26 @@ if tools/fncoleco_firmware_data.sh "${FNCOLECO_FW:-}" "$OUT/chips" > "$OUT/rpc.l
 then echo "PASS  rp2350-coleco   ($(grep '^fncoleco_chip' "$OUT/rpc.log" | sed 's/, record .*//'); $(tail -1 "$OUT/rpc.log"))"
 else echo "FAIL  rp2350-coleco   (see $OUT/rpc.log)"; fail=$((fail + 1)); fi
 
+# the cartridge in a ColecoVision: the console's BIOS starts the cartridge's CONFIG
+# (COLECO_BIOS, default /home/user/dev/research/references/coleco/roms/coleco/313_10031-4005_73108a.u2)
+BIOS=${COLECO_BIOS:-/home/user/dev/research/references/coleco/roms/coleco/313_10031-4005_73108a.u2}
+CV_SRC="src/blocks/colecovision/colecovision.c src/blocks/colecovision/board_data.c src/blocks/z80/z80.c
+  src/chips/z80_impl.c src/blocks/memchip/memchip.c src/chips/memchip.c src/chips/memparts.c src/blocks/sram2114/sram2114.c
+  src/blocks/sn74138/sn74138.c src/blocks/sn7405/sn7405.c src/blocks/sn7474/sn7474.c src/blocks/sn74541/sn74541.c
+  src/blocks/ttl7400/ttl7400.c src/blocks/ttl/ttl.c src/blocks/tms9928a/tms9928a.c src/chips/tms9928a.c
+  src/blocks/dram4116/dram4116.c src/blocks/sn76489/sn76489.c src/chips/sn76489.c src/blocks/monitor/monitor.c src/tv.c
+  src/png_out.c src/net_sim.c src/chips/ic_models.c src/chips/ic_models_xl.c src/chips/ic_models_a2.c src/chips/chips_impl.c
+  src/graph/state.c"
+FNC_SRC="src/blocks/fujinet_coleco/fujinet_coleco.c src/blocks/fujinet_coleco/board_data.c src/blocks/sn74lvc245/sn74lvc245.c
+  src/blocks/lvc1g/lvc1g.c src/blocks/esp32s3/esp32s3.c src/blocks/esp32s3/fw_fujinet_2600.c src/blocks/esp32s3/fw_fujinet_kim1.c
+  src/usb_cdc_link.c src/tnfs.c src/fn_netio.c"
+if [ -f "$BIOS" ] && [ -n "$(ls "$OUT"/chips/w25q16jv-*.chip 2>/dev/null)" ] &&
+   gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -Itests/blocks -c -o "$OUT/fnc.o" tests/blocks/fujinet_coleco_test.c > "$OUT/fnc.log" 2>&1 &&
+   gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/fncb.o" src/blocks/fujinet_coleco/fujinet_coleco.c >> "$OUT/fnc.log" 2>&1 &&
+   gcc -std=gnu11 -O2 -w $inc -o "$OUT/fnc_test" "$OUT/fnc.o" $CV_SRC $FNC_SRC $RP_SRC -lm -lpthread >> "$OUT/fnc.log" 2>&1 &&
+   CV_BIOS="$BIOS" FNC_FLASH=$(ls "$OUT"/chips/w25q16jv-*.chip) CV_FRAMES=40 "$OUT/fnc_test" > "$OUT/fnc.out" 2>&1
+then echo "PASS  fujinet-coleco-boot   ($(grep '^cartridge' "$OUT/fnc.out"); $(grep '^ran' "$OUT/fnc.out"))"
+else echo "FAIL  fujinet-coleco-boot   (see $OUT/fnc.log and $OUT/fnc.out)"; fail=$((fail + 1)); fi
+
 [ $fail = 0 ] && rm -rf "$OUT"
 exit $fail
