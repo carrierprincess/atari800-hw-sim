@@ -2,7 +2,8 @@
  *
  * The A850_Q_* branches are from the FujiNet project (fujinet-firmware/lib/device/sio/modem.cpp,
  * commit a1e381289f71b4dfef4f135ca7135de4f381096c): sio_poll_1, sio_poll_3, sio_send_firmware,
- * sio_control, sio_config, sio_status, sio_write and sio_stream. See a850.h. */
+ * sio_control, sio_config, sio_status, sio_write and sio_stream. With the flags off, the real
+ * 850 as its Operator's Manual documents it (sections 5 and 10, appendix B). See a850.h. */
 #include "a850.h"
 #include <string.h>
 
@@ -21,9 +22,41 @@ static void result_clear(a850_result_t *r) {
 static void ack(a850_result_t *r, bool complete) { r->answer = A850_ACK; r->complete = complete; }
 static void not_modeled(a850_result_t *r, const char *what) { r->answer = A850_NOT_MODELED; r->what = what; }
 
+/* table 10-1, the bits the module keeps */
+#define ERR_ILLEGAL    0x08
+#define ERR_NOT_READY  0x04
+#define ERR_BLOCK      0x02
+#define ERR_COMMAND    0x01
+
 static void port_reset(a850_port_t *p) {
     memset(p, 0, sizeof *p);
     p->baud = 300;
+    p->bps = 300;
+    p->word_bits = 8;
+    p->stop_bits = 1;
+}
+
+void a850_lines(a850_t *a, int port, uint8_t lines) {
+    if (port < 0 || port >= A850_PORTS) return;
+    a850_port_t *p = &a->port[port];
+    p->lines = lines;
+    p->seen_on |= lines;
+    p->seen_off |= (uint8_t)~lines;
+}
+
+static uint8_t lines_now(a850_t *a, int pn) {
+    uint8_t l = a->be && a->be->lines ? a->be->lines(a->ctx, pn) : 0;
+    if (!(a->quirks & A850_Q_STATUS_LEVELS)) a850_lines(a, pn, l);
+    return l;
+}
+
+/* The lines 'B' asked to check, ON now: else the refusal (error 139) and bit 2. */
+static bool ready(a850_t *a, int pn, a850_result_t *r) {
+    a850_port_t *p = &a->port[pn];
+    if (!p->checks || (lines_now(a, pn) & p->checks) == p->checks) return true;
+    p->err |= ERR_NOT_READY;
+    r->answer = A850_NAK;
+    return false;
 }
 
 void a850_init(a850_t *a, unsigned quirks, const a850_backend_t *be, void *ctx) {
@@ -111,7 +144,24 @@ void a850_command(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2, a
         return;
     }
     case 'S': {                                      /* status: error bits, handshake lines */
-        if (!(a->quirks & A850_Q_STATUS_LEVELS)) { not_modeled(r, "status history bits"); return; }
+        if (!(a->quirks & A850_Q_STATUS_LEVELS)) {
+            uint8_t l = lines_now(a, pn), b = 0;
+            static const struct { uint8_t line, shift; } t[3] = { { A850_DSR, 6 }, { A850_CTS, 4 }, { A850_CRX, 2 } };
+            for (int i = 0; i < 3; i++) {                /* table 10-2: 3 on and stayed on, 2 on, 1 off, 0 stayed off */
+                bool on = l & t[i].line;
+                int v = on ? (p->seen_off & t[i].line ? 2 : 3) : (p->seen_on & t[i].line ? 1 : 0);
+                b |= (uint8_t)(v << t[i].shift);
+            }
+            if (l & A850_RCV) b |= 0x01;
+            ack(r, true);
+            r->data[0] = p->err;
+            r->data[1] = b;
+            r->len = 2;
+            p->err = 0;
+            p->seen_on = l;
+            p->seen_off = (uint8_t)~l;
+            return;
+        }
         uint8_t l = a->be && a->be->lines ? a->be->lines(a->ctx, pn) : 0;
         ack(r, true);
         r->data[0] = 0;
@@ -128,7 +178,19 @@ void a850_command(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2, a
         ack(r, true);
         return;
     case 'B': {                                      /* configure: baud, word size, stop bits */
-        if (!(a->quirks & A850_Q_BAUD_LOW4)) { not_modeled(r, "configure (word size, stop bits, line checks)"); return; }
+        if (!(a->quirks & A850_Q_BAUD_LOW4)) {
+            static const double b1[16] = { 300, 45.5, 50, 56.875, 75, 110, 134.5, 150,
+                                           300, 600, 1200, 1800, 2400, 4800, 9600, 9600 };
+            ack(r, true);
+            p->aux1 = a1;
+            p->aux2 = a2;
+            p->bps = b1[a1 & 0x0F];
+            p->baud = (unsigned)(p->bps + 0.5);
+            p->word_bits = (uint8_t)(8 - ((a1 >> 4) & 3));
+            p->stop_bits = a1 & 0x80 ? 2 : 1;
+            p->checks = (uint8_t)((a2 & 1 ? A850_CRX : 0) | (a2 & 2 ? A850_CTS : 0) | (a2 & 4 ? A850_DSR : 0));
+            return;
+        }
         static const unsigned rates[8] = { 300, 600, 1200, 1800, 2400, 4800, 9600, 19200 };
         ack(r, true);
         p->aux1 = a1;
@@ -137,6 +199,10 @@ void a850_command(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2, a
         return;
     }
     case 'W':                                        /* block write: up to 64 bytes, AUX1 of them */
+        if (!a->quirks) {
+            if (!ready(a, pn, r)) return;
+            if (p->word_bits < 8 && p->bps > 300) { not_modeled(r, "block output with short words above 300 bit/s"); return; }
+        }
         ack(r, true);
         if (a1 != 0) r->get = 64;
         return;
@@ -145,6 +211,13 @@ void a850_command(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2, a
         static const struct { unsigned baud; uint8_t lo, hi; } t[] = {
             { 300, 0xA0, 0x0B }, { 600, 0xCC, 0x05 }, { 1200, 0xE3, 0x02 }, { 1800, 0xEA, 0x01 },
             { 2400, 0x6E, 0x01 }, { 4800, 0xB3, 0x00 }, { 9600, 0x56, 0x00 }, { 19200, 0x28, 0x00 } };
+        if (!a->quirks) {
+            if (!ready(a, pn, r)) return;
+            if (p->word_bits < 8 && p->bps > 300) { p->err |= ERR_ILLEGAL | ERR_COMMAND; r->answer = A850_NAK; return; }
+            bool known = false;
+            for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) known |= t[i].baud == p->bps;
+            if (!known) { not_modeled(r, "concurrent mode at this rate (POKEY's divisors)"); return; }
+        }
         ack(r, true);
         memcpy(r->data, base, 9);
         for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -155,7 +228,8 @@ void a850_command(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2, a
         return;
     }
     default:
-        return;                                      /* A850_UNKNOWN */
+        if (!a->quirks) { p->err |= ERR_COMMAND; r->answer = A850_NAK; }
+        return;                                      /* A850_UNKNOWN (FujiNet's firmware decides) */
     }
 }
 
@@ -164,7 +238,11 @@ void a850_data(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t a1, uint8_t a2,
     (void)a2;
     result_clear(r);
     if (dev < 0x50 || dev > 0x53) return;
-    if (cmd != 'W' || !ok) { ack(r, false); return; }
+    if (cmd != 'W' || !ok) {
+        if (!a->quirks && cmd == 'W') a->port[dev - 0x50].err |= ERR_BLOCK;
+        ack(r, false);
+        return;
+    }
     int len = a1 < 64 ? a1 : 64;
     if (len > n) len = n;
     ack(r, true);

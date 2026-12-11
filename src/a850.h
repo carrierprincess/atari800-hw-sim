@@ -9,8 +9,29 @@
  * modem, a UART) is the backend's business.
  *
  * FujiNet's modem.cpp imitates an 850 and departs from the real module in places. Each departure
- * is a flag in A850_Q_*; the FujiNet firmware sets A850_Q_FUJINET. With a flag off, that branch
- * gives A850_NOT_MODELED until the real 850's behavior is written there. */
+ * is a flag in A850_Q_*; the FujiNet firmware sets A850_Q_FUJINET. With a flag off, the real 850's
+ * behavior is what the 850 Interface Module Operator's Manual (on disk:
+ * research/references/atari850/technical-manual) documents at the XIO level, taking the SIO
+ * command's AUX1 and AUX2 to be the XIO's, as the handler passes them (and as modem.cpp reads
+ * them):
+ *   'B' (XIO 36): AUX1 bits 0-3 the rate (table B-1, 45.5 to 9600 bit/s; 15 is 9600 as the table
+ *       says), bits 4-5 the word size (B-2: 8, 7, 6, 5), bit 7 two stop bits (B-3); AUX2 bits
+ *       0-2 the lines to check, CRX, CTS, DSR (B-4).
+ *   'X' and 'W' (START CONCURRENT, block output): refused (NAK, the manual's error 139) while a
+ *       checked line is OFF, setting "external device not fully ready" (bit 2) in the next
+ *       status. Concurrent mode with 7, 6 or 5 bit words above 300 bit/s is refused with
+ *       "illegal option combination" and "command error" (bits 3 and 0).
+ *   'S' (STATUS, outside concurrent mode): the error byte (table 10-1) with the bits the module
+ *       keeps (3, 2, 1 data block error, 0 command error), cleared by the status; then the sense
+ *       byte of table 10-2: DSR, CTS and CRX each as on now / off now, and whether they stayed
+ *       so since the last status (or power-on), from what the firmware reports with a850_lines;
+ *       and RCV now.
+ *   A command the module does not know is refused (NAK) and sets "command error".
+ * Not documented there, and so A850_NOT_MODELED with the flags off: the type 1 and type 3 polls
+ * ($3F, $40) and their timing, concurrent mode at a rate POKEY's divisors are not known for here
+ * (the 'X' reply's table covers 300-19200), and block output with short words above 300 bit/s
+ * (the manual forbids it but does not say how the module refuses). The module's own framing
+ * error for short received words (bit 7) is the backend's to report; it is not kept here. */
 #ifndef A850_H
 #define A850_H
 
@@ -65,6 +86,12 @@ typedef struct {
     bool     baud_locked;          /* FujiNet's 'N' */
     uint8_t  aux1, aux2;           /* the last 'B' */
     bool     concurrent;
+    /* the real 850 (quirk flags off): 'B' as table B-1 to B-4, and what 'S' reports */
+    double   bps;                  /* the rate as table B-1 gives it (45.5 ...) */
+    uint8_t  word_bits, stop_bits; /* 8 and 1 until configured */
+    uint8_t  checks;               /* A850_DSR | A850_CTS | A850_CRX to check before 'X' and 'W' */
+    uint8_t  err;                  /* table 10-1 bits the module keeps, until the next 'S' */
+    uint8_t  lines, seen_on, seen_off;  /* the lines now, and since the last 'S' */
 } a850_port_t;
 
 typedef struct a850 a850_t;
@@ -97,6 +124,9 @@ void a850_command(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t aux1, uint8_t aux
 /* The payload a command asked for (get), with its checksum already checked (ok). */
 void a850_data(a850_t *a, uint8_t dev, uint8_t cmd, uint8_t aux1, uint8_t aux2,
                const uint8_t *d, int n, bool ok, a850_result_t *r);
+/* The firmware saw a port's lines (A850_DSR | A850_CTS | A850_CRX | A850_RCV) change: kept for
+ * the status history of table 10-2. */
+void a850_lines(a850_t *a, int port, uint8_t lines);
 /* Concurrent mode ended (COMMAND asserted). */
 void a850_end_concurrent(a850_t *a, int port);
 
