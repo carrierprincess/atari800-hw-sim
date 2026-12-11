@@ -5,6 +5,7 @@ from the one description of the circuit in this file.
 usage: make_cart_kicad.py sch   hardware/cart/cart.kicad_sch
        make_cart_kicad.py pcb   hardware/cart/cart.kicad_pcb
        make_cart_kicad.py check exported.net          (a netlist exported from the schematic)
+       make_cart_kicad.py silk  hardware/cart/cart.kicad_pcb  (tidy the reference text, after routing)
 
 The circuit: the image is in two 512K parallel flash chips that drive the computer's bus
 directly. A microcontroller watches the cartridge control page ($D5xx), and chooses the bank
@@ -518,6 +519,66 @@ def make_board(out):
     open(out.replace(".kicad_pcb", ".kicad_pro"), "w").write(json.dumps(pro, indent=2) + "\n")
     print("%s: %d footprints, %d nets" % (out, len(board.GetFootprints()), len(nets)))
 
+def place_silk(path):
+    """Put each reference where it covers no pad, no other part and no other text; a part with no
+    such place nearby has its reference moved to the fabrication layer. Copper is not touched."""
+    import pcbnew
+    mm = pcbnew.FromMM
+    board = pcbnew.LoadBoard(path)
+    edge = board.GetBoardEdgesBoundingBox()
+    def rect(bb, grow=0.0):
+        g = mm(grow)
+        return (bb.GetLeft() - g, bb.GetTop() - g, bb.GetRight() + g, bb.GetBottom() + g)
+    def hits(a, b): return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+    fps = sorted(board.GetFootprints(), key=lambda f: -f.GetBoundingBox(False).GetWidth() * f.GetBoundingBox(False).GetHeight())
+    bodies = {f.GetReference(): rect(f.GetBoundingBox(False), 0.1) for f in fps}
+    pads = [rect(p.GetBoundingBox(), 0.15) for f in fps for p in f.Pads()]
+    vias = [rect(t.GetBoundingBox(), 0.1) for t in board.GetTracks() if t.Type() == pcbnew.PCB_VIA_T]
+    texts, shown = [], 0
+    for f in fps:
+        ref = f.Reference()
+        ref.SetLayer(pcbnew.F_SilkS)
+        ref.SetVisible(True)
+        ref.SetTextSize(pcbnew.VECTOR2I(mm(0.8), mm(0.8)))
+        ref.SetTextThickness(mm(0.15))
+        ref.SetKeepUpright(True)
+        body = f.GetBoundingBox(False)
+        cx, cy = body.GetCenter().x, body.GetCenter().y
+        best = None
+        for ang in (0, 90):
+            ref.SetTextAngleDegrees(ang)
+            ref.SetPosition(pcbnew.VECTOR2I(cx, cy))
+            tb = ref.GetBoundingBox()
+            hw, hh = tb.GetWidth() // 2, tb.GetHeight() // 2
+            if ang == 0 and f.GetReference() != "J1" and body.GetWidth() > mm(8) and body.GetHeight() > mm(8):
+                for dy in (0, -body.GetHeight() // 3, body.GetHeight() // 3):   # a big part: inside its outline
+                    x, y = cx, cy + dy
+                    r = (x - hw, y - hh, x + hw, y + hh)
+                    if not best and not any(hits(r, o) for o in pads) and not any(hits(r, o) for o in texts):
+                        best = (-1, 0, x, y, r)
+            for gap in (() if f.GetReference() == "J1" else (0.25, 0.6, 1.0, 1.5, 2.2, 3.0)):
+                g = mm(gap)
+                for x, y in ((cx, body.GetTop() - g - hh), (cx, body.GetBottom() + g + hh),
+                             (body.GetLeft() - g - hw, cy), (body.GetRight() + g + hw, cy)):
+                    r = (x - hw, y - hh, x + hw, y + hh)
+                    if r[0] < edge.GetLeft() + mm(0.5) or r[2] > edge.GetRight() - mm(0.5): continue
+                    if r[1] < edge.GetTop() + mm(0.5) or r[3] > edge.GetTop() + mm(BODY_H - 0.5): continue
+                    if any(hits(r, o) for o in pads) or any(hits(r, o) for o in vias) or any(hits(r, o) for o in texts): continue
+                    if any(hits(r, o) for k, o in bodies.items() if k != f.GetReference()): continue
+                    cost = gap + (0.4 if ang else 0)
+                    if not best or cost < best[0]: best = (cost, ang, x, y, r)
+        if best:
+            ref.SetTextAngleDegrees(best[1])
+            ref.SetPosition(pcbnew.VECTOR2I(best[2], best[3]))
+            texts.append(best[4])
+            shown += 1
+        else:
+            ref.SetTextAngleDegrees(0)
+            ref.SetPosition(pcbnew.VECTOR2I(cx, cy))
+            ref.SetLayer(pcbnew.F_Fab)
+    pcbnew.SaveBoard(path, board)
+    print("%s: %d references on the silkscreen, %d on the fabrication layer only" % (path, shown, len(fps) - shown))
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "check"): sys.exit(__doc__)
-    {"sch": make_schematic, "pcb": make_board, "check": check}[sys.argv[1]](sys.argv[2])
+    if len(sys.argv) != 3 or sys.argv[1] not in ("sch", "pcb", "check", "silk"): sys.exit(__doc__)
+    {"sch": make_schematic, "pcb": make_board, "check": check, "silk": place_silk}[sys.argv[1]](sys.argv[2])
