@@ -42,7 +42,15 @@ static void mc_settle(block_t *b) {
         memchip_uv(&m->chip, b->now, m->uv);            /* the light that fell since last time */
         m->uv = r && r->n ? r->v[r->n - 1] : 0.0f;
     }
-    for (int k = 1; k <= p->npins; k++) m->volts[k] = pin_volts(p, k);
+    /* a socket that puts out no analog runs gives only levels: 5 V or 0 V, or nothing */
+    const port_t *far = p->link ? (p->link->a == p ? p->link->b : p->link->a) : NULL;
+    if (far && far->run)
+        for (int k = 1; k <= p->npins; k++) m->volts[k] = pin_volts(p, k);
+    else
+        for (int k = 1; k <= p->npins; k++) {
+            drive_t d = p->in[k];
+            m->volts[k] = DRV_STRENGTH(d) == S_Z ? NAN : DRV_LEVEL(d) ? 5.0f : 0.0f;
+        }
     memchip_eval(&m->chip, b->now, p->in, m->volts, p->out);
 }
 
