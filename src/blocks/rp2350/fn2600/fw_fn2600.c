@@ -8,6 +8,12 @@
 #include "links/chip_pins.h"
 #include "links/usb_cdc.h"
 #include "display.h"
+#include "fuji_mailbox.h"
+#include "vcsmap.h"
+
+/* vcsmap.h's Supercharger BIOS (vcsarbios.h): the ARBI section of the flash of the chip being
+ * run, set before a board is prepared */
+const unsigned char *fn2600_arbios;
 
 enum {
     R_DEVICE = 0x00, R_CMD = 0x01, R_NPARAM = 0x02, R_DATA_RST = 0x05, R_RXSLICE = 0x06, R_SEQ = 0x10,
@@ -33,7 +39,8 @@ enum { SLIP_END = 0xC0, SLIP_ESC = 0xDB, SLIP_ESC_END = 0xDC, SLIP_ESC_ESC = 0xD
 #define MS         1000000000ull
 #define LINK_WAIT_PS (3000 * MS)
 #define STAGE_MAX  65536
-enum { BD_CLIENT, BD_2K, BD_4K, BD_F8, BD_F6, BD_F4 };
+#define DPC_TICK_PS (1000000000000ull / VCSDPC_OSC_HZ)
+#define ARBIOS_LEN 2048u
 enum { BOOT_IDLE = 0, BOOT_XFER = 1, BOOT_READY = 2, BOOT_FAILED = 0x80 };
 enum { BERR_TOOBIG = 1, BERR_TRUNCATED = 2, BERR_NOMAP = 3 };
 enum { C_BOOT_PCT = 0x07, C_BOOT_ERR = 0x08 };
@@ -78,12 +85,13 @@ typedef struct {
     char     cfg[64], stage_board[24];
     const uint8_t *client;              /* the flash's CONFIG */
     size_t   client_size;
-    /* a game served after a boot: its board */
-    int      board;                     /* BD_CLIENT, or the game's */
-    bool     sc;                        /* a Super Chip's 128 bytes */
-    uint8_t  sc_ram[128];
-    int      gbank, gbanks, next_gbank;
-    size_t   gsize;
+    /* a game served after a boot: its board, FujiNet's own (vcsmap.h) */
+    bool     game;
+    vcsmap_t map;
+    const uint8_t *arbios;              /* the flash's ARBI, or NULL */
+    int      gout;                      /* the byte the board drives this access, or -1 */
+    bool     gstore, gload;             /* this access is a store the board takes; AR's load request */
+    ps_t     dpc_tick_at;               /* the DPC's oscillator: its next tick */
     uint8_t  out[6 + 16 + 64 + TX_MAX];
     int      out_len;
     uint8_t  seq;
@@ -100,7 +108,7 @@ static void start_over(rp_t *r) {
     r->image = r->client;
     r->size = r->client_size;
     r->banks = (int)(r->size / 2048) - 1;
-    r->board = BD_CLIENT;
+    r->game = false;
     r->boot_ready = r->swap_armed = false;
     r->push_stream = -1;
     r->addr = -1;
@@ -275,23 +283,31 @@ static void boot_cells(rp_t *r, uint8_t state, uint8_t pct, uint8_t err) {
     r->status[C_BOOT_ERR] = err;
 }
 
-/* The board of the staged image: the one the adapter named in its .cfg, else by its size. A
- * client (the FUJI claim in its fixed half) is served as one. */
+/* The board of the staged image, as FujiNet's vcs_cart.h decides it: a client (the FUJI claim
+ * in its fixed half, the last 2K) gets the mailbox; a game gets the board its .cfg named, else
+ * the one its size means (vcsmap_detect). -1 for a board the cart does not have. */
 static int board_of(rp_t *r, const char *name, bool *sc) {
-    *sc = false;
     uint32_t n = r->stage_len;
-    if (n >= 4096 && n % 2048 == 0 && !memcmp(r->stage + n - 2048 + 0x710, "FUJI", 4) &&
-        memcmp(r->stage + n - 2048 + 0x714, "F6", 2) && memcmp(r->stage + n - 2048 + 0x714, "F4", 2)) return BD_CLIENT;
+    *sc = false;
+    if (n >= 2048 && !memcmp(r->stage + n - 2048 + (FN_R_CLAIM - FN_FIXED_BASE), FN_R_CLAIM_SIG, FN_R_CLAIM_LEN))
+        return VCSMAP_FUJI;
+    vcsmap_kind_t kind;
     if (name[0]) {
-        static const struct { const char *n; int b, sc; uint32_t size; } t[] = {
-            { "2K", BD_2K, 0, 2048 }, { "4K", BD_4K, 0, 4096 }, { "F8", BD_F8, 0, 8192 }, { "F8SC", BD_F8, 1, 8192 },
-            { "F6", BD_F6, 0, 16384 }, { "F6SC", BD_F6, 1, 16384 }, { "F4", BD_F4, 0, 32768 }, { "F4SC", BD_F4, 1, 32768 },
-        };
-        for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
-            if (!strcmp(name, t[i].n)) { *sc = t[i].sc; return n == t[i].size ? t[i].b : -1; }
-        return -1;                              /* a board this model does not serve */
+        kind = vcsmap_from_name(name, (unsigned)strlen(name));
+        *sc = kind != VCSMAP_NONE && vcsmap_name_is_sc(name, (unsigned)strlen(name));
+    } else {
+        kind = vcsmap_detect(r->stage, n);
     }
-    return n == 2048 ? BD_2K : n == 4096 ? BD_4K : n == 8192 ? BD_F8 : n == 16384 ? BD_F6 : n == 32768 ? BD_F4 : -1;
+    if (kind == VCSMAP_NONE || kind == VCSMAP_FUJI || !vcsmap_fits(kind, n)) return -1;
+    if (kind == VCSMAP_AR && !r->arbios) return -1;     /* no BIOS in this chip's flash */
+    return (int)kind;
+}
+
+/* vcs_gate(): the sizes an image can have at all */
+static bool size_ok(uint32_t n) {
+    if (n >= VCSDPC_IMAGE_MIN && n <= VCSDPC_IMAGE_MAX) return true;
+    if (n && n % VCSAR_LOAD_SIZE == 0 && n <= STAGE_MAX) return true;
+    return n >= 2048 && n % 2048 == 0 && n <= STAGE_MAX;
 }
 
 static void dbc(rp_t *r, uint8_t cmd, const uint8_t *d, int n) {
@@ -342,20 +358,25 @@ static void dbc(rp_t *r, uint8_t cmd, const uint8_t *d, int n) {
             r->boot_ready = false;
             boot_cells(r, BOOT_FAILED, r->status[C_BOOT_PCT], BERR_TRUNCATED);
         } else if (stream == 1) {
-            /* "mapper=<name>" on its first line names the board */
+            /* a "mapper=<name>" line names the board (FujiNet's fuji_cfg.c) */
             r->stage_board[0] = 0;
-            if (!strncmp(r->cfg, "mapper=", 7)) {
-                size_t k = 0;
-                for (const char *c = r->cfg + 7; *c && *c != '\n' && *c != '\r' && k + 1 < sizeof r->stage_board; c++)
-                    r->stage_board[k++] = *c;
-                r->stage_board[k] = 0;
+            for (const char *c = r->cfg; c && *c; ) {
+                while (*c == ' ' || *c == '\t' || *c == '\r' || *c == '\n') c++;
+                if (!strncmp(c, "mapper=", 7)) {
+                    size_t k = 0;
+                    for (c += 7; *c && *c != '\r' && *c != '\n' && *c != ' ' && k + 1 < sizeof r->stage_board; c++)
+                        r->stage_board[k++] = *c;
+                    r->stage_board[k] = 0;
+                    break;
+                }
+                c = strchr(c, '\n');
             }
         } else if (stream == 0) {
             bool sc;
             if (r->stage_over || r->push_got > r->stage_len) {
                 r->boot_ready = false;
                 boot_cells(r, BOOT_FAILED, r->status[C_BOOT_PCT], BERR_TOOBIG);
-            } else if (board_of(r, r->stage_board, &sc) < 0) {
+            } else if (!size_ok(r->stage_len) || board_of(r, r->stage_board, &sc) < 0) {
                 r->boot_ready = false;
                 boot_cells(r, BOOT_FAILED, r->status[C_BOOT_PCT], BERR_NOMAP);
             } else {
@@ -438,11 +459,11 @@ static void swap(rp_t *r) {
     r->bank = 0;
     r->kbank = -1;
     r->disp.k36_on = false;
-    if (board == BD_CLIENT) {
+    if (board == VCSMAP_FUJI) {
         r->image = r->live;
         r->size = r->stage_len;
         r->banks = (int)(r->size / 2048) - 1;
-        r->board = BD_CLIENT;
+        r->game = false;
         memset(r->status, 0, sizeof r->status);
         memset(r->reply, 0, sizeof r->reply);
         r->status[C_MAGIC] = 'F';
@@ -451,12 +472,12 @@ static void swap(rp_t *r) {
         r->status[C_FLAGS] = 0x02;
         return;
     }
-    r->board = board;
-    r->sc = sc;
-    memset(r->sc_ram, 0, sizeof r->sc_ram);
-    r->gsize = r->stage_len;
-    r->gbanks = board == BD_F8 ? 2 : board == BD_F6 ? 4 : board == BD_F4 ? 8 : 1;
-    r->gbank = r->next_gbank = 0;
+    fn2600_arbios = r->arbios;
+    vcsmap_init(&r->map, (vcsmap_kind_t)board, r->live, r->stage_len, sc);
+    r->game = true;
+    r->gout = -1;
+    r->gstore = r->gload = false;
+    r->dpc_tick_at = r->now + DPC_TICK_PS;
 }
 
 static void store(rp_t *r, unsigned addr, uint8_t v) {
@@ -515,23 +536,44 @@ static void store(rp_t *r, unsigned addr, uint8_t v) {
     r->status[C_PATHLEN + 1] = (uint8_t)(d->path_len[d->path_sel] >> 8);
 }
 
-/* A game's board: what it serves at an address. */
-static int game_read(const rp_t *r, unsigned o) {
-    if (r->sc && o >= 0x80 && o < 0x100) return r->sc_ram[o - 0x80];
-    if (r->board == BD_2K) return r->live[o & 0x7FF];
-    return r->live[((size_t)r->gbank * 4096 + o) % r->gsize];
+/* A game's board, an access at a time, as FujiNet's vcs_cart.c serves it: the byte is the
+ * board's state at the start of the access (vcsmap_peek), and what the access does to the board
+ * (a hotspot, a store into its RAM, a DPC register) lands when it ends. */
+static void game_begin(rp_t *r, unsigned addr) {
+    vcsmap_t *m = &r->map;
+    r->gout = -1;
+    r->gstore = r->gload = false;
+    if (m->kind == VCSMAP_AR) {
+        uint16_t before = m->supercharger.last;
+        vcsar_bus(&m->supercharger, (uint16_t)addr);
+        if (!(addr & 0x1000)) return;
+        if (vcsar_is_request(&m->supercharger, (uint16_t)addr, before)) r->gload = true;
+        else r->gout = vcsar_access(&m->supercharger, (uint16_t)addr);
+        return;
+    }
+    if (!(addr & 0x1000)) return;
+    unsigned off = addr & 0xFFF;
+    if ((m->kind == VCSMAP_DPC && off >= 0x40 && off < 0x80) || vcsmap_wport(m, addr)) { r->gstore = true; return; }
+    r->gout = vcsmap_peek(m, (uint16_t)addr);
 }
 
-static bool hotspot(const rp_t *r, unsigned o, int *bank) {
-    unsigned first = r->board == BD_F8 ? 0xFF8 : r->board == BD_F6 ? 0xFF6 : r->board == BD_F4 ? 0xFF4 : 0x1000;
-    if (o < first || o >= first + (unsigned)r->gbanks) return false;
-    *bank = (int)(o - first);
-    return true;
+static void game_end(rp_t *r, unsigned addr, uint8_t data) {
+    vcsmap_t *m = &r->map;
+    if (m->kind == VCSMAP_AR) {
+        if (r->gload) vcsar_load(&m->supercharger, data);
+        return;
+    }
+    if (m->kind == VCSMAP_DPC) {
+        bool tick = r->now >= r->dpc_tick_at;
+        if (tick) r->dpc_tick_at += DPC_TICK_PS;
+        vcsdpc_job(&m->dpc, tick);
+    }
+    if (r->gstore || (!(addr & 0x1000) && m->watch_low)) vcsmap_write(m, (uint16_t)addr, data, true);
+    else if (addr & 0x1000) vcsmap_touch(m, (uint16_t)addr, r->gout, data);
 }
 
 static int read_window(const rp_t *r, unsigned addr) {
     unsigned o = addr & 0xFFF;
-    if (r->board != BD_CLIENT) return game_read(r, o);
     if (o < 0x800) {
         if (r->kbank >= 0) return r->disp.k36_code[(size_t)r->kbank * 2048 + o];
         if (r->bank >= r->banks) return -1;     /* past the image: open bus */
@@ -575,22 +617,19 @@ static void fn2600_pins(void *fw, ps_t now, usb_cdc_end_t *usb, const drive_t in
     }
     if ((int)addr != r->addr) {
         uint8_t last = r->was_driven ? r->driven : r->seen;
-        if (r->board != BD_CLIENT) {
-            /* the access that ended: a Super Chip store, then a hotspot's switch for the next fetch */
-            if (r->sc && r->addr >= 0x1000 && r->addr < 0x1080 && r->was_driven) r->sc_ram[r->addr & 0x7F] = last;
-            r->gbank = r->next_gbank;
+        if (r->game) {
+            if (r->addr >= 0) game_end(r, (unsigned)r->addr, last);
         } else if (r->addr >= 0x1D00 && r->addr < 0x1F00) {
             store(r, (unsigned)r->addr, last);
         }
         r->addr = (int)addr;
         r->was_driven = false;
-        int hb;
-        if (r->board != BD_CLIENT && (addr & 0x1000) && hotspot(r, addr & 0xFFF, &hb)) r->next_gbank = hb;
+        if (r->game) game_begin(r, addr);
     }
     r->seen = data;
     if (driven) { r->driven = data; r->was_driven = true; }
     if (!(addr & 0x1000)) return;
-    int v = read_window(r, addr);
+    int v = r->game ? r->gout : read_window(r, addr);
     if (v < 0) return;
     for (int i = 0; i < 8; i++) out[FN2600_GP_D0 + i] = DRV_BIT(v >> i & 1);
 }
@@ -643,6 +682,9 @@ static bool fn2600_boot(void *fw, const uint8_t *flash, size_t len) {
     uint32_t n, nb, nf, ns, n12;
     const uint8_t *img = section(f, "CONF", &n), *banks = section(f, "KBNK", &nb), *f36 = section(f, "KFNT", &nf),
                   *slots = section(f, "KSLT", &ns), *f12 = section(f, "FN12", &n12);
+    uint32_t nar;
+    const uint8_t *arbi = section(f, "ARBI", &nar);
+    r->arbios = arbi && nar == ARBIOS_LEN ? arbi : NULL;    /* optional: no Supercharger without it */
     if (!img || n < 4096 || n % 2048 || n > 65536 || memcmp(img + n - 2048 + 0x710, "FUJI", 4)) return false;
     if (!banks || !f36 || !slots || !f12 ||
         fn_display_load(&r->disp, banks, nb, f36, nf, (const char *)slots, ns, f12, n12)) return false;

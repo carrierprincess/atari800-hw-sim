@@ -13,6 +13,7 @@
 #   KBNK, KSLT, KFNT  the 36-column kernel's template, tables and font, which tools/fn2600_k36_dump.c
 #         learns from the firmware's own generator (src/vcs_k36.c) and checks byte for byte
 #   FN12  the twelve-column font from the firmware's tools/mkfont.py
+#   ARBI  the Supercharger BIOS the firmware bakes in (baked/vcsarbios.h, its arbios.asm assembled)
 # Nothing it reads or writes goes into the repository. Exits non-zero when the checkout is
 # missing or a check fails.
 set -eu
@@ -21,7 +22,7 @@ CHIPS=${2:-$HOME/.local/share/fujibench/chips}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 
-for f in "$FW/src/vcs_k36.c" "$FW/include/vcs_k36.h" "$FW/include/fuji_mailbox.h" "$FW/baked/fujiconfigrom.h" \
+for f in "$FW/src/vcs_k36.c" "$FW/include/vcs_k36.h" "$FW/include/fuji_mailbox.h" "$FW/baked/fujiconfigrom.h" "$FW/baked/vcsarbios.h" \
          "$FW/../../common/include/fuji_mailbox_proto.h" "$FW/../tools/mkfont.py"; do
     [ -f "$f" ] || { echo "fn2600_firmware_data: no $f (the FujiNet firmware checkout)" >&2; exit 1; }
 done
@@ -39,10 +40,14 @@ gcc -std=gnu11 -O2 -w -I"$WORK" -I"$FW/include" -I"$FW/src" -I"$FW/../../common/
 python3 -I -c '
 import re, struct, sys
 w, hdr = sys.argv[1], sys.argv[2]
-t = open(hdr).read()
-conf = bytes(int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]{2})", t[t.index("{") + 1:t.index("};")]))
+def baked(path):
+    t = open(path).read()
+    return bytes(int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]{2})", t[t.index("{") + 1:t.index("};")]))
+conf, arbi = baked(hdr), baked(sys.argv[3])
+if len(arbi) != 2048:
+    sys.exit("vcsarbios.h: %d bytes, not 2048" % len(arbi))
 secs = [(b"CONF", conf)] + [(tag, open(w + "/" + name, "rb").read()) for tag, name in
-        ((b"KBNK", "k36-banks.bin"), (b"KSLT", "k36-slots.txt"), (b"KFNT", "k36-font.bin"), (b"FN12", "font12.bin"))]
+        ((b"KBNK", "k36-banks.bin"), (b"KSLT", "k36-slots.txt"), (b"KFNT", "k36-font.bin"), (b"FN12", "font12.bin"))] + [(b"ARBI", arbi)]
 off = 0x1000
 table, body = b"", b""
 for tag, data in secs:
@@ -51,7 +56,7 @@ for tag, data in secs:
     body += b"\xff" * (-len(body) % 0x1000)
 head = b"FB2354A-FN2600\0\0" + struct.pack("<II", 1, len(secs)) + table
 open(w + "/flash.bin", "wb").write(head + b"\xff" * (off - len(head)) + body)
-' "$WORK" "$FW/baked/fujiconfigrom.h"
+' "$WORK" "$FW/baked/fujiconfigrom.h" "$FW/baked/vcsarbios.h"
 
 # Flashed into a chip and kept as a record.
 gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I"$ROOT/src" -o "$WORK/fn2600_chip" "$HERE/fn2600_chip.c" \

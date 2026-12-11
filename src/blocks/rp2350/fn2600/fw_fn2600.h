@@ -35,8 +35,9 @@
  * Text (display.h): $1DF0 begins a row, $1DF1 appends a character, $1DF2 renders it into the
  * twelve-column planes or, while it is on, the 36-column kernel (TEXTGEN bit 7 toggles after);
  * $1DF3/$1DF4 work the four path buffers (PATHLEN shows the selected one's length); $1DF5-$1DFA
- * are the blit port (BLITGEN counts the blits landed): RAW, TEXT, PATH, TCELL, POKE, PATHPOKE, the
- * kernel on/off with its band (20) and its colors (21). Rows and blits wait while a transaction is
+ * are the blit port (BLITGEN counts the blits landed). The kernel's on/off with its band (20) and
+ * its colors (21), and TCELL and PATH while it is on, are this model's; every other blit is
+ * FujiNet's own vcs_render.c (copied, with its header naming the commit). Rows and blits wait while a transaction is
  * out. While the kernel is on, banks $10-$1D are its code and $0F maps the client's bank back.
  *
  * The flash: the RP2354A's 2 MB of flash inside its package holds the layout rp2350.h describes,
@@ -48,15 +49,20 @@
  * Sections: CONF the client served at power-on (CONFIG, baked into the firmware), KBNK the
  * 36-column kernel's 14 banks as a blank-text template, KSLT where the text's pixels and the
  * colors land in them (display.c), KFNT the kernel's font (256 codes x 12 lines), FN12 the
- * twelve-column font (256 codes x 5 lines). The rest reads $FF. At power-on the chip starts from
+ * twelve-column font (256 codes x 5 lines), ARBI the Supercharger BIOS (2048 bytes; optional,
+ * without it an AR image is a board the chip does not have). The rest reads $FF. At power-on the chip starts from
  * the flash; a blank part, or one whose flash holds anything else, does nothing on the bus or the
  * USB channel. A programmed chip is a chip record of part RP2354A (chips/chip_record.h) with the
  * 2 MB as its contents. The tool flashes it as a debug probe on SWD would (the board's first
  * flashing, per its README); BOOTSEL and UF2 over USB are not modeled.
  *
- * Not modeled yet: the game blits (Battleship's boards, cards, the playfield tables, M.U.L.E.),
- * user glyphs for the kernel, booting a game (the swap, $1DFE) and the game mappers; those stores
- * do nothing. */
+ * Booting an image: the ESP32-S3 pushes it on device $FF (OPEN, WRITE, CLOSE; stream 1 its .cfg,
+ * whose mapper= line names the board, stream 0 the image), BOOTLOCK ($B5 to register $11) arms
+ * the swap and a store to $1DFE makes it. A client (the FUJI claim in its last 2K) gets a fresh
+ * mailbox; a game is served on its board by FujiNet's own vcsmap.h (copied), every board it has:
+ * 2K/4K, F8, F6, F4, FA, E0, UA, FE, CV, 3F, E7, F8SW, F0, the Super Chip, DPC and the Supercharger.
+ *
+ * Not modeled yet: user glyphs for the kernel. */
 #ifndef BLOCKS_RP2350_FW_FN2600_H
 #define BLOCKS_RP2350_FW_FN2600_H
 
