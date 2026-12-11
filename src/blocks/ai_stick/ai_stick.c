@@ -38,6 +38,8 @@ typedef struct {
     net_t  *net;
     float  *a1, *a2, *a3, *h;           /* the network's activations */
     bool    best;                       /* "play" best: always the likeliest action */
+    float   last_logit[MAX_ACTIONS];    /* the last decision's scores, for instruments */
+    int     last_action;
     uint64_t rng;                       /* the firmware's own generator, from "seed" */
 } stick_t;
 
@@ -139,7 +141,7 @@ static int decide(stick_t *s) {
         float acc = n->pb[a];
         const float *wr = n->pw + (size_t)a * 512;
         for (int i = 0; i < 512; i++) acc += wr[i] * s->h[i];
-        logit[a] = acc;
+        logit[a] = s->last_logit[a] = acc;
         if (acc > bv) { bv = acc; best = a; }
     }
     if (s->best) return best;
@@ -170,7 +172,8 @@ static void field_done(block_t *b) {
         memmove(s->stack[0], s->stack[1], 3 * sizeof s->stack[0]);
         memcpy(s->stack[3], s->cur84, sizeof s->cur84);
     }
-    hold(b, s->net->bits[decide(s)]);
+    s->last_action = decide(s);
+    hold(b, s->net->bits[s->last_action]);
     s->decisions++;
 }
 
@@ -322,7 +325,13 @@ uint8_t        ai_stick_held(const block_t *b) { return self(b)->held; }
 uint64_t       ai_stick_decisions(const block_t *b) { return self(b)->decisions; }
 uint64_t       ai_stick_fields(const block_t *b) { return self(b)->fields; }
 const char    *ai_stick_player(const block_t *b) { return self(b)->net ? self(b)->net->name : ""; }
-const uint8_t *ai_stick_view(const block_t *b) { return self(b)->stack[3]; }
+const uint8_t *ai_stick_view(const block_t *b) { return self(b)->stack[0]; }
+int ai_stick_last(const block_t *b, float *logits) {
+    const stick_t *s = self(b);
+    if (!s->net) return -1;
+    memcpy(logits, s->last_logit, sizeof(float) * (size_t)s->net->actions);
+    return s->last_action;
+}
 
 const block_class_t AI_STICK_BLOCK = {
     .type = "ai-stick", .title = "AI stick",

@@ -14,6 +14,9 @@
  *
  * STICK_PLAY (sample or best) and STICK_SEED set the stick's parameters of those names.
  *
+ * STICK_VIEW_AT=N writes, for frames N to N+7, the 84x84 pictures the stick last decided on
+ * (STICK_OUT_view_<frame>.gray) and the set's picture (STICK_OUT_set_<frame>.png).
+ *
  * With STICK_UNPLUG=N the cable to the stick's antenna is pulled at frame N: the stick then plays
  * on its decoder's noise, which is what a real one would do.
  *
@@ -66,6 +69,7 @@ int main(void) {
     int frames = atoi(env("STICK_FRAMES", "3600"));
     int shot_every = atoi(env("STICK_SHOT_EVERY", "600"));
     int unplug = atoi(env("STICK_UNPLUG", "-1"));
+    int view_at = atoi(env("STICK_VIEW_AT", "-1"));
     const char *setup = env("STICK_SETUP", "");
     unsigned done_addr = 0, done_val = 0;
     sscanf(env("STICK_DONE", ""), "%x=%u", &done_addr, &done_val);
@@ -124,9 +128,14 @@ int main(void) {
                    (unsigned long long)dec_at_unplug);
         }
         uint32_t n0 = chip->frames;
+        uint64_t d0 = ai_stick_decisions(stick);
         for (int line = 0; line < 400; line++) {
             graph_run(&g, g.now + 228 * clock_ps);
             monitor_run(tv, 0, 0);
+            if (view_at >= 0 && f >= view_at && f < view_at + 8 && ai_stick_decisions(stick) != d0) {
+                printf("frame %d: the stick decided during line %d after the frame began\n", f, line);
+                d0 = ai_stick_decisions(stick);
+            }
             if (chip->frames != n0 && line > 10) break;
         }
         const uint32_t *img = monitor_image(tv);
@@ -135,6 +144,19 @@ int main(void) {
             rgb[3 * i] = img[i] & 255; rgb[3 * i + 1] = (img[i] >> 8) & 255; rgb[3 * i + 2] = (img[i] >> 16) & 255;
         }
         if (vid) fwrite(rgb, 3, (size_t)TV_W * 240, vid);
+        if (view_at >= 0 && f >= view_at && f < view_at + 8) {
+            /* what the stick decided on last, and the set's picture now, for tools/rl/stick_view_check.py */
+            snprintf(path, sizeof path, "%s_view_%05d.gray", out, f);
+            FILE *fv = fopen(path, "wb");
+            if (fv) { fwrite(ai_stick_view(stick), 1, 4 * 84 * 84, fv); fclose(fv); }
+            float lg[32];
+            int act = ai_stick_last(stick, lg);
+            printf("frame %d: last action %d, scores %.4f %.4f %.4f\n", f, act, lg[0], lg[1], lg[2]);
+            snprintf(path, sizeof path, "%s_set_%05d.png", out, f);
+            png_write_rgba(path, img, TV_W, rows);
+            printf("frame %d: stick decisions %llu, fields %llu\n", f, (unsigned long long)ai_stick_decisions(stick),
+                   (unsigned long long)ai_stick_fields(stick));
+        }
         if (shot_every > 0 && f % shot_every == 0) {
             snprintf(path, sizeof path, "%s_%05d.png", out, f);
             png_write_rgba(path, img, TV_W, rows);

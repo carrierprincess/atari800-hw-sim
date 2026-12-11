@@ -42,11 +42,13 @@
 extern const block_class_t AI_STICK_BLOCK;
 
 /* For instruments and tests: the switches held now, decisions made, fields seen, the player's
- * name from the model ("" without one), and the last 84x84 picture it decided on. */
+ * name from the model ("" without one), the four 84x84 pictures it last decided on (oldest
+ * first, one after another), and the last decision's action with its scores (-1 without a model). */
 uint8_t        ai_stick_held(const block_t *b);
 uint64_t       ai_stick_decisions(const block_t *b);
 uint64_t       ai_stick_fields(const block_t *b);
 const char    *ai_stick_player(const block_t *b);
 const uint8_t *ai_stick_view(const block_t *b);
+int            ai_stick_last(const block_t *b, float *logits);
 
 #endif
