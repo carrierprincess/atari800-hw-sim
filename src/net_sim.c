@@ -566,9 +566,11 @@ void net_sim_update_part_power(net_sim_t *s, int part) {
         int pi = p->first_pin + i;
         if (!(s->pins[pi].flags & PIN_POWER)) continue;
         const char *name = s->pin_names[pi];
-        /* the low side: ground, and a negative supply (VEE, or a DRAM's VBB substrate bias) */
-        bool is_gnd = name && (strstr(name, "GND") || !strcmp(name, "VSS") || !strcmp(name, "VEE") ||
-                               !strcmp(name, "VBB"));
+        bool is_gnd = name && (strstr(name, "GND") || !strcmp(name, "VSS") || !strcmp(name, "VEE"));
+        /* A DRAM's VBB substrate bias (-5 V on a 4116) needs its supply present. The net model has no
+         * negative level: a board shows -5 V either as a declared rail, or as a net its generator
+         * drives (high while it runs; shorted or dead, it is not there). */
+        bool is_bias = name && !strcmp(name, "VBB");
         if (s->pins[pi].fault == PF_OPEN || s->pins[pi].root < 0) {
             if (is_gnd) no_gnd = true;
             else        no_vcc = true;
@@ -576,7 +578,9 @@ void net_sim_update_part_power(net_sim_t *s, int part) {
         }
         /* Check if the connected power rail (+5V, +12V, -5V, or GND) is actually driven. */
         const sim_net_t *rn = &s->nets[s->pins[pi].root];
-        if (is_gnd) {
+        if (is_bias) {
+            if (rn->rail == RAIL_NONE && !(rn->strength >= S_STRONG && rn->level == 1)) no_vcc = true;
+        } else if (is_gnd) {
             if (rn->rail != RAIL_GND && !(rn->strength >= S_STRONG && rn->level == 0))
                 no_gnd = true;
         } else {
