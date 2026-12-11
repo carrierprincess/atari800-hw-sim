@@ -97,6 +97,13 @@ class FujibenchBackend:
         self.sticks = bytearray(2)
         self.con = 0
         self._ram = ctypes.create_string_buffer(256)
+        self._align()
+
+    def _align(self):
+        # The bench counts frames from the console's first VSYNC, Stella from its first partial
+        # frame, so after the same setup the bench's game is a frame behind Stella's (Flappy Bird's
+        # frame counter, tools/rl/replay_check.py). One idle frame first puts them level.
+        self.L.ff_step(self.f, bytes(2), 2, 1)
 
     def input(self, s0, s1=0, con=0):
         self.sticks[0], self.sticks[1] = s0, s1
@@ -124,6 +131,7 @@ class FujibenchBackend:
 
     def power_cycle(self):
         self.L.ff_reset(self.f, 0)
+        self._align()
 
 
 BACKENDS = {"stella": StellaBackend, "fujibench": FujibenchBackend}
