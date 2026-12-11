@@ -109,6 +109,9 @@ void drive810_reset(drive810_t *d);
 
 /* Media from an image of `nsec` 128-byte sectors (sector 1 first). */
 void drive810_insert(drive810_t *d, const uint8_t *sectors, int nsec, bool write_protect);
+/* A diskette with nothing on it the 1771 can read: recorded in another density, or never
+ * formatted. */
+void drive810_insert_unreadable(drive810_t *d, bool write_protect);
 void drive810_eject(drive810_t *d);
 /* Read the logical sectors back off the media; returns how many decoded cleanly. */
 int  drive810_extract(const drive810_t *d, uint8_t *sectors, int nsec);

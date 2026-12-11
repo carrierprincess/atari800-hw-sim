@@ -439,6 +439,38 @@ void net_sim_set_pin_fault(net_sim_t *s, int pin, int fault) {
     for (int g = 0; g < 3; g++) s->watch_gen[g]++;
 }
 
+bool net_sim_apply_fault(net_sim_t *s, const char *spec) {
+    const char *colon = strchr(spec, ':');
+    if (!colon || colon == spec || colon - spec >= 64) return false;
+    char ref[64];
+    memcpy(ref, spec, (size_t)(colon - spec));
+    ref[colon - spec] = 0;
+    const char *what = colon + 1;
+    char *dot = strchr(ref, '.');
+    if (dot) *dot++ = 0;
+    int part = net_sim_find_part(s, ref);
+    if (part < 0) return false;
+    sim_part_t *p = &s->parts[part];
+    if (!dot) {
+        if (!strcmp(what, "removed")) p->removed = true;
+        else if (!strcmp(what, "ok")) { p->removed = false; p->rfault = RF_OK; }
+        else if (!strcmp(what, "open")) p->rfault = RF_OPEN;
+        else if (!strcmp(what, "short")) p->rfault = RF_SHORT;
+        else return false;
+    } else {
+        int pin = -1;
+        for (int i = 0; i < p->npins; i++)
+            if (!strcmp(s->bd->pads[p->first_pin + i].name, dot)) { pin = p->first_pin + i; break; }
+        if (pin < 0) return false;
+        int f = !strcmp(what, "ok") ? PF_OK : !strcmp(what, "open") ? PF_OPEN :
+                !strcmp(what, "gnd") ? PF_GND : !strcmp(what, "vcc") ? PF_VCC : -1;
+        if (f < 0) return false;
+        net_sim_set_pin_fault(s, pin, f);
+    }
+    s->fault_gen++;
+    return true;
+}
+
 drive_t net_sim_drive_except(net_sim_t *s, int pin_on_net, int except_pin) {
     const sim_pin_t *p = &s->pins[pin_on_net];
     if (p->root < 0 || p->fault == PF_OPEN) return DRV_Z;

@@ -172,6 +172,11 @@ void     port_step_far(port_t *p);
 /* Runs the bench until every block has reached `until`. The block furthest behind steps next,
  * and the links carry between steps. */
 void     graph_run(graph_t *g, ps_t until);
+/* While one block (pacer, a computer) runs for span and steps the blocks linked to it itself
+ * (port_step_far): runs every other block on the bench for the same span on its own clock, so a
+ * device with no cable to the pacer keeps running on its own supply. A stopgap until one graph
+ * step runs every block (docs/blocks-and-interfaces.md). */
+void     graph_run_beside(graph_t *g, const block_t *pacer, ps_t span);
 
 /* For a block's own use: set up `n` wire ports' pin arrays, or a signal output's buffer. */
 bool     port_init_wires(port_t *p, block_t *owner, const char *name, const char *family, int npins);

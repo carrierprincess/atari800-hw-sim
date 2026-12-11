@@ -394,6 +394,18 @@ void drive810_insert(drive810_t *d, const uint8_t *sectors, int nsec, bool write
     d->dirty = false;
 }
 
+void drive810_insert_unreadable(drive810_t *d, bool write_protect) {
+    for (int t = 0; t < D810_TRACKS; t++)
+        for (int i = 0; i < D810_TRACK_BYTES; i++) d->track[t][i] = 0x00;
+    if (d->flux_on && fx_alloc(d)) {
+        for (int t = 0; t < D810_TRACKS; t++) fx_encode_track(d, t);
+        fx_reader_reset(d);
+    }
+    d->media_in = true;
+    d->write_protect = write_protect;
+    d->dirty = false;
+}
+
 void drive810_eject(drive810_t *d) {
     d->media_in = false;
     d->dirty = false;

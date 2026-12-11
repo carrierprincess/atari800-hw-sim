@@ -210,6 +210,40 @@ void graph_run(graph_t *g, ps_t until) {
     g->now = until;
 }
 
+static bool linked_to(const graph_t *g, const block_t *a, const block_t *b) {
+    for (int i = 0; i < g->nlinks; i++) {
+        const link_t *l = &g->links[i];
+        if ((l->a->owner == a && l->b->owner == b) || (l->a->owner == b && l->b->owner == a)) return true;
+    }
+    return false;
+}
+
+void graph_run_beside(graph_t *g, const block_t *pacer, ps_t span) {
+    ps_t start[GRAPH_MAX_BLOCKS];
+    bool loose[GRAPH_MAX_BLOCKS];
+    for (int i = 0; i < g->nblocks; i++) {
+        block_t *b = g->blocks[i];
+        start[i] = b->now;
+        loose[i] = b != pacer && b->cls->step && !(pacer && linked_to(g, b, pacer));
+    }
+    for (;;) {
+        int next = -1;
+        for (int i = 0; i < g->nblocks; i++) {
+            if (!loose[i] || g->blocks[i]->now - start[i] >= span) continue;
+            if (next < 0 || g->blocks[i]->now - start[i] < g->blocks[next]->now - start[next]) next = i;
+        }
+        if (next < 0) break;
+        block_t *b = g->blocks[next];
+        for (int i = 0; i < g->nlinks; i++) {
+            link_t *l = &g->links[i];
+            if (!l->tight && (l->a->owner == b || l->b->owner == b)) carry_one(l, b->now);
+        }
+        ps_t reached = b->cls->step(b);
+        b->now = reached > b->now ? reached : b->now + 1;
+        settle_tight(g, b);
+    }
+}
+
 bool port_init_wires(port_t *p, block_t *owner, const char *name, const char *family, int npins) {
     memset(p, 0, sizeof *p);
     p->name = name; p->family = family; p->kind = PORT_WIRES; p->dir = PORT_BOTH;

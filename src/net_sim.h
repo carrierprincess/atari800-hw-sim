@@ -122,6 +122,7 @@ struct net_sim {
     sim_pin_t *pins; int npins;
     const char **pin_names;
     sim_net_t *nets; int nnets;
+    uint32_t fault_gen;     /* bumped by every fault put on or taken off (net_sim_apply_fault) */
     uint32_t watch_gen[3];  /* bumped when a net marked with that watch bit changes what a pin reads */
     uint8_t *nread;
     uint64_t bus_level, bus_float, bus_erratic;
@@ -174,6 +175,11 @@ static inline int net_sim_read(net_sim_t *s, int pin) {
 
 unsigned net_sim_read_group(net_sim_t *s, sim_part_t *p, const int *numbers, int n);
 void net_sim_set_pin_fault(net_sim_t *s, int pin, int fault);
+/* A fault from its written form, on any board: "REF:removed", "REF:open", "REF:short", "REF:ok"
+ * for a part, "REF.PAD:open", "gnd", "vcc" or "ok" for one of its pins. Bumps fault_gen; the
+ * block that owns the board works itself out again when it sees that. False when the board has
+ * no such part or pin, or the form is not one of these. */
+bool net_sim_apply_fault(net_sim_t *s, const char *spec);
 drive_t net_sim_drive_except(net_sim_t *s, int pin_on_net, int except_pin);
 
 static inline int part_pin(const sim_part_t *p, int number) {
