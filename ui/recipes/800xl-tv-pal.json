@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "id": "800xl-tv-pal",
+  "name": "800XL + TV (PAL)",
+  "description": "A PAL Atari 800XL on a PAL set: BASIC ready to type into.",
+  "maker": "Atari",
+  "machine": "800XL",
+  "standard": "PAL",
+  "devices": [],
+  "purpose": [
+    "program",
+    "learn"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "800XL",
+        "standard": "PAL"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    }
+  ]
+}

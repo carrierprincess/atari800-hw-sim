@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "id": "130xe-tv-ntsc",
+  "name": "130XE + TV (NTSC)",
+  "description": "An NTSC Atari 130XE (128K) on an NTSC set, BASIC ready.",
+  "maker": "Atari",
+  "machine": "130XE",
+  "standard": "NTSC",
+  "devices": [],
+  "purpose": [
+    "program",
+    "learn"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "130XE",
+        "standard": "NTSC"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "NTSC",
+        "on": true,
+        "input": "video"
+      }
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    }
+  ]
+}

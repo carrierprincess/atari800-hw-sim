@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "id": "800-tv-pal",
+  "name": "Atari 800 + TV (PAL)",
+  "description": "The original 800 with the BASIC cartridge in its slot.",
+  "maker": "Atari",
+  "machine": "800",
+  "standard": "PAL",
+  "devices": [],
+  "purpose": [
+    "program",
+    "learn"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "800",
+        "standard": "PAL"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "cart",
+      "kind": "cart",
+      "x": 136,
+      "y": 40,
+      "settings": {
+        "image": "basic"
+      }
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "cart",
+        "port": "edge"
+      },
+      "to": {
+        "block": "computer",
+        "port": "cart"
+      }
+    }
+  ]
+}

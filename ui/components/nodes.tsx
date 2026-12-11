@@ -13,8 +13,11 @@ export type BenchContext = {
   scopeTarget: number;                    // what the oscilloscope's probe is on: 0 nothing
   setFill: (tv: number | null) => void;
   removeNode: (id: string) => void;
+  setCart: (id: string, image: string) => void;
+  insertDisk: (id: string, f: File) => void;
 };
-export const BenchCtx = createContext<BenchContext>({ core: null, status: null, scopeTarget: 0, setFill: () => {}, removeNode: () => {} });
+export const BenchCtx = createContext<BenchContext>({ core: null, status: null, scopeTarget: 0, setFill: () => {}, removeNode: () => {},
+  setCart: () => {}, insertDisk: () => {} });
 
 type Side = "left" | "right" | "top" | "bottom";
 const POS: Record<Side, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
@@ -70,8 +73,9 @@ function ComputerNode({ id, data, selected }: NodeProps) {
   const { core, status } = useContext(BenchCtx);
   const flow = useReactFlow();
   const [tab, setTab] = useState(0);
-  const on = status?.status.power ?? false;
+  const on = status?.status?.power ?? false;
   const open = !!data.open;
+  const model = (data.model as string) || "800XL", std = (data.standard as string) || "NTSC";
   const consoleKeys = (
     <div className="fb-console">
       {CONSOLE.map(([name, sw]) => (
@@ -82,7 +86,7 @@ function ComputerNode({ id, data, selected }: NodeProps) {
     </div>
   );
   return (
-    <Box id={id} title="Atari 800XL" live={on} selected={selected} className="fb-computer"
+    <Box id={id} title={`Atari ${model}`} sub={std} live={on} selected={selected} className="fb-computer"
       open={open} onOpen={(o) => flow.updateNodeData(id, { open: o })}>
       {open ? (
         <div className="fb-inside">
@@ -140,7 +144,7 @@ function TvNode({ id, data, selected }: NodeProps) {
   const flow = useReactFlow();
   const tv = data.tv as number, on = data.on as boolean, input = data.input as 0 | 1;
   return (
-    <Box id={id} title="NTSC TV" sub={tv ? `set ${tv + 1}` : undefined} live={on} selected={selected} extra={!!data.extra} className="fb-tv">
+    <Box id={id} title={`${(data.standard as string) || "NTSC"} TV`} sub={tv ? `set ${tv + 1}` : undefined} live={on} selected={selected} extra={!!data.extra} className="fb-tv">
       <div className="fb-screen"><TvPicture tv={tv} /></div>
       <div className="fb-bezel">
         <button className="nodrag fb-switch" data-on={on} data-act="tv-power" title={on ? "Switch the set off" : "Switch the set on"}
@@ -165,11 +169,57 @@ function TvNode({ id, data, selected }: NodeProps) {
 
 // ---- the cartridge ----
 
+export const CART_IMAGES: Record<string, string> = { basic: "BASIC", "fuji-basic": "Fuji BASIC", fujios: "FujiOS" };
+
 function CartNode({ id, data, selected }: NodeProps) {
+  const { setCart } = useContext(BenchCtx);
+  const image = (data.image as string) || "basic";
   return (
-    <Box id={id} title="Cartridge" sub={data.title as string} selected={selected} className="fb-cart">
-      <div className="fb-cart-label">{data.title as string}</div>
+    <Box id={id} title="Cartridge" sub={CART_IMAGES[image]} selected={selected} extra={!!data.extra} className="fb-cart">
+      <select className="nodrag fb-cart-label" value={image} title="What the cartridge holds" data-act="cart-image"
+        onChange={(e) => setCart(id, e.target.value)}>
+        {Object.entries(CART_IMAGES).filter(([k]) => k !== "fujios" || data.fujios || image === "fujios")
+          .map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
       <Port id="edge" side="bottom" at={48} label="Edge" fam="media" />
+    </Box>
+  );
+}
+
+// ---- the 810 drive ----
+
+/** An Atari 810. Its face is the door: empty, or with the diskette's label. Click it or drop an
+ * .atr on it to put a diskette in; the title strip's control takes it out. */
+function DriveNode({ id, data, selected }: NodeProps) {
+  const { status, insertDisk, core } = useContext(BenchCtx);
+  const file = useRef<HTMLInputElement>(null);
+  const d = status?.status?.drive;
+  const cabled = !!data.cabled;
+  const disk = cabled ? d?.disk ?? null : (data.disk as string | null) ?? null;
+  return (
+    <Box id={id} title="Atari 810" sub={disk ?? undefined} live={cabled && !!d?.attached} selected={selected} extra={!!data.extra} className="fb-drive">
+      <div className="fb-drive-face">
+        <button className="nodrag fb-slot" data-act="drive-slot" data-disk={disk ?? ""} title={disk ? disk : "The drive door: click or drop an .atr disk image"}
+          onClick={() => file.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onDrop={(e) => {
+            e.preventDefault(); e.stopPropagation();
+            const f = e.dataTransfer.files?.[0];
+            if (f) insertDisk(id, f);
+          }}>
+          <span className="fb-slot-mouth" />
+          {disk && <span className="fb-slot-label">{disk}</span>}
+        </button>
+        <div className="fb-drive-row">
+          <i className="fb-led" data-on={cabled && !!d?.busy} title="busy" />
+          <span className="fb-grow" />
+          {disk && <button className="nodrag fb-text" data-act="drive-eject" title="Take the diskette out" onClick={() => core?.diskEject()}>Eject</button>}
+        </div>
+        <input ref={file} type="file" accept=".atr,.ATR" hidden data-act="drive-file"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) insertDisk(id, f); e.target.value = ""; }} />
+      </div>
+      <Port id="sio" side="right" at={136} label="SIO" fam="storage" />
+      <Port id="chain" side="left" at={136} label="Chain" fam="storage" />
     </Box>
   );
 }
@@ -236,12 +286,12 @@ function ScopeNode({ id, data, selected }: NodeProps) {
 
 function InspectorNode({ id, data, selected }: NodeProps) {
   const { status } = useContext(BenchCtx);
-  const s = status?.status;
+  const s = status?.status ?? undefined;
   const hex = (v: number | undefined, n: number) => (v === undefined ? "-".repeat(n) : v.toString(16).toUpperCase().padStart(n, "0"));
   const flags = "NV-BDIZC".split("").map((f, i) => (s && s.p & (0x80 >> i) ? f : "."))
     .join("");
   return (
-    <Box id={id} title="Chip state" sub="800XL, 6502" live={!!s?.power} selected={selected} extra={!!data.extra} className="fb-inspector">
+    <Box id={id} title="Chip state" sub={`${s?.machine ?? "800XL"}, 6502`} live={!!s?.power} selected={selected} extra={!!data.extra} className="fb-inspector">
       <dl>
         <dt>PC</dt><dd data-reg="pc">{hex(s?.pc, 4)}</dd>
         <dt>A</dt><dd>{hex(s?.a, 2)}</dd>
@@ -255,4 +305,4 @@ function InspectorNode({ id, data, selected }: NodeProps) {
   );
 }
 
-export const nodeTypes: NodeTypes = { computer: ComputerNode, tv: TvNode, cart: CartNode, scope: ScopeNode, inspector: InspectorNode };
+export const nodeTypes: NodeTypes = { computer: ComputerNode, tv: TvNode, cart: CartNode, drive: DriveNode, scope: ScopeNode, inspector: InspectorNode };

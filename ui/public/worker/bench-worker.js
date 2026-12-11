@@ -91,9 +91,10 @@ function postBench() {
 function postStatus(now) {
   const wall = now - sStart;
   if (wall < 500) return;
+  const status = JSON.parse(str(M._wc_status_json()));
   postMessage({
     t: "status",
-    status: JSON.parse(str(M._wc_status_json())),
+    status: hasMachine ? status : null,
     fps: (sFrames * 1000) / wall,
     pct: (sEmu / wall) * 100,                       // Atari time made per wall time
     headroom: sWork > 0 ? (sEmu / sWork) * 100 : 0, // what it could make if it never waited
@@ -102,6 +103,8 @@ function postStatus(now) {
   });
   sFrames = 0; sWork = 0; sEmu = 0; sStart = now;
 }
+
+let hasMachine = false;
 
 function runOne() {
   pumpKeys();
@@ -116,7 +119,7 @@ function runOne() {
 function tick() {
   const now = performance.now();
   let ran = 0;
-  if (!paused) {
+  if (!paused && hasMachine) {
     if (fast) {
       do { runOne(); ran++; } while (performance.now() - now < 12);
       epoch = performance.now(); done = 0;
@@ -149,26 +152,60 @@ async function insertCart(url, name) {
 }
 
 const handlers = {
-  async init(m) {
+  async init() {
     M = await createCore();
     M._wc_init();
     frameMs = M._wc_frame_seconds() * 1000;
-    // The bench as it starts: one set, its cable in the monitor jack and VIDEO IN, and the cartridge.
-    const tv = M._wc_tv_add();
-    tvIds.add(tv);
-    M._wc_tv_input(tv, 1);
-    M._wc_tv_plug(tv, 1, 1);
-    let cart = "";
-    if (m.cart) cart = await insertCart(m.cart.url, m.cart.name);
+    // The bench starts as an empty desk: the page puts the computer and everything else down.
     resync();
     sStart = performance.now();
     // Which key types each character, asked of the simulator's own keyboard table.
     const chars = {};
     for (let c = 32; c < 127; c++) chars[String.fromCharCode(c)] = M._wc_char_key(c);
-    postMessage({ t: "ready", tv, cart, threads: M._wc_tv_threads(), frameMs, chars });
+    postMessage({ t: "ready", threads: 0, frameMs, chars });
     postBench();
     tick();
   },
+  // Clears the desk: every set off the bench, the computer (with its cables, cartridge and drive) off it.
+  clear(m) {
+    releaseAllKeys();
+    for (const id of tvIds) M._wc_tv_remove(id);
+    tvIds.clear();
+    M._wc_machine_remove();
+    hasMachine = false;
+    scopeTarget = 0;
+    postMessage({ t: "reply", rid: m.rid });
+    postBench();
+  },
+  // A computer: model 0 Atari 800, 1 800XL, 2 130XE; pal 0 or 1.
+  machine(m) {
+    releaseAllKeys();
+    const ok = M._wc_machine(m.model, m.pal ? 1 : 0) === 1;
+    hasMachine = ok;
+    frameMs = M._wc_frame_seconds() * 1000;
+    resync();
+    postMessage({ t: "reply", rid: m.rid, ok, frameMs });
+    postBench();
+  },
+  powerCycle() { releaseAllKeys(); M._wc_power_cycle(); resync(); },
+  cartBuiltin(m) {
+    releaseAllKeys();
+    const why = str(M._wc_cart_builtin(m.which));
+    postMessage({ t: "reply", rid: m.rid, why });
+    postBench();
+  },
+  drivePlug(m) { M._wc_drive_plug(m.on ? 1 : 0); postBench(); },
+  diskInsert(m) {
+    const bytes = new Uint8Array(m.buf);
+    const p = M._malloc(bytes.length);
+    M.HEAPU8.set(bytes, p);
+    const n = cstr(m.name);
+    const why = str(M._wc_disk_insert(p, bytes.length, n));
+    M._free(n);
+    M._free(p);
+    postMessage({ t: "reply", rid: m.rid, why });
+  },
+  diskEject() { M._wc_disk_eject(); },
   pause(m) { paused = m.on; M._wc_set_paused(paused ? 1 : 0); resync(); },
   speed(m) { fast = m.fast; resync(); },
   power(m) { releaseAllKeys(); M._wc_power(m.on ? 1 : 0); },
@@ -178,7 +215,7 @@ const handlers = {
   keysUp() { releaseAllKeys(); },
   paste(m) { const p = cstr(m.text); M._wc_paste(p); M._free(p); },
   tvAdd(m) {
-    const id = M._wc_tv_add();
+    const id = M._wc_tv_add(m.standard === "PAL" ? 1 : 0);
     if (id >= 0) tvIds.add(id);
     postMessage({ t: "reply", rid: m.rid, id });
     postBench();
@@ -202,6 +239,7 @@ const handlers = {
     scopeTarget = M._wc_scope_probe(m.target) ? m.target : 0;
     postMessage({ t: "reply", rid: m.rid, ok: scopeTarget === m.target });
   },
+  threads(m) { postMessage({ t: "reply", rid: m.rid, threads: M._wc_tv_threads() }); },
   text(m) { postMessage({ t: "reply", rid: m.rid, text: str(M._wc_screen_text()) }); },
 };
 

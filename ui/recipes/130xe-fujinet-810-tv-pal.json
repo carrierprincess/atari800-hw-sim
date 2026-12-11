@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "id": "130xe-fujinet-810-tv-pal",
+  "name": "130XE + FujiNet + 810 + TV (PAL)",
+  "description": "A 128K 130XE with an 810 and a FujiNet on the SIO chain.",
+  "maker": "Atari",
+  "machine": "130XE",
+  "standard": "PAL",
+  "devices": [
+    "drive",
+    "fujinet"
+  ],
+  "purpose": [
+    "play",
+    "program"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "130XE",
+        "standard": "PAL"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "drive",
+      "kind": "drive",
+      "x": -280,
+      "y": 120
+    },
+    {
+      "id": "fujinet",
+      "kind": "fujinet",
+      "x": -280,
+      "y": 400
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "drive",
+        "port": "sio"
+      },
+      "to": {
+        "block": "computer",
+        "port": "sio"
+      }
+    },
+    {
+      "from": {
+        "block": "fujinet",
+        "port": "sio"
+      },
+      "to": {
+        "block": "drive",
+        "port": "chain"
+      }
+    }
+  ]
+}

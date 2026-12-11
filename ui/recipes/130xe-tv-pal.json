@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "id": "130xe-tv-pal",
+  "name": "130XE + TV (PAL)",
+  "description": "A PAL Atari 130XE (128K) on a PAL set, BASIC ready.",
+  "maker": "Atari",
+  "machine": "130XE",
+  "standard": "PAL",
+  "devices": [],
+  "purpose": [
+    "program",
+    "learn"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "130XE",
+        "standard": "PAL"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    }
+  ]
+}

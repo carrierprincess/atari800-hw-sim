@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "id": "apple2plus-fujinet-ntsc",
+  "name": "Apple II Plus + FujiNet (NTSC)",
+  "description": "An Apple II Plus with the Apple FujiNet on the Disk II card's drive connector.",
+  "maker": "Apple",
+  "machine": "Apple II Plus",
+  "standard": "NTSC",
+  "devices": [
+    "fujinet"
+  ],
+  "purpose": [
+    "play"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "Apple II Plus",
+        "standard": "NTSC"
+      }
+    },
+    {
+      "id": "monitor",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "NTSC",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "fujinet",
+      "kind": "fujinet",
+      "x": -280,
+      "y": 200
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "monitor",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "fujinet",
+        "port": "sio"
+      },
+      "to": {
+        "block": "computer",
+        "port": "disk"
+      }
+    }
+  ]
+}

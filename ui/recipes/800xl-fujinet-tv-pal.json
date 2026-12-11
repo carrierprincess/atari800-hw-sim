@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "id": "800xl-fujinet-tv-pal",
+  "name": "800XL + FujiNet + TV (PAL)",
+  "description": "Boots FujiNet's CONFIG and reaches disks on the network.",
+  "maker": "Atari",
+  "machine": "800XL",
+  "standard": "PAL",
+  "devices": [
+    "fujinet"
+  ],
+  "purpose": [
+    "play"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "800XL",
+        "standard": "PAL"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "fujinet",
+      "kind": "fujinet",
+      "x": -280,
+      "y": 200
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "fujinet",
+        "port": "sio"
+      },
+      "to": {
+        "block": "computer",
+        "port": "sio"
+      }
+    }
+  ]
+}

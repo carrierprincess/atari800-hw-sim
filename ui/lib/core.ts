@@ -1,12 +1,15 @@
 // core.ts - the page's side of the simulator worker.
 
-export type TvStatus = { id: number; on: boolean; input: "antenna" | "video"; h_locked: boolean; v_locked: boolean; color: boolean; rows: number; fields: number };
+export type TvStatus = { id: number; standard: "NTSC" | "PAL"; on: boolean; input: "antenna" | "video"; h_locked: boolean; v_locked: boolean; color: boolean; rows: number; fields: number };
 export type CoreStatus = {
   power: boolean; pc: number; a: number; x: number; y: number; s: number; p: number; fast: boolean;
   frames: number; cart: string | null; tvs: TvStatus[];
+  machine: "800" | "800XL" | "130XE"; pal: boolean; lines: number; cpu_hz: number;
+  drive: { attached: boolean; busy: boolean; disk: string | null };
 };
 export type StatusMsg = {
-  status: CoreStatus; fps: number; pct: number; headroom: number; late: number; paused: boolean;
+  status: CoreStatus | null;          // null while the desk has no computer
+  fps: number; pct: number; headroom: number; late: number; paused: boolean;
   fast: boolean; threads: number; heap: number;
 };
 export type BenchPort = { name: string; family: string; kind: string; dir: string; pins: number; linked: boolean };
@@ -37,13 +40,15 @@ export class BenchCore {
   bench = new Emitter<BenchJson>();
   scopeData = new Emitter<ScopeData>();
   chars: Record<string, number> = {};
-  ready: Promise<{ tv: number; cart: string; threads: number }>;
+  ready: Promise<{ threads: number; frameMs: number }>;
   /** Figures the proof script reads. */
   metrics = { firstFrameMs: 0, framesSeen: 0, maxGapMs: 0, lastAt: 0, threads: 0 };
+  /** The set whose pictures the metrics count (the first set of the bench). */
+  watchTv = 0;
 
   constructor() {
     this.worker = new Worker("/worker/bench-worker.js", { type: "module" });
-    let ready!: (v: { tv: number; cart: string; threads: number }) => void;
+    let ready!: (v: { threads: number; frameMs: number }) => void;
     this.ready = new Promise((res) => { ready = res; });
     this.worker.onmessage = (e: MessageEvent) => {
       const m = e.data;
@@ -54,7 +59,7 @@ export class BenchCore {
           this.frames.set(m.id, f);
           const mt = this.metrics;
           if (!mt.firstFrameMs) mt.firstFrameMs = now;
-          if (m.id === 0) {
+          if (m.id === this.watchTv) {
             mt.framesSeen++;
             if (mt.lastAt && now - mt.lastAt > mt.maxGapMs) mt.maxGapMs = now - mt.lastAt;
             mt.lastAt = now;
@@ -71,7 +76,7 @@ export class BenchCore {
       }
     };
     this.worker.onerror = (e) => console.error("simulator worker:", e.message);
-    this.send({ t: "init", cart: FUJI_CART });
+    this.send({ t: "init" });
   }
 
   private send(m: Record<string, unknown>) { this.worker.postMessage(m); }
@@ -96,13 +101,25 @@ export class BenchCore {
   key(akey: number, down: boolean) { this.send({ t: "key", akey, down }); }
   keysUp() { this.send({ t: "keysUp" }); }
   paste(text: string) { this.send({ t: "paste", text }); }
-  async tvAdd() { return (await this.ask<{ id: number }>({ t: "tvAdd" })).id; }
+  async tvAdd(standard: "NTSC" | "PAL" = "NTSC") { return (await this.ask<{ id: number }>({ t: "tvAdd", standard })).id; }
+  /** Takes everything off the desk. */
+  async clear() { this.frames.clear(); await this.ask({ t: "clear" }); }
+  /** Puts a computer down (model 0 Atari 800, 1 800XL, 2 130XE), switched on, nothing cabled. */
+  async machine(model: number, pal: boolean) { return (await this.ask<{ ok: boolean }>({ t: "machine", model, pal })).ok; }
+  powerCycle() { this.send({ t: "powerCycle" }); }
+  /** 1 the built-in BASIC, 2 Fuji BASIC. Resolves to "" or why it was not taken. */
+  async cartBuiltin(which: number) { return (await this.ask<{ why: string }>({ t: "cartBuiltin", which })).why; }
+  drivePlug(on: boolean) { this.send({ t: "drivePlug", on }); }
+  async diskInsert(buf: ArrayBuffer, name: string) { return (await this.ask<{ why: string }>({ t: "diskInsert", buf, name })).why; }
+  diskEject() { this.send({ t: "diskEject" }); }
+  async threads() { return (await this.ask<{ threads: number }>({ t: "threads" })).threads; }
   tvRemove(id: number) { this.frames.delete(id); this.send({ t: "tvRemove", id }); }
   tvPower(id: number, on: boolean) { this.send({ t: "tvPower", id, on }); }
   tvInput(id: number, input: 0 | 1) { this.send({ t: "tvInput", id, input }); }
   /** jack: 0 RF, 1 MONITOR; input: 0 ANTENNA, 1 VIDEO IN. Resolves to "" or the bench's refusal. */
   async plug(id: number, jack: 0 | 1, input: 0 | 1) { return (await this.ask<{ why: string }>({ t: "plug", id, jack, input })).why; }
   unplug(id: number, input: 0 | 1) { this.send({ t: "unplug", id, input }); }
+  /** The FujiOS cartridge file, when the page has one beside the simulator (not part of any recipe). */
   async cartInsert() { return (await this.ask<{ why: string }>({ t: "cart", ...FUJI_CART })).why; }
   cartRemove() { this.send({ t: "cartRemove" }); }
   /** 0 off, 1 the monitor jack's video pin, 2 the RF jack. */

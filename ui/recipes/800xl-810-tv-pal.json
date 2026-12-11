@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "800xl-810-tv-pal",
+  "name": "800XL + 810 + TV (PAL)",
+  "description": "Boots the disk you put in the 810: drop or choose an .atr on the drive.",
+  "maker": "Atari",
+  "machine": "800XL",
+  "standard": "PAL",
+  "devices": [
+    "drive"
+  ],
+  "purpose": [
+    "play",
+    "program"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "800XL",
+        "standard": "PAL"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "drive",
+      "kind": "drive",
+      "x": -280,
+      "y": 200
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "drive",
+        "port": "sio"
+      },
+      "to": {
+        "block": "computer",
+        "port": "sio"
+      }
+    }
+  ]
+}

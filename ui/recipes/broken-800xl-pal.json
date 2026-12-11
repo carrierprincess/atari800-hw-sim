@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "id": "broken-800xl-pal",
+  "name": "Broken 800XL (PAL)",
+  "description": "An 800XL with a fault to find: open the box, probe, and repair it.",
+  "maker": "Atari",
+  "machine": "800XL",
+  "standard": "PAL",
+  "devices": [
+    "instruments"
+  ],
+  "purpose": [
+    "repair",
+    "learn"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "800XL",
+        "standard": "PAL",
+        "fault": "hidden"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "scope",
+      "kind": "scope",
+      "x": 80,
+      "y": 560
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "scope",
+        "port": "probe"
+      }
+    }
+  ]
+}
