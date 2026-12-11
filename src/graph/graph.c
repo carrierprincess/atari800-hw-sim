@@ -136,10 +136,11 @@ static bool carry_one(link_t *l, ps_t now) {
         l->at = now;
         return false;
     }
-    bool changed = false;
-    for (int i = 1; i <= a->npins; i++) {
-        if (b->in[i] != a->out[i]) { b->in[i] = a->out[i]; changed = true; }
-        if (a->in[i] != b->out[i]) { a->in[i] = b->out[i]; changed = true; }
+    size_t n = (size_t)a->npins * sizeof(drive_t);
+    bool changed = memcmp(b->in + 1, a->out + 1, n) || memcmp(a->in + 1, b->out + 1, n);
+    if (changed) {
+        memcpy(b->in + 1, a->out + 1, n);
+        memcpy(a->in + 1, b->out + 1, n);
     }
     l->at = now;
     return changed;
