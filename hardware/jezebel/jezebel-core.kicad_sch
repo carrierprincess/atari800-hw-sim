@@ -3,7 +3,7 @@
   (generator "fujibench")
   (generator_version "1")
   (uuid "324b2dd7-8a43-5c22-b614-2a4e4706bdf6")
-  (paper "User" 930 681.8)
+  (paper "User" 930 766.34)
   (title_block
     (title "Jezebel: 130XE-compatible main board with chip sockets")
     (rev "0.1")
@@ -4083,6 +4083,44 @@
         )
       )
       (embedded_fonts no)
+    )
+    (symbol "jezebel:PESD15VS2UT"
+      (pin_names (offset 1.016))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (property "Reference" "D" (at 0 7.62 0) (effects (font (size 1.27 1.27))))
+      (property "Value" "PESD15VS2UT" (at 0 -5.08 0) (effects (font (size 1.27 1.27))))
+      (property "Footprint" "" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+      (property "Datasheet" "" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+      (symbol "PESD15VS2UT_0_1"
+        (rectangle
+          (start -7.62 5.08)
+          (end 7.62 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))
+        )
+      )
+      (symbol "PESD15VS2UT_1_1"
+        (pin passive line
+          (at -10.16 2.54 0)
+          (length 2.54)
+          (name "K1" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27))))
+        )
+        (pin passive line
+          (at -10.16 0 0)
+          (length 2.54)
+          (name "K2" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27))))
+        )
+        (pin passive line
+          (at 10.16 2.54 180)
+          (length 2.54)
+          (name "A" (effects (font (size 1.27 1.27))))
+          (number "3" (effects (font (size 1.27 1.27))))
+        )
+      )
     )
     (symbol "power:PWR_FLAG"
       (power global)
@@ -20531,17 +20569,775 @@
     )
   )
   (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 815.34 556.26 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "1a911eb0-12a7-5ab5-b277-ff8d944e47f2")
+    (property "Reference" "D920" (at 815.34 547.37 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 815.34 549.91 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 815.34 556.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 815.34 556.26 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 815.34 556.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D920")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "C301_2"
+    (shape passive)
+    (at 805.18 553.72 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "8960128e-3ca1-508e-ad79-ab17b0932d8c")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 805.18 553.72 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "C302_2"
+    (shape passive)
+    (at 805.18 556.26 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "7f57a233-bdfe-5243-a6a6-aa1ed69f34b7")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 805.18 556.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 825.5 553.72 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "83d4377c-413d-593f-953f-3dc4248914e6")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 825.5 553.72 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 66.04 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "efa17df6-ffb5-56f0-a4f4-14dfac8fd303")
+    (property "Reference" "D921" (at 66.04 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 66.04 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 66.04 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 66.04 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 66.04 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D921")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "C303_2"
+    (shape passive)
+    (at 55.88 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "02837162-095b-5932-9e31-2ce650e228fc")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 55.88 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "C304_2"
+    (shape passive)
+    (at 55.88 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "99b04fd0-81d7-52a8-a64e-b33d9f7b5806")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 55.88 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 76.2 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "7f10d235-7f4e-5a39-90e3-7822abf552a2")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 76.2 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 142.24 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "c379a3a2-5738-5082-8ddb-5eef57ac06d4")
+    (property "Reference" "D922" (at 142.24 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 142.24 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 142.24 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 142.24 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 142.24 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D922")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "COMMAND"
+    (shape passive)
+    (at 132.08 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "96265e71-8ae9-5066-b49e-11b13a9ade15")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 132.08 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "MOTOR_CONTROL"
+    (shape passive)
+    (at 132.08 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "cbae37c5-681f-5b23-bcae-31048e94955c")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 132.08 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 152.4 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "94e54177-ddaa-56d7-a9ab-f531141a5bd9")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 152.4 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 218.44 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "af31744a-7c25-5ccf-8eed-48158b727faa")
+    (property "Reference" "D923" (at 218.44 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 218.44 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 218.44 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 218.44 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 218.44 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D923")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "PROCEED"
+    (shape passive)
+    (at 208.28 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "ed7ecf38-160b-5ec8-975d-682f59019fc8")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 208.28 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "INTERRUPT"
+    (shape passive)
+    (at 208.28 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "9d2f631a-0386-5028-afea-daae61e7b13f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 208.28 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 228.6 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "6fbe4755-a8d6-5343-85c2-4182da4d7525")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 228.6 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 294.64 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "9ee4d1a1-cf94-571c-89cc-fb6608d8a5a0")
+    (property "Reference" "D924" (at 294.64 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 294.64 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 294.64 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 294.64 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 294.64 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D924")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "LUMA"
+    (shape passive)
+    (at 284.48 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "23ec188a-a38a-5e37-949a-90c64bee37ce")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 284.48 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "COMPOSITE"
+    (shape passive)
+    (at 284.48 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "d4b664c7-c42c-5f71-8c81-79e94499638f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 284.48 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 304.8 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "cbbf9fb0-732a-59a6-b08d-b8ea7e2f22ac")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 304.8 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 370.84 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "c578243e-99ad-5199-adcb-c1230c5f0e39")
+    (property "Reference" "D925" (at 370.84 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 370.84 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 370.84 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 370.84 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 370.84 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D925")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "CHROMA"
+    (shape passive)
+    (at 360.68 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "a1bd02c2-82ac-5f66-8592-5bb07cce56aa")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 360.68 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "J5_1"
+    (shape passive)
+    (at 360.68 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "e5ff39b9-7954-59a8-9e54-7b99aa034f16")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 360.68 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 381 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "84acb7af-d09c-529d-ac50-6607abd6ae6c")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 381 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 447.04 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "0e58e837-d340-5244-a061-e92c8b333f43")
+    (property "Reference" "D926" (at 447.04 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 447.04 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 447.04 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 447.04 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 447.04 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D926")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "J5_2"
+    (shape passive)
+    (at 436.88 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "f22a9b77-19d4-5b47-9596-fb0ec69d09ce")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 436.88 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "J5_3"
+    (shape passive)
+    (at 436.88 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "299760e5-012a-5835-8e95-b7d0d9602b40")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 436.88 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 457.2 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "8f3f10af-9d1d-5c32-910e-ade932eb8de8")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 457.2 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 523.24 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "8a41b81c-5710-59a6-812e-dd19d09f978f")
+    (property "Reference" "D927" (at 523.24 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 523.24 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 523.24 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 523.24 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 523.24 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D927")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "J5_4"
+    (shape passive)
+    (at 513.08 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "2b34aa5a-1b58-5eb1-bbfa-fe7cdfea4693")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 513.08 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "J5_5"
+    (shape passive)
+    (at 513.08 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "d1f1bdef-baa1-55d4-b0e4-f90430da7440")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 513.08 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 533.4 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "eef2c4a5-6425-5dbf-abc6-6b9ee19daa9f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 533.4 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 599.44 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "2d36df86-15ad-567f-b129-bddc27041cb8")
+    (property "Reference" "D928" (at 599.44 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 599.44 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 599.44 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 599.44 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 599.44 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D928")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "J5_6"
+    (shape passive)
+    (at 589.28 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "32942de2-8be1-56a5-b9ab-eed5bda7930c")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 589.28 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "J5_9"
+    (shape passive)
+    (at 589.28 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "6094d949-08e8-5c9a-9de6-d0efbcb1bffe")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 589.28 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 609.6 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "9ea8e121-ad36-5cf1-b3cc-bccd16ff74d2")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 609.6 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 675.64 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "0db1ba57-0baa-5621-8841-ec433fa9b430")
+    (property "Reference" "D929" (at 675.64 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 675.64 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 675.64 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 675.64 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 675.64 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D929")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "J6_1"
+    (shape passive)
+    (at 665.48 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "b93e79da-fee3-54ab-8137-f110ecfa19be")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 665.48 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "J6_2"
+    (shape passive)
+    (at 665.48 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "f9ecce09-97ae-5d5e-8782-bd0ec84d2dee")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 665.48 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 685.8 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "40f78888-0ee0-5285-a55b-1a54c0d00406")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 685.8 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 751.84 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "aa2e21e8-e260-5455-bd66-cc62b5621574")
+    (property "Reference" "D930" (at 751.84 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 751.84 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 751.84 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 751.84 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 751.84 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D930")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "J6_3"
+    (shape passive)
+    (at 741.68 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "f3080c60-166f-5b81-9d7b-7b9164bc889a")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 741.68 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "J6_4"
+    (shape passive)
+    (at 741.68 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "7824b978-5965-573e-b434-1bb7ef9cb9a1")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 741.68 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 762 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "3259d0ed-a5bc-57ed-9984-b2cff7dd4cc7")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 762 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 830.58 660.4 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "9c8116d8-044a-54e9-b98d-c3434d16bae0")
+    (property "Reference" "D931" (at 830.58 651.51 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 830.58 654.05 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 830.58 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 830.58 660.4 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 830.58 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D931")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "J6_5"
+    (shape passive)
+    (at 820.42 657.86 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "fc49ce98-4e47-5e15-9def-22bd81b46304")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 820.42 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "J6_6"
+    (shape passive)
+    (at 820.42 660.4 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "633cbbd6-1eac-5552-a317-340d8c7ec0cc")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 820.42 660.4 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (global_label "GND"
+    (shape passive)
+    (at 840.74 657.86 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "7375dc4a-f60e-5937-a0ee-4c3c7ba5729d")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 840.74 657.86 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
+    (lib_id "jezebel:PESD15VS2UT")
+    (at 66.04 685.8 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "a321fcc0-528d-520d-93ad-6db3dd246f68")
+    (property "Reference" "D932" (at 66.04 676.91 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "PESD15VS2UT" (at 66.04 679.45 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+      (at 66.04 685.8 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "LCSC" "C3011176" (at 66.04 685.8 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "LCSC status" "JLCPCB part, 4800 in stock on 2026-12-11"
+      (at 66.04 685.8 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (instances
+      (project "jezebel"
+        (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
+          (reference "D932")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (global_label "J6_9"
+    (shape passive)
+    (at 55.88 683.26 180)
+    (effects (font (size 1.27 1.27)) (justify right))
+    (uuid "35f292f5-8493-5604-b52d-a8cbd3cb787f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 55.88 683.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (no_connect (at 55.88 685.8) (uuid "f905c5a5-d59c-5c09-8408-7fd61ba004cb"))
+  (global_label "GND"
+    (shape passive)
+    (at 76.2 683.26 0)
+    (effects (font (size 1.27 1.27)) (justify left))
+    (uuid "c5a419a3-2fe2-5ddb-b136-4e6fc20d8090")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 76.2 683.26 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+  )
+  (symbol
     (lib_id "power:PWR_FLAG")
-    (at 784.86 568.96 0)
+    (at 111.76 701.04 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
     (uuid "65ff9cea-89b4-523b-a186-199729435141")
-    (property "Reference" "#FLG01" (at 787.4 567.69 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 787.4 570.23 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 784.86 568.96 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Reference" "#FLG01" (at 114.3 699.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 114.3 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 111.76 701.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
@@ -20553,26 +21349,26 @@
   )
   (global_label "GND"
     (shape passive)
-    (at 784.86 568.96 270)
+    (at 111.76 701.04 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "8960128e-3ca1-508e-ad79-ab17b0932d8c")
+    (uuid "96e40521-5d4c-5a85-affb-8c12410045ce")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 784.86 568.96 0)
+      (at 111.76 701.04 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 800.1 568.96 0)
+    (at 129.54 701.04 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
     (uuid "b816cf09-91b7-545b-b278-5bb5a708c3ed")
-    (property "Reference" "#FLG02" (at 802.64 567.69 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 802.64 570.23 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 800.1 568.96 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Reference" "#FLG02" (at 132.08 699.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 132.08 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 129.54 701.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
@@ -20584,26 +21380,26 @@
   )
   (global_label "+5A"
     (shape passive)
-    (at 800.1 568.96 270)
+    (at 129.54 701.04 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "7f57a233-bdfe-5243-a6a6-aa1ed69f34b7")
+    (uuid "8e895d42-8a26-5a8d-911a-0e811ccda879")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 800.1 568.96 0)
+      (at 129.54 701.04 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 815.34 568.96 0)
+    (at 144.78 701.04 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
     (uuid "bef9d3ae-cab3-517b-96c6-2e65e24a4a48")
-    (property "Reference" "#FLG03" (at 817.88 567.69 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 817.88 570.23 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 815.34 568.96 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Reference" "#FLG03" (at 147.32 699.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 147.32 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 144.78 701.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
@@ -20615,26 +21411,26 @@
   )
   (global_label "+5C"
     (shape passive)
-    (at 815.34 568.96 270)
+    (at 144.78 701.04 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "83d4377c-413d-593f-953f-3dc4248914e6")
+    (uuid "8a6a8dc3-d0ea-5634-9ac2-7a0ade23e84d")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 815.34 568.96 0)
+      (at 144.78 701.04 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 833.12 568.96 0)
+    (at 160.02 701.04 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
     (uuid "6cb8397f-4100-515b-b67a-daf8f3eb159c")
-    (property "Reference" "#FLG04" (at 835.66 567.69 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 835.66 570.23 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 833.12 568.96 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Reference" "#FLG04" (at 162.56 699.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 162.56 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 160.02 701.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
@@ -20646,26 +21442,26 @@
   )
   (global_label "+5D"
     (shape passive)
-    (at 833.12 568.96 270)
+    (at 160.02 701.04 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "02837162-095b-5932-9e31-2ce650e228fc")
+    (uuid "7abb8bee-bfba-5616-b5e5-4bf230140fd2")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 833.12 568.96 0)
+      (at 160.02 701.04 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 848.36 568.96 0)
+    (at 175.26 701.04 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
     (uuid "5638f815-2eed-5d7d-8b37-48fdaadec015")
-    (property "Reference" "#FLG05" (at 850.9 567.69 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 850.9 570.23 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 848.36 568.96 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Reference" "#FLG05" (at 177.8 699.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 177.8 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 175.26 701.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
@@ -20677,26 +21473,26 @@
   )
   (global_label "U20G_VCC"
     (shape passive)
-    (at 848.36 568.96 270)
+    (at 175.26 701.04 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "99b04fd0-81d7-52a8-a64e-b33d9f7b5806")
+    (uuid "e4994653-ffd5-59d1-9cda-873804362e22")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 848.36 568.96 0)
+      (at 175.26 701.04 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )
   (symbol
     (lib_id "power:PWR_FLAG")
-    (at 863.6 568.96 0)
+    (at 193.04 701.04 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board yes)
     (dnp no)
     (uuid "54736b51-e82c-5773-9019-c0877c21bfd4")
-    (property "Reference" "#FLG06" (at 866.14 567.69 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "PWR_FLAG" (at 866.14 570.23 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Footprint" "" (at 863.6 568.96 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Reference" "#FLG06" (at 195.58 699.77 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "PWR_FLAG" (at 195.58 702.31 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "" (at 193.04 701.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "jezebel"
         (path "/7f04a5e6-3795-585b-adf0-83a25da2ae5b/324b2dd7-8a43-5c22-b614-2a4e4706bdf6"
@@ -20708,11 +21504,11 @@
   )
   (global_label "U22_VCC"
     (shape passive)
-    (at 863.6 568.96 270)
+    (at 193.04 701.04 270)
     (effects (font (size 1.27 1.27)) (justify right))
-    (uuid "7f10d235-7f4e-5a39-90e3-7822abf552a2")
+    (uuid "83926de5-a2c7-5627-a14a-f7cac68d922f")
     (property "Intersheetrefs" "${INTERSHEET_REFS}"
-      (at 863.6 568.96 0)
+      (at 193.04 701.04 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
   )

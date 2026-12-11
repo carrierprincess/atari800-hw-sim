@@ -10,7 +10,7 @@ Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). T
 
 | Sheet | File | Parts | Nets |
 | --- | --- | --- | --- |
-| Atari core | `jezebel-core.kicad_sch` | 273 | 242 |
+| Atari core | `jezebel-core.kicad_sch` | 286 | 242 |
 | Venus module | `jezebel-venus.kicad_sch` | 8 | 30 |
 | Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
 | Board FPGA | `jezebel-fpga.kicad_sch` | 104 | 109 |
@@ -184,6 +184,25 @@ is the TPS259474L fuse, recommended to 23 V and rated 28 V absolute. That is a d
 Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor
 sequencer's resistor values; the decoupling counts at the FPGA.
 
+## Protection on the outside connectors
+
+D920 and up: one half of a PESD15VS2UT (C3011176; two diodes to ground, 15 V stand-off, 100 nA leakage at
+15 V and 85 pF by the stock listing) on each of these 25 pins:
+
+- J5: pins 1 (`J5_1`), 2 (`J5_2`), 3 (`J5_3`), 4 (`J5_4`), 5 (`J5_5`), 6 (`J5_6`), 9 (`J5_9`)
+- J6: pins 1 (`J6_1`), 2 (`J6_2`), 3 (`J6_3`), 4 (`J6_4`), 5 (`J6_5`), 6 (`J6_6`), 9 (`J6_9`)
+- J1: pins 1 (`C301_2`), 2 (`C302_2`), 3 (`C303_2`), 5 (`C304_2`), 7 (`COMMAND`), 8 (`MOTOR_CONTROL`), 9 (`PROCEED`), 13 (`INTERRUPT`)
+- J2: pins 1 (`LUMA`), 4 (`COMPOSITE`), 5 (`CHROMA`)
+
+Why a real peripheral cannot tell: nothing is in series, and nothing clamps to a supply, so the diodes do
+nothing between 0 and 15 V except add 85 pF and their leakage. On the paddle pins (5 and 9 of J5 and J6) 85 pF
+sits beside the 130XE's 47 nF timing capacitor, under 0.2 %; the leakage at 5 V is below the listed 100 nA at
+15 V, which across a 1 megohm paddle would be 0.1 V at the very worst. That last figure is the one to measure.
+No fuse or current limit is added to the 5 V pins of the controller ports or SIO: a short there pulls the
+rail down as on a 130XE. Left bare: the two audio pins (a diode to ground would clip a signal that swings
+below ground), every supply and ground pin, and the cartridge and ECI connectors (the processor bus).
+The diode's pin numbers are as remembered, not from a data sheet read today.
+
 ## Service controller
 
 U90 is an RP2040 (C2040) with its own flash and 12 MHz crystal. It was picked because it is cheap and well
@@ -355,6 +374,7 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | MMBT3904 | C7420353 | 6889880 |
 | MMBTA56LT1G | C85394 | 115499 |
 | NE555DR | C7593 | 174420 |
+| PESD15VS2UT | C3011176 | 4800 |
 | RP2040 | C2040 | 71446 |
 | SMBJ20A | C364296 | 152279 |
 | SMBJ24A | C123819 | 43153 |

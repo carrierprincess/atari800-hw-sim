@@ -89,6 +89,7 @@ LCSC = {
     "FJ3261AH":          ("C10694",   1484),
     "TF-01A":            ("C91145",   90798),
     "2N7002":            ("C8545",    5125658),
+    "PESD15VS2UT":       ("C3011176", 4800),
 }
 UNCONFIRMED = {
     "74HCT08": "no 74HCT08 found in the search; any SOIC-14 74HCT08 fits",
@@ -245,7 +246,7 @@ def resolve(ref, sdef, pins):
 SHEETS = [("core", "Atari core"), ("venus", "Venus module"), ("bridge", "Bus bridge"), ("fpga", "Board FPGA"), ("power", "Power"),
           ("svc", "Service controller")]
 PARTS = []      # (sheet, ref, symbol, value, footprint, {pin name or number: net}, bom key)
-NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0}
+NOTES = {"kept": [], "dropped": [], "orphans": [], "bridge": [], "budget": [], "gtp": 0, "guard": []}
 
 def part(sheet, ref, sym, value, fp, pins, bom=None):
     PARTS.append((sheet, ref, sym, value, fp, pins, bom if bom is not None else value))
@@ -408,6 +409,7 @@ def core():
     part("core", "J9", "Connector_Generic:Conn_01x06", "RF modulator", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
          {"1": "A1_1", "2": "Q3_E", "3": "A1_3", "4": "A1_Vcc", "5": "A1_5", "6": "GND"}, bom="header 1x6")
     mixer()
+    protect()
 
 def mixer():
     """Composite video. On the 130XE the modulator can takes luma with sync on its pin 2 (Q3's emitter)
@@ -438,6 +440,30 @@ def mixer():
 # two bank 34 (3.3 V) FPGA pins for a console, since the table shows no processor UART brought out by name.
 SOM_SERVICE = {"FPGA_TCK/F9": "ZQ_TCK", "FPGA_TMS/J6": "ZQ_TMS", "FPGA_TDI/G6": "ZQ_TDI", "FPGA_TDO/F6": "ZQ_TDO",
                "PS_POR_B/C7": "ZQ_POR_B", "FPGA_DONE/R11": "ZQ_DONE", "IO34_L10P/V15": "ZQ_CON_RX", "IO34_L10N/W15": "ZQ_CON_TX"}
+
+# Outside connectors that get a discharge diode on each signal pin, and the nets left alone
+GUARDED = ["J5", "J6", "J1", "J2"]
+UNGUARDED = {"GND": "ground", "+5D": "a supply pin", "READY_+5V": "a supply pin", "MONITOR_AUDIO": "audio, swings both ways",
+             "SIO_AUDIO": "audio, swings both ways"}
+
+def protect():
+    """Static-discharge diodes on the controller ports, SIO and the monitor jack. Each signal pin gets one
+    half of a PESD15VS2UT (two diodes to ground in a SOT-23; pins 1 and 2 cathodes, 3 the common anode, as
+    remembered). The stock listing gives 15 V stand-off, 100 nA leakage at that voltage and 85 pF. Nothing
+    is put in series and nothing clamps to a supply rail, so a 0 to 5 V signal sees only the capacitance
+    and the leakage: a short, an overload or a dead peripheral looks exactly as it did. The two audio
+    pins are left bare, because a diode to ground would clip a signal that swings below it. The cartridge
+    and ECI connectors are left bare too: they are the processor bus, and capacitance on it is not free."""
+    lines = []
+    for sheet, ref, sym, value, fp, pins, bom in PARTS:
+        if ref in GUARDED:
+            for pin in sorted(pins, key=lambda p: (len(p), p)):
+                net = pins[pin]
+                if net and net not in UNGUARDED and net not in lines: lines.append(net); NOTES["guard"].append((ref, pin, net))
+    sym = box_symbol("PESD15VS2UT", [(1, "K1"), (2, "K2"), (3, "A")], ref="D")
+    for i in range(0, len(lines), 2):
+        pair = lines[i:i + 2] + [None]
+        part("core", "D%d" % (920 + i // 2), sym, "PESD15VS2UT", SOT23, {"K1": pair[0], "K2": pair[1], "A": "GND"}, bom="PESD15VS2UT")
 
 def venus():
     found = set()
@@ -1148,6 +1174,20 @@ def write_readme(path, counts, nets):
              "6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.\n")
     w.append("Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the two-transistor\n"
              "sequencer's resistor values; the decoupling counts at the FPGA.\n")
+    w.append("## Protection on the outside connectors\n")
+    w.append("D920 and up: one half of a PESD15VS2UT (C3011176; two diodes to ground, 15 V stand-off, 100 nA leakage at\n"
+             "15 V and 85 pF by the stock listing) on each of these %d pins:\n" % len(NOTES["guard"]))
+    by = {}
+    for ref, pin, net in NOTES["guard"]: by.setdefault(ref, []).append("%s (`%s`)" % (pin, net))
+    for ref in GUARDED: w.append("- %s: pins %s" % (ref, ", ".join(by.get(ref, []))))
+    w.append("\nWhy a real peripheral cannot tell: nothing is in series, and nothing clamps to a supply, so the diodes do\n"
+             "nothing between 0 and 15 V except add 85 pF and their leakage. On the paddle pins (5 and 9 of J5 and J6) 85 pF\n"
+             "sits beside the 130XE's 47 nF timing capacitor, under 0.2 %; the leakage at 5 V is below the listed 100 nA at\n"
+             "15 V, which across a 1 megohm paddle would be 0.1 V at the very worst. That last figure is the one to measure.\n"
+             "No fuse or current limit is added to the 5 V pins of the controller ports or SIO: a short there pulls the\n"
+             "rail down as on a 130XE. Left bare: the two audio pins (a diode to ground would clip a signal that swings\n"
+             "below ground), every supply and ground pin, and the cartridge and ECI connectors (the processor bus).\n"
+             "The diode's pin numbers are as remembered, not from a data sheet read today.\n")
     w.append("## Service controller\n")
     w.append("U90 is an RP2040 (C2040) with its own flash and 12 MHz crystal. It was picked because it is cheap and well\n"
              "stocked, has a USB device port and a ROM loader that takes firmware over USB with a blank flash (hold SVC BOOT\n"
