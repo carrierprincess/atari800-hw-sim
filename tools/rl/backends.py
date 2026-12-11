@@ -80,7 +80,7 @@ class FujibenchBackend:
 
     def __init__(self, rom, seed=1, machine="2600", lib=None, opts=""):
         lib = lib or os.environ.get("FUJIFARM_LIB",
-                                    os.path.expanduser("~/dev/temp/fujifarm/fujifarm/build/libfujifarm.so"))
+                                    os.path.expanduser("~/dev/temp/fujifarm/fujifarm/build-head/libfujifarm.so"))
         self.L = L = ctypes.CDLL(lib)
         L.ff_create.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
         L.ff_create.restype = ctypes.c_void_p
