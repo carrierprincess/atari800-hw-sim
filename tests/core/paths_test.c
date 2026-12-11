@@ -16,6 +16,7 @@
 
 #include "atari800.h"
 #include "bench_cart.h"
+#include "blocks/cart/cart.h"
 #include "gtia.h"
 
 static int fails;
@@ -136,6 +137,49 @@ static void cart_case(bool xe, bool fast, bool by_read) {
     atari800_destroy(a);
 }
 
+/* The fast path reads a cartridge a page at a time through the slot's pins. Those pins may still
+ * show the last cycle made at pin level; here they are left as after a read of the other half
+ * (its select low), and a page of each half must still come back as the image has it. Done for
+ * a plain 16K cartridge and for a banked one with a window in each half (MegaCart, 32K). */
+static void slot_case(bool banked) {
+    static uint8_t car[16 + 0x8000];
+    size_t size = banked ? 0x8000 : 0x4000;
+    memset(car, 0, 16);
+    memcpy(car, "CART", 4);
+    car[7] = banked ? 27 : 2;
+    uint8_t *rom = car + 16;
+    for (size_t i = 0; i < size; i++) rom[i] = (uint8_t)((i * 5) ^ (i >> 7) ^ (i >> 13));
+    for (size_t top = 0x4000; top <= size; top += 0x4000) rom[top - 4] = 0xFF;    /* $BFFC: the OS starts nothing */
+    char msg[300];
+    atari800_t *a = atari800_create_xl(true);
+    atari800_set_drive_attached(a, false);
+    if (!bench_cart_push_file(a, tmp_file("banks.car", car, 16 + size), msg, sizeof msg)) {
+        printf("FAIL slot pages: %s\n", msg); fails++; return;
+    }
+    atari800_power_on(a);
+    for (int f = 0; f < 30; f++) atari800_run(a, ATARI_CYCLES_PER_FRAME);
+    port_t *slot = atari800_cart_port(a, 0);
+    static const struct { uint16_t at; int stale; } pages[] = {
+        { 0x9300, CARTP_S5 }, { 0xB300, CARTP_S4 }, { 0x8D00, CARTP_S5 }, { 0xAD00, CARTP_S4 },
+    };
+    for (unsigned k = 0; k < sizeof pages / sizeof pages[0]; k++) {
+        slot->out[pages[k].stale] = DRV_LO;
+        int bad = 0;
+        for (unsigned i = 0; i < 256; i++) {
+            uint8_t v = 0;
+            uint16_t ad = (uint16_t)(pages[k].at + i);
+            if (!atari800_cart_peek(a, ad, &v) || v != rom[ad - 0x8000]) bad++;
+        }
+        if (bad) {
+            printf("FAIL %s cartridge: %d bytes of page $%04X read wrong with the other half's select left low\n",
+                   banked ? "banked" : "16K", bad, pages[k].at);
+            fails++;
+        }
+    }
+    bench_cart_pull(a);
+    atari800_destroy(a);
+}
+
 static void put_seg(uint8_t **p, uint16_t at, const uint8_t *d, uint16_t n) {
     uint8_t *q = *p;
     *q++ = (uint8_t)at; *q++ = (uint8_t)(at >> 8);
@@ -215,6 +259,8 @@ int main(void) {
     snprintf(tmpdir, sizeof tmpdir, "/tmp/fujibench-paths.XXXXXX");
     if (!mkdtemp(tmpdir)) { printf("FAIL no temporary folder\n"); return 1; }
     border_case();
+    slot_case(false);
+    slot_case(true);
     for (int xe = 0; xe < 2; xe++) {
         for (int by_read = 0; by_read < 2; by_read++) {
             cart_case(xe, true, by_read);

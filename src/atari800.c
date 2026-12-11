@@ -751,6 +751,9 @@ static void slot_learn_page(atari800_t *a, unsigned page) {
         port_t *pt = &a->ports[k];
         int sel = half ? sl->fin_s5 : sl->fin_s4;
         if (!pt->link || !sl->rd[half] || !sel) continue;
+        /* Start from a slot at rest: the pins may still show the last cycle made at pin level,
+         * and with the other half's select left low a 16K cartridge answers with that half. */
+        slot_idle(a, k);
         pt->out[sel] = DRV_LO;
         for (unsigned i = 0; i < 256; i++) {
             unsigned ad = ((page & 31u) << 8) | i;
@@ -792,6 +795,7 @@ static int slot_cctl(atari800_t *a, uint16_t addr, int wdata) {
         port_t *pt = &a->ports[k];
         if (!pt->link || sl->pin[CARTP_CCTL] < 0) continue;
         any = true;
+        slot_idle(a, k);            /* nothing else selected, whatever the pins last showed */
         for (int b = 0; b < 13; b++) pt->out[cart_addr_fingers[b]] = DRV_BIT((addr >> b) & 1);
         pt->out[CARTP_RW] = DRV_BIT(wdata < 0);
         for (int b = 0; b < 8; b++)
