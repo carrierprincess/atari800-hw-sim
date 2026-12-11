@@ -367,6 +367,8 @@ void atari800_set_console_switch(atari800_t *a, int sw, bool pressed);
 enum { JOY_UP = 1, JOY_DOWN = 2, JOY_LEFT = 4, JOY_RIGHT = 8, JOY_FIRE = 16 };
 /* Controller jack 0-3 ("CTRL 1".."CTRL 4") as a port of family "atari-controller", or NULL. */
 port_t *atari800_ctrl_port(atari800_t *a, int jack);
+/* The computer as a block on the bench, one class per model (create, destroy, set "standard"). */
+extern const block_class_t ATARI_800_BLOCK, ATARI_800XL_BLOCK, ATARI_130XE_BLOCK;
 void atari800_host_char(int ch, int *out_akey, bool *out_shift);
 
 /* Cartridges, Floppy Disks (.atr), & Binary Load (.xex) */

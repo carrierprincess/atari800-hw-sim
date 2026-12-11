@@ -242,3 +242,9 @@ void port_free(port_t *p) {
     if (p->kind == PORT_SIGNAL && p->dir == PORT_OUT && p->sig) { free(p->sig->buf); free(p->sig); }
     memset(p, 0, sizeof *p);
 }
+
+const char *block_set(block_t *b, const char *key, const char *value) {
+    if (!b || !key || !value) return "no such block";
+    if (!b->cls || !b->cls->set) return "it has no settings";
+    return b->cls->set(b, key, value);
+}

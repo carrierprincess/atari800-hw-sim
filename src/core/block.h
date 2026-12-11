@@ -102,6 +102,9 @@ typedef struct block_class {
     /* Whether the block gets anything from outside other than through a linked port: NULL when
      * all is well, or what it receives with no cable to carry it. For graph_audit. */
     const char              *(*audit)(block_t *b);
+    /* Sets one of the block's own parameters ("standard" to "PAL"), as a GNU Radio block's
+     * parameter is set on that block. NULL when it took it, or why not. */
+    const char              *(*set)(block_t *b, const char *key, const char *value);
 } block_class_t;
 
 struct block {
@@ -153,6 +156,8 @@ void     graph_unlink(graph_t *g, port_t *p);
  * linked port (block_class.audit). Returns the number of faults found; the first is described in
  * why (which may be NULL). */
 int      graph_audit(const graph_t *g, char *why, size_t len);
+/* Sets a block's parameter through its class: NULL when the block took it, or why not. */
+const char *block_set(block_t *b, const char *key, const char *value);
 
 /* Carries every link once: each port's in[] is brought up to date from the other end's out[]. */
 void     graph_carry(graph_t *g);

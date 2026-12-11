@@ -162,6 +162,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .fb-cable-sio .react-flow__edge-path { stroke: var(--fam-storage); }
 .fb-cable-ctrl .react-flow__edge-path { stroke: var(--fam-control); }
 
+/* ---- a computer's parameters on its face ---- */
+.fb-params { display: flex; gap: 8px; }
+.fb-params select.fb-cart-label { width: 80px; margin: 0; }
+.fb-params select:disabled { opacity: 0.5; }
+
 /* ---- joystick ---- */
 .fb-joystick { width: 168px; height: 160px; }
 .fb-stick { flex: 1; display: flex; align-items: center; gap: 16px; padding: 24px 16px 16px; }

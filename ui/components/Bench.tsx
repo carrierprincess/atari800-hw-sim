@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import { getCore, type BenchCore, type StatusMsg } from "@/lib/core";
 import { CONSOLE_KEYS, strokeFor, type KeyStroke } from "@/lib/keys";
 import {
-  ATARI_MODELS, decodeRecipe, encodeRecipe, missingParts, RECIPE_VERSION, slugify, validateRecipe,
+  decodeRecipe, encodeRecipe, missingParts, RECIPE_VERSION, slugify, validateRecipe,
   type BlockKind, type Device, type Recipe, type RecipeBlock, type Standard,
 } from "@/lib/recipe";
 import { RECIPE_FILES } from "@/recipes";
@@ -42,6 +42,8 @@ const BUILT_IN: { rows: RecipeRow[]; problems: string[] } = (() => {
 })();
 
 const CART_WHICH: Record<string, number> = { basic: 1, "fuji-basic": 2 };
+/** The block type of each computer model, as the web build names them. */
+const COMPUTER_TYPE: Record<string, string> = { "800": "atari800", "800XL": "atari800xl", "130XE": "atari130xe" };
 const STICK_KEYS: Record<string, number> = {
   ArrowUp: STICK.up, ArrowDown: STICK.down, ArrowLeft: STICK.left, ArrowRight: STICK.right, Space: STICK.fire,
 };
@@ -58,14 +60,14 @@ function classify(a: End, b: End): CableData | null {
   if (p && p[0].handle === "sio" && p[1].handle === "sio") return { kind: "sio" };
   p = pair("computer", "joystick");
   if (p && /^joy[1-4]$/.test(p[0].handle) && p[1].handle === "plug")
-    return { kind: "ctrl", stick: p[1].node.data.name as string, computer: (p[0].node.data.model as string) || "800XL", jack: `CTRL ${p[0].handle.slice(3)}` };
+    return { kind: "ctrl", stick: p[1].node.data.name as string, computer: (p[0].node.data.name as string) || (p[0].node.data.model as string) || "800XL", jack: `CTRL ${p[0].handle.slice(3)}` };
   p = pair("computer", "scope");
   if (p && (p[0].handle === "monitor" || p[0].handle === "rf")) return { kind: "scope", target: p[0].handle === "monitor" ? 1 : 2 };
   return null;
 }
 
 const PALETTE = [
-  { kind: "computer", label: "Computer", icon: Keyboard, fam: "computer", live: false },
+  { kind: "computer", label: "Computer", icon: Keyboard, fam: "computer", live: true },
   { kind: "tv", label: "TV set", icon: Tv, fam: "display", live: true },
   { kind: "cart", label: "Cartridge", icon: MemoryStick, fam: "media", live: true },
   { kind: "drive", label: "Atari 810 drive", icon: Disc, fam: "storage", live: true },
@@ -197,7 +199,8 @@ function Desk() {
     setNodes((ns) => ns.filter((x) => x.id !== id));
     if (n.type === "tv") core.tvRemove(n.data.tv as number);
     if (n.type === "drive") core.diskEject();
-    if (n.type === "joystick") core.blockRemove(n.data.name as string);
+    if (n.type === "joystick" || n.type === "computer") core.blockRemove(n.data.name as string);
+    if (n.type === "computer") setPower(false);
   }, [core, flow, setEdges, setNodes, unplug]);
 
   const setCart = useCallback(async (id: string, image: string) => {
@@ -239,9 +242,15 @@ function Desk() {
     } else if (kind === "cart") {
       if (flow.getNodes().some((n) => n.type === "cart")) { say("The bench has one cartridge."); return; }
       setNodes((ns) => [...ns, { id: `cart-${serial.current++}`, type: "cart", position, data: { extra: true, image: "basic", fujios: fujios.current }, deletable: false }]);
+    } else if (kind === "computer") {
+      const { name, why } = await core.blockAdd(COMPUTER_TYPE["800XL"]);
+      if (!name) { say(`No computer put down: ${why}`); return; }
+      core.power(false);
+      setPower(false);
+      setNodes((ns) => [...ns, { id: `computer-${serial.current++}`, type: "computer", position, data: { name, model: "800XL", standard: "NTSC" }, deletable: false }]);
     } else if (kind === "joystick") {
-      const name = await core.blockAdd("joystick");
-      if (!name) { say("The bench has no room for another block."); return; }
+      const { name, why } = await core.blockAdd("joystick");
+      if (!name) { say(`No joystick put down: ${why}`); return; }
       setNodes((ns) => [...ns, { id: `stick-${serial.current++}`, type: "joystick", position, data: { name, held: 0 }, deletable: false }]);
     } else if (kind === "inspector") {
       setNodes((ns) => [...ns, { id: `inspector-${serial.current++}`, type: "inspector", position, data: { extra: true }, deletable: false }]);
@@ -337,14 +346,16 @@ function Desk() {
     setNodes([]);
     const comp = r.blocks.find((b) => b.kind === "computer")!;
     const cs = comp.settings as { model: string; standard: Standard };
-    await core.machine((ATARI_MODELS as readonly string[]).indexOf(cs.model), cs.standard === "PAL");
+    const pc = await core.blockAdd(COMPUTER_TYPE[cs.model]);
+    if (!pc.name) { setProblems([`${r.name}: the bench refused the ${cs.model}: ${pc.why}`]); setLoading(false); setShowRecipes(true); return false; }
+    if (cs.standard === "PAL") await core.blockSet(pc.name, "standard", "PAL");
     core.power(false);               // cabled with the switch off, switched on at the end
     const made: Node[] = [];
     let firstTv = -1;
     for (const b of r.blocks) {
       const s = (b.settings ?? {}) as Record<string, unknown>;
       const position = { x: b.x, y: b.y };
-      if (b.kind === "computer") made.push({ id: b.id, type: "computer", position, data: { model: s.model, standard: s.standard }, deletable: false });
+      if (b.kind === "computer") made.push({ id: b.id, type: "computer", position, data: { name: pc.name, model: s.model, standard: s.standard }, deletable: false });
       else if (b.kind === "tv") {
         const tv = await core.tvAdd(s.standard as "NTSC" | "PAL");
         if (firstTv < 0) firstTv = tv;
@@ -353,7 +364,7 @@ function Desk() {
         core.tvInput(tv, input as 0 | 1);
         made.push({ id: b.id, type: "tv", position, width: b.w ?? 448, height: b.h ?? 392, data: { tv, on, input, standard: s.standard, extra: tv !== firstTv }, deletable: false });
       } else if (b.kind === "joystick") {
-        const name = await core.blockAdd("joystick");
+        const { name } = await core.blockAdd("joystick");
         made.push({ id: b.id, type: "joystick", position, data: { name, held: 0 }, deletable: false });
       } else if (b.kind === "cart") made.push({ id: b.id, type: "cart", position, data: { image: s.image, fujios: fujios.current, extra: true }, deletable: false });
       else made.push({ id: b.id, type: b.kind, position, data: { extra: true }, deletable: false });
@@ -456,8 +467,28 @@ function Desk() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core]);
 
-  const ctx: BenchContext = useMemo(() => ({ core, status, scopeTarget, setFill, removeNode, setCart, insertDisk }),
-    [core, status, scopeTarget, removeNode, setCart, insertDisk]);
+  // A computer's own parameters, set on its face with it switched off. Another model is another
+  // block: the one there comes off the desk, its cables with it, and the new one goes in its place.
+  const setComputer = useCallback(async (id: string, model: string, standard: string) => {
+    const n = flow.getNode(id);
+    if (!n || !core) return;
+    let name = n.data.name as string;
+    if (model !== n.data.model) {
+      unplug(flow.getEdges().filter((e) => e.source === id || e.target === id));
+      setEdges((es) => es.filter((e) => e.source !== id && e.target !== id));
+      core.blockRemove(name);
+      const r = await core.blockAdd(COMPUTER_TYPE[model]);
+      if (!r.name) { say(`No ${model} put down: ${r.why}`); setNodes((ns) => ns.filter((x) => x.id !== id)); return; }
+      name = r.name;
+      core.power(false);
+    }
+    const why = await core.blockSet(name, "standard", standard);
+    if (why) say(`${name}: ${why}`);
+    setNodes((ns) => ns.map((x) => (x.id === id ? { ...x, data: { ...x.data, name, model, standard: why ? x.data.standard : standard } } : x)));
+  }, [core, flow, setEdges, setNodes, unplug, say]);
+
+  const ctx: BenchContext = useMemo(() => ({ core, status, scopeTarget, setFill, removeNode, setCart, insertDisk, setComputer }),
+    [core, status, scopeTarget, removeNode, setCart, insertDisk, setComputer]);
   const empty = nodes.length === 0;
   const recipesOpen = showRecipes || (empty && !recipesShut);
   const closeRecipes = () => { setShowRecipes(false); setRecipesShut(true); };

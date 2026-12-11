@@ -105,6 +105,8 @@ function postStatus(now) {
 }
 
 let hasMachine = false;
+let machineName = "";                     // the computer's name on the bench
+const COMPUTERS = new Set(["atari800", "atari800xl", "atari130xe"]);
 
 function runOne() {
   pumpKeys();
@@ -171,25 +173,15 @@ const handlers = {
     releaseAllKeys();
     for (const id of tvIds) M._wc_tv_remove(id);
     tvIds.clear();
-    M._wc_machine_remove();
-    hasMachine = false;
-    // the blocks the page put down by kind (joysticks): off the bench too
+    // every block the page put down by kind (the computer, joysticks), cables and all
     for (const b of JSON.parse(str(M._wc_bench_json())).blocks) {
-      if (b.type !== "joystick") continue;
+      if (b.type === "tv") continue;
       const p = cstr(b.name); M._wc_block_remove(p); M._free(p);
     }
+    hasMachine = false;
+    machineName = "";
     scopeTarget = 0;
     postMessage({ t: "reply", rid: m.rid });
-    postBench();
-  },
-  // A computer: model 0 Atari 800, 1 800XL, 2 130XE; pal 0 or 1.
-  machine(m) {
-    releaseAllKeys();
-    const ok = M._wc_machine(m.model, m.pal ? 1 : 0) === 1;
-    hasMachine = ok;
-    frameMs = M._wc_frame_seconds() * 1000;
-    resync();
-    postMessage({ t: "reply", rid: m.rid, ok, frameMs });
     postBench();
   },
   powerCycle() { releaseAllKeys(); M._wc_power_cycle(); resync(); },
@@ -248,10 +240,31 @@ const handlers = {
     const p = cstr(m.type);
     const name = str(M._wc_block_add(p));
     M._free(p);
-    postMessage({ t: "reply", rid: m.rid, name });
+    const why = name ? "" : str(M._wc_block_refusal());
+    if (name && COMPUTERS.has(m.type)) {               // the computer: the bench now has one to run
+      machineName = name;
+      releaseAllKeys();
+      hasMachine = true;
+      frameMs = M._wc_frame_seconds() * 1000;
+      resync();
+    }
+    postMessage({ t: "reply", rid: m.rid, name, why });
     postBench();
   },
-  blockRemove(m) { const p = cstr(m.name); M._wc_block_remove(p); M._free(p); postBench(); },
+  blockRemove(m) {
+    if (m.name === machineName) { releaseAllKeys(); hasMachine = false; machineName = ""; }
+    const p = cstr(m.name); M._wc_block_remove(p); M._free(p);
+    postBench();
+  },
+  blockSet(m) {
+    const ps = [m.name, m.key, m.value].map(cstr);
+    const why = str(M._wc_block_set(...ps));
+    ps.forEach((p) => M._free(p));
+    frameMs = M._wc_frame_seconds() * 1000;
+    resync();
+    postMessage({ t: "reply", rid: m.rid, why });
+    postBench();
+  },
   link(m) {
     const ps = [m.a, m.pa, m.b, m.pb].map(cstr);
     const why = str(M._wc_link(...ps));

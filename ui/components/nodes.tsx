@@ -15,9 +15,10 @@ export type BenchContext = {
   removeNode: (id: string) => void;
   setCart: (id: string, image: string) => void;
   insertDisk: (id: string, f: File) => void;
+  setComputer: (id: string, model: string, standard: string) => void;
 };
 export const BenchCtx = createContext<BenchContext>({ core: null, status: null, scopeTarget: 0, setFill: () => {}, removeNode: () => {},
-  setCart: () => {}, insertDisk: () => {} });
+  setCart: () => {}, insertDisk: () => {}, setComputer: () => {} });
 
 type Side = "left" | "right" | "top" | "bottom";
 const POS: Record<Side, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
@@ -69,8 +70,10 @@ const CONSOLE = [["RESET", 0], ["OPTION", 3], ["SELECT", 2], ["START", 1]] as co
 
 const INSIDE = ["Board", "Schematic", "Manual", "Parts"] as const;
 
+const MODELS = ["800", "800XL", "130XE"];
+
 function ComputerNode({ id, data, selected }: NodeProps) {
-  const { core, status } = useContext(BenchCtx);
+  const { core, status, setComputer } = useContext(BenchCtx);
   const flow = useReactFlow();
   const [tab, setTab] = useState(0);
   const on = status?.status?.power ?? false;
@@ -86,7 +89,7 @@ function ComputerNode({ id, data, selected }: NodeProps) {
     </div>
   );
   return (
-    <Box id={id} title={`Atari ${model}`} sub={std} live={on} selected={selected} className="fb-computer"
+    <Box id={id} title={`Atari ${model}`} sub={std} live={on} selected={selected} extra className="fb-computer"
       open={open} onOpen={(o) => flow.updateNodeData(id, { open: o })}>
       {open ? (
         <div className="fb-inside">
@@ -100,6 +103,16 @@ function ComputerNode({ id, data, selected }: NodeProps) {
         </div>
       ) : (
         <div className="fb-face">
+          <div className="fb-params nodrag" title={on ? "Switch it off to change these" : "This computer's model and video standard"}>
+            <select className="fb-cart-label" data-act="computer-model" value={model} disabled={on}
+              onChange={(e) => setComputer(id, e.target.value, std)}>
+              {MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <select className="fb-cart-label" data-act="computer-standard" value={std} disabled={on}
+              onChange={(e) => setComputer(id, model, e.target.value)}>
+              {["NTSC", "PAL"].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
           {consoleKeys}
           <div className="fb-keys" aria-hidden />
         </div>

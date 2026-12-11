@@ -640,7 +640,30 @@ static const char *computer_audit(block_t *b) {
     return NULL;
 }
 
-static const block_class_t ATARI_COMPUTER_BLOCK = { .type = "atari-8bit", .title = "Atari computer", .audit = computer_audit };
+static block_t *make_800(void)   { atari800_t *a = atari800_create(true);    return a ? &a->blk : NULL; }
+static block_t *make_800xl(void) { atari800_t *a = atari800_create_xl(true); return a ? &a->blk : NULL; }
+static block_t *make_130xe(void) { atari800_t *a = atari800_create_xe(true); return a ? &a->blk : NULL; }
+static void computer_destroy(block_t *b) { atari800_destroy(b->self); }
+
+/* The computer's own parameters: "standard" is which video parts are fitted, "NTSC" or "PAL". */
+static const char *computer_set(block_t *b, const char *key, const char *value) {
+    atari800_t *a = b->self;
+    if (strcmp(key, "standard")) return "no such setting: there is standard";
+    if (!strcmp(value, "PAL")) atari800_set_pal_fitted(a, true);
+    else if (!strcmp(value, "NTSC")) atari800_set_pal_fitted(a, false);
+    else return "the standard is NTSC or PAL";
+    return NULL;
+}
+
+const block_class_t ATARI_800_BLOCK = { .type = "atari800", .title = "Atari 800", .create = make_800,
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set };
+const block_class_t ATARI_800XL_BLOCK = { .type = "atari800xl", .title = "Atari 800XL", .create = make_800xl,
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set };
+const block_class_t ATARI_130XE_BLOCK = { .type = "atari130xe", .title = "Atari 130XE", .create = make_130xe,
+    .destroy = computer_destroy, .audit = computer_audit, .set = computer_set };
+static const block_class_t *computer_class(const atari800_t *a) {
+    return a->xe ? &ATARI_130XE_BLOCK : a->xl ? &ATARI_800XL_BLOCK : &ATARI_800_BLOCK;
+}
 
 /* Makes a board connector a cartridge port. `rewire` lists fingers whose line is on a pad of
  * another name on this board ("" for a finger the slot leaves unconnected), ending with 0. */
@@ -677,7 +700,7 @@ static void slot_setup(atari800_t *a, int part, const char *name, const slot_rew
             s->pins[pi].flags = PIN_SENSE | PIN_IN | PIN_OUT;
         }
     }
-    a->blk.cls = &ATARI_COMPUTER_BLOCK;
+    a->blk.cls = computer_class(a);
     a->blk.self = a;
     snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
     port_init_wires(&a->ports[k], &a->blk, name, CART_FAMILY, CART_PINS);
@@ -691,7 +714,7 @@ static void slot_setup(atari800_t *a, int part, const char *name, const slot_rew
  * simulation and not a block with ports of its own. */
 static void sio_port_setup(atari800_t *a, int jack_part, int chain_jack_part) {
     if (jack_part < 0 || a->sio_port) return;
-    a->blk.cls = &ATARI_COMPUTER_BLOCK;
+    a->blk.cls = computer_class(a);
     a->blk.self = a;
     snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
     port_t *pt = &a->ports[a->nslots];
@@ -715,7 +738,7 @@ static void ctrl_ports_setup(atari800_t *a);
 /* Makes the computer's two video jacks ports. Called once the SIO ports are set up: they follow. */
 static void video_ports_setup(atari800_t *a) {
     if (a->video_port[0]) return;
-    a->blk.cls = &ATARI_COMPUTER_BLOCK;
+    a->blk.cls = computer_class(a);
     a->blk.self = a;
     if (!a->blk.name[0]) snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
     a->blk.ports = a->ports;

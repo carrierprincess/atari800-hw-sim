@@ -105,7 +105,6 @@ export class BenchCore {
   /** Takes everything off the desk. */
   async clear() { this.frames.clear(); await this.ask({ t: "clear" }); }
   /** Puts a computer down (model 0 Atari 800, 1 800XL, 2 130XE), switched on, nothing cabled. */
-  async machine(model: number, pal: boolean) { return (await this.ask<{ ok: boolean }>({ t: "machine", model, pal })).ok; }
   powerCycle() { this.send({ t: "powerCycle" }); }
   /** 1 the built-in BASIC, 2 Fuji BASIC. Resolves to "" or why it was not taken. */
   async cartBuiltin(which: number) { return (await this.ask<{ why: string }>({ t: "cartBuiltin", which })).why; }
@@ -124,8 +123,11 @@ export class BenchCore {
   cartRemove() { this.send({ t: "cartRemove" }); }
   /** 0 off, 1 the monitor jack's video pin, 2 the RF jack. */
   async scope(target: number) { return (await this.ask<{ ok: boolean }>({ t: "scope", target })).ok; }
-  /** Puts a block of a kind ("joystick") down; resolves to its name on the bench, or "". */
-  async blockAdd(type: string) { return (await this.ask<{ name: string }>({ t: "blockAdd", type })).name; }
+  /** Puts a block of a kind ("joystick", "atari800xl") down: resolves to its name on the bench,
+   * or to name "" and the bench's reason for refusing it. */
+  async blockAdd(type: string) { return this.ask<{ name: string; why: string }>({ t: "blockAdd", type }); }
+  /** Sets one of a block's own parameters ("standard" to "PAL"); resolves to "" or the refusal. */
+  async blockSet(name: string, key: string, value: string) { return (await this.ask<{ why: string }>({ t: "blockSet", name, key, value })).why; }
   blockRemove(name: string) { this.send({ t: "blockRemove", name }); }
   /** A cable from one block's port to another's, by name. Resolves to "" or the bench's refusal. */
   async link(a: string, pa: string, b: string, pb: string) { return (await this.ask<{ why: string }>({ t: "link", a, pa, b, pb })).why; }

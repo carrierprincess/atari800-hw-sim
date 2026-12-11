@@ -45,6 +45,47 @@ await page.goto(url);
 await page.waitForFunction(() => window.__fb, null, { timeout: 30000 });
 await page.evaluate(() => window.__fb.ready);
 
+// ---- a computer from the palette ----
+const note = () => page.locator(".fb-note").innerText().catch(() => "");
+const drop = async (kind, x, y) => {
+  const desk = await page.locator(".fb-desk").boundingBox();
+  await page.locator(`.fb-palette-item[data-kind="${kind}"]`).dragTo(page.locator(".fb-desk"), { targetPosition: { x: x - desk.x, y: y - desk.y } });
+  await sleep(800);
+};
+if (await page.locator(".fb-recipes").count()) await page.locator('[data-act="recipes"]').click();
+await sleep(300);
+await drop("computer", 360, 360);
+const pc = await page.locator(".react-flow__node-computer").getAttribute("data-id");
+report.computer = { block: (await bench()).blocks.find((b) => /^atari/.test(b.type)) ?? null };
+// its parameters on its own face, while it is off
+await page.locator(`.react-flow__node[data-id="${pc}"] [data-act="computer-model"]`).selectOption("130XE");
+await sleep(600);
+report.computer.afterModel = (await bench()).blocks.filter((b) => /^atari/.test(b.type)).map((b) => `${b.name} (${b.type})`);
+await drop("tv", 900, 300);
+const tvn = await page.locator(".react-flow__node-tv").first().getAttribute("data-id");
+await cable(pc, "monitor", tvn, "video");
+report.computer.links = (await bench()).links.map((l) => `${l.a.block} ${l.a.port} - ${l.b.block} ${l.b.port}`);
+await shot("02-computer-off-cabled");
+// a second computer: the bench refuses it, and says why
+await drop("computer", 360, 700);
+report.computer.second = { nodes: await page.locator(".react-flow__node-computer").count(), said: await note() };
+await page.locator('[data-act="power"]').click();
+const booted = await untilText(/READY/i, 20000);
+report.computer.ready = booted.ok;
+report.computer.audit = await audit();
+await page.locator(".fb-tv .fb-picture").first().click();
+await page.keyboard.type('PRINT "MADE ON THE DESK"', { delay: 50 });
+await page.keyboard.press("Enter");
+await sleep(1500);
+await shot("02-computer-on-ready");
+report.computer.screen = (await text()).trim().split("\n").slice(0, 6);
+// taken off the desk: its block and its links leave the bench
+await page.locator(`.react-flow__node[data-id="${pc}"] .fb-x`).click();
+await sleep(800);
+const after = await bench();
+report.computer.removed = { blocks: after.blocks.map((b) => b.name), links: after.links.length, audit: await audit() };
+await shot("02-computer-removed");
+
 // ---- the joystick ----
 await loadRow("130xe-tv-ntsc");
 report.ready = (await untilText(/READY/i, 20000)).ok;

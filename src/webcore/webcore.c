@@ -69,7 +69,7 @@ static void jput(const char *fmt, ...) {
 /* ---- the bench ---- */
 
 /* Makes the bench: an empty desk, no computer and no sets. Returns 1. A computer is put down
- * with wc_machine. */
+ * with wc_block_add. */
 WC_EXPORT int wc_init(void) {
     static bool done;
     if (done) return 1;
@@ -78,10 +78,8 @@ WC_EXPORT int wc_init(void) {
     return 1;
 }
 
-/* Pulls every cable that ends at the computer, then takes the computer off the bench. The sets
- * stay where they are and, with nothing arriving, scan noise. */
-WC_EXPORT void wc_machine_remove(void) {
-    if (!board) return;
+/* Takes everything the page keeps for the computer off it, before the computer leaves the bench. */
+static void computer_leaving(void) {
     paste_cancel(&paste, board);
     for (int i = 0; i < WC_MAX_TVS; i++) {
         if (!tvs[i]) continue;
@@ -93,30 +91,9 @@ WC_EXPORT void wc_machine_remove(void) {
     if (bench_cart_in(board)) bench_cart_pull(board);
     board->scope_pin = -1;
     board->pin_slice = 0;
-    graph_remove(bench_graph(), &board->blk);       /* its cables come out with it */
-    atari800_t *gone = board;
     board = NULL;
     board_on = false;
     reset_hold = 0;
-    atari800_destroy(gone);
-}
-
-/* Puts a computer on the bench in place of the one there: model 0 the Atari 800, 1 the 800XL,
- * 2 the 130XE (the XL and XE with their built-in BASIC), with the NTSC parts (pal 0) or the PAL
- * parts (pal 1) fitted, as the window's --800/--xl/--xe and --pal do. It is switched on (a cold
- * start), with no cable in any jack, an empty slot and no drive on its SIO jack. Returns 1, or
- * 0 for a model there is no such board for. */
-WC_EXPORT int wc_machine(int model, int pal) {
-    if (model < 0 || model > 2) return 0;
-    wc_machine_remove();
-    board = model == 0 ? atari800_create(true) : model == 2 ? atari800_create_xe(true) : atari800_create_xl(true);
-    if (!board) return 0;
-    if (!graph_add(bench_graph(), &board->blk)) { atari800_destroy(board); board = NULL; return 0; }
-    if (pal) atari800_set_pal_fitted(board, true);
-    board->disk1.stay_off = true;      /* a diskette goes in a drive; only its cable puts it on the bus */
-    atari800_power_on(board);
-    board_on = true;
-    return 1;
 }
 
 /* What the computer on the bench is: "800", "800XL", "130XE", or "" when there is none. */
@@ -519,11 +496,18 @@ WC_EXPORT double wc_scope_rate(void) { return board ? atari800_cpu_hz(board) * A
 
 /* ---- blocks and cables ----
  *
- * Any block the page puts down that has no calls of its own above is made, cabled and taken away
- * through these, by its name on the bench (the name wc_bench_json lists). The computer is on the
- * bench under its model's name ("800", "800XL", "130XE") from wc_machine to wc_machine_remove. */
+ * Every block the page puts down by kind, the computer included, is made, set, cabled and taken
+ * away through these, by its name on the bench (the name wc_bench_json lists). Taking the
+ * computer away pulls its cables; the sets stay where they are and, with nothing arriving, scan
+ * noise. */
 
-static const block_class_t *const KINDS[] = { &JOYSTICK_BLOCK };
+static const block_class_t *const KINDS[] = { &ATARI_800_BLOCK, &ATARI_800XL_BLOCK, &ATARI_130XE_BLOCK, &JOYSTICK_BLOCK };
+
+static bool is_computer(const block_class_t *cls) {
+    return cls == &ATARI_800_BLOCK || cls == &ATARI_800XL_BLOCK || cls == &ATARI_130XE_BLOCK;
+}
+
+static char refusal[120];               /* why the last wc_block_add put nothing down */
 
 static block_t *made[GRAPH_MAX_BLOCKS];         /* the blocks made by wc_block_add */
 
@@ -534,27 +518,50 @@ static block_t *block_named(const char *name) {
     return NULL;
 }
 
-/* Puts a block of a kind ("joystick") on the bench, with nothing cabled. Returns its name on the
- * bench ("Joystick 2"), or "" for a kind there is none of or a full bench. */
+/* Puts a block of a kind on the bench, with nothing cabled: "atari800", "atari800xl",
+ * "atari130xe" (a computer, switched off, NTSC parts fitted), "joystick". Returns its name on the
+ * bench ("Atari 800XL 1", "Joystick 2"), or "" with the reason in wc_block_refusal. */
 WC_EXPORT const char *wc_block_add(const char *type) {
     static char name[24];
     const block_class_t *cls = NULL;
     for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++)
         if (type && !strcmp(KINDS[i]->type, type)) cls = KINDS[i];
+    snprintf(refusal, sizeof refusal, "there is no block of the kind %s", type ? type : "(none)");
     if (!cls) return "";
+    if (is_computer(cls) && board) {
+        snprintf(refusal, sizeof refusal, "this bench runs one computer: take the %s off the desk first", board->blk.name);
+        return "";
+    }
+    snprintf(refusal, sizeof refusal, "the bench is full");
     int slot = -1;
     for (int i = 0; i < GRAPH_MAX_BLOCKS && slot < 0; i++) if (!made[i]) slot = i;
     if (slot < 0) return "";
     block_t *b = cls->create();
-    if (!b) return "";
+    if (!b) { snprintf(refusal, sizeof refusal, "out of memory"); return ""; }
     for (int n = 1; ; n++) {
         snprintf(b->name, sizeof b->name, "%s %d", cls->title, n);
         if (!block_named(b->name)) break;
     }
     if (!graph_add(bench_graph(), b)) { cls->destroy(b); return ""; }
     made[slot] = b;
+    if (is_computer(cls)) {
+        board = b->self;
+        board->disk1.stay_off = true;  /* a diskette goes in a drive; only its cable puts it on the bus */
+        board_on = false;
+    }
+    refusal[0] = 0;
     snprintf(name, sizeof name, "%s", b->name);
     return name;
+}
+
+/* Why the last wc_block_add put nothing down. */
+WC_EXPORT const char *wc_block_refusal(void) { return refusal; }
+
+/* Sets one of a block's own parameters by its name on the bench ("Atari 800XL 1", "standard",
+ * "PAL"). Returns "" when the block took it, or why not. */
+WC_EXPORT const char *wc_block_set(const char *name, const char *key, const char *value) {
+    const char *why = block_set(block_named(name), key, value);
+    return why ? why : "";
 }
 
 /* Takes a block made by wc_block_add off the bench, cables and all. */
@@ -562,6 +569,7 @@ WC_EXPORT void wc_block_remove(const char *name) {
     block_t *b = block_named(name);
     for (int i = 0; b && i < GRAPH_MAX_BLOCKS; i++) {
         if (made[i] != b) continue;
+        if (board && b == &board->blk) computer_leaving();
         graph_remove(bench_graph(), b);
         b->cls->destroy(b);
         made[i] = NULL;

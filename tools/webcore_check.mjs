@@ -26,16 +26,26 @@ const MIN_SPEED = Number(process.env.SMOKE_MIN_SPEED || 90);
 const check = (ok, what) => { console.log(`${ok ? "pass" : "FAIL"}  ${what}`); if (!ok) failed++; };
 const bytes = (buf, fn) => { const p = M._malloc(buf.length); M.HEAPU8.set(buf, p); try { return fn(p); } finally { M._free(p); } };
 const cstr = (s) => { const n = M.lengthBytesUTF8(s) + 1, p = M._malloc(n); M.stringToUTF8(s, p, n); return p; };
+const call = (fn, ...args) => { const ps = args.map(cstr); try { return str(fn(...ps)); } finally { ps.forEach((x) => M._free(x)); } };
+// a computer put down as a block, its standard set on it, switched on
+const putComputer = (type, std) => {
+  const name = call(M._wc_block_add, type);
+  if (name && std === "PAL") call(M._wc_block_set, name, "standard", "PAL");
+  M._wc_power(1);
+  return name;
+};
 
 M._wc_init();
 check(str(M._wc_machine_name()) === "" && str(M._wc_status_json()) === "{}", "an empty bench has no computer");
 
-const MODELS = [["800", 0], ["800XL", 1], ["130XE", 2]];
-for (const [name, model] of process.env.ONLY ? MODELS.filter((m) => m[0] === process.env.ONLY) : MODELS) {
+const MODELS = [["800", "atari800"], ["800XL", "atari800xl"], ["130XE", "atari130xe"]];
+for (const [name, type] of process.env.ONLY ? MODELS.filter((m) => m[0] === process.env.ONLY) : MODELS) {
   for (const pal of [0, 1]) {
     const std = pal ? "PAL" : "NTSC";
-    check(M._wc_machine(model, pal) === 1, `${name} ${std}: put on the bench`);
-    if (model === 0) check(str(M._wc_cart_builtin(1)) === "", `${name} ${std}: built-in BASIC cartridge pushed in`);
+    const block = putComputer(type, std);
+    check(block !== "", `${name} ${std}: put on the bench as ${block}`);
+    check(call(M._wc_block_add, type) === "" && /one computer/.test(str(M._wc_block_refusal())), `${name} ${std}: a second computer is refused: ${str(M._wc_block_refusal())}`);
+    if (type === "atari800") check(str(M._wc_cart_builtin(1)) === "", `${name} ${std}: built-in BASIC cartridge pushed in`);
     const tv = M._wc_tv_add(pal);
     M._wc_tv_input(tv, 1);
     check(str(M._wc_tv_plug(tv, 1, 1)) === "", `${name} ${std}: monitor jack to VIDEO IN`);
@@ -54,11 +64,13 @@ for (const [name, model] of process.env.ONLY ? MODELS.filter((m) => m[0] === pro
     const sim = frames * M._wc_frame_seconds(), speed = (sim * 1000) / ms * 100;
     check(speed >= MIN_SPEED, `${name} ${std}: ${speed.toFixed(0)}% of real time (${frames} frames, ${sim.toFixed(1)} s simulated in ${(ms / 1000).toFixed(1)} s, one thread, set included; at least ${MIN_SPEED}% passes)`);
     M._wc_tv_remove(tv);
+    call(M._wc_block_remove, block);
+    check(str(M._wc_status_json()) === "{}" && str(M._wc_audit()) === "", `${name} ${std}: taken off the bench, audit clean`);
   }
 }
 
 // the 810, empty, on an NTSC 800XL
-M._wc_machine(1, 0);
+const xl = putComputer("atari800xl", "NTSC");
 const tv = M._wc_tv_add(0);
 M._wc_tv_plug(tv, 1, 1);
 M._wc_drive_plug(1);
@@ -86,7 +98,7 @@ if (disk) {
   console.log("      FUJIBENCH_DISK not set: no disk was booted");
 }
 
-M._wc_machine_remove();
+call(M._wc_block_remove, xl);
 check(str(M._wc_status_json()) === "{}", "computer taken off the bench");
 console.log(failed ? `${failed} check(s) failed` : "all checks passed");
 process.exit(failed ? 1 : 0);
