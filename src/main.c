@@ -20,6 +20,8 @@
  *   A800HW_POWER=FN_                print the power state of every part whose ref starts with FN_
  *   A800HW_FN_TRACE=1             log every SIO command frame the FujiNet sees
  *   A800HW_FUJINET_SD=DIR         folder the FujiNet serves as its SD host
+ *   A800HW_CPU_TRACE=path:start_frame:frames   one text line per instruction in those frames
+ *   A800HW_CART_TRACE=1           log every access the cartridge sees on its control page ($D5xx)
  *   A800HW_PIN_SLICE=2000         run the first N cycles of every frame at pin level, as the UI does
  *   --save-disk PATH              after a headless run, save D1:'s diskette to PATH
  *   POWER:cycle (as an --at spec) switches the computer off and on

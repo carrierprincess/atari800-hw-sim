@@ -1086,6 +1086,37 @@ static void antic_trace_frame_end(void) {
     }
 }
 
+/* CPU instruction trace: A800HW_CPU_TRACE=path:start_frame:frames writes one text line per
+ * instruction fetched in those frames, on either path: frame, cycle in the frame, PC, A X Y S P,
+ * and the PIA's port B pins as driven (output bits; inputs read 1 through the pull-ups). */
+static struct { FILE *f; long from, to; bool looked; } g_ctrace;
+static void cpu_trace_op(const atari800_t *a) {
+    if (!g_ctrace.looked) {
+        g_ctrace.looked = true;
+        const char *env = getenv("A800HW_CPU_TRACE");
+        if (!env) return;
+        char path[1024];
+        const char *c1 = strchr(env, ':'), *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+        if (!c1 || !c2 || (size_t)(c1 - env) >= sizeof(path)) {
+            fprintf(stderr, "A800HW_CPU_TRACE: expected path:start_frame:frames\n");
+            return;
+        }
+        memcpy(path, env, (size_t)(c1 - env));
+        path[c1 - env] = 0;
+        g_ctrace.from = strtol(c1 + 1, NULL, 10);
+        g_ctrace.to = g_ctrace.from + strtol(c2 + 1, NULL, 10);
+        g_ctrace.f = fopen(path, "w");
+        if (!g_ctrace.f) perror(path);
+    }
+    if (!g_ctrace.f) return;
+    long frame = (long)(a->sim.cycle / (uint64_t)a->frame_cycles);
+    if (frame < g_ctrace.from) return;
+    if (frame >= g_ctrace.to) { fclose(g_ctrace.f); g_ctrace.f = NULL; return; }
+    fprintf(g_ctrace.f, "%ld %d %04X %02X %02X %02X %02X %02X %02X\n", frame,
+            (int)(a->sim.cycle % (uint64_t)a->frame_cycles), a->op_pc, a->cpu.A, a->cpu.X, a->cpu.Y, a->cpu.S,
+            a->cpu.P, (uint8_t)(a->pia.orb | (uint8_t)~a->pia.ddrb));
+}
+
 #define XEX_TRAP 13     /* offset of the copy routine's idle loop */
 static void xex_stage_next(atari800_t *a);
 
@@ -1137,6 +1168,7 @@ static void step_cpu_core(atari800_t *a) {
         a->op_pc = M6502_GET_ADDR(a->cpu_pins);
         a->pc_hist[a->pc_hist_pos++ & 15] = a->op_pc;
         a->instr_count++;
+        cpu_trace_op(a);
     }
     net_sim_mark_dirty(s, a->p_cpu);
 }
@@ -1603,6 +1635,7 @@ static void run_fast(atari800_t *a, int cycles) {
                 a->op_pc = M6502_GET_ADDR(a->cpu_pins);
                 a->pc_hist[a->pc_hist_pos++ & 15] = a->op_pc;
                 a->instr_count++;
+                cpu_trace_op(a);
             }
         }
         a->antic.out_en = false;
