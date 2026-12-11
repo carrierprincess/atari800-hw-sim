@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "id": "130xe-fujios-tv-pal",
+  "name": "130XE + FujiOS + TV (PAL)",
+  "description": "The 130XE with the FujiOS cartridge: the desktop, the editor and Fuji BASIC.",
+  "maker": "Atari",
+  "machine": "130XE",
+  "standard": "PAL",
+  "devices": [],
+  "purpose": [
+    "program",
+    "play"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "130XE",
+        "standard": "PAL"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "PAL",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "cart",
+      "kind": "cart",
+      "x": 136,
+      "y": 40,
+      "settings": {
+        "image": "fujios"
+      }
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "cart",
+        "port": "edge"
+      },
+      "to": {
+        "block": "computer",
+        "port": "cart"
+      }
+    }
+  ]
+}

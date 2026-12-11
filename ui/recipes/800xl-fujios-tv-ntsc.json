@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "id": "800xl-fujios-tv-ntsc",
+  "name": "800XL + FujiOS + TV (NTSC)",
+  "description": "The 800XL with the FujiOS cartridge: the desktop, the editor and Fuji BASIC.",
+  "maker": "Atari",
+  "machine": "800XL",
+  "standard": "NTSC",
+  "devices": [],
+  "purpose": [
+    "program",
+    "play"
+  ],
+  "blocks": [
+    {
+      "id": "computer",
+      "kind": "computer",
+      "x": 80,
+      "y": 224,
+      "settings": {
+        "model": "800XL",
+        "standard": "NTSC"
+      }
+    },
+    {
+      "id": "tv",
+      "kind": "tv",
+      "x": 560,
+      "y": 96,
+      "w": 448,
+      "h": 392,
+      "settings": {
+        "standard": "NTSC",
+        "on": true,
+        "input": "video"
+      }
+    },
+    {
+      "id": "cart",
+      "kind": "cart",
+      "x": 136,
+      "y": 40,
+      "settings": {
+        "image": "fujios"
+      }
+    }
+  ],
+  "cables": [
+    {
+      "from": {
+        "block": "computer",
+        "port": "monitor"
+      },
+      "to": {
+        "block": "tv",
+        "port": "video"
+      }
+    },
+    {
+      "from": {
+        "block": "cart",
+        "port": "edge"
+      },
+      "to": {
+        "block": "computer",
+        "port": "cart"
+      }
+    }
+  ]
+}
