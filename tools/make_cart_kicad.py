@@ -351,7 +351,7 @@ def make_schematic(out):
 
     sch = ["kicad_sch", ["version", "20231120"], ["generator", Q("fujibench")], ["generator_version", Q("1")],
            ["uuid", Q(root)], ["paper", Q("A1")],
-           ["title_block", ["title", Q("Fujibench cartridge")], ["rev", Q("0.1")],
+           ["title_block", ["title", Q("Fujibench cartridge")], ["rev", Q("0.1")], ["company", Q("fujibench.com")],
             ["comment", "1", Q("Two 512K flash chips on the bus; RP2350B chooses the bank; ESP32-C3 for the network")]],
            lib_symbols] + items + [["sheet_instances", ["path", Q("/"), ["page", Q("1")]]]]
     open(out, "w").write(dump(sch) + "\n")
@@ -491,6 +491,7 @@ def make_board(out):
         fp.Reference().SetTextThickness(mm(0.12))
         fp.Value().SetLayer(pcbnew.F_Fab)
 
+    mark(board, pcbnew)
     z = pcbnew.ZONE(board)                       # ground plane on the first inner layer
     z.SetLayer(pcbnew.In1_Cu)
     z.SetNet(netinfo["GND"])
@@ -519,6 +520,24 @@ def make_board(out):
     open(out.replace(".kicad_pcb", ".kicad_pro"), "w").write(json.dumps(pro, indent=2) + "\n")
     print("%s: %d footprints, %d nets" % (out, len(board.GetFootprints()), len(nets)))
 
+def mark(board, pcbnew):
+    """Whose board this is: on the silkscreen and in the title block."""
+    mm = pcbnew.FromMM
+    for t in list(board.GetDrawings()):
+        if t.GetClass() == "PCB_TEXT" and t.GetLayer() == pcbnew.F_SilkS: board.Remove(t)
+    for text, y, size in (("fujibench.com", 3.0, 1.6), ("cartridge rev 0.1", 5.6, 1.0)):
+        t = pcbnew.PCB_TEXT(board)
+        t.SetText(text)
+        t.SetLayer(pcbnew.F_SilkS)
+        t.SetTextSize(pcbnew.VECTOR2I(mm(size), mm(size)))
+        t.SetTextThickness(mm(size * 0.16))
+        t.SetPosition(pcbnew.VECTOR2I(mm(ORIGIN[0] + 34.5), mm(ORIGIN[1] + y)))
+        board.Add(t)
+    tb = board.GetTitleBlock()
+    tb.SetTitle("Fujibench cartridge")
+    tb.SetCompany("fujibench.com")
+    tb.SetRevision("0.1")
+
 def place_silk(path):
     """Put each reference where it covers no pad, no other part and no other text; a part with no
     such place nearby has its reference moved to the fabrication layer. Copper is not touched."""
@@ -530,11 +549,12 @@ def place_silk(path):
         g = mm(grow)
         return (bb.GetLeft() - g, bb.GetTop() - g, bb.GetRight() + g, bb.GetBottom() + g)
     def hits(a, b): return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+    mark(board, pcbnew)
     fps = sorted(board.GetFootprints(), key=lambda f: -f.GetBoundingBox(False).GetWidth() * f.GetBoundingBox(False).GetHeight())
     bodies = {f.GetReference(): rect(f.GetBoundingBox(False), 0.1) for f in fps}
     pads = [rect(p.GetBoundingBox(), 0.15) for f in fps for p in f.Pads()]
     vias = [rect(t.GetBoundingBox(), 0.1) for t in board.GetTracks() if t.Type() == pcbnew.PCB_VIA_T]
-    texts, shown = [], 0
+    texts, shown = [rect(t.GetBoundingBox(), 0.2) for t in board.GetDrawings() if t.GetClass() == "PCB_TEXT"], 0
     for f in fps:
         ref = f.Reference()
         ref.SetLayer(pcbnew.F_SilkS)

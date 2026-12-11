@@ -7,6 +7,11 @@
 		(legacy_teardrops no)
 	)
 	(paper "A4")
+	(title_block
+		(title "Fujibench cartridge")
+		(rev "0.1")
+		(company "fujibench.com")
+	)
 	(layers
 		(0 "F.Cu" signal)
 		(4 "In1.Cu" signal)
@@ -6023,7 +6028,7 @@
 		(descr "Capacitor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)")
 		(tags "capacitor")
 		(property "Reference" "C21"
-			(at 2.26625 0 0)
+			(at 0 2.391905 0)
 			(layer "F.SilkS")
 			(uuid "6cd0e6fc-7319-4ce0-8d9f-dacfadf493e3")
 			(effects
@@ -14255,6 +14260,28 @@
 		)
 		(layer "Edge.Cuts")
 		(uuid "3dd53309-e1da-4377-8015-d2093357657c")
+	)
+	(gr_text "cartridge rev 0.1"
+		(at 134.5 55.6 0)
+		(layer "F.SilkS")
+		(uuid "b981a535-c950-4173-bb23-c16bff35ca8e")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.16)
+			)
+		)
+	)
+	(gr_text "fujibench.com"
+		(at 134.5 53 0)
+		(layer "F.SilkS")
+		(uuid "fcf9d26f-c199-4df5-ad80-ef246665265f")
+		(effects
+			(font
+				(size 1.6 1.6)
+				(thickness 0.256)
+			)
+		)
 	)
 	(segment
 		(start 144.8 79.5187)
