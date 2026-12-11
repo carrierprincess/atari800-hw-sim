@@ -19,7 +19,7 @@ TITLE = "ATARI 800XL MAIN BOARD (C061852)"
 REVISION = "0.1"
 SOURCE = "Drawn from the board file; net names after Atari drawing C061852 Rev D"
 VERIFICATION = ("Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences",
-                "Compared with an independent drawing: see hardware/VERIFICATION.md")
+                "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
 
 def _seq(a, b): return [str(i) for i in range(a, b + 1)]
 def _plain(pads): return {p: "~" for p in pads}
@@ -184,7 +184,7 @@ SHEETS = [
         ("note", 6, 6, "KEYBOARD"),
         ("place", "U24", 22, 22), ("place", "U25", 22, 54),
         ("place", "RN1", 52, 12), ("place", "RN2", 52, 28), ("place", "RN3", 52, 44), ("place", "RN4", 52, 60),
-        ("place", "J8", 80, 30),
+        ("place", "J8", 86, 30),
         ("col", 22, 76, "R134 R135 R136 R137 R89 R90 R95 R96 C94 C95"),
         ("note", 92, 6, "CONTROLLER PORTS"),
         ("place", "J5", 154, 14), ("place", "J6", 154, 34),

@@ -10,7 +10,7 @@
     (company "fujibench.com")
     (comment 1 "VIDEO: ANTIC, GTIA, COLOR AND VIDEO SUMMING")
     (comment 2 "Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences")
-    (comment 3 "Compared with an independent drawing: see hardware/VERIFICATION.md")
+    (comment 3 "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
     (comment 4 "Drawn from the board file; net names after Atari drawing C061852 Rev D")
   )
   (lib_symbols
@@ -3519,7 +3519,7 @@
     (dnp no)
     (uuid "7402628d-d4ee-5623-89c5-7e6244de57ae")
     (property "Reference" "U20" (at 260.35 25.07 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "CD4050" (at 260.35 36.09 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "CD4050" (at 265.76 35.89 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 264.16 30.48 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -3570,7 +3570,7 @@
     (dnp no)
     (uuid "843ff6f8-45bd-5ded-969e-c44f54fee170")
     (property "Reference" "U20" (at 260.35 40.31 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "CD4050" (at 260.35 51.33 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "CD4050" (at 265.76 51.13 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 264.16 45.72 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -3621,7 +3621,7 @@
     (dnp no)
     (uuid "e2574654-0a9b-5c53-85d9-906256e6e619")
     (property "Reference" "U20" (at 260.35 55.55 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "CD4050" (at 260.35 66.57 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "CD4050" (at 265.76 66.37 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 264.16 60.96 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -3672,7 +3672,7 @@
     (dnp no)
     (uuid "d0423ed2-b71b-56e1-bcbf-bff1e1da2769")
     (property "Reference" "U20" (at 260.35 70.79 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "CD4050" (at 260.35 81.81 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "CD4050" (at 265.76 81.61 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 264.16 76.2 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -3720,7 +3720,7 @@
     (dnp no)
     (uuid "c5751b2b-2396-5b28-a684-02a0b96dd5e6")
     (property "Reference" "U20" (at 260.35 86.03 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "CD4050" (at 260.35 97.05 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "CD4050" (at 265.76 96.85 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 264.16 91.44 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -3771,7 +3771,7 @@
     (dnp no)
     (uuid "e5c91376-71bc-5913-8a31-bba380580c2b")
     (property "Reference" "U20" (at 260.35 101.27 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "CD4050" (at 260.35 112.29 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "CD4050" (at 265.76 112.09 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 264.16 106.68 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -3822,7 +3822,7 @@
     (dnp no)
     (uuid "a40c28cd-3b35-5305-aa63-431c45c72357")
     (property "Reference" "U20" (at 259.08 138.1 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "CD4050" (at 259.08 156.74 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "CD4050" (at 265.76 156.54 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 264.16 147.32 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -4398,7 +4398,7 @@
     )
   )
   (wire
-    (pts (xy 334.01 101.6) (xy 341.63 101.6))
+    (pts (xy 334.01 101.6) (xy 344.17 101.6))
     (stroke (width 0) (type default))
     (uuid "c6d10391-aaa2-5daa-adc3-a45c14b8a631")
   )
@@ -4585,7 +4585,7 @@
     )
   )
   (wire
-    (pts (xy 334.01 132.08) (xy 341.63 132.08))
+    (pts (xy 334.01 132.08) (xy 344.17 132.08))
     (stroke (width 0) (type default))
     (uuid "5a104e7f-a964-572e-9694-0b80bae285be")
   )
@@ -4951,14 +4951,14 @@
     )
   )
   (wire
-    (pts (xy 341.63 101.6) (xy 341.63 104.14))
+    (pts (xy 344.17 101.6) (xy 344.17 104.14))
     (stroke (width 0) (type default))
     (uuid "f4a5797c-8640-5000-a05a-e4e5f156a6eb")
   )
-  (junction (at 341.63 101.6) (diameter 0) (color 0 0 0 0) (uuid "3d7d2690-3afb-51c7-a796-3ce841496b81"))
+  (junction (at 344.17 101.6) (diameter 0) (color 0 0 0 0) (uuid "3d7d2690-3afb-51c7-a796-3ce841496b81"))
   (symbol
     (lib_id "power:GND")
-    (at 341.63 104.14 0)
+    (at 344.17 104.14 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -4966,11 +4966,11 @@
     (dnp no)
     (uuid "4b469f56-2f01-58f8-b478-55a3e66cd775")
     (property "Reference" "#PWR_VIDEO010"
-      (at 341.63 104.14 0)
+      (at 344.17 104.14 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 343.53 105.74 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 341.63 104.14 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 346.07 105.74 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 344.17 104.14 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -5011,14 +5011,14 @@
     )
   )
   (wire
-    (pts (xy 341.63 132.08) (xy 341.63 134.62))
+    (pts (xy 344.17 132.08) (xy 344.17 134.62))
     (stroke (width 0) (type default))
     (uuid "215db5e8-01aa-5ab6-9468-1bf307778028")
   )
-  (junction (at 341.63 132.08) (diameter 0) (color 0 0 0 0) (uuid "6cc8166e-5cec-5b6d-8b84-6e07de2bd7d7"))
+  (junction (at 344.17 132.08) (diameter 0) (color 0 0 0 0) (uuid "6cc8166e-5cec-5b6d-8b84-6e07de2bd7d7"))
   (symbol
     (lib_id "power:GND")
-    (at 341.63 134.62 0)
+    (at 344.17 134.62 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -5026,11 +5026,11 @@
     (dnp no)
     (uuid "90bb3bd7-d662-5b1b-8a74-3772115429f7")
     (property "Reference" "#PWR_VIDEO012"
-      (at 341.63 134.62 0)
+      (at 344.17 134.62 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 343.53 136.22 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 341.63 134.62 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 346.07 136.22 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 344.17 134.62 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -5385,7 +5385,7 @@
     )
   )
   (wire
-    (pts (xy 44.45 210.82) (xy 52.07 210.82))
+    (pts (xy 44.45 210.82) (xy 54.61 210.82))
     (stroke (width 0) (type default))
     (uuid "5613beb0-7987-509f-a17b-88d2d62839c9")
   )
@@ -5467,7 +5467,7 @@
     )
   )
   (wire
-    (pts (xy 44.45 226.06) (xy 52.07 226.06))
+    (pts (xy 44.45 226.06) (xy 54.61 226.06))
     (stroke (width 0) (type default))
     (uuid "c2464be6-ba99-53f6-9535-4ac0faf24451")
   )
@@ -5661,7 +5661,7 @@
     )
   )
   (wire
-    (pts (xy 44.45 256.54) (xy 52.07 256.54))
+    (pts (xy 44.45 256.54) (xy 54.61 256.54))
     (stroke (width 0) (type default))
     (uuid "d6146eb3-7e6a-5fbe-9c3e-8d14333634d5")
   )
@@ -5696,14 +5696,14 @@
     )
   )
   (wire
-    (pts (xy 52.07 210.82) (xy 52.07 213.36))
+    (pts (xy 54.61 210.82) (xy 54.61 213.36))
     (stroke (width 0) (type default))
     (uuid "1fae4b30-26fb-514e-85e5-755106a08e8e")
   )
-  (junction (at 52.07 210.82) (diameter 0) (color 0 0 0 0) (uuid "0e4d335c-4da0-5777-8966-f8c2c78ff0ed"))
+  (junction (at 54.61 210.82) (diameter 0) (color 0 0 0 0) (uuid "0e4d335c-4da0-5777-8966-f8c2c78ff0ed"))
   (symbol
     (lib_id "power:GND")
-    (at 52.07 213.36 0)
+    (at 54.61 213.36 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -5711,11 +5711,11 @@
     (dnp no)
     (uuid "172e1fe5-e259-57c0-b0f2-5a9f073e4c89")
     (property "Reference" "#PWR_VIDEO015"
-      (at 52.07 213.36 0)
+      (at 54.61 213.36 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 53.97 214.96 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 52.07 213.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 56.51 214.96 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 54.61 213.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -5756,14 +5756,14 @@
     )
   )
   (wire
-    (pts (xy 52.07 226.06) (xy 52.07 228.6))
+    (pts (xy 54.61 226.06) (xy 54.61 228.6))
     (stroke (width 0) (type default))
     (uuid "12acb3db-916f-5daa-ac46-c66709f0af47")
   )
-  (junction (at 52.07 226.06) (diameter 0) (color 0 0 0 0) (uuid "5e865ead-5148-5c04-951c-898b9f228610"))
+  (junction (at 54.61 226.06) (diameter 0) (color 0 0 0 0) (uuid "5e865ead-5148-5c04-951c-898b9f228610"))
   (symbol
     (lib_id "power:GND")
-    (at 52.07 228.6 0)
+    (at 54.61 228.6 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -5771,11 +5771,11 @@
     (dnp no)
     (uuid "99e8422d-85a4-5fab-ba3c-556166f5aaf9")
     (property "Reference" "#PWR_VIDEO017"
-      (at 52.07 228.6 0)
+      (at 54.61 228.6 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 53.97 230.2 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 52.07 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 56.51 230.2 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 54.61 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -5786,14 +5786,14 @@
     )
   )
   (wire
-    (pts (xy 52.07 256.54) (xy 52.07 259.08))
+    (pts (xy 54.61 256.54) (xy 54.61 259.08))
     (stroke (width 0) (type default))
     (uuid "be1cf83e-1373-5357-bec1-203caeb86341")
   )
-  (junction (at 52.07 256.54) (diameter 0) (color 0 0 0 0) (uuid "b2037bdc-b766-555a-99ce-2b1fa650c5e3"))
+  (junction (at 54.61 256.54) (diameter 0) (color 0 0 0 0) (uuid "b2037bdc-b766-555a-99ce-2b1fa650c5e3"))
   (symbol
     (lib_id "power:GND")
-    (at 52.07 259.08 0)
+    (at 54.61 259.08 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -5801,11 +5801,11 @@
     (dnp no)
     (uuid "f5729bfc-a157-536a-ad79-a9eda31a91d8")
     (property "Reference" "#PWR_VIDEO018"
-      (at 52.07 259.08 0)
+      (at 54.61 259.08 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 53.97 260.68 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 52.07 259.08 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 56.51 260.68 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 54.61 259.08 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -5903,7 +5903,7 @@
     )
   )
   (wire
-    (pts (xy 110.49 210.82) (xy 118.11 210.82))
+    (pts (xy 110.49 210.82) (xy 120.65 210.82))
     (stroke (width 0) (type default))
     (uuid "2d05552a-8f18-51a4-aaef-ec38c1d5128b")
   )
@@ -5985,7 +5985,7 @@
     )
   )
   (wire
-    (pts (xy 110.49 226.06) (xy 118.11 226.06))
+    (pts (xy 110.49 226.06) (xy 120.65 226.06))
     (stroke (width 0) (type default))
     (uuid "b6ed6e75-8c49-5d15-9868-579899d3c7ca")
   )
@@ -6194,14 +6194,14 @@
     )
   )
   (wire
-    (pts (xy 118.11 210.82) (xy 118.11 213.36))
+    (pts (xy 120.65 210.82) (xy 120.65 213.36))
     (stroke (width 0) (type default))
     (uuid "2e21e53d-d901-5e5c-9603-c4539c73052c")
   )
-  (junction (at 118.11 210.82) (diameter 0) (color 0 0 0 0) (uuid "845f9e5d-ca68-5285-a2cd-ef921b824cfd"))
+  (junction (at 120.65 210.82) (diameter 0) (color 0 0 0 0) (uuid "845f9e5d-ca68-5285-a2cd-ef921b824cfd"))
   (symbol
     (lib_id "power:GND")
-    (at 118.11 213.36 0)
+    (at 120.65 213.36 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -6209,11 +6209,11 @@
     (dnp no)
     (uuid "6efba32e-d488-5467-96cb-6762ff1f2e1d")
     (property "Reference" "#PWR_VIDEO019"
-      (at 118.11 213.36 0)
+      (at 120.65 213.36 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 120.01 214.96 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 118.11 213.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 122.55 214.96 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 120.65 213.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -6254,14 +6254,14 @@
     )
   )
   (wire
-    (pts (xy 118.11 226.06) (xy 118.11 228.6))
+    (pts (xy 120.65 226.06) (xy 120.65 228.6))
     (stroke (width 0) (type default))
     (uuid "d6149585-a793-5eb4-a680-107c3fffd3f9")
   )
-  (junction (at 118.11 226.06) (diameter 0) (color 0 0 0 0) (uuid "2e3caf15-347f-5920-bd44-94c9239830e1"))
+  (junction (at 120.65 226.06) (diameter 0) (color 0 0 0 0) (uuid "2e3caf15-347f-5920-bd44-94c9239830e1"))
   (symbol
     (lib_id "power:GND")
-    (at 118.11 228.6 0)
+    (at 120.65 228.6 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -6269,11 +6269,11 @@
     (dnp no)
     (uuid "5b73aa70-a3ac-5536-b778-9ddeade8e680")
     (property "Reference" "#PWR_VIDEO021"
-      (at 118.11 228.6 0)
+      (at 120.65 228.6 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 120.01 230.2 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 118.11 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 122.55 230.2 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 120.65 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -6708,7 +6708,7 @@
     )
   )
   (wire
-    (pts (xy 191.77 241.3) (xy 199.39 241.3))
+    (pts (xy 191.77 241.3) (xy 201.93 241.3))
     (stroke (width 0) (type default))
     (uuid "43cfbb39-370b-51fe-b6a2-09331d89eb74")
   )
@@ -6800,7 +6800,7 @@
     )
   )
   (wire
-    (pts (xy 191.77 256.54) (xy 199.39 256.54))
+    (pts (xy 191.77 256.54) (xy 201.93 256.54))
     (stroke (width 0) (type default))
     (uuid "f27a33de-27f7-5f7d-bf9c-aa251416161b")
   )
@@ -6841,7 +6841,7 @@
     )
   )
   (wire
-    (pts (xy 191.77 264.16) (xy 199.39 264.16))
+    (pts (xy 191.77 264.16) (xy 201.93 264.16))
     (stroke (width 0) (type default))
     (uuid "55e35156-fcff-5bc9-9940-55646106c799")
   )
@@ -6877,14 +6877,14 @@
     )
   )
   (wire
-    (pts (xy 199.39 241.3) (xy 199.39 243.84))
+    (pts (xy 201.93 241.3) (xy 201.93 243.84))
     (stroke (width 0) (type default))
     (uuid "e8ba17df-b9e7-5959-ae87-5dfbea4a9d82")
   )
-  (junction (at 199.39 241.3) (diameter 0) (color 0 0 0 0) (uuid "608afc5c-9b4e-5705-9fe2-847ab7c99215"))
+  (junction (at 201.93 241.3) (diameter 0) (color 0 0 0 0) (uuid "608afc5c-9b4e-5705-9fe2-847ab7c99215"))
   (symbol
     (lib_id "power:GND")
-    (at 199.39 243.84 0)
+    (at 201.93 243.84 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -6892,11 +6892,11 @@
     (dnp no)
     (uuid "675eb6f4-caff-5fcf-9f8f-eb48fb2fc890")
     (property "Reference" "#PWR_VIDEO025"
-      (at 199.39 243.84 0)
+      (at 201.93 243.84 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 201.29 245.44 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 199.39 243.84 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 203.83 245.44 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 201.93 243.84 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"
@@ -6907,15 +6907,15 @@
     )
   )
   (wire
-    (pts (xy 199.39 256.54) (xy 199.39 266.7))
+    (pts (xy 201.93 256.54) (xy 201.93 266.7))
     (stroke (width 0) (type default))
     (uuid "c3050548-7d82-595e-b7c7-c89d3d86fd5c")
   )
-  (junction (at 199.39 256.54) (diameter 0) (color 0 0 0 0) (uuid "089ec908-3ed9-5f5b-9841-27f347f73602"))
-  (junction (at 199.39 264.16) (diameter 0) (color 0 0 0 0) (uuid "b704bc0c-5175-53e7-b85f-e814f0470a22"))
+  (junction (at 201.93 256.54) (diameter 0) (color 0 0 0 0) (uuid "089ec908-3ed9-5f5b-9841-27f347f73602"))
+  (junction (at 201.93 264.16) (diameter 0) (color 0 0 0 0) (uuid "b704bc0c-5175-53e7-b85f-e814f0470a22"))
   (symbol
     (lib_id "power:GND")
-    (at 199.39 266.7 0)
+    (at 201.93 266.7 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -6923,11 +6923,11 @@
     (dnp no)
     (uuid "65240f48-83ad-55be-aa14-7cf30c6c91f3")
     (property "Reference" "#PWR_VIDEO026"
-      (at 199.39 266.7 0)
+      (at 201.93 266.7 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 201.29 268.3 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 199.39 266.7 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 203.83 268.3 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 201.93 266.7 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/225f08f5-248c-57d2-bf68-c0770f646be3"

@@ -10,7 +10,7 @@
     (company "fujibench.com")
     (comment 1 "SHEET INDEX")
     (comment 2 "Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences")
-    (comment 3 "Compared with an independent drawing: see hardware/VERIFICATION.md")
+    (comment 3 "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
     (comment 4 "Drawn from the board file; net names after Atari drawing C061852 Rev D")
   )
   (lib_symbols)
@@ -27,7 +27,7 @@
     )
     (property "Sheetfile" "atari800xl_cpu.kicad_sch"
       (at 30 82.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "2"))))
   )
@@ -74,7 +74,7 @@
     )
     (property "Sheetfile" "atari800xl_ram.kicad_sch"
       (at 92 82.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "3"))))
   )
@@ -115,7 +115,7 @@
     )
     (property "Sheetfile" "atari800xl_rom.kicad_sch"
       (at 154 82.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "4"))))
   )
@@ -156,7 +156,7 @@
     )
     (property "Sheetfile" "atari800xl_video.kicad_sch"
       (at 216 82.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "5"))))
   )
@@ -203,7 +203,7 @@
     )
     (property "Sheetfile" "atari800xl_io.kicad_sch"
       (at 30 142.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "6"))))
   )
@@ -244,7 +244,7 @@
     )
     (property "Sheetfile" "atari800xl_kbd.kicad_sch"
       (at 92 142.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "7"))))
   )
@@ -285,7 +285,7 @@
     )
     (property "Sheetfile" "atari800xl_power.kicad_sch"
       (at 154 142.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "8"))))
   )
@@ -326,7 +326,7 @@
     )
     (property "Sheetfile" "atari800xl_con.kicad_sch"
       (at 216 142.5 0)
-      (effects (font (size 1 1)) (justify left top))
+      (effects (font (size 1 1)) (justify left top) (hide yes))
     )
     (instances (project "atari800xl" (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445" (page "9"))))
   )

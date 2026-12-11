@@ -10,7 +10,7 @@
     (company "fujibench.com")
     (comment 1 "RAM, ADDRESS MULTIPLEXER AND RAM TIMING")
     (comment 2 "Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences")
-    (comment 3 "Compared with an independent drawing: see hardware/VERIFICATION.md")
+    (comment 3 "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
     (comment 4 "Drawn from the board file; net names after Atari drawing C061852 Rev D")
   )
   (lib_symbols
@@ -2010,7 +2010,7 @@
     (dnp no)
     (uuid "ef72c64f-3d07-5dca-a566-b1af82fc3858")
     (property "Reference" "U26" (at 43.18 31.42 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "74LS158" (at 43.18 72.92 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LS158" (at 52.4 72.72 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 50.8 50.8 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -2294,7 +2294,7 @@
     (dnp no)
     (uuid "9d6be635-108f-5ba9-874c-e55f1ef95f9f")
     (property "Reference" "U27" (at 43.18 107.62 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "74LS158" (at 43.18 149.12 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LS158" (at 52.4 148.92 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 50.8 127 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -3884,7 +3884,7 @@
     (dnp no)
     (uuid "5e536457-a390-5b2c-b905-e9b936d6d13f")
     (property "Reference" "U28" (at 246.38 117.78 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "74LS375" (at 246.38 149.12 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LS375" (at 255.6 148.92 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 254 132.08 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -4157,7 +4157,7 @@
     (dnp no)
     (uuid "c2dde286-e8e0-55ae-919f-a4d326e8ef87")
     (property "Reference" "U30" (at 317.5 30.78 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "74LS51" (at 317.5 50.7 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LS51" (at 326.72 50.5 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-14" (at 325.12 40.64 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -4283,7 +4283,7 @@
     (dnp no)
     (uuid "c9df7e2b-f41b-5527-abf2-8ee023ba2ffb")
     (property "Reference" "U30" (at 317.5 76.51 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "74LS51" (at 317.5 96.41 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LS51" (at 326.72 96.21 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-14" (at 325.12 86.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -4379,7 +4379,7 @@
     (dnp no)
     (uuid "bcb81651-517c-5c29-a1ab-f701dd74bb99")
     (property "Reference" "U30" (at 381 31.42 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "74LS51" (at 381 50.06 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LS51" (at 387.68 49.86 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-14" (at 386.08 40.64 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -4698,7 +4698,7 @@
     (dnp no)
     (uuid "d7f0fcbe-c893-556c-be0a-5efe834fc6b0")
     (property "Reference" "U9" (at 30.48 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 30.48 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 42.24 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 40.64 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -4974,7 +4974,7 @@
     (dnp no)
     (uuid "cb19b04b-3c9b-5c0c-b785-fc8ed09df75c")
     (property "Reference" "U10" (at 76.2 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 76.2 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 87.96 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 86.36 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -5253,7 +5253,7 @@
     (dnp no)
     (uuid "badf7345-7aba-59fd-92f1-3a1917fa5249")
     (property "Reference" "U11" (at 121.92 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 121.92 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 133.68 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 132.08 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -5532,7 +5532,7 @@
     (dnp no)
     (uuid "96a4d04f-1a1e-5fc4-8146-deeae5745d04")
     (property "Reference" "U12" (at 167.64 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 167.64 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 179.4 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 177.8 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -5811,7 +5811,7 @@
     (dnp no)
     (uuid "59c519ff-e781-5a02-a3e4-64bddf77741c")
     (property "Reference" "U13" (at 213.36 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 213.36 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 225.12 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 223.52 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -6090,7 +6090,7 @@
     (dnp no)
     (uuid "0fe2025b-4168-5b03-8dee-2246b5cc7ae9")
     (property "Reference" "U14" (at 259.08 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 259.08 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 270.84 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 269.24 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -6369,7 +6369,7 @@
     (dnp no)
     (uuid "d101cc92-409d-534c-96a5-06b4e3f3fad1")
     (property "Reference" "U15" (at 304.8 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 304.8 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 316.56 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 314.96 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -6648,7 +6648,7 @@
     (dnp no)
     (uuid "1dc2adf5-c9d8-5282-b810-7533519c68ed")
     (property "Reference" "U16" (at 350.52 211.76 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "4164 64Kx1 DRAM" (at 350.52 243.1 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "4164 64Kx1 DRAM" (at 362.28 242.9 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 360.68 228.6 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"

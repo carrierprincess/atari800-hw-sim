@@ -400,6 +400,12 @@ class Drawing:
         value = self.parts[ref]["value"]
         if fields is None:
             fields = {"ref": (bx0, by0 - 1.6, "left", 0), "value": (bx0, by1 + 1.8, "left", 0)}
+            if any(a in (90, 270) for *_, a in symbol_pins(sdef)) and r == 0:      # supply pins leave through the middle: keep clear of them
+                fields = {"ref": (bx0, by0 - 1.6, "left", 0), "value": (x + 1.6, by1 + 1.6, "left", 0)}
+            if name == "Device:R_Pack04_SIP":
+                fields = {"ref": (bx0, by0 - 1.4, "left", 0), "value": (bx0 + 6.0, by0 - 1.4, "left", 0), "size": 1.0}
+            if name == "fujibench:R_Potentiometer":
+                fields = {"ref": (bx0 - 1.0, y - 1.0, "right", 0), "value": (bx0 - 1.0, y + 1.0, "right", 0), "size": 1.0}
             if len(symbol_pins(sdef)) <= 3 or name in ("74xx:74LS08", "74xx:74LS14", "4xxx:4050", "Amplifier_Operational:LM358"):
                 fields = {"ref": (bx0 + 1.0, by0 - 0.6, "left", 0), "value": (bx0 + 1.0, by1 + 1.0, "left", 0), "size": 1.0}
             if name.startswith("fujibench:Q_"):
@@ -418,7 +424,8 @@ class Drawing:
             pins = self.pins_at(ref, 1, x, y, r)
             if pins[first_pad][2] == first_dir: break
         horiz = first_dir[0] != 0
-        if horiz: f = {"ref": (x - 0.4, y + 2.4, "right", 90 if r in (90, 270) else 0), "value": (x + 0.4, y + 2.4, "left", 90 if r in (90, 270) else 0), "size": 1.0}
+        low = 3.5 if self.sym[ref][0] == "Device:Crystal" else 2.4
+        if horiz: f = {"ref": (x - 0.4, y + low, "right", 90 if r in (90, 270) else 0), "value": (x + 0.4, y + low, "left", 90 if r in (90, 270) else 0), "size": 1.0}
         else: f = {"ref": (x + 1.9, y - 0.9, "left", 90 if r in (90, 270) else 0), "value": (x + 1.9, y + 0.9, "left", 90 if r in (90, 270) else 0), "size": 1.0}
         return self.place(sh, ref, 1, x, y, r, f, finish=False)
 
@@ -446,7 +453,7 @@ class Drawing:
             net = self.parts[ref]["pads"][b]
             if net in POWER:
                 self.done.add((ref, b))
-                sh.wire(pins[b][0], yy, rail_x + (G if net == "GND" else 0), yy)
+                sh.wire(pins[b][0], yy, rail_x + (2 * G if net == "GND" else 0), yy)
                 if prev and prev[0] == net and prev[2] == i - 1: prev[1].append(yy); prev[2] = i
                 else:
                     prev = [net, [yy], i]; runs.append(prev)
@@ -454,7 +461,7 @@ class Drawing:
                 self.finish_pin(sh, ref, b, *pins[b]); prev = None
         for net, ys, _ in runs:
             up = net != "GND"            # the ground rail runs one step to the right of the supply rail
-            rx = rail_x if up else rail_x + G
+            rx = rail_x if up else rail_x + 2 * G
             end = ys[0] - G if up else ys[-1] + G
             sh.wire(rx, min(ys[0], end), rx, max(ys[-1], end))
             for yy in (ys if up else ys[:-1])[1 if up else 0:] + ([] if up else ys[-1:]): sh.junction(rx, yy)
@@ -547,9 +554,9 @@ def drawing_sheet():
             ["line", ["name", Q("")], ["start", "170", "20"], ["end", "0", "20"]],
             ["line", ["name", Q("")], ["start", "170", "9"], ["end", "0", "9"]],
             ["line", ["name", Q("")], ["start", "38", "30"], ["end", "38", "20"]],
-            t("${TITLE}", 167, 25, 2.6, True), t("fujibench.com", 35, 25, 2.2, True),
+            t("${TITLE}", 167, 26, 2.6, True), t("fujibench.com", 35, 25, 2.2, True),
             t("${COMMENT1}", 167, 14.5, 2.2, True), t("Rev ${REVISION}", 35, 14.5, 1.6), t("Sheet ${#} of ${##}", 17, 14.5, 1.3),
-            t("${COMMENT2}", 167, 6.2, 1.3), t("${COMMENT3}", 167, 3.0, 1.3), t("${COMMENT4}", 60, 3.0, 1.1)]
+            t("${COMMENT2}", 167, 6.2, 1.3), t("${COMMENT3}", 167, 3.0, 1.3), t("${COMMENT4}", 167, 21.7, 1.1)]
 
 def build():
     """Two passes: the first finds which nets are drawn on more than one sheet, the second draws."""
@@ -640,7 +647,7 @@ def main():
         root.append(["sheet", ["at", num(x), num(y)], ["size", "50", "36"], ["fields_autoplaced", "yes"],
                      ["stroke", ["width", "0.2"], ["type", "solid"]], ["fill", ["color", "0", "0", "0", "0.0000"]], ["uuid", su],
                      ["property", Q("Sheetname"), Q(sh.title), ["at", num(x), num(y - 1), "0"], font(1.27, justify="left bottom")],
-                     ["property", Q("Sheetfile"), Q(fname), ["at", num(x), num(y + 37.5), "0"], font(1.0, justify="left top")],
+                     ["property", Q("Sheetfile"), Q(fname), ["at", num(x), num(y + 37.5), "0"], font(1.0, hide=True, justify="left top")],
                      ["instances", ["project", Q(PROJECT), ["path", Q("/" + root_uuid), ["page", Q(str(i + 2))]]]]])
         ty = y + 6
         for line in spec.get("summary", []):

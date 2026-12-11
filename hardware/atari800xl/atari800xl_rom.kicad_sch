@@ -10,7 +10,7 @@
     (company "fujibench.com")
     (comment 1 "MEMORY MANAGEMENT, ROMS AND ADDRESS DECODE")
     (comment 2 "Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences")
-    (comment 3 "Compared with an independent drawing: see hardware/VERIFICATION.md")
+    (comment 3 "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
     (comment 4 "Drawn from the board file; net names after Atari drawing C061852 Rev D")
   )
   (lib_symbols
@@ -1344,7 +1344,7 @@
     (dnp no)
     (uuid "ed20a9b9-ae82-5d7e-901e-6235e2102a7c")
     (property "Reference" "U2" (at 63.5 135.56 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "74LS138" (at 63.5 161.82 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "74LS138" (at 72.72 161.62 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-16" (at 71.12 147.32 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -1787,7 +1787,7 @@
     )
   )
   (wire
-    (pts (xy 74.93 228.6) (xy 82.55 228.6))
+    (pts (xy 74.93 228.6) (xy 85.09 228.6))
     (stroke (width 0) (type default))
     (uuid "882ab997-f5cc-5ba8-8a8e-9549b80d8044")
   )
@@ -1828,7 +1828,7 @@
     )
   )
   (wire
-    (pts (xy 74.93 236.22) (xy 82.55 236.22))
+    (pts (xy 74.93 236.22) (xy 85.09 236.22))
     (stroke (width 0) (type default))
     (uuid "a173499e-2388-5eca-b57d-8cbfc543c545")
   )
@@ -1862,15 +1862,15 @@
     )
   )
   (wire
-    (pts (xy 82.55 228.6) (xy 82.55 238.76))
+    (pts (xy 85.09 228.6) (xy 85.09 238.76))
     (stroke (width 0) (type default))
     (uuid "33f56e67-5914-57da-9112-d936254250db")
   )
-  (junction (at 82.55 228.6) (diameter 0) (color 0 0 0 0) (uuid "3835dd36-247e-5c72-9774-4881818bc8e4"))
-  (junction (at 82.55 236.22) (diameter 0) (color 0 0 0 0) (uuid "c346931b-7290-5592-925c-05d7811a0733"))
+  (junction (at 85.09 228.6) (diameter 0) (color 0 0 0 0) (uuid "3835dd36-247e-5c72-9774-4881818bc8e4"))
+  (junction (at 85.09 236.22) (diameter 0) (color 0 0 0 0) (uuid "c346931b-7290-5592-925c-05d7811a0733"))
   (symbol
     (lib_id "power:GND")
-    (at 82.55 238.76 0)
+    (at 85.09 238.76 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -1878,11 +1878,11 @@
     (dnp no)
     (uuid "ae8909cc-92e6-5161-9525-55924a07049e")
     (property "Reference" "#PWR_ROM007"
-      (at 82.55 238.76 0)
+      (at 85.09 238.76 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 84.45 240.36 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 82.55 238.76 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 86.99 240.36 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 85.09 238.76 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/1ac4ab3d-072b-5de8-8118-b455df2d740c"
@@ -1908,7 +1908,7 @@
     (dnp no)
     (uuid "ce7f3a06-1130-568a-9bde-7de9dd08d0b0")
     (property "Reference" "U5" (at 185.42 39.04 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "27128 16Kx8 OS ROM" (at 185.42 93.24 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "27128 16Kx8 OS ROM" (at 194.64 93.04 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:DIP-28" (at 193.04 66.04 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"

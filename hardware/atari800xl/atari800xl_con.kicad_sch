@@ -10,7 +10,7 @@
     (company "fujibench.com")
     (comment 1 "CONNECTORS: CARTRIDGE, PARALLEL BUS, MONITOR, SERIAL I/O")
     (comment 2 "Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences")
-    (comment 3 "Compared with an independent drawing: see hardware/VERIFICATION.md")
+    (comment 3 "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
     (comment 4 "Drawn from the board file; net names after Atari drawing C061852 Rev D")
   )
   (lib_symbols
@@ -3277,7 +3277,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 81.28) (xy 245.11 81.28))
+    (pts (xy 237.49 81.28) (xy 247.65 81.28))
     (stroke (width 0) (type default))
     (uuid "192cc4ce-da3c-5fdb-8348-57eb70a26bbc")
   )
@@ -3318,7 +3318,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 88.9) (xy 245.11 88.9))
+    (pts (xy 237.49 88.9) (xy 247.65 88.9))
     (stroke (width 0) (type default))
     (uuid "74265e65-a0f9-56e2-9fe2-1814782d1810")
   )
@@ -3359,7 +3359,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 96.52) (xy 245.11 96.52))
+    (pts (xy 237.49 96.52) (xy 247.65 96.52))
     (stroke (width 0) (type default))
     (uuid "c7cb9716-af86-504f-a3c0-a0d8eafa6ccd")
   )
@@ -3400,7 +3400,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 104.14) (xy 245.11 104.14))
+    (pts (xy 237.49 104.14) (xy 247.65 104.14))
     (stroke (width 0) (type default))
     (uuid "81609818-b62a-5746-b991-77221bf64f1c")
   )
@@ -3441,7 +3441,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 111.76) (xy 245.11 111.76))
+    (pts (xy 237.49 111.76) (xy 247.65 111.76))
     (stroke (width 0) (type default))
     (uuid "2a953124-a0aa-5698-ab91-c396a9b46f37")
   )
@@ -3482,7 +3482,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 119.38) (xy 245.11 119.38))
+    (pts (xy 237.49 119.38) (xy 247.65 119.38))
     (stroke (width 0) (type default))
     (uuid "b19d6d89-87d2-5dad-9284-7820e72a2494")
   )
@@ -3523,7 +3523,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 127) (xy 245.11 127))
+    (pts (xy 237.49 127) (xy 247.65 127))
     (stroke (width 0) (type default))
     (uuid "fed44ca8-0885-5562-ad46-4c0959db1f65")
   )
@@ -3564,7 +3564,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 134.62) (xy 245.11 134.62))
+    (pts (xy 237.49 134.62) (xy 247.65 134.62))
     (stroke (width 0) (type default))
     (uuid "ec1276a6-117b-59f6-b63a-50b392c44b6a")
   )
@@ -3605,7 +3605,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 142.24) (xy 245.11 142.24))
+    (pts (xy 237.49 142.24) (xy 247.65 142.24))
     (stroke (width 0) (type default))
     (uuid "c8b6e513-8d2c-599c-97b9-af58f2731ff4")
   )
@@ -3646,7 +3646,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 149.86) (xy 245.11 149.86))
+    (pts (xy 237.49 149.86) (xy 247.65 149.86))
     (stroke (width 0) (type default))
     (uuid "93e0ccb5-a452-5432-96cc-f171fe91bcb0")
   )
@@ -3687,7 +3687,7 @@
     )
   )
   (wire
-    (pts (xy 237.49 157.48) (xy 245.11 157.48))
+    (pts (xy 237.49 157.48) (xy 247.65 157.48))
     (stroke (width 0) (type default))
     (uuid "e27799cd-7f21-5f34-bad7-73884443d087")
   )
@@ -3733,24 +3733,24 @@
     (uuid "4358ed00-472c-5908-8c40-5828b70ae155")
   )
   (wire
-    (pts (xy 245.11 81.28) (xy 245.11 160.02))
+    (pts (xy 247.65 81.28) (xy 247.65 160.02))
     (stroke (width 0) (type default))
     (uuid "1cf80faa-c0ab-5e5a-92b5-02869696610a")
   )
-  (junction (at 245.11 81.28) (diameter 0) (color 0 0 0 0) (uuid "9e422743-54f1-53ea-a7e4-f818b6f24f74"))
-  (junction (at 245.11 88.9) (diameter 0) (color 0 0 0 0) (uuid "7a518b80-f24b-51c7-9d6c-7eb38de7ecdf"))
-  (junction (at 245.11 96.52) (diameter 0) (color 0 0 0 0) (uuid "bd8522b9-3680-5c8c-a504-5365e20820f2"))
-  (junction (at 245.11 104.14) (diameter 0) (color 0 0 0 0) (uuid "e5e114ed-b9ab-5853-8586-4722bec26ed6"))
-  (junction (at 245.11 111.76) (diameter 0) (color 0 0 0 0) (uuid "76cd1826-8e51-5565-8918-196b6c56c4b4"))
-  (junction (at 245.11 119.38) (diameter 0) (color 0 0 0 0) (uuid "baa02a28-5752-5727-a89b-a8f0ea29162c"))
-  (junction (at 245.11 127) (diameter 0) (color 0 0 0 0) (uuid "2b62cdeb-392c-5c3f-83ab-5eb572ec6037"))
-  (junction (at 245.11 134.62) (diameter 0) (color 0 0 0 0) (uuid "a38bb8fe-d72a-503e-b2cd-417a7c77063a"))
-  (junction (at 245.11 142.24) (diameter 0) (color 0 0 0 0) (uuid "5808a892-4b98-5b04-9046-d8e72a71b070"))
-  (junction (at 245.11 149.86) (diameter 0) (color 0 0 0 0) (uuid "48d2e527-7205-547c-bc15-03d52d54c7ae"))
-  (junction (at 245.11 157.48) (diameter 0) (color 0 0 0 0) (uuid "cecf1c9b-e947-5708-a322-eeca3e84a488"))
+  (junction (at 247.65 81.28) (diameter 0) (color 0 0 0 0) (uuid "9e422743-54f1-53ea-a7e4-f818b6f24f74"))
+  (junction (at 247.65 88.9) (diameter 0) (color 0 0 0 0) (uuid "7a518b80-f24b-51c7-9d6c-7eb38de7ecdf"))
+  (junction (at 247.65 96.52) (diameter 0) (color 0 0 0 0) (uuid "bd8522b9-3680-5c8c-a504-5365e20820f2"))
+  (junction (at 247.65 104.14) (diameter 0) (color 0 0 0 0) (uuid "e5e114ed-b9ab-5853-8586-4722bec26ed6"))
+  (junction (at 247.65 111.76) (diameter 0) (color 0 0 0 0) (uuid "76cd1826-8e51-5565-8918-196b6c56c4b4"))
+  (junction (at 247.65 119.38) (diameter 0) (color 0 0 0 0) (uuid "baa02a28-5752-5727-a89b-a8f0ea29162c"))
+  (junction (at 247.65 127) (diameter 0) (color 0 0 0 0) (uuid "2b62cdeb-392c-5c3f-83ab-5eb572ec6037"))
+  (junction (at 247.65 134.62) (diameter 0) (color 0 0 0 0) (uuid "a38bb8fe-d72a-503e-b2cd-417a7c77063a"))
+  (junction (at 247.65 142.24) (diameter 0) (color 0 0 0 0) (uuid "5808a892-4b98-5b04-9046-d8e72a71b070"))
+  (junction (at 247.65 149.86) (diameter 0) (color 0 0 0 0) (uuid "48d2e527-7205-547c-bc15-03d52d54c7ae"))
+  (junction (at 247.65 157.48) (diameter 0) (color 0 0 0 0) (uuid "cecf1c9b-e947-5708-a322-eeca3e84a488"))
   (symbol
     (lib_id "power:GND")
-    (at 245.11 160.02 0)
+    (at 247.65 160.02 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -3758,11 +3758,11 @@
     (dnp no)
     (uuid "d156b739-9641-5cf8-a603-735920ff28f4")
     (property "Reference" "#PWR_CON014"
-      (at 245.11 160.02 0)
+      (at 247.65 160.02 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 247.01 161.62 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 245.11 160.02 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 249.55 161.62 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 247.65 160.02 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/5b10e8dc-e65a-5511-b4bc-41ba98eae3e2"
@@ -3818,7 +3818,7 @@
     (dnp no)
     (uuid "bc91f836-b03a-52b4-bbb4-22b3ef1e9d61")
     (property "Reference" "J2" (at 50.8 125.4 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "monitor DIN 5" (at 50.8 138.96 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "monitor DIN 5" (at 57.48 138.76 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:connector" (at 55.88 132.08 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"

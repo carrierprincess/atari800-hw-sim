@@ -10,7 +10,7 @@
     (company "fujibench.com")
     (comment 1 "CPU, CLOCK AND RESET")
     (comment 2 "Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences")
-    (comment 3 "Compared with an independent drawing: see hardware/VERIFICATION.md")
+    (comment 3 "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
     (comment 4 "Drawn from the board file; net names after Atari drawing C061852 Rev D")
   )
   (lib_symbols
@@ -2074,7 +2074,7 @@
     )
   )
   (wire
-    (pts (xy 54.61 71.12) (xy 62.23 71.12))
+    (pts (xy 54.61 71.12) (xy 64.77 71.12))
     (stroke (width 0) (type default))
     (uuid "8de53c59-47eb-5e60-b94b-4763d2065b01")
   )
@@ -2115,7 +2115,7 @@
     )
   )
   (wire
-    (pts (xy 54.61 78.74) (xy 62.23 78.74))
+    (pts (xy 54.61 78.74) (xy 64.77 78.74))
     (stroke (width 0) (type default))
     (uuid "79273ad5-786f-5f1a-9f06-5df29e92ac48")
   )
@@ -2179,8 +2179,8 @@
     (on_board yes)
     (dnp no)
     (uuid "dac9159b-7986-576e-84b6-503e99ef28d1")
-    (property "Reference" "Y1" (at 50.4 96.38 0) (effects (font (size 1 1)) (justify right)))
-    (property "Value" "3.579545MHz" (at 51.2 96.38 0) (effects (font (size 1 1)) (justify left)))
+    (property "Reference" "Y1" (at 50.4 97.48 0) (effects (font (size 1 1)) (justify right)))
+    (property "Value" "3.579545MHz" (at 51.2 97.48 0) (effects (font (size 1 1)) (justify left)))
     (property "Footprint" "fujibench:HC-49" (at 50.8 93.98 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
@@ -2255,7 +2255,7 @@
     )
   )
   (wire
-    (pts (xy 54.61 101.6) (xy 62.23 101.6))
+    (pts (xy 54.61 101.6) (xy 64.77 101.6))
     (stroke (width 0) (type default))
     (uuid "4144a3a2-b34a-5594-907b-87056108a0f9")
   )
@@ -2337,7 +2337,7 @@
     )
   )
   (wire
-    (pts (xy 54.61 116.84) (xy 62.23 116.84))
+    (pts (xy 54.61 116.84) (xy 64.77 116.84))
     (stroke (width 0) (type default))
     (uuid "db4cfe8f-c7a9-5b38-9015-618ffba2215f")
   )
@@ -2417,24 +2417,24 @@
     )
   )
   (wire
-    (pts (xy 62.23 71.12) (xy 62.23 81.28))
+    (pts (xy 64.77 71.12) (xy 64.77 81.28))
     (stroke (width 0) (type default))
     (uuid "536391ad-4b0e-5a8b-b3dd-958bb3cb0369")
   )
-  (junction (at 62.23 71.12) (diameter 0) (color 0 0 0 0) (uuid "2944bd07-7644-577e-882b-3aab67e6d7cf"))
-  (junction (at 62.23 78.74) (diameter 0) (color 0 0 0 0) (uuid "1bd8269d-ddd5-5f08-9b96-68b1b1d876d2"))
+  (junction (at 64.77 71.12) (diameter 0) (color 0 0 0 0) (uuid "2944bd07-7644-577e-882b-3aab67e6d7cf"))
+  (junction (at 64.77 78.74) (diameter 0) (color 0 0 0 0) (uuid "1bd8269d-ddd5-5f08-9b96-68b1b1d876d2"))
   (symbol
     (lib_id "power:GND")
-    (at 62.23 81.28 0)
+    (at 64.77 81.28 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
     (on_board no)
     (dnp no)
     (uuid "f50af371-db51-52d3-8daf-cce9db4120b0")
-    (property "Reference" "#PWR_CPU002" (at 62.23 81.28 0) (effects (font (size 1 1)) (justify left) (hide yes)))
-    (property "Value" "GND" (at 64.13 82.88 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 62.23 81.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Reference" "#PWR_CPU002" (at 64.77 81.28 0) (effects (font (size 1 1)) (justify left) (hide yes)))
+    (property "Value" "GND" (at 66.67 82.88 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 64.77 81.28 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/cc8a5dc8-0183-511b-80ac-b641f0401476"
@@ -2445,14 +2445,14 @@
     )
   )
   (wire
-    (pts (xy 62.23 101.6) (xy 62.23 104.14))
+    (pts (xy 64.77 101.6) (xy 64.77 104.14))
     (stroke (width 0) (type default))
     (uuid "3f0d054b-2f5e-57f4-81fa-f75c078f50ce")
   )
-  (junction (at 62.23 101.6) (diameter 0) (color 0 0 0 0) (uuid "4d3ab373-7aff-5839-a58c-37ad25c5add5"))
+  (junction (at 64.77 101.6) (diameter 0) (color 0 0 0 0) (uuid "4d3ab373-7aff-5839-a58c-37ad25c5add5"))
   (symbol
     (lib_id "power:GND")
-    (at 62.23 104.14 0)
+    (at 64.77 104.14 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -2460,11 +2460,11 @@
     (dnp no)
     (uuid "eebda919-5f43-55d3-b020-1ee809d977a9")
     (property "Reference" "#PWR_CPU003"
-      (at 62.23 104.14 0)
+      (at 64.77 104.14 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 64.13 105.74 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 62.23 104.14 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 66.67 105.74 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 64.77 104.14 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/cc8a5dc8-0183-511b-80ac-b641f0401476"
@@ -2505,14 +2505,14 @@
     )
   )
   (wire
-    (pts (xy 62.23 116.84) (xy 62.23 119.38))
+    (pts (xy 64.77 116.84) (xy 64.77 119.38))
     (stroke (width 0) (type default))
     (uuid "d456b06b-d2f8-5850-be14-d9d7533bdd7e")
   )
-  (junction (at 62.23 116.84) (diameter 0) (color 0 0 0 0) (uuid "a589c902-2ae6-5332-857e-0c04537ae9d7"))
+  (junction (at 64.77 116.84) (diameter 0) (color 0 0 0 0) (uuid "a589c902-2ae6-5332-857e-0c04537ae9d7"))
   (symbol
     (lib_id "power:GND")
-    (at 62.23 119.38 0)
+    (at 64.77 119.38 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -2520,11 +2520,11 @@
     (dnp no)
     (uuid "e453dfcc-0620-5982-9024-b000eadde24b")
     (property "Reference" "#PWR_CPU005"
-      (at 62.23 119.38 0)
+      (at 64.77 119.38 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 64.13 120.98 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 62.23 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 66.67 120.98 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 64.77 119.38 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/cc8a5dc8-0183-511b-80ac-b641f0401476"
@@ -2756,7 +2756,7 @@
     )
   )
   (wire
-    (pts (xy 44.45 218.44) (xy 52.07 218.44))
+    (pts (xy 44.45 218.44) (xy 54.61 218.44))
     (stroke (width 0) (type default))
     (uuid "89dc6fde-b24c-54c1-967d-dd2f76686b3c")
   )
@@ -2832,14 +2832,14 @@
     )
   )
   (wire
-    (pts (xy 52.07 218.44) (xy 52.07 220.98))
+    (pts (xy 54.61 218.44) (xy 54.61 220.98))
     (stroke (width 0) (type default))
     (uuid "8a992657-2e1e-5264-bdad-e32df76943a1")
   )
-  (junction (at 52.07 218.44) (diameter 0) (color 0 0 0 0) (uuid "dbfa43de-6d60-5308-bdcd-4ed87f1fc385"))
+  (junction (at 54.61 218.44) (diameter 0) (color 0 0 0 0) (uuid "dbfa43de-6d60-5308-bdcd-4ed87f1fc385"))
   (symbol
     (lib_id "power:GND")
-    (at 52.07 220.98 0)
+    (at 54.61 220.98 0)
     (unit 1)
     (exclude_from_sim no)
     (in_bom no)
@@ -2847,11 +2847,11 @@
     (dnp no)
     (uuid "e1184c99-c250-5ed7-8eeb-fc6353d6a14c")
     (property "Reference" "#PWR_CPU007"
-      (at 52.07 220.98 0)
+      (at 54.61 220.98 0)
       (effects (font (size 1 1)) (justify left) (hide yes))
     )
-    (property "Value" "GND" (at 53.97 222.58 0) (effects (font (size 1 1)) (justify left)))
-    (property "Footprint" "" (at 52.07 220.98 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Value" "GND" (at 56.51 222.58 0) (effects (font (size 1 1)) (justify left)))
+    (property "Footprint" "" (at 54.61 220.98 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
         (path "/3d4ee557-52b6-5dd9-b61e-4b29d62bc445/cc8a5dc8-0183-511b-80ac-b641f0401476"

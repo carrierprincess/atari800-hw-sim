@@ -56,7 +56,39 @@ Manufacturer's drawing: C061852 Rev D, one sheet (`docs/manuals/atari800xl/schem
 6485 x 5094 pixels at 300 dpi). The Field Service Manual Rev 2 (44 pages) says on PDF page 35 that
 the schematic and silkscreen were attached to its cover; no schematic page was found in it.
 
-Schematic file: none (`not drawn`). The rows below describe the net list in the board file.
+Schematic file: `atari800xl/atari800xl.kicad_sch` and eight function sheets (`atari800xl_cpu`, `_ram`,
+`_rom`, `_video`, `_io`, `_kbd`, `_power`, `_con`), drawn by `tools/make_atari800xl_schematic.py` from the
+board file and the hand-written layout `tools/atari800xl_schematic_layout.py`. Renders in our own colors:
+`docs/media/atari800xl-schematic/` (`tools/render_atari800xl_schematic.py`). The sheets are drawn as
+labeled blocks: every pin carries its net name, parts are grouped by function, supply and pull-up
+parts share drawn rails; signal wires between chips are not drawn.
+
+| Check of the schematic file | Method | Result (2026-12-11) | State |
+| --- | --- | --- | --- |
+| Against the board file | `python3 tools/compare_netlists.py`: exports the schematic's netlist and compares every part, value, pad and net, names included | 319 parts, 1373 pads, 344 nets: identical, 0 differences | `checked against the running net list` (the schematic equals the board file the simulator's table is generated from; bench tests not run for this check) |
+| Electrical rule check | `kicad-cli sch erc --severity-all` | 51 `isolated_pin_label` (the board's 51 one-pad nets), 5 `pin_not_driven` (U19.5 spare gate; U28.1, U28.7, U28.4; U20.9: inputs that are one-pad nets on the board), 426 `lib_symbol_issues` and 339 `footprint_link_issues` (this machine has no library table for the command-line tool; the board's footprint names have no library). No shorts, no unconnected pins, no dangling wires or labels | accepted as listed |
+| Against an independent redraw (Bit Preserve `Atari/800XL`, old-format schematic, 17 files) | `tools/read_legacy_sch.py` (our own reader of the old format) then `tools/compare_netlists.py --independent nets.json --map tools/atari800xl_independent_refs.json`: parts matched by designator, nets by the pins they join, two-pin parts turned to agree | 1288 pins compared; 443 pins in 101 groups keep different company. Parts only ours: 15. Parts only theirs: 19 (17 of them PAL-only, sheet note 7). Each group was then read against Atari's sheet once, by one reader: 11 causes are the redraw's mistakes, 2 are PAL-only variation, 5 cannot be settled from the sheet, 20 are places where Atari's sheet disagrees with our board (below) | `checked against an independent redraw` for the logic blocks; the 20 items below are open |
+
+Where Atari's sheet C061852 Rev D disagrees with our board file (found by the comparison above; one
+reading of the sheet, two of them looked at a second time; none changed in the board):
+
+- Supply rail of single parts. Sheet `+5A`, board `+5B`: R12, R15, R19, R20, J4 pin 13, R80. Sheet `+5B`,
+  board `+5A`: U26 pin 16, R32, R33. (R19 and R20 were looked at twice.) The sheet prints only "+5" at
+  U27 pin 16/C32 and U18 pin 14/C43. `+5A` and `+5B` are the same 5 V supply behind L1 and L2.
+- R93 (4.7K pull-up): the sheet puts it on the J1 pin 13 side of R118, the board on the PIA CB1 side
+  (looked at twice).
+- L24: the sheet puts it between logic ground and a separate return node for C98 minus, J5 pin 8 and
+  J6 pin 8; the board has both ends on `GND`. C102 pin 2 and J7 pin 2 go to the chassis symbol on the
+  sheet and to `GND` on the board.
+- J9 pins 33, 37, 39, 47: separate reserved stubs on the sheet, one net `RESERVED` on the board. J9 pin
+  48 is on the sheet and has no pad on the board.
+- Designators only (the connections agree): U24 and U25 are exchanged; C64/C65 exchanged; C71/C72 exchanged.
+- The channel-select switch on J3 pin 4 (sheet note 5) is not on the board.
+
+The redraw's own mistakes, by the sheet: GTIA pins 23/24 (LUM2/LUM3) exchanged; J7 pins 5/6 exchanged;
+RN3/RN4 first sections exchanged; R98-R105, R80, C81, L12, L13 missing; an isolated keyboard supply
+net; C104 and C110 drawn where the sheet reads C109 and C112. Not settled by the sheet: the values of
+R134-R136 (redraw: 370), R137 (470 or 430) and RN1-RN4 (redraw: 470).
 
 The board file is the master copy. `src/atari800xl_board_data.c`, which the simulator is compiled
 with, is byte-for-byte what `tools/gen_board_from_kicad.py` writes from the board file today

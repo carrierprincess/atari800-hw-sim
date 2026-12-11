@@ -10,7 +10,7 @@
     (company "fujibench.com")
     (comment 1 "POWER INPUT AND SUPPLY RAILS")
     (comment 2 "Nets identical to the board the simulator runs: 319 parts, 1373 pads, 344 nets, 0 differences")
-    (comment 3 "Compared with an independent drawing: see hardware/VERIFICATION.md")
+    (comment 3 "Compared with an independent drawing: 101 groups of differing pins, listed in hardware/VERIFICATION.md")
     (comment 4 "Drawn from the board file; net names after Atari drawing C061852 Rev D")
   )
   (lib_symbols
@@ -1091,7 +1091,7 @@
     (dnp no)
     (uuid "9478bea4-365f-5fdc-8c4e-7436648f24d4")
     (property "Reference" "J7" (at 40.64 33.96 0) (effects (font (size 1.27 1.27)) (justify left)))
-    (property "Value" "Power jack" (at 40.64 47.52 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "Power jack" (at 47.32 47.32 0) (effects (font (size 1.27 1.27)) (justify left)))
     (property "Footprint" "fujibench:connector" (at 45.72 40.64 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (instances
       (project "atari800xl"
