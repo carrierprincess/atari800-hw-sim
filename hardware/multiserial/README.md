@@ -202,7 +202,16 @@ TCA9555 (I2C1, address 0x20):
 
 ## Layout
 
-- The board is 180 x 125 mm, 2 layers.
+- The board is 180 x 125 mm, 4 layers: signal, ground plane, 3.3 V plane, signal. Ground is also
+  poured on both outer layers. Four layers were chosen (owner, 2026-12-11) so that Espressif's
+  ESP32-S3-WROOM-1 footprint can keep its 0.2 mm ground-pad vias, and for the module's RF ground.
+- Design rules follow JLCPCB's multilayer capabilities (jlcpcb.com/capabilities/pcb-capabilities,
+  read 2026-12-11): trace and space 0.09 mm at 1 oz, vias 0.15 mm hole / 0.25 mm diameter, holes
+  from 0.15 mm, via hole to hole 0.2 mm, routed edge to copper 0.2 mm. That page also gives
+  "0.15 mm" as the minimum via annular ring, which does not agree with its own 0.15 / 0.25 mm via
+  (0.05 mm ring). The board's own net classes are wider than either: 0.2 mm tracks with 0.15 mm
+  clearance, power 0.5 mm, and vias 0.6 / 0.3 mm (power 0.8 / 0.4 mm). Only the ESP32's own pad
+  vias are smaller.
 - The four DE-9 plugs are on the rear edge, with their transceiver groups below them.
 - The MIDI sockets and the 5 V jack are on the right edge.
 - The ESP32 is on the left edge. Its antenna end is flush with the edge, as Espressif's layout
@@ -210,6 +219,19 @@ TCA9555 (I2C1, address 0x20):
   beside the antenna.
 - Along the front edge: SIO IN and SIO CHAIN, USB-C, Qwiic, TTL, CAN, the IR LED and the IR
   receiver.
+
+## Corrections to KiCad library data, and where they come from
+
+- **MAX3221 ROUT pin type.** The schematic's copy of `Interface_UART:MAX3221` has ROUT typed as
+  tri-state, not output. The TI MAX3221 data sheet (SLLS348P) says: "Low input [on EN] enables
+  receiver ROUT output. High input sets ROUT to high impedance" (pin functions, page 3; function
+  table, page 12). The generator's `PIN_TYPE` table does this. With it, ERC no longer reports the
+  two groups' shared receiver outputs.
+- **Silkscreen at the board edge.** Footprint silkscreen that reaches the board edge is cut back
+  to stop 0.3 mm inside it. This applies to the D-subs, USB-C, barrel jack, JST connectors, IR
+  parts, and the ESP32's antenna end. Lines are clipped; other shapes that cross are left off.
+  Copper and courtyards are untouched. Those footprints on the board therefore differ from the
+  KiCad library copies in silkscreen only.
 
 ## Footprints that are not KiCad's
 
@@ -222,6 +244,8 @@ TCA9555 (I2C1, address 0x20):
   - All 7 holes are 1.8 mm (EasyEDA had 1.3 and 1.6 mm), on 2.6 mm pads.
   - From the front face: pegs at 2.5 mm, pins 1-3 at 12.5 mm, pins 4-5 at 14.6 mm (EasyEDA had
     2.3 and 12.3 mm). That makes the gap between the two pin rows 2.1 mm, as drawn.
+  - The front silkscreen line is drawn 0.4 mm behind the front face, so it clears the edge the
+    socket is flush with.
   - Check it against a sample before ordering.
 
 ## Checks (rev 0.1)
@@ -233,9 +257,6 @@ See "Check results" below; the numbers are from the committed files.
 - RS-422/485 connector (Mac mini-DIN-8): see "What fit".
 - The SIO socket has no supplier number (the FujiNet parts list gives AT60-202-2031 with no
   JLCPCB number).
-- The ESP32-S3-WROOM-1 footprint (KiCad's) has twelve 0.2 mm vias in its ground pad. The board
-  rule is a 0.3 mm minimum hole. JLCPCB's limit for a 2-layer board must be confirmed, or the
-  board moved to 4 layers.
 - Footprints whose fit to the maker's drawing is not checked: DE-9 (C75750), barrel jack
   (C16214), headers, buttons, TSOP38238 (KiCad's MINICAST pattern), and DIN-504 (corrected, see
   above).

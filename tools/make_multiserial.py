@@ -466,7 +466,7 @@ POWER_FLAGS = ["GND", "VIN", "VBUS", "DC_IN", "SIO_5V", "+1V1", "VREG_AVDD", "IR
 POWER_NETS = ["+3V3", "+1V1", "VIN", "VBUS", "DC_IN", "GND", "VREG_AVDD", "VREG_LX", "TTL_VCC", "IR_A", "IR_K"]
 
 # --- routing: net classes (width, clearance, via diameter, via drill) as the C64 FujiNet board ---
-CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.5, 0.15, 0.8, 0.4)}   # 0.15 mm: the 0.5 mm-pitch parts
+CLASSES = {"Default": (0.2, 0.15, 0.6, 0.3), "Power": (0.3, 0.15, 0.6, 0.3)}   # power stays narrow enough to end on 0.4 mm-pitch pads; the planes carry the current
 CLASS_OF = {n: "Power" for n in POWER_NETS}
 SES = os.path.join(ROOT, "hardware", NAME, NAME + ".ses")
 # JLCPCB's multilayer capabilities (jlcpcb.com/capabilities/pcb-capabilities, read 2026-12-11):
@@ -696,7 +696,7 @@ def write_project(path):
                 "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
                 "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0,
                 "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": 2147483647},
-               {"name": "Power", "clearance": 0.15, "track_width": 0.5, "via_diameter": 0.8, "via_drill": 0.4,
+               {"name": "Power", "clearance": 0.15, "track_width": 0.3, "via_diameter": 0.6, "via_drill": 0.3,
                 "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
                 "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0,
                 "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": 0}]
