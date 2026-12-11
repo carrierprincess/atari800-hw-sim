@@ -10,7 +10,8 @@
  * state, Q6, Q7, the data register's top bit and the read pulse to the next state and a command
  * for the 74LS323 data register, on every rising edge of the slot's Q3 clock (2 MHz). The P5
  * PROM is the boot code at the slot's I/O select addresses. A 556 holds the selected drive's
- * /ENABLE low for about a second after the program turns the motor off.
+ * /ENABLE low for about a second after the program turns the motor off. RD DATA and WR PROT are
+ * one line each, shared by the two drive headers; each drive drives them only while enabled.
  *
  * Everything the card knows comes from the slot's pins: it runs from the slot's +5 V and passes
  * the slot's supplies to the drives, it is reset by /RES, and with no Q3 clock nothing moves.

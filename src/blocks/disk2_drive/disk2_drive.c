@@ -266,8 +266,11 @@ static ps_t drive_step(block_t *b) {
     }
 #undef HIGH
     let_go(d);
-    d->cable.out[A2DISK_RD_DATA] = DRV_BIT(pulse);
-    d->cable.out[A2DISK_WR_PROT] = DRV_BIT(protect);
+    /* the read pulse and the write protect sensor reach the card only while enabled */
+    if (enabled) {
+        d->cable.out[A2DISK_RD_DATA] = DRV_BIT(pulse);
+        d->cable.out[A2DISK_WR_PROT] = DRV_BIT(protect);
+    }
     return b->now + STEP_PS;
 }
 

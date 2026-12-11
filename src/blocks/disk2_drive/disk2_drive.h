@@ -6,7 +6,9 @@
  * (family "apple-disk-20", links/apple_disk.h). Everything it does comes from that cable: it runs
  * from the card's +12 V and +5 V, spins while /ENABLE is low, moves the head on the phase lines
  * while enabled, writes while /WR REQUEST is low and sends each flux reversal it reads back as a
- * pulse on RD DATA. Unplugged or unpowered it does nothing and drives nothing.
+ * pulse on RD DATA. RD DATA and WR PROT are driven only while /ENABLE is low (the card shares
+ * them between its two headers); disabled, the drive lets go of them. Unplugged or unpowered it
+ * does nothing and drives nothing.
  *
  * The card sets the drive's pace: the drive takes one step for each clock of the card's
  * sequencer (port_step_far), about 490 ns.

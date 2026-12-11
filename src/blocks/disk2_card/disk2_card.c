@@ -25,7 +25,7 @@ typedef struct {
     uint8_t  reg;                       /* 74LS323 */
     uint8_t  bus;                       /* the data bus as the 323 sees it */
     uint32_t off_in;                    /* the 556: clocks until it lets go */
-    bool     rd_was;                    /* RD DATA at the last clock: the card acts on its rising edge */
+    bool     rd_was;                    /* RD DATA at the last clock (74LS174 Q3): the card acts on its falling edge */
     /* what the slot's lines were at the last settle */
     bool     q3_was, devsel_was;
     bool     powered;                   /* the slot's +5 V reached the card at the last settle */
@@ -106,7 +106,11 @@ static void supply_header(port_t *h, const port_t *slot) {
 }
 
 /* One rising edge of Q3: the 556 counts, each drive header carries this clock's lines and its
- * drive takes a step, and the sequencer moves on what the selected drive sent back. */
+ * drive takes a step, and the sequencer moves on what came back. RD DATA and WR PROT are one
+ * line each on the card, shared by both headers: a drive drives them only while its /ENABLE is
+ * low (Sather, Understanding the Apple II, p. 9-13: the enable "enables ... control of the read
+ * pulse and write protect inputs to the controller"). A line low at either header is low; an
+ * open line reads high. */
 static void lss_clock(d2card_t *c) {
     if (c->off_in && !--c->off_in) c->motor = false;
     bool writing = c->q7 && c->motor;
@@ -123,9 +127,14 @@ static void lss_clock(d2card_t *c) {
         o[A2DISK_WR_DATA] = DRV_BIT((c->state >> 3) & 1);
         if (!h->link) continue;
         port_step_far(h);
-        if (c->drive2 == (k == 1)) { rd = ttl(h, A2DISK_RD_DATA); wr_prot = ttl(h, A2DISK_WR_PROT); }
+        rd = rd && ttl(h, A2DISK_RD_DATA);
+        wr_prot = wr_prot && ttl(h, A2DISK_WR_PROT);
     }
-    bool pulse = rd && !c->rd_was;
+    /* The read pulse synchronizer (050-0005-01): RD DATA into 74LS174 D4, Q4 into D3, so Q4 is
+     * this clock's sample and Q3 the one before; the 74LS132 gate takes Q3 and Q4 through a
+     * 74LS05 inverter, and its output is the P6's /pulse input. A pulse is a high that went
+     * low: the card acts on RD DATA's falling edge. */
+    bool pulse = !rd && c->rd_was;
     c->rd_was = rd;
     uint8_t b = c->lss[c->state << 4 | (c->q7 ? 8 : 0) | (c->q6 ? 4 : 0) | (c->reg >> 7) << 1 | (pulse ? 0 : 1)];
     c->state = b >> 4;
