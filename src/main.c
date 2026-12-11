@@ -35,6 +35,7 @@
 #include "tv.h"
 #include "vidout.h"
 #include "ui.h"
+#include "machine.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +73,7 @@ static struct {
     int nhex;
     bool disk_view;
     int simple_drive;
+    const char *machine;        /* a computer from the catalog (machine.h) instead of an Atari */
     int no_flux;
     int drive;              /* -1 default, 0 removed, 1 attached */
     bool fujinet;           /* plug the FujiNet into the SIO port */
@@ -567,6 +569,50 @@ static void usage(const char *prog) {
            "  --frames N            UI frames before --screenshot (default 60)\n", prog);
 }
 
+/* Run a computer from the catalog without a window: the same options as the Atari path where
+ * they apply (--headless N, --text, --regs, A800HW_TYPE, A800HW_TYPE_AT). */
+static int run_machine_headless(const machine_ops_t *ops) {
+    machine_t *m = ops->create();
+    if (!m) { fprintf(stderr, "%s %s: out of memory\n", ops->maker, ops->name); return 1; }
+    if (args.file) {
+        char msg[300];
+        if (!ops->load_file(m, args.file, msg, sizeof(msg))) fprintf(stderr, "%s\n", msg);
+        else printf("%s\n", msg);
+    }
+    const char *type_str = getenv("A800HW_TYPE");
+    int type_from = getenv("A800HW_TYPE_AT") ? atoi(getenv("A800HW_TYPE_AT")) : 120;
+    int type_idx = 0, wait_until = 0;
+    clock_t t0 = clock();
+    int frames = args.headless_frames > 0 ? args.headless_frames : 300;
+    for (int f = 0; f < frames; f++) {
+        if (type_str && f >= type_from && f >= wait_until && type_str[type_idx] && ops->keys_idle(m)) {
+            if (type_str[type_idx] == '~') wait_until = f + 60;
+            else ops->type_char(m, (unsigned char)type_str[type_idx]);
+            type_idx++;
+        }
+        ops->run_frame(m);
+    }
+    double elapsed = (double)(clock() - t0) / CLOCKS_PER_SEC;
+    double emu = (double)frames * ops->frame_cycles(m) / ops->cpu_hz(m);
+    if (args.regs) {
+        char rbuf[128];
+        ops->cpu_regs(m, rbuf, sizeof(rbuf));
+        printf("%s %s CPU: %s  (%.1f%% realtime)\n", ops->maker, ops->name, rbuf, elapsed > 0 ? emu / elapsed * 100.0 : 0.0);
+        int n;
+        const port_desc_t *pt = ops->ports(m, &n);
+        printf("Ports:");
+        for (int i = 0; i < n; i++) printf(" %s (%s)%s", pt[i].name, port_type_name(pt[i].type), i + 1 < n ? "," : "\n");
+    }
+    if (args.text) ops->print_text(m);
+    if (args.shot) {
+        int w, h;
+        const uint32_t *px = ops->screen(m, &w, &h);
+        if (!png_write_rgba(args.shot, px, w, h)) fprintf(stderr, "cannot write %s\n", args.shot);
+    }
+    ops->destroy(m);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -590,6 +636,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--fast"))    args.fast = 1;
         else if (!strcmp(a, "--no-fast")) args.fast = 0;
         else if (!strcmp(a, "--810-rom") && i + 1 < argc) { args.rom810 = argv[i + 1]; i++; }
+        else if (!strcmp(a, "--apple2")) args.machine = "apple2plus";
+        else if (!strcmp(a, "--machine") && i + 1 < argc) args.machine = argv[++i];
         else if (!strcmp(a, "--simple-drive")) args.simple_drive = 1;
         else if (!strcmp(a, "--no-flux")) args.no_flux = 1;
         else if (!strcmp(a, "--drive")) args.drive = 1;
@@ -632,6 +680,18 @@ int main(int argc, char **argv) {
         const char *kind = atari_file_inspect(args.file, info, sizeof(info), &bad);
         if (kind && !strcmp(kind, "program"))
             with_basic = false;     /* Boot full 48K RAM without BASIC cart for .xex binaries */
+    }
+    if (args.machine) {
+        const machine_ops_t *ops = machine_find(args.machine);
+        if (!ops) {
+            fprintf(stderr, "no machine called %s; the catalog has:", args.machine);
+            for (int i = 0; machine_catalog(i); i++) fprintf(stderr, " %s", machine_catalog(i)->id);
+            fprintf(stderr, "\n");
+            return 1;
+        }
+        if (args.headless_frames <= 0)
+            fprintf(stderr, "%s %s has no window yet; running it headless\n", ops->maker, ops->name);
+        return run_machine_headless(ops);
     }
     board = args.xe ? atari800_create_xe(with_basic) :
             args.m800 && !args.xl ? atari800_create(with_basic) : atari800_create_xl(with_basic);

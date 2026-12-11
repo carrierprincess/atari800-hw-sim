@@ -17,7 +17,7 @@ include(CheckIPOSupported)
 check_ipo_supported(RESULT HAVE_LTO OUTPUT LTO_ERR LANGUAGES C)
 
 set(SIM_SRC
-  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/analog.c src/atari800.c
+  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/machine.c src/apple2.c src/flux.c src/disk2.c src/analog.c src/atari800.c
   src/atari800_board_data.c src/atari800xl_board_data.c
     src/atari130xe_board_data.c src/d810_board_data.c src/fujinet_board_data.c
   src/bench.c src/sio_cable.c
