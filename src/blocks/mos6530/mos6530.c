@@ -89,7 +89,14 @@ static void rriot_settle(block_t *b) {
     drive_ports(r);
 }
 
-block_t *mos6530_create(int part) {
+int mos6530_part_of(const char *marking) {
+    if (marking && !strcmp(marking, "6530-002")) return MOS6530_002;
+    if (marking && !strcmp(marking, "6530-003")) return MOS6530_003;
+    return -1;
+}
+
+block_t *mos6530_create(int part, const uint8_t rom[1024]) {
+    if ((part != MOS6530_002 && part != MOS6530_003) || !rom) return NULL;
     rriot_t *r = calloc(1, sizeof *r);
     if (!r) return NULL;
     r->part = part;
@@ -101,38 +108,14 @@ block_t *mos6530_create(int part) {
     r->blk.ports = &r->pins;
     r->blk.nports = 1;
     riot6530_reset(&r->chip);
+    memcpy(r->rom, rom, 1024);
+    r->chip.rom = r->rom;
     /* RAM contents at power-up are whatever the cells settle to */
     for (int i = 0; i < 64; i++) r->chip.ram[i] = (uint8_t)(i * 37 + 11);
     return &r->blk;
 }
 
-bool mos6530_set_rom(block_t *b, const uint8_t *data, size_t len, char *msg, size_t msglen) {
-    rriot_t *r = self(b);
-    if (len != 1024) { snprintf(msg, msglen, "%zu bytes: a 6530's ROM is 1024", len); return false; }
-    memcpy(r->rom, data, 1024);
-    r->chip.rom = r->rom;
-    snprintf(msg, msglen, "%s: 1K ROM image loaded", b->name);
-    return true;
-}
-
-bool mos6530_load(block_t *b, const char *path, char *msg, size_t msglen) {
-    FILE *f = fopen(path, "rb");
-    if (!f) { snprintf(msg, msglen, "cannot open %s", path); return false; }
-    uint8_t buf[1025];
-    size_t n = fread(buf, 1, sizeof buf, f);
-    fclose(f);
-    if (n != 1024) { snprintf(msg, msglen, "%s: %zu bytes, a 6530's ROM is 1024", path, n); return false; }
-    return mos6530_set_rom(b, buf, n, msg, msglen);
-}
-
 const riot6530_t *mos6530_state(const block_t *b) { return &self(b)->chip; }
-
-static const char *rriot_set(block_t *b, const char *key, const char *value) {
-    static char why[160];
-    if (strcmp(key, "image")) return "unknown parameter";
-    if (!*value) { self(b)->chip.rom = NULL; return NULL; }
-    return mos6530_load(b, value, why, sizeof why) ? NULL : why;
-}
 
 static void rriot_destroy(block_t *b) {
     rriot_t *r = self(b);
@@ -140,9 +123,10 @@ static void rriot_destroy(block_t *b) {
     free(r);
 }
 
-static block_t *create_default(void) { return mos6530_create(MOS6530_002); }
+/* There is no 6530 without a mask: one is made only with its contents (mos6530_create). */
+static block_t *create_default(void) { return NULL; }
 
 const block_class_t MOS6530_BLOCK = {
     .type = "mos6530", .title = "6530 ROM-RAM-I/O-timer",
-    .create = create_default, .destroy = rriot_destroy, .settle = rriot_settle, .set = rriot_set,
+    .create = create_default, .destroy = rriot_destroy, .settle = rriot_settle,
 };

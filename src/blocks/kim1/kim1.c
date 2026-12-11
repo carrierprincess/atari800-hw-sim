@@ -448,13 +448,6 @@ uint8_t kim1_peek_ram(block_t *b, uint16_t addr) {
     return x;
 }
 
-bool kim1_set_rom(block_t *b, const char *socket, const uint8_t *data, size_t len, char *msg, size_t msglen) {
-    kim_t *v = self(b);
-    block_t *chip = !strcmp(socket, "u2") ? v->u2 : !strcmp(socket, "u3") ? v->u3 : NULL;
-    if (!chip) { snprintf(msg, msglen, "the KIM-1 has no ROM socket %s", socket); return false; }
-    return mos6530_set_rom(chip, data, len, msg, msglen);
-}
-
 int kim1_probe(block_t *b, const char *net) {
     kim_t *v = self(b);
     char full[64];
@@ -465,13 +458,6 @@ int kim1_probe(block_t *b, const char *net) {
 
 static const char *kim_set(block_t *b, const char *key, const char *value) {
     kim_t *v = self(b);
-    static char why[200];
-    if (!strcmp(key, "u2 rom") || !strcmp(key, "u3 rom")) {
-        block_t *chip = key[1] == '2' ? v->u2 : v->u3;
-        const char *r = chip->cls->set(chip, "image", value);
-        if (r) { snprintf(why, sizeof why, "%s", r); return why; }
-        return NULL;
-    }
     int k = -1;
     bool closed;
     if (!strcmp(key, "sst")) {
@@ -497,7 +483,35 @@ static const char *kim_set(block_t *b, const char *key, const char *value) {
     return NULL;
 }
 
-block_t *kim1_create(char *msg, size_t msglen) {
+/* A 6530 for a soldered position, or NULL (with *bad set and the reason in msg) when the chip does
+ * not fit; NULL with *bad clear for an empty position. */
+static block_t *rriot_for(const kim1_chip_t *c, const char *ref, bool *bad, char *msg, size_t msglen) {
+    *bad = false;
+    if (!c || !c->contents) return NULL;
+    int part = mos6530_part_of(c->part);
+    *bad = true;
+    if (part < 0) { snprintf(msg, msglen, "%s takes a 6530 (40 pins); a %s does not fit", ref, c->part ? c->part : "(unmarked part)"); return NULL; }
+    if (c->len != 1024) { snprintf(msg, msglen, "%s: a %s's mask holds 1024 bytes, not %zu", ref, c->part, c->len); return NULL; }
+    *bad = false;
+    return mos6530_create(part, c->contents);
+}
+
+/* A position built with no chip: bare pads, nothing on them. */
+static void empty_pads(kim_t *v, const char *ref) {
+    int part = net_sim_find_part(&v->sim, ref);
+    if (part < 0) return;
+    sim_part_t *p = &v->sim.parts[part];
+    p->removed = true;
+    p->eval = NULL;
+    for (int k = 0; k < p->npins; k++) v->sim.pins[p->first_pin + k].flags = 0;
+}
+
+block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen) {
+    bool bad2, bad3;
+    block_t *u2 = rriot_for(build ? &build->u2 : NULL, "U2", &bad2, msg, msglen);
+    if (bad2) return NULL;
+    block_t *u3 = rriot_for(build ? &build->u3 : NULL, "U3", &bad3, msg, msglen);
+    if (bad3) { if (u2) u2->cls->destroy(u2); return NULL; }
     kim_t *v = calloc(1, sizeof *v);
     if (!v) { snprintf(msg, msglen, "out of memory"); return NULL; }
     v->blk.cls = &KIM1_BLOCK;
@@ -506,11 +520,13 @@ block_t *kim1_create(char *msg, size_t msglen) {
     net_sim_init(&v->sim, &bd_kim1, &(net_sim_desc_t){ rail_of, kind_of, 1.0 });
     setup_passives(v);
     v->cpu = mos6502_create();
-    v->u2 = mos6530_create(MOS6530_002);
-    v->u3 = mos6530_create(MOS6530_003);
+    v->u2 = u2;
+    v->u3 = u3;
+    if (!u2) empty_pads(v, "KIM_U2");
+    if (!u3) empty_pads(v, "KIM_U3");
     bool ok = seat(v, "KIM_U1", v->cpu, MOS6502_PIN_LIST) &&
-              seat(v, "KIM_U2", v->u2, MOS6530_PIN_LIST) &&
-              seat(v, "KIM_U3", v->u3, MOS6530_PIN_LIST) &&
+              (!u2 || seat(v, "KIM_U2", u2, MOS6530_PIN_LIST)) &&
+              (!u3 || seat(v, "KIM_U3", u3, MOS6530_PIN_LIST)) &&
               seat(v, "KIM_U4", sn74145_create(), SN74145_PIN_LIST) &&
               seat(v, "KIM_U24", sn74145_create(), SN74145_PIN_LIST) &&
               seat(v, "KIM_U13", sn74125_create(), SN74125_PIN_LIST) &&
@@ -605,9 +621,10 @@ static void kim_destroy(block_t *b) {
     free(v);
 }
 
+/* A KIM-1 put down with no chips from the collection: U2 and U3 are bare pads. */
 static block_t *create_default(void) {
     char msg[128];
-    return kim1_create(msg, sizeof msg);
+    return kim1_create(NULL, msg, sizeof msg);
 }
 
 const block_class_t KIM1_BLOCK = {

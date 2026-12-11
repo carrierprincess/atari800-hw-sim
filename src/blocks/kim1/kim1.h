@@ -35,8 +35,13 @@
  * The board's +5 V and ground are its rails, as on the other computer blocks, until the bench's
  * power families are in.
  *
- * Parameters: "u2 rom", "u3 rom" (the 6530s' ROM image files; never shipped with the program),
- * "sst" (on, off), "key <name>" (down, up) for the keys 0-9, A-F, AD, DA, +, GO, PC, RS and ST. */
+ * U2 and U3, the 6530-002 and -003, are soldered to the board (the User Manual's parts list,
+ * Appendix A, has no IC sockets): they are fixed when the board is built (kim1_create), from
+ * chips the owner's collection holds, and the board has no port for them. A position built with
+ * no chip has empty pads: nothing answers there, and with no U2 the monitor never runs. A 6530 of
+ * the other mask in a position decodes and reads as that chip would.
+ *
+ * Parameters: "sst" (on, off), "key <name>" (down, up) for the keys 0-9, A-F, AD, DA, +, GO, PC, RS and ST. */
 #ifndef BLOCKS_KIM1_H
 #define BLOCKS_KIM1_H
 
@@ -46,7 +51,20 @@
 
 extern const block_class_t KIM1_BLOCK;
 
-block_t *kim1_create(char *msg, size_t msglen);
+/* A chip for a soldered position: its part number as marked ("6530-002") and its contents (the
+ * mask ROM, 1024 bytes). contents NULL leaves the position's pads empty. */
+typedef struct { const char *part; const uint8_t *contents; size_t len; } kim1_chip_t;
+typedef struct { kim1_chip_t u2, u3; } kim1_build_t;
+
+/* The processor's clock (the 1 MHz crystal X1), and the run the bench paces by (1/60 s; the board
+ * has no video frame). */
+#define KIM1_CPU_HZ       1000000.0
+#define KIM1_FRAME_CYCLES 16667
+
+/* Builds a KIM-1 with the chips in build (NULL: both positions empty). NULL, with the reason in
+ * msg, when a chip does not fit its position: a part that is not a 6530 mask this model knows,
+ * or contents that are not the 1024 bytes of one. */
+block_t *kim1_create(const kim1_build_t *build, char *msg, size_t msglen);
 
 port_t  *kim1_application_port(block_t *b);
 port_t  *kim1_expansion_port(block_t *b);
@@ -61,10 +79,6 @@ void     kim1_display(block_t *b, float bright[6][7]);
  * when it is at least half as bright as the brightest one. 0 for every digit when all are
  * dark. */
 void     kim1_display_segments(block_t *b, uint8_t seg[6]);
-
-/* Fills a 6530's ROM socket from bytes (the page's file picker): socket "u2" (6530-002) or "u3"
- * (6530-003), 1024 bytes. False, with the reason in msg, when it does not fit. */
-bool     kim1_set_rom(block_t *b, const char *socket, const uint8_t *data, size_t len, char *msg, size_t msglen);
 
 /* For instruments and tests: the chip blocks, a byte of the 1K RAM (read out of the eight
  * 6102s' cells), and the level on a net by its name ("K7"; -1 if there is none). */

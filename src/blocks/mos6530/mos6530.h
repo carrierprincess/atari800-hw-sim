@@ -13,8 +13,9 @@
  *                 -003. That is the KIM-1 memory map (User Manual figure 4.1: -003 I/O at 1700,
  *                 RAM at 1780, -002 I/O at 1740, RAM at 17C0; the K5 block's 1400-16FF is
  *                 empty). MOS did not publish the masks: the decode is the one that gives that map.
- * The ROM image is not part of the program: it is read from a file ("image"). A 6530 whose ROM
- * file has not been given has no ROM: a ROM read finds nothing driving the data lines.
+ * A chip is made with its mask: the part and the ROM contents are given when it is made and never
+ * change after (a different mask is a different chip). The contents are not part of the program:
+ * they come from a chip in the owner's collection, made there from a dump of the real part.
  *
  * The clock is PHI2: the timer counts when PHI2 rises; a selected read is driven while PHI2 is
  * high, and a write (and what a read does to the timer flag) takes effect when PHI2 falls. Port
@@ -34,11 +35,11 @@ extern const block_class_t MOS6530_BLOCK;
 extern const char MOS6530_PIN_LIST[];
 
 enum { MOS6530_002, MOS6530_003 };
-block_t *mos6530_create(int part);
-/* Loads the 1024 byte ROM image from a file. False, with the reason in msg, when it cannot. */
-bool mos6530_load(block_t *b, const char *path, char *msg, size_t msglen);
-/* The same from bytes in memory (the page's file picker): len must be 1024. */
-bool mos6530_set_rom(block_t *b, const uint8_t *data, size_t len, char *msg, size_t msglen);
+/* The mask a part number marked on the chip names ("6530-002", "6530-003"), or -1 when the part
+ * is not a 6530 mask this model knows. */
+int mos6530_part_of(const char *marking);
+/* Makes a 6530 of a mask: part MOS6530_002 or MOS6530_003, rom its 1024 bytes of contents. */
+block_t *mos6530_create(int part, const uint8_t rom[1024]);
 /* For instruments: the chip's registers, RAM and timer. */
 const riot6530_t *mos6530_state(const block_t *b);
 

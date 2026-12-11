@@ -72,8 +72,8 @@ else echo "FAIL  tty-loop-open   (see $OUT/ttyopen.out)"; fail=$((fail + 1)); fi
 
 # an empty socket's worth: the -002 with no ROM image; the monitor never runs, the display stays dark
 if KIM1_U2_ROM="" KIM1_U3_ROM="$U3" KIM1_EXPECT=dark KIM1_KEYS="AD 0" "$OUT/kim1_test" > "$OUT/norom.out" 2>&1
-then echo "PASS  no-u2-rom   (display dark: $(grep 'at the end' "$OUT/norom.out"))"
-else echo "FAIL  no-u2-rom   (see $OUT/norom.out)"; fail=$((fail + 1)); fi
+then echo "PASS  no-u2   (U2 empty pads, display dark: $(grep 'at the end' "$OUT/norom.out"))"
+else echo "FAIL  no-u2   (see $OUT/norom.out)"; fail=$((fail + 1)); fi
 
 # nothing on the application connector: DECODE ENABLE floats high, nothing is selected
 if [ -f "$U2" ] && KIM1_U2_ROM="$U2" KIM1_U3_ROM="$U3" KIM1_HOOKUP=off KIM1_EXPECT=dark KIM1_KEYS="AD 0" \

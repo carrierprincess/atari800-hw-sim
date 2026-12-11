@@ -1,7 +1,7 @@
 /* kim1_test.c - a KIM-1 block on the bench, driven from its own keypad.
  *
- * A KIM-1 block, with the 6530s' ROM files KIM1_U2_ROM and KIM1_U3_ROM (6530-002 and -003; an
- * empty name leaves that chip's ROM out), and a hookup block on its application connector
+ * A KIM-1 block built with its 6530-002 and -003 made from the dumps KIM1_U2_ROM and KIM1_U3_ROM
+ * (an empty name builds that position with empty pads), and a hookup block on its application connector
  * (unless KIM1_HOOKUP=off). Power comes on; after 100 ms RS is pressed (the KIM-1 has no
  * power-on reset); then the keys in KIM1_KEYS (space separated: 0-9 A-F AD DA + GO PC ST RS)
  * are pressed one after another, each held KIM1_HOLD_MS and released KIM1_GAP_MS (default 60
@@ -222,14 +222,29 @@ static int tty_test(block_t *kim, graph_t *g, int baud) {
     return fails != 0;
 }
 
+/* The chips this test builds the board with are made from the dumps of the real parts, the way
+ * the collection's factory import makes them: the part number as marked, and the file's bytes as
+ * its mask. Returns the bytes read, 0 when the file cannot be read. */
+static size_t read_dump(const char *path, uint8_t *buf, size_t cap) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, cap, f);
+    fclose(f);
+    return n;
+}
+
 int main(void) {
     char msg[256];
-    block_t *kim = kim1_create(msg, sizeof msg);
-    if (!kim) { printf("FAIL: %s\n", msg); return 1; }
     const char *u2 = getenv("KIM1_U2_ROM"), *u3 = getenv("KIM1_U3_ROM");
-    if (u2 && *u2) { const char *w = block_set(kim, "u2 rom", u2); if (w) { printf("FAIL: %s\n", w); return 1; } }
-    if (u3 && *u3) { const char *w = block_set(kim, "u3 rom", u3); if (w) { printf("FAIL: %s\n", w); return 1; } }
-    printf("ROMs: U2 %s, U3 %s\n", u2 && *u2 ? u2 : "(none)", u3 && *u3 ? u3 : "(none)");
+    static uint8_t rom2[1025], rom3[1025];
+    kim1_build_t build = { { "6530-002", NULL, 0 }, { "6530-003", NULL, 0 } };
+    if (u2 && *u2 && !(build.u2.len = read_dump(u2, rom2, sizeof rom2))) { printf("FAIL: cannot read %s\n", u2); return 1; }
+    if (u3 && *u3 && !(build.u3.len = read_dump(u3, rom3, sizeof rom3))) { printf("FAIL: cannot read %s\n", u3); return 1; }
+    if (build.u2.len) build.u2.contents = rom2;
+    if (build.u3.len) build.u3.contents = rom3;
+    block_t *kim = kim1_create(&build, msg, sizeof msg);
+    if (!kim) { printf("FAIL: %s\n", msg); return 1; }
+    printf("chips: U2 %s, U3 %s\n", u2 && *u2 ? u2 : "(empty pads)", u3 && *u3 ? u3 : "(empty pads)");
 
     graph_t g;
     graph_init(&g);
