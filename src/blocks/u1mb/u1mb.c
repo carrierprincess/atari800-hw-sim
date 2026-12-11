@@ -164,8 +164,11 @@ static void u1mb_settle(block_t *b) {
         m->phi2_edges++;
         m->antic = !halt;
     }
-    /* a write is taken as PHI2 falls, with what the bus held while it was high */
-    if (phi2) { m->w_ad = ad; m->w_d = d; m->w_rw = rw; m->w_ok = rst && !ref; }
+    /* A write is taken as PHI2 falls. The 6502 has the address and R/W valid before PHI2 rises
+     * (tADS), so the CPLD holds them from the rise; the data is what the bus held while PHI2 was
+     * high. An address that moves while PHI2 still reads high is the next cycle's, not this one's. */
+    if (phi2 && !m->last_phi2) { m->w_ad = ad; m->w_rw = rw; m->w_d = d; m->w_ok = rst && !ref; }
+    else if (phi2 && ad == m->w_ad && rw == m->w_rw) { m->w_d = d; m->w_ok = rst && !ref; }
     if (!phi2 && m->last_phi2 && m->w_ok && !m->w_rw) cpu_write(m, m->w_ad, m->w_d);
     m->last_phi2 = phi2;
 
