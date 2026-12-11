@@ -60,12 +60,12 @@ static void take(void *to, const atarist_video_sample_t *s, size_t n, double rat
         uint8_t sync = s[i].sync;
         bool hfall = (m->last_sync & 1) && !(sync & 1), vfall = (m->last_sync & 2) && !(sync & 2);
         m->last_sync = sync;
-        /* each oscillator runs free at the manual's frequency; a falling sync edge that comes
-         * within the hold range before the end of its period starts the retrace early */
+        /* a falling sync edge pulls an oscillator in when it comes within the hold range of
+         * the end of its period; otherwise the oscillator runs on as it was */
         if (hfall && m->h_phase > hp * (1 - m->hold)) { m->h_locks++; h_start(m); }
-        else if (m->h_phase >= hp) h_start(m);
+        else if (m->h_phase >= hp * (1 + m->hold)) h_start(m);
         if (vfall && m->v_phase > vp * (1 - m->hold)) { m->v_locks++; v_start(m); }
-        else if (m->v_phase >= vp) v_start(m);
+        else if (m->v_phase >= vp * (1 + m->hold)) v_start(m);
         if (m->h_retrace && m->h_phase >= H_RETRACE_S) m->h_retrace = false;
         if (m->v_retrace && m->v_phase >= V_RETRACE_S) m->v_retrace = false;
         if (!m->h_retrace && !m->v_retrace && m->x < SM124_W && m->y < SM124_H) {
