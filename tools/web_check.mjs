@@ -9,8 +9,9 @@
 // PAL parts, lines a frame), the set's locks and line count, and that BASIC says READY. The run
 // is at least 10 s of simulated time and must keep up with real time: below SMOKE_MIN_SPEED
 // percent (default 90) of it, on one thread with the set included, the check fails. Then it
-// cables an empty 810 to an 800XL and checks the drive is on the bus with no diskette. With
-// FUJIBENCH_DISK=path/to/real.atr it also inserts that disk, cold-starts, and prints the screen.
+// puts an 810 block down, cables it to an 800XL's SIO jack and checks the OS's cold start spins
+// the empty drive, and that with the cable pulled it does not. With FUJIBENCH_DISK=path/to/real.atr
+// it also inserts that disk, cold-starts, and prints the screen.
 // Exit status 1 when a check fails.
 import fs from "node:fs";
 import path from "node:path";
@@ -69,35 +70,48 @@ for (const [name, type] of process.env.ONLY ? MODELS.filter((m) => m[0] === proc
   }
 }
 
-// the 810, empty, on an NTSC 800XL
+// the 810, empty, on an NTSC 800XL: a block of its own, cabled from the computer's SIO jack
 const xl = putComputer("atari800xl", "NTSC");
 const tv = M._wc_tv_add(0);
 M._wc_tv_plug(tv, 1, 1);
-M._wc_drive_plug(1);
-M._wc_run(60);
-let s = status();
-check(s.drive.attached && s.drive.disk === null, "810 cabled, no diskette");
-M._wc_run(1500);
-  console.log("      drive after 1560 frames:", JSON.stringify(status().drive), "pc", status().pc.toString(16));
-console.log("      screen after 1560 frames with an empty 810:", JSON.stringify(text().split("\n").filter((l) => l.trim()).slice(0, 4)));
-check(str(bytes(new Uint8Array(400), (p) => M._wc_disk_insert(p, 400, cstr("junk.atr")))) !== "", "a file that is not an ATR is refused");
-M._wc_drive_plug(0);
-check(!status().drive.attached, "810 cable pulled");
+const d810 = call(M._wc_block_add, "atari810");
+check(d810 !== "", `810 put on the bench as ${d810}`);
+const face = () => JSON.parse(call(M._wc_810_json, d810));
+const links = () => JSON.parse(str(M._wc_bench_json())).links;
+check(call(M._wc_link, d810, "SIO IN", xl, "CTRL 1") !== "", `an SIO plug in a controller jack is refused: ${call(M._wc_link, d810, "SIO IN", xl, "CTRL 1")}`);
+check(call(M._wc_link, xl, "SIO", d810, "SIO IN") === "", "810 SIO IN cabled to the 800XL's SIO jack");
+M._wc_power_cycle();
+let spun = false;
+for (let f = 0; f < 400 && !spun; f += 10) { M._wc_run(10); spun = face().busy; }
+check(spun && face().disk === null, `810 cabled, no diskette: the OS asks D1: and the drive spins (${JSON.stringify(face())})`);
+M._wc_run(1100);
+console.log("      screen after 1500 frames with an empty 810:", JSON.stringify(text().split("\n").filter((l) => l.trim()).slice(0, 4)));
+const junk = new Uint8Array(400);
+check(str(bytes(junk, (p) => M._wc_810_insert(cstr(d810), p, 400, cstr("junk.atr")))) !== "", "a file that is not an ATR is refused");
+M._wc_unlink(cstr(d810), cstr("SIO IN"));
+check(!links().some((l) => l.a.block === d810 || l.b.block === d810), "810 cable pulled");
+M._wc_run(600);                     // the spindle runs down on the drive's own supply
+M._wc_power_cycle();
+spun = false;
+for (let f = 0; f < 400 && !spun; f += 10) { M._wc_run(10); spun = face().busy; }
+check(!spun, "with the cable pulled the computer's cold start never reaches the drive");
+check(str(M._wc_audit()) === "", "audit clean with the 810 on the bench");
 
 const disk = process.env.FUJIBENCH_DISK;
 if (disk) {
-  M._wc_drive_plug(1);
+  call(M._wc_link, xl, "SIO", d810, "SIO IN");
   const buf = new Uint8Array(fs.readFileSync(disk));
-  const why = str(bytes(buf, (p) => M._wc_disk_insert(p, buf.length, cstr(path.basename(disk)))));
+  const why = str(bytes(buf, (p) => M._wc_810_insert(cstr(d810), p, buf.length, cstr(path.basename(disk)))));
   check(why === "", `disk ${path.basename(disk)} inserted ${why}`);
   M._wc_power_cycle();
   M._wc_run(1800);
-  s = status();
-  console.log("      drive:", JSON.stringify(s.drive), "screen:", JSON.stringify(text().split("\n").filter((l) => l.trim()).slice(0, 6)));
+  console.log("      drive:", JSON.stringify(face()), "screen:", JSON.stringify(text().split("\n").filter((l) => l.trim()).slice(0, 6)));
 } else {
   console.log("      FUJIBENCH_DISK not set: no disk was booted");
 }
 
+call(M._wc_block_remove, d810);
+check(!links().some((l) => l.a.block === d810 || l.b.block === d810) && str(M._wc_audit()) === "", "810 taken off the bench, its cable with it");
 call(M._wc_block_remove, xl);
 M._wc_tv_remove(tv);
 check(str(M._wc_status_json()) === "{}", "computer taken off the bench");

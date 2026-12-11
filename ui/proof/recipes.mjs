@@ -28,7 +28,7 @@ const picture = (tv = 0) => page.evaluate(async (tv) => {
   for (let i = 0; i < d.length; i += 4 * 37) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sq += v * v; n++; }
   const mean = sum / n; return { w: f.image.width, h: f.image.height, mean: +mean.toFixed(1), sd: +Math.sqrt(sq / n - mean * mean).toFixed(1) };
 }, tv);
-const machine = async () => { const s = (await status()).status; return s && { machine: s.machine, pal: s.pal, lines: s.lines, cpu_hz: s.cpu_hz, tvs: s.tvs, drive: s.drive, cart: s.cart }; };
+const machine = async () => { const s = (await status()).status; return s && { machine: s.machine, pal: s.pal, lines: s.lines, cpu_hz: s.cpu_hz, tvs: s.tvs, cart: s.cart }; };
 const waitReady = (ms = 20000) => page.waitForFunction(() => /ready/i.test(window.__fbText || ""), null, { timeout: ms }).catch(() => null);
 async function untilText(re, ms) {
   const t0 = Date.now();
@@ -122,7 +122,7 @@ await loadRow("130xe-fujios-tv-ntsc");    // something else on the desk first
 await sleep(1500);
 await openRecipes();
 await page.setInputFiles('[data-act="recipe-file"]', saved);
-await page.waitForFunction(() => window.__fb.status.last?.status?.drive?.attached, null, { timeout: 20000 }).catch(() => null);
+await page.waitForFunction(() => window.__fb.bench.last?.links?.some((l) => /810/.test(l.a.block + l.b.block)), null, { timeout: 20000 }).catch(() => null);
 await sleep(2000);
 const benchAfter = await bench();
 await page.locator('[data-act="recipes"]').click();
@@ -159,7 +159,8 @@ const linkStatus = await page2.evaluate(() => window.__fb.status.last.status);
 report.link = {
   length: link.length,
   sameCoreLinks: JSON.stringify(linksOf(linkBench)) === JSON.stringify(linksOf(benchAfter)),
-  machine: `${linkStatus.machine} ${linkStatus.pal ? "PAL" : "NTSC"}`, drive: linkStatus.drive,
+  machine: `${linkStatus.machine} ${linkStatus.pal ? "PAL" : "NTSC"}`,
+  driveCabled: linkBench.links.some((l) => /810/.test(l.a.block + l.b.block)),
   recipesPanelClosed: (await page2.locator(".fb-recipes").count()) === 0,
 };
 await page2.screenshot({ path: `${out}/09-opened-from-link.png` });

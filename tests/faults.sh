@@ -183,7 +183,7 @@ A800HW_JOY=1:RF A800HW_TYPE=$(printf '?STICK(0);"/";STRIG(0);"/";PEEK(54018)\n '
 #   A800HW_DISK=/path/to/dos20s.atr A800HW_DISK_EXPECT='SELECT ITEM OR RETURN FOR MENU'
 DISK="${A800HW_DISK:-}"
 if [ -n "$DISK" ] && [ -f "$DISK" ]; then
-    # - External Atari 810 Disk Drive D1: booting "$DISK" over physical 19.2 kbaud SIO (J204 <-> D1_J107),
+    # - External Atari 810 Disk Drive D1: booting "$DISK" over physical 19.2 kbaud SIO (the computer's J204 cabled to the 810 block's SIO IN),
     #   the drive running its own firmware on its 6507, 6532 and 1771.
     "$BIN" --800 --headless 1400 --nobasic --regs --text --shot "$OUT/28_sio_disk_boot.png" \
         "$DISK" > "$OUT/28_sio_disk_boot.txt" 2>&1 &
@@ -196,10 +196,6 @@ if [ -n "$DISK" ] && [ -f "$DISK" ]; then
     # - Lifting J204 pin 3 (SIO DATA IN) breaks disk boot over SIO -> the disk never loads.
     "$BIN" --800 --headless 1400 --nobasic --regs --text --shot "$OUT/29_sio_datain_open.png" \
         --fault J204.3:open "$DISK" > "$OUT/29_sio_datain_open.txt" 2>&1 &
-
-    # - The same boot answered by the protocol model instead of the drive's chips.
-    "$BIN" --800 --headless 1400 --nobasic --regs --text --simple-drive \
-        "$DISK" > "$OUT/30_sio_simple_drive_boot.txt" 2>&1 &
 
     # - The drive taken off the SIO cable: the diskette is never read.
     "$BIN" --800 --headless 1400 --nobasic --regs --text --no-drive \
@@ -285,7 +281,6 @@ if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     EXP="$A800HW_DISK_EXPECT"
     check_contains     "$OUT/28_sio_disk_boot.txt" "$EXP"                      "28_sio_disk_boot (810 SIO boot)"
     check_not_contains "$OUT/29_sio_datain_open.txt"   "$EXP"                        "29_sio_datain_open (SIO pin 3 lifted)"
-    check_contains     "$OUT/30_sio_simple_drive_boot.txt" "$EXP"                    "30_sio_simple_drive_boot (protocol model)"
     check_not_contains "$OUT/31_sio_no_drive.txt"      "$EXP"                        "31_sio_no_drive (drive unplugged)"
     check_contains     "$OUT/32_drive_boards_boot.txt" "$EXP"                        "32_drive_boards_boot (810 at pin level)"
     check_not_contains "$OUT/33_drive_clock_open.txt"  "$EXP"                        "33_drive_clock_open (Z101 pin 11)"
@@ -300,7 +295,7 @@ if [ -n "$DISK" ] && [ -f "$DISK" ] && [ -n "${A800HW_DISK_EXPECT:-}" ]; then
     check_contains     "$OUT/45_logic_sio_decode.txt"  "LA: first bytes in: 41 43"                "45_logic_sio_decode (ACK, COMPLETE)"
 else
     # Not run is not a pass: the disk tests need a real image, and going without one fails the suite.
-    echo "  [FAIL] 28-37, 40 disk tests not run: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
+    echo "  [FAIL] 28, 29, 31-37, 40 disk tests not run: set A800HW_DISK to a real disk image and A800HW_DISK_EXPECT to text it shows"
     fail_cnt=$((fail_cnt + 1))
 fi
 

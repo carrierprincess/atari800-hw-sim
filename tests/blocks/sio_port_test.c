@@ -126,7 +126,6 @@ static void boot(tester_t *d, int machine, bool fast, bool linked, int frames) {
     graph_init(&g);
     atari800_t *a = machine == 0 ? atari800_create_xl(true) : machine == 1 ? atari800_create(false) : atari800_create_xe(true);
     a->fast_enabled = fast;
-    atari800_set_drive_attached(a, false);
     port_t *sio = atari800_sio_port(a);
     CHECK(sio && sio == block_port(&a->blk, "SIO"));
     CHECK(sio && !strcmp(sio->family, SIO_FAMILY) && sio->kind == PORT_WIRES && sio->npins == SIO_PINS);

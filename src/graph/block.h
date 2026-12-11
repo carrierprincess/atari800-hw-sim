@@ -65,6 +65,9 @@ struct port {
     int      npins;
     drive_t *out;                       /* what this block puts on each pin */
     drive_t *in;                        /* what the link presents to this block on each pin */
+    /* The electrical parts on the connector's lines, read off the block's board, of the type the
+     * family's header in links/ gives; NULL when the family has none. A cable's model reads them. */
+    const void *parts;
 
     /* PORT_SIGNAL. An output may feed several inputs, each reader keeping its own place. */
     signal_t *sig;                      /* PORT_OUT: the block's own; PORT_IN: the link's, or NULL */
@@ -124,7 +127,7 @@ struct link {
     port_t *a, *b;
     bool    tight;                      /* no delay: both blocks are settled together (a bus, a socket) */
     link_transfer_fn transfer;          /* NULL: each end sees what the other drives */
-    void   *model;                      /* the transfer function's state */
+    void   *model;                      /* the transfer function's state: owned by the link, freed with it */
     ps_t    at;                         /* when it last carried */
 };
 
@@ -172,9 +175,10 @@ void     port_step_far(port_t *p);
 /* Runs the bench until every block has reached `until`. The block furthest behind steps next,
  * and the links carry between steps. */
 void     graph_run(graph_t *g, ps_t until);
-/* While one block (pacer, a computer) runs for span and steps the blocks linked to it itself
- * (port_step_far): runs every other block on the bench for the same span on its own clock, so a
- * device with no cable to the pacer keeps running on its own supply. A stopgap until one graph
+/* While one block (pacer, a computer) runs for span and steps what is cabled to it (directly by
+ * port_step_far, and further along by those blocks in turn): runs every block not cabled to it,
+ * directly or through others, for the same span on its own clock, so a device with no cable to
+ * the pacer keeps running on its own supply. A stopgap until one graph
  * step runs every block (docs/blocks-and-interfaces.md). */
 void     graph_run_beside(graph_t *g, const block_t *pacer, ps_t span);
 

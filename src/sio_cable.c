@@ -1,7 +1,10 @@
 /* sio_cable.c - an SIO cable between two 13-pin SIO jacks (see sio_cable.h). */
 #include "sio_cable.h"
+#include "graph/block.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define V_HIGH_PUSH   4.2f      /* NMOS/TTL output high into the cable */
@@ -145,4 +148,125 @@ void sio_cable_step(sio_cable_t *c, const uint8_t in[SIO_PINS + 1]) {
         if (lvl != (plain[p] > V_THRESHOLD)) c->glitches++;     /* noise decided this step */
         c->out[p] = lvl;
     }
+}
+
+bool sio_cable_set_spec(sio_cable_t *c, const char *spec) {
+    sio_cable_cfg_t g = c->cfg;
+    char buf[160];
+    snprintf(buf, sizeof(buf), "%s", spec);
+    char *save = NULL;
+    for (char *kv = strtok_r(buf, ",", &save); kv; kv = strtok_r(NULL, ",", &save)) {
+        char *eq = strchr(kv, '=');
+        if (!eq) return false;
+        *eq = 0;
+        float v = strtof(eq + 1, NULL);
+        if      (!strcmp(kv, "length"))    g.length_m = v;
+        else if (!strcmp(kv, "pf"))        g.pf_per_m = v;
+        else if (!strcmp(kv, "noise"))     g.noise_mv = v;
+        else if (!strcmp(kv, "impulses"))  g.impulses_per_s = v;
+        else if (!strcmp(kv, "crosstalk")) g.crosstalk_pct = v;
+        else if (!strcmp(kv, "dropouts"))  g.dropouts_per_s = v;
+        else if (!strcmp(kv, "ground"))    g.ground_ohm = v;
+        else return false;
+    }
+    c->cfg = g;
+    sio_cable_update(c);
+    return true;
+}
+
+/* ---- the cable as a link's model ---- */
+
+#define SIO_CABLE_STEP_PS ((ps_t)(1e12 / 1789773.0))
+
+typedef struct {
+    sio_cable_t c;
+    ps_t        owed;                   /* time not yet stepped */
+    /* the ends' parts as last read: which port was the computer's end, and each end's gen */
+    const port_t *host;
+    uint32_t    gen_host, gen_dev;
+    bool        read;
+} cable_link_t;
+
+/* The cable's end parts from the jacks it joins: the computer end's, then the device end's where
+ * it has its own (a pull-up or series resistor there takes over), the capacitance of both. A jack
+ * with no parts on a line has the usual 4.7K pull-up. */
+static void read_ends(cable_link_t *m, const port_t *host, const port_t *dev) {
+    const sio_jack_parts_t *h = host->parts, *d = dev->parts;
+    sio_cable_t *cb = &m->c;
+    for (int pin = 1; pin <= SIO_PINS; pin++) {
+        float rp = 0, rs = 0, cap = 0;
+        if (h) { if (h->r_pull[pin] > 0) rp = h->r_pull[pin]; if (h->r_series[pin] > 0) rs = h->r_series[pin]; cap += h->cap[pin]; }
+        if (d) { if (d->r_pull[pin] > 0) rp = d->r_pull[pin]; if (d->r_series[pin] > 0) rs = d->r_series[pin]; cap += d->cap[pin]; }
+        cb->r_pull[pin] = rp > 0 ? rp : 4700.0f;
+        cb->r_series[pin] = rs;
+        cb->c_ends[pin] = cap;
+    }
+    cb->device_amps = 0.01f;            /* the device end's ground carries its signal return current */
+    sio_cable_update(cb);
+    m->host = host;
+    m->gen_host = h ? h->gen : 0;
+    m->gen_dev = d ? d->gen : 0;
+    m->read = true;
+}
+
+static bool ends_changed(const cable_link_t *m, const port_t *host, const port_t *dev) {
+    const sio_jack_parts_t *h = host->parts, *d = dev->parts;
+    return !m->read || m->host != host || m->gen_host != (h ? h->gen : 0) || m->gen_dev != (d ? d->gen : 0);
+}
+
+static bool holds_5v(const port_t *p) {
+    return DRV_STRENGTH(p->out[SIO_READY]) >= S_STRONG && DRV_LEVEL(p->out[SIO_READY]);
+}
+
+static void cable_transfer(link_t *l, ps_t dt) {
+    cable_link_t *m = l->model;
+    port_t *a = l->a, *b = l->b;
+    bool a_host = holds_5v(a), b_host = holds_5v(b);
+    port_t *host = a_host ? a : b_host ? b : NULL, *dev = host == a ? b : a;
+    for (int pin = 1; pin <= SIO_PINS; pin++) {
+        if (sio_cable_conductor(pin)) { a->in[pin] = b->out[pin]; b->in[pin] = a->out[pin]; }
+    }
+    if (!host) {
+        for (int pin = 1; pin <= SIO_PINS; pin++)
+            if (!sio_cable_conductor(pin)) a->in[pin] = b->in[pin] = DRV_Z;
+        return;
+    }
+    if (ends_changed(m, host, dev)) read_ends(m, host, dev);
+    uint8_t in[SIO_PINS + 1];
+    for (int pin = 1; pin <= SIO_PINS; pin++) {
+        if (sio_cable_downstream(pin)) {
+            drive_t v = host->out[pin];
+            in[pin] = DRV_STRENGTH(v) == S_Z ? 1 : DRV_LEVEL(v);
+        } else if (sio_cable_upstream(pin)) {
+            drive_t v = dev->out[pin];      /* open collector: only a pull to low counts */
+            in[pin] = !(DRV_STRENGTH(v) > S_PULL && !DRV_LEVEL(v));
+        }
+    }
+    m->owed += dt;
+    for (; m->owed >= SIO_CABLE_STEP_PS; m->owed -= SIO_CABLE_STEP_PS) sio_cable_step(&m->c, in);
+    for (int pin = 1; pin <= SIO_PINS; pin++) {
+        if (sio_cable_downstream(pin)) {
+            dev->in[pin] = DRV_BIT(m->c.out[pin]);
+            host->in[pin] = DRV_Z;
+        } else if (sio_cable_upstream(pin)) {
+            host->in[pin] = m->c.out[pin] ? DRV_Z : DRV_LO;
+            dev->in[pin] = DRV_PULLUP;
+        }
+    }
+}
+
+bool sio_cable_link_attach(link_t *l, const sio_cable_cfg_t *cfg) {
+    cable_link_t *m = l->transfer == cable_transfer ? l->model : calloc(1, sizeof *m);
+    if (!m) return false;
+    sio_cable_init(&m->c, cfg, 1.0 / 1789773.0, 0x51C0CAB1E0001ull);
+    m->c.device_amps = 0.01f;
+    sio_cable_update(&m->c);
+    m->read = false;                    /* the ends are read when the computer's end is known */
+    l->model = m;
+    l->transfer = cable_transfer;
+    return true;
+}
+
+sio_cable_t *sio_cable_of_link(link_t *l) {
+    return l && l->transfer == cable_transfer ? &((cable_link_t *)l->model)->c : NULL;
 }

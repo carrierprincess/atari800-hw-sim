@@ -234,6 +234,60 @@ a2.audit2 = await audit();
 await shot("03-apple-applesoft");
 report.apple = a2;
 
+// ---- the 810: a block of its own, cabled to the computer's SIO jack ----
+const DISK = process.env.FUJIBENCH_DISK || "/home/user/dev/research/references/atari810/disks/dos20s.atr";
+const d8 = {};
+await loadRow("800xl-810-tv-ntsc");
+await sleep(1500);
+const drv = await page.locator(".react-flow__node-drive").getAttribute("data-id");
+const lit = async (ms) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (await page.locator(`.react-flow__node[data-id="${drv}"] .fb-led[data-on="true"]`).count()) return true;
+    await sleep(200);
+  }
+  return false;
+};
+const powerCycle = async () => { await page.locator('[data-act="power"]').click(); await sleep(500); await page.locator('[data-act="power"]').click(); };
+d8.links = (await bench()).links.map((l) => `${l.a.block} ${l.a.port} - ${l.b.block} ${l.b.port}`);
+d8.block = (await bench()).blocks.find((b) => b.type === "atari810")?.name ?? null;
+await page.setInputFiles(`.react-flow__node[data-id="${drv}"] [data-act="drive-file"]`, DISK);
+await sleep(500);
+await powerCycle();
+d8.busyOnBoot = await lit(10000);
+d8.ready = (await untilText(/READY/i, 30000)).ok;
+await page.locator(".fb-tv .fb-picture").first().click();
+await page.keyboard.type("DOS", { delay: 60 });
+await page.keyboard.press("Enter");
+d8.dosMenu = (await untilText(/SELECT ITEM/i, 30000)).ok;
+d8.label = await page.locator(`.react-flow__node[data-id="${drv}"] .fb-slot-label`).innerText().catch(() => null);
+d8.audit = await audit();
+await shot("04-810-dos-menu");
+// pull the SIO cable: the cold start no longer reaches the drive
+const sioEdge = await page.locator(".react-flow__edge.fb-cable-link").getAttribute("data-id");
+const sioMid = await page.evaluate((id) => {
+  const p = document.querySelector(`.react-flow__edge[data-id="${id}"] path.react-flow__edge-path`);
+  const pt = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM();
+  return { x: pt.x * m.a + pt.y * m.c + m.e, y: pt.x * m.b + pt.y * m.d + m.f };
+}, sioEdge);
+await page.mouse.click(sioMid.x, sioMid.y);
+await sleep(200);
+await page.keyboard.press("Delete");
+await sleep(500);
+d8.linksAfterPull = (await bench()).links.map((l) => `${l.a.block} ${l.a.port} - ${l.b.block} ${l.b.port}`);
+await sleep(8000);                          // the spindle runs down on the drive's own supply
+await powerCycle();
+d8.busyAfterPull = await lit(8000);
+d8.readyAfterPull = (await untilText(/READY/i, 20000)).ok;
+await page.locator(".fb-tv .fb-picture").first().click();
+await page.keyboard.type("DOS", { delay: 60 });
+await page.keyboard.press("Enter");
+await sleep(4000);
+d8.screenAfterPull = (await text()).split("\n").filter((l) => l.trim()).slice(-3);
+d8.audit2 = await audit();
+await shot("04-810-cable-pulled");
+report.d810 = d8;
+
 report.errors = errors;
 fs.writeFileSync(`${out}/01-report.json`, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));

@@ -62,4 +62,20 @@ bool sio_cable_clean(const sio_cable_t *c);
  * 0 when a device end pulls it low. Results in c->out[]. */
 void sio_cable_step(sio_cable_t *c, const uint8_t in[SIO_PINS + 1]);
 
+/* Sets the cable from "key=value,..." (length in m, pf per m, noise in mV rms, impulses and
+ * dropouts per second, crosstalk in %, ground in ohms). False, with nothing changed, on a bad key. */
+bool sio_cable_set_spec(sio_cable_t *c, const char *spec);
+
+/* The cable as a link's model: a link between two SIO ports carries its lines through the cable.
+ * The computer's end is the one holding +5 V/READY (pin 10); the lines it drives reach the other
+ * end through the cable, and the lines the devices pull low reach it the same way against its
+ * pull-ups. With neither end holding +5 V the conductors still join pin for pin and the signal
+ * lines carry nothing. The cable's end parts (the computer's pull-ups, series resistors, filter
+ * capacitors at both jacks) are read off the two ports' parts (port_t.parts), again whenever
+ * either end reads its board again. */
+struct link;
+bool sio_cable_link_attach(struct link *l, const sio_cable_cfg_t *cfg);
+/* The cable model of a link, or NULL when the link has none. */
+sio_cable_t *sio_cable_of_link(struct link *l);
+
 #endif

@@ -1,6 +1,5 @@
 /* cartridge.c - Atari 800 cartridge (.rom / .car) and executable (.xex) inspection & loading. */
 #include "cartridge.h"
-#include "sio_disk.h"
 #include "blocks/cart/cart.h"
 #include "atari800_roms.h"
 #include <stdio.h>
@@ -13,12 +12,50 @@ static bool has_ext(const char *path, const char *ext) {
     return dot && !strcasecmp(dot, ext);
 }
 
+/* An .atr diskette image: what it holds, or why it is no good. */
+static const char *inspect_atr(const char *path, char *info, int info_len, bool *bad) {
+    const char *dot = strrchr(path, '.');
+    if (!dot || strcasecmp(dot, ".atr") != 0) return NULL;
+    *bad = false;
+    info[0] = 0;
+
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        *bad = true;
+        snprintf(info, (size_t)info_len, "cannot open .atr disk image");
+        return "disk";
+    }
+    uint8_t hdr[16] = {0};
+    size_t n = fread(hdr, 1, 16, f);
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fclose(f);
+
+    if (n < 16 || hdr[0] != 0x96 || hdr[1] != 0x02) {
+        *bad = true;
+        snprintf(info, (size_t)info_len, "invalid ATR magic (expected $0296 NICKATARI)");
+        return "disk";
+    }
+    int sec_sz = (int)hdr[4] | ((int)hdr[5] << 8);
+    if (sec_sz != 128 && sec_sz != 256) {
+        *bad = true;
+        snprintf(info, (size_t)info_len, "unsupported ATR sector size %d", sec_sz);
+        return "disk";
+    }
+    long payload = sz - 16;
+    int nsec = (sec_sz == 128) ? (int)(payload / 128)
+                               : (payload <= 384 ? (int)(payload / 128) : 3 + (int)((payload - 384) / 256));
+    snprintf(info, (size_t)info_len, "Atari 810/1050 Disk (%d sectors, %dB/sec, %ld KB)",
+             nsec, sec_sz, payload / 1024);
+    return "disk";
+}
+
 const char *atari_file_inspect(const char *path, char *info, int info_len, bool *bad) {
     *bad = false;
     info[0] = 0;
 
     if (has_ext(path, ".atr"))
-        return sio_disk_inspect_atr(path, info, info_len, bad);
+        return inspect_atr(path, info, info_len, bad);
 
     bool is_xex = has_ext(path, ".xex") || has_ext(path, ".com") ||
                   has_ext(path, ".obx") || has_ext(path, ".exe");

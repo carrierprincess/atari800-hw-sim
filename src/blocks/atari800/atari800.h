@@ -20,11 +20,9 @@
 #include "links/atari_controller.h"
 #include "links/atari_sio.h"
 #include "links/video.h"
-#include "sio_disk.h"
 #include "logic.h"
 #include "sio_cable.h"
 #include "board_data.h"
-#include "drive810_board.h"
 #include "chips_common.h"
 #include "m6502.h"
 
@@ -176,7 +174,6 @@ typedef struct atari800 {
     int p_left_cart, p_right_cart;
     int p_lc_rom[4];                /* LC_U1..LC_U4 ($B000,$A000,$9000,$8000) on Left Cart PCB */
     int p_lc_rd5, p_lc_rd4, p_lc_edge;
-    int p_sio_d1, p_sio_jd1;        /* External Atari 810 Disk Drive D1: Q105 DATA IN driver & SIO plug */
     /* The bench: this machine's board with the devices' boards beside it (bench.c). */
     board_data_t *bench_bd;
     struct {                            /* each board on the bench: where it lies and which entries are its own */
@@ -185,21 +182,13 @@ typedef struct atari800 {
         int zone0, pad0, trace0, via0;
     } bench_part[4];
     int n_bench_part;
-    /* SIO jacks on the bench: the computer's and the 810's two (J107, J108), and what the 810's
-     * cable drives on each of their pins (drive_t). */
-    int p_jack[3];
-    uint8_t jack_drv[3][SIO_PINS + 1];
-    /* cable[0] is the 810's SIO cable. cab_a (the end toward the computer) and cab_b are jack
-     * slots (p_jack index), -1 when not in use. */
-    sio_cable_t cable[1];
-    int cab_a[1], cab_b[1];
-    uint8_t cab_in[1][SIO_PINS + 1];
+    /* The computer's SIO jack, and what the block cabled to it drives on its pins. */
+    int p_sio_jack;
+    drive_t jack_drv[SIO_PINS + 1];
+    sio_jack_parts_t sio_parts;         /* the parts on the jack's lines, for a cable's model */
     uint8_t fast_sio_host[SIO_PINS + 1];   /* fast path: what the computer receives */
-    uint8_t fast_chain_up[SIO_PINS + 1];   /* fast path: what the chain port's block last put on each line */
-    d810_board_t d810b;             /* the 810's side and rear boards on the nets */
     bool fast_ok;                   /* the last run was allowed to use the fast path */
     uint8_t os_rom[0x2800];         /* OS ROM contents (A402, A403, A401 read this copy) */
-    sio_disk_t disk1;
     vbxe_board_t vb;                /* VBXE 2.1 board (vbxe_board.c) */
     int p_xe_ya1;                   /* 130XE: the crystal */
     int p_pal_y2;                   /* the 4.43 MHz PAL color crystal, where the board has one */
@@ -258,14 +247,11 @@ typedef struct atari800 {
     port_t *video_port[2];              /* [0] the RF jack, [1] the monitor jack */
     video_jack_t video_jack[2];
     port_t *sio_port;                   /* the SIO jack, or NULL on a board without one */
-    /* TEMPORARY, until the 810 is a block of its own: the 810's chain jack (D1_J108) as a second
-     * SIO port of the computer block, since the 810's boards are still part of this simulation. */
-    port_t *chain_port;
     /* The controller jacks, after the video jacks in ports[]: four on the 800, two on the XL and
      * XE. A stick reaches the machine only through one (links/atari_controller.h). */
     port_t *ctrl_port[4];
     int     nctrl;
-    uint8_t sio_port_live;              /* bit per jack slot: its pins carry what a port brought */
+    bool    sio_port_live;              /* the jack's pins carry what the port brought */
     struct cart_slot {
         int  part;                      /* the slot connector on the board */
         int  pin[CART_PINS + 1];        /* its pin for each finger, or -1 */
@@ -343,9 +329,6 @@ atari800_t *atari800_create_xl(bool with_basic);
 atari800_t *atari800_create_xe(bool with_basic);
 void        atari800_destroy(atari800_t *a);
 void        atari800_power_on(atari800_t *a);
-/* The 810's rear drive-code switches (0-3; 0 answers as D1:). */
-int         atari800_drive_code(const atari800_t *a);
-void        atari800_set_drive_code(atari800_t *a, int code);
 void        atari800_rebuild(atari800_t *a);
 void        atari800_run(atari800_t *a, int cycles);
 bool        atari800_fast_active(const atari800_t *a);
@@ -379,9 +362,6 @@ port_t     *atari800_cart_port(atari800_t *a, int slot);
  * the jack's 13 pins: it sees what the computer's board puts on each and what it drives comes
  * back onto them, at pin level and on the fast path alike. */
 port_t     *atari800_sio_port(atari800_t *a);
-/* TEMPORARY, until the 810 is a block: the 810's chain jack as a port. It is where the next
- * device goes while the 810's cable is in the computer's jack. */
-port_t     *atari800_sio_chain_port(atari800_t *a);
 /* The computer's video jacks as signal output ports: "RF" of family "tv-rf" and "MONITOR" of
  * family "composite-video" (links/video.h). A set's input of the same family is linked to one. */
 port_t     *atari800_rf_port(atari800_t *a);
@@ -390,11 +370,6 @@ port_t     *atari800_monitor_port(atari800_t *a);
 void        atari800_slot_changed(atari800_t *a);
 /* The byte a cartridge slot answers at $8000-$BFFF, if one holds that window. */
 bool        atari800_cart_peek(const atari800_t *a, uint16_t ad, uint8_t *v);
-const char *atari800_disk1_name(const atari800_t *a);
-void        atari800_eject_disk1(atari800_t *a);
-/* The 810 on the SIO cable: plug it in or take it off (the diskette stays in it). */
-bool        atari800_drive_attached(const atari800_t *a);
-void        atari800_set_drive_attached(atari800_t *a, bool on);
 /* VBXE 2.1 (130XE, builds with the FPGA model): fit the board as its install guide says, or take
  * it out again. False when this build or this machine cannot take it. */
 bool        atari800_set_vbxe_fitted(atari800_t *a, bool on);
@@ -425,7 +400,7 @@ const char *atari800_cpu_status(const atari800_t *a);
 void        atari800_cpu_regs(const atari800_t *a, char *buf, int len);
 void        atari800_print_text(const atari800_t *a);
 /* Memory held by a chip, for the hex editor. */
-typedef enum { MEM_NONE = 0, MEM_DRAM_BANK, MEM_ROM_PART, MEM_D810_ROM, MEM_D810_RAM, MEM_D810_RIOT } atari800_mem_kind_t;
+typedef enum { MEM_NONE = 0, MEM_DRAM_BANK, MEM_ROM_PART } atari800_mem_kind_t;
 typedef struct {
     atari800_mem_kind_t kind;
     int      part;          /* board part, or -1 */
@@ -438,20 +413,12 @@ typedef struct {
 
 /* The memory a board part holds (DRAM chips show their whole bank). False for other parts. */
 bool    atari800_part_memory(const atari800_t *a, int part, atari800_mem_t *m);
-/* The 810's memories: 0 = firmware ROM, 1 = 6810 RAM, 2 = 6532 RAM. */
-bool    atari800_drive_memory(const atari800_t *a, int which, atari800_mem_t *m);
 uint8_t atari800_mem_read(const atari800_t *a, const atari800_mem_t *m, uint32_t off);
 void    atari800_mem_write(atari800_t *a, const atari800_mem_t *m, uint32_t off, uint8_t v);
 
 uint8_t     atari800_dram_peek(const atari800_t *a, uint16_t addr);
 void        atari800_dram_poke(atari800_t *a, uint16_t addr, uint8_t val);
 
-/* The SIO cable on this bench: 0 is the 810's. Ends are the jack parts; false when not in use. */
-sio_cable_t *atari800_sio_cable(atari800_t *a, int index);
-bool atari800_sio_cable_ends(const atari800_t *a, int index, int *part_a, int *part_b);
-void atari800_sio_cable_changed(atari800_t *a, int index);
-/* Carry the 810, with its cable, over to another machine's bench. */
-bool atari800_move_devices(atari800_t *from, atari800_t *to);
 
 /* Fit the PAL parts (ANTIC CO14887, GTIA CO14889, the PAL master crystal) or the NTSC ones.
  * Color also needs the board's 4.43 MHz oscillator, which only the 130XE board carries. */

@@ -109,7 +109,6 @@ static void cart_case(bool xe, bool fast, bool by_read) {
     char msg[300], what[64];
     snprintf(what, sizeof what, "%s, %s", xe ? "130XE" : "800XL", fast ? "fast path" : "pin level");
     atari800_t *a = xe ? atari800_create_xe(true) : atari800_create_xl(true);
-    atari800_set_drive_attached(a, false);
     const char *car = by_read ? make_cart(41, 16, ROUTINE2, sizeof ROUTINE2, 0x0510, 0x40)
                               : make_cart(10, 8, ROUTINE, sizeof ROUTINE, 0x0600, 0);
     if (!bench_cart_push_file(a, car, msg, sizeof msg)) { printf("FAIL %s: %s\n", what, msg); fails++; return; }
@@ -152,7 +151,6 @@ static void slot_case(bool banked) {
     for (size_t top = 0x4000; top <= size; top += 0x4000) rom[top - 4] = 0xFF;    /* $BFFC: the OS starts nothing */
     char msg[300];
     atari800_t *a = atari800_create_xl(true);
-    atari800_set_drive_attached(a, false);
     if (!bench_cart_push_file(a, tmp_file("banks.car", car, 16 + size), msg, sizeof msg)) {
         printf("FAIL slot pages: %s\n", msg); fails++; return;
     }
@@ -222,7 +220,6 @@ static void xex_case(bool xe) {
 
     char msg[300];
     atari800_t *a = xe ? atari800_create_xe(true) : atari800_create_xl(true);
-    atari800_set_drive_attached(a, false);
     atari800_power_on(a);
     for (int f = 0; f < 300; f++) atari800_run(a, ATARI_CYCLES_PER_FRAME);    /* BASIC is at Ready */
     if (!atari800_load_file(a, path, true, msg, sizeof msg)) { printf("FAIL %s\n", msg); fails++; }

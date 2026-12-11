@@ -13,9 +13,6 @@ bool bench_fujinet_attached(const atari800_t *a);
 /* Plugs it into the computer's SIO jack, or into the 810's chain jack when the 810's cable is in
  * the computer's; or pulls the plug. Neither resets it or the computer. */
 void bench_fujinet_set_attached(atari800_t *a, bool on);
-/* The 810 on this computer's bench comes or goes; a FujiNet plugged in here moves to the jack
- * that is then free for it. */
-void bench_set_drive_attached(atari800_t *a, bool on);
 /* The FujiNet follows the bench from one computer to the next. */
 void bench_fujinet_move(atari800_t *from, atari800_t *to);
 
@@ -30,8 +27,7 @@ void bench_fujinet_idle(void);
 /* A look at it. */
 const char *bench_fujinet_status(void);
 bool bench_fujinet_led(void);                   /* its SIO activity light */
-/* The plug's cable settings (sio_cable.h), and a call for after changing them. */
+/* The plug's cable model (sio_cable.h) while it is in, or NULL. */
 sio_cable_t *bench_fujinet_cable(void);
-void bench_fujinet_cable_changed(void);
 
 #endif

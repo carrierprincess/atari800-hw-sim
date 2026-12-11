@@ -211,16 +211,23 @@ function CartNode({ id, data, selected }: NodeProps) {
 
 // ---- the 810 drive ----
 
-/** An Atari 810. Its face is the door: empty, or with the diskette's label. Click it or drop an
- * .atr on it to put a diskette in; the title strip's control takes it out. */
+/** An Atari 810, a block of its own. Its face is the door: empty, or with the diskette's label.
+ * Click it or drop an .atr on it to put a diskette in; Eject takes it out. The rear switches set
+ * its drive number. Its two SIO jacks are wired together: the computer's cable in one, the next
+ * device's in the other. */
 function DriveNode({ id, data, selected }: NodeProps) {
-  const { status, insertDisk, sim } = useContext(BenchCtx);
+  const { insertDisk, sim } = useContext(BenchCtx);
   const file = useRef<HTMLInputElement>(null);
-  const d = status?.status?.drive;
-  const cabled = !!data.cabled;
-  const disk = cabled ? d?.disk ?? null : (data.disk as string | null) ?? null;
+  const name = data.name as string;
+  const [d, setFace] = useState<{ disk?: string | null; busy?: boolean; track?: number; drive?: number }>({});
+  useEffect(() => {
+    if (!sim || !name) return;
+    const t = setInterval(() => { sim.d810Face(name).then(setFace); }, 250);
+    return () => clearInterval(t);
+  }, [sim, name]);
+  const disk = d.disk ?? null;
   return (
-    <Box id={id} title="Atari 810" sub={disk ?? undefined} live={cabled && !!d?.attached} selected={selected} extra={!!data.extra} className="fb-drive">
+    <Box id={id} title="Atari 810" sub={disk ?? undefined} live selected={selected} className="fb-drive">
       <div className="fb-drive-face">
         <button className="nodrag fb-slot" data-act="drive-slot" data-disk={disk ?? ""} title={disk ? disk : "The drive door: click or drop an .atr disk image"}
           onClick={() => file.current?.click()}
@@ -234,9 +241,13 @@ function DriveNode({ id, data, selected }: NodeProps) {
           {disk && <span className="fb-slot-label">{disk}</span>}
         </button>
         <div className="fb-drive-row">
-          <i className="fb-led" data-on={cabled && !!d?.busy} title="busy" />
+          <i className="fb-led" data-on={!!d.busy} title="busy" />
+          <select className="nodrag" data-act="drive-number" title="The rear switches: the drive number" value={d.drive ?? 1}
+            onChange={(e) => { sim?.blockSet(name, "drive", e.target.value); }}>
+            {[1, 2, 3, 4].map((n) => <option key={n} value={n}>D{n}:</option>)}
+          </select>
           <span className="fb-grow" />
-          {disk && <button className="nodrag fb-text" data-act="drive-eject" title="Take the diskette out" onClick={() => sim?.diskEject()}>Eject</button>}
+          {disk && <button className="nodrag fb-text" data-act="drive-eject" title="Take the diskette out" onClick={() => sim?.d810Eject(name)}>Eject</button>}
         </div>
         <input ref={file} type="file" accept=".atr,.ATR" hidden data-act="drive-file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) insertDisk(id, f); e.target.value = ""; }} />

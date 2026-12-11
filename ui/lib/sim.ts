@@ -8,7 +8,6 @@ export type CoreStatus = {
   power: boolean; pc: number; a: number; x: number; y: number; s: number; p: number; fast: boolean;
   frames: number; cart: string | null; tvs: TvStatus[];
   machine: "800" | "800XL" | "130XE" | "Apple II Plus"; pal: boolean; lines: number; cpu_hz: number;
-  drive: { attached: boolean; busy: boolean; disk: string | null };
 };
 export type StatusMsg = {
   status: CoreStatus | null;          // null while the desk has no computer
@@ -111,9 +110,15 @@ export class BenchSim {
   powerCycle() { this.send({ t: "powerCycle" }); }
   /** 1 the built-in BASIC, 2 Fuji BASIC. Resolves to "" or why it was not taken. */
   async cartBuiltin(which: number) { return (await this.ask<{ why: string }>({ t: "cartBuiltin", which })).why; }
-  drivePlug(on: boolean) { this.send({ t: "drivePlug", on }); }
-  async diskInsert(buf: ArrayBuffer, name: string) { return (await this.ask<{ why: string }>({ t: "diskInsert", buf, name })).why; }
-  diskEject() { this.send({ t: "diskEject" }); }
+  /** A diskette (.atr) into an Atari 810 by its name; resolves to "" or why not. */
+  async d810Insert(drive: string, name: string, buf: ArrayBuffer) {
+    return (await this.ask<{ why: string }>({ t: "d810Insert", drive, name, buf })).why;
+  }
+  d810Eject(drive: string) { this.send({ t: "d810Eject", drive }); }
+  /** An Atari 810's face: the diskette's label, the BUSY light, the head's track, its drive number. */
+  async d810Face(drive: string) {
+    return this.ask<{ disk?: string | null; busy?: boolean; track?: number; drive?: number }>({ t: "d810Face", drive });
+  }
   async threads() { return (await this.ask<{ threads: number }>({ t: "threads" })).threads; }
   tvRemove(id: number) { this.send({ t: "tvRemove", id }); }
   tvPower(id: number, on: boolean) { this.send({ t: "tvPower", id, on }); }

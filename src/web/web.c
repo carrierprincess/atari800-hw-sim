@@ -33,6 +33,8 @@
 #include "blocks/apple2/apple2.h"
 #include "blocks/disk2_card/disk2_card.h"
 #include "blocks/disk2_drive/disk2_drive.h"
+#include "blocks/atari810/atari810.h"
+#include "sio_cable.h"
 #include "paste.h"
 
 #define WC_MAX_TVS 4
@@ -233,6 +235,12 @@ static void apple_run(int cycles) {
     }
 }
 
+/* The blocks with no cable to the running Atari (all of them while it is off) run beside it for
+ * the same time on their own supplies: a drive on its wall supply keeps turning. */
+static void run_beside(int cycles) {
+    graph_run_beside(bench_graph(), board_on ? &board->blk : NULL, (ps_t)((double)cycles * 1e12 / atari800_cpu_hz(board)));
+}
+
 /* Runs the bench for n video frames of the computer and returns how many it ran. Each set then
  * takes what arrived on its selected input; a set with nothing arriving runs on noise. */
 WC_EXPORT int wc_run(int n) {
@@ -254,6 +262,7 @@ WC_EXPORT int wc_run(int n) {
             }
             if (reset_hold > 0 && --reset_hold == 0) atari800_set_console_switch(board, CON_SW_RESET, false);
         }
+        if (board) run_beside(cyc);
         for (int i = 0; i < WC_MAX_TVS; i++)
             if (tvs[i] && !atomic_load(&tvt[i].threaded) && !monitor_run(tvs[i], 0, 0))
                 monitor_run_dead(tvs[i], frame_s);
@@ -287,6 +296,7 @@ WC_EXPORT int wc_run_cycles(int cycles) {
         }
         if (n > left) n = left;
         if (board_on) { if (apple) apple_run(n); else atari800_run(board, n); }
+        if (board) run_beside(n);
         for (int i = 0; i < WC_MAX_TVS; i++)
             if (tvs[i] && !atomic_load(&tvt[i].threaded) && !monitor_run(tvs[i], 0, 0))
                 monitor_run_dead(tvs[i], n / hz);
@@ -477,55 +487,6 @@ WC_EXPORT void wc_cart_remove(void) {
     board_on = true;
 }
 
-/* ---- the 810 drive ----
- *
- * The 810 is the board's own D1: drive (the chip-level 810 running its firmware). Its cable in
- * the computer's SIO jack puts it on the bus; a diskette in it is a separate act, and with no
- * diskette the drive is on the bus with an empty slot, as a real one is. */
-
-/* The 810's SIO cable: 1 plugs it into the computer's SIO jack, 0 pulls it. Neither resets the
- * computer. */
-WC_EXPORT void wc_drive_plug(int on) {
-    if (!board) return;
-    atari800_set_drive_attached(board, on != 0);
-    if (!on) board->disk1.stay_off = true;
-}
-
-/* Puts a diskette in the 810 from the bytes of an .ATR image. The computer is not touched: it
- * reads the disk when it next asks (at power-on, or when a program asks). Returns "" or the
- * reason the image was not taken. */
-WC_EXPORT const char *wc_disk_insert(const uint8_t *data, int len, const char *name) {
-    static char msg[300];
-    if (!board || !data || len <= 0) return "no image";
-    char path[96];
-    const char *base = name && *name ? name : "disk.atr";
-    const char *slash = strrchr(base, '/');
-    snprintf(path, sizeof path, "/tmp/%s", slash ? slash + 1 : base);
-    FILE *f = fopen(path, "wb");
-    if (!f) return "could not stage the image";
-    size_t wrote = fwrite(data, 1, (size_t)len, f);
-    fclose(f);
-    if (wrote != (size_t)len) { remove(path); return "could not stage the image"; }
-    char info[128];
-    bool bad = false;
-    const char *kind = atari_file_inspect(path, info, sizeof info, &bad);
-    if (!kind || bad || strcmp(kind, "disk")) {
-        remove(path);
-        snprintf(msg, sizeof msg, "%s", kind && !bad && strcmp(kind, "disk") ? "not a disk image (.atr)" :
-                 info[0] ? info : "not a disk image (.atr)");
-        return msg;
-    }
-    msg[0] = 0;
-    bool ok = atari800_load_file(board, path, false, msg, sizeof msg);
-    remove(path);
-    return ok ? "" : msg[0] ? msg : "the drive did not take the image";
-}
-
-/* Takes the diskette out of the 810. */
-WC_EXPORT void wc_disk_eject(void) {
-    if (board && atari800_disk1_name(board)) atari800_eject_disk1(board);
-}
-
 /* ---- the oscilloscope ---- */
 
 /* Puts the oscilloscope's probe on one of the computer's jacks: 0 takes it off, 1 the monitor
@@ -560,7 +521,7 @@ WC_EXPORT double wc_scope_rate(void) { return board ? atari800_cpu_hz(board) * A
  * noise. */
 
 static const block_class_t *const KINDS[] = { &ATARI_800_BLOCK, &ATARI_800XL_BLOCK, &ATARI_130XE_BLOCK, &APPLE2_BLOCK,
-                                              &DISK2_CARD_BLOCK, &DISK2_DRIVE_BLOCK, &JOYSTICK_BLOCK };
+                                              &DISK2_CARD_BLOCK, &DISK2_DRIVE_BLOCK, &JOYSTICK_BLOCK, &ATARI810_BLOCK };
 
 static bool is_computer(const block_class_t *cls) {
     return cls == &ATARI_800_BLOCK || cls == &ATARI_800XL_BLOCK || cls == &ATARI_130XE_BLOCK || cls == &APPLE2_BLOCK;
@@ -616,7 +577,6 @@ WC_EXPORT const char *wc_block_add(const char *type) {
         board_on = false;
     } else if (is_computer(cls)) {
         board = b->self;
-        board->disk1.stay_off = true;  /* a diskette goes in a drive; only its cable puts it on the bus */
         board_on = false;
     }
     refusal[0] = 0;
@@ -667,6 +627,11 @@ WC_EXPORT const char *wc_link(const char *block_a, const char *port_a, const cha
     link_t *l = graph_link(bench_graph(), pa, pb);
     if (tb >= 0 && tb != ta) pthread_mutex_unlock(&tvt[tb].mx);
     if (ta >= 0) pthread_mutex_unlock(&tvt[ta].mx);
+    if (l && !strcmp(pa->family, SIO_FAMILY)) {     /* an SIO cable: 1 m of it, as Atari made them */
+        sio_cable_cfg_t cfg;
+        sio_cable_defaults(&cfg, 1.0f);
+        if (!sio_cable_link_attach(l, &cfg)) { graph_unlink(bench_graph(), pa); return "out of memory"; }
+    }
     return l ? "" : "the bench has no room for another cable";
 }
 
@@ -725,6 +690,39 @@ WC_EXPORT const char *wc_disk2_json(const char *drive) {
     if (!b || b->cls != &DISK2_DRIVE_BLOCK) return "{}";
     snprintf(out, sizeof out, "{\"spinning\":%s,\"halftrack\":%d}", disk2_drive_spinning(b) ? "true" : "false",
              disk2_drive_halftrack(b));
+    return out;
+}
+
+static int jstr_into(char *out, size_t cap, const char *s);
+
+/* Puts a diskette (an .atr file's bytes) in an Atari 810 on the bench, by its name. Returns ""
+ * when the drive took it, or why not. */
+WC_EXPORT const char *wc_810_insert(const char *drive, const uint8_t *data, int len, const char *filename) {
+    static char msg[200];
+    block_t *b = block_named(drive);
+    if (!b || b->cls != &ATARI810_BLOCK || len < 0) return "no such drive";
+    const char *base = filename && *filename ? filename : "disk.atr";
+    const char *slash = strrchr(base, '/');
+    if (!atari810_insert(b, data, (size_t)len, slash ? slash + 1 : base, false, msg, sizeof msg)) return msg;
+    return "";
+}
+
+/* Takes the diskette out of an Atari 810. */
+WC_EXPORT void wc_810_eject(const char *drive) {
+    block_t *b = block_named(drive);
+    if (b && b->cls == &ATARI810_BLOCK) atari810_eject(b);
+}
+
+/* An Atari 810's face: the diskette's label (null with the door empty), the BUSY light, the
+ * head's track and the drive number its rear switches set, as JSON. */
+WC_EXPORT const char *wc_810_json(const char *drive) {
+    static char out[200];
+    block_t *b = block_named(drive);
+    if (!b || b->cls != &ATARI810_BLOCK) return "{}";
+    int n = snprintf(out, sizeof out, "{\"busy\":%s,\"track\":%d,\"drive\":%d,\"disk\":",
+                     atari810_motor(b) ? "true" : "false", atari810_track(b), atari810_drive_number(b));
+    n += jstr_into(out + n, sizeof out - (size_t)n, atari810_disk_name(b));
+    snprintf(out + n, sizeof out - (size_t)n, "}");
     return out;
 }
 
@@ -833,7 +831,7 @@ WC_EXPORT const char *wc_status_json(void) {
         int n = snprintf(out, sizeof out,
             "{\"power\":%s,\"regs\":\"%s\",\"fast\":false,\"frames\":%.0f,\"work_ms\":%.3f,\"work_emu_s\":%.6f,"
             "\"paste_left\":%d,\"machine\":\"Apple II Plus\",\"pal\":false,\"lines\":%d,\"cpu_hz\":%.0f,"
-            "\"drive\":{\"attached\":false,\"busy\":false,\"disk\":null},\"cart\":null",
+            "\"cart\":null",
             board_on ? "true" : "false", regs, (double)frames_run, work_ms, work_emu_s, wc_paste_left(),
             APPLE2_LINES, APPLE2_CPU_HZ);
         n += tvs_json(out + n, sizeof out - (size_t)n);
@@ -844,14 +842,11 @@ WC_EXPORT const char *wc_status_json(void) {
     int n = snprintf(out, sizeof out,
         "{\"power\":%s,\"pc\":%u,\"a\":%u,\"x\":%u,\"y\":%u,\"s\":%u,\"p\":%u,\"fast\":%s,\"frames\":%.0f,"
         "\"work_ms\":%.3f,\"work_emu_s\":%.6f,\"paste_left\":%d,\"machine\":\"%s\",\"pal\":%s,\"lines\":%d,"
-        "\"cpu_hz\":%.0f,\"drive\":{\"attached\":%s,\"busy\":%s,\"disk\":",
+        "\"cpu_hz\":%.0f,\"cart\":",
         board_on ? "true" : "false", board->cpu.PC, board->cpu.A, board->cpu.X, board->cpu.Y, board->cpu.S,
         board->cpu.P, atari800_fast_active(board) ? "true" : "false", (double)frames_run, work_ms, work_emu_s,
         (int)paste_left(&paste), wc_machine_name(), atari800_pal_fitted(board) ? "true" : "false",
-        board->antic.lines, atari800_cpu_hz(board), board->disk1.attached ? "true" : "false",
-        board->disk1.busy_led > 0 || (board->disk1.chip && board->disk1.chip_active && board->disk1.chip->motor_on) ? "true" : "false");
-    n += jstr_into(out + n, sizeof out - (size_t)n, atari800_disk1_name(board));
-    n += snprintf(out + n, sizeof out - (size_t)n, "},\"cart\":");
+        board->antic.lines, atari800_cpu_hz(board));
     const char *cart = bench_cart_in(board);
     if (cart) {
         n += snprintf(out + n, sizeof out - (size_t)n, "\"");

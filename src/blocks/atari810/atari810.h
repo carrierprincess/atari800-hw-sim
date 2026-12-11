@@ -42,5 +42,7 @@ int  atari810_track(const block_t *b);                 /* the head's track, -1 b
 int  atari810_drive_number(const block_t *b);          /* 1-4 */
 bool atari810_board_level(const block_t *b);           /* the chips are running on the nets */
 uint32_t atari810_flux_pulses(const block_t *b);       /* read pulses the head has given */
+/* One line on the head's reading: pulses, lost pulses, address marks, timing; or that flux is off. */
+void atari810_flux_report(const block_t *b, char *out, size_t size);
 
 #endif

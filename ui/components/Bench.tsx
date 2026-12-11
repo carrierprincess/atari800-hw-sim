@@ -26,7 +26,7 @@ import { BenchCtx, nodeTypes, STICK, TvPicture, type BenchContext } from "./node
 import { RecipePanel, recipesOpenAtStart, toRow, type RecipeRow } from "./Recipes";
 
 type CableData = { kind: "video"; tv: number; jack: 0 | 1; input: 0 | 1; live?: boolean; why?: string }
-  | { kind: "cart" } | { kind: "scope"; target: number } | { kind: "sio" }
+  | { kind: "cart" } | { kind: "scope"; target: number }
   | { kind: "ctrl"; stick: string; computer: string; jack: string; live?: boolean; why?: string }
   | { kind: "link"; a: string; pa: string; b: string; pb: string; live?: boolean; why?: string };
 type End = { type: string; node: Node; handle: string };
@@ -45,9 +45,13 @@ const BUILT_IN: { rows: RecipeRow[]; problems: string[] } = (() => {
 const CART_WHICH: Record<string, number> = { basic: 1, "fuji-basic": 2 };
 /** The block type of each computer model, as the web build names them. */
 const COMPUTER_TYPE: Record<string, string> = { "800": "atari800", "800XL": "atari800xl", "130XE": "atari130xe", "Apple II Plus": "apple2plus" };
-/** The port each handle stands for on blocks cabled by name (the Apple, the Disk II card and drive). */
+/** The port each handle stands for on blocks cabled by name (the Apple, the Disk II card and
+ * drive, the 810, the Atari's SIO jack). */
 const PORT_NAME: Record<string, string> = { slot: "SLOT", drive1: "DRIVE 1", drive2: "DRIVE 2", cable: "CABLE" };
-const portName = (handle: string) => PORT_NAME[handle] ?? (/^slot\d$/.test(handle) ? `SLOT ${handle.slice(4)}` : handle);
+const PORT_NAME_810: Record<string, string> = { sio: "SIO IN", chain: "SIO CHAIN" };
+const portName = (type: string, handle: string) =>
+  (type === "drive" ? PORT_NAME_810[handle] : type === "computer" && handle === "sio" ? "SIO" : PORT_NAME[handle]) ??
+  (/^slot\d$/.test(handle) ? `SLOT ${handle.slice(4)}` : handle);
 /** Keys of the host keyboard the Apple II Plus has as characters (it has no others). */
 const APPLE_KEYS: Record<string, number> = { Enter: 13, Backspace: 8, ArrowLeft: 8, ArrowRight: 21, Escape: 27, Tab: 9 };
 const STICK_KEYS: Record<string, number> = {
@@ -62,17 +66,16 @@ function classify(a: End, b: End): CableData | null {
     return { kind: "video", tv: p[1].node.data.tv as number, jack: p[0].handle === "monitor" ? 1 : 0, input: p[1].handle === "video" ? 1 : 0 };
   p = pair("computer", "cart");
   if (p && p[0].handle === "cart") return { kind: "cart" };
-  p = pair("computer", "drive");
-  if (p && p[0].handle === "sio" && p[1].handle === "sio") return { kind: "sio" };
   p = pair("computer", "joystick");
   if (p && /^joy[1-4]$/.test(p[0].handle) && p[1].handle === "plug")
     return { kind: "ctrl", stick: p[1].node.data.name as string, computer: (p[0].node.data.name as string) || (p[0].node.data.model as string) || "800XL", jack: `CTRL ${p[0].handle.slice(3)}` };
   p = pair("computer", "scope");
   if (p && (p[0].handle === "monitor" || p[0].handle === "rf")) return { kind: "scope", target: p[0].handle === "monitor" ? 1 : 2 };
   // blocks cabled by name: the bench itself says whether the plug fits
-  const named = (e: End) => (e.type === "computer" && /^slot\d$/.test(e.handle)) || e.type === "disk2card" || e.type === "disk2";
+  const named = (e: End) => (e.type === "computer" && (/^slot\d$/.test(e.handle) || e.handle === "sio")) ||
+    e.type === "disk2card" || e.type === "disk2" || e.type === "drive";
   if (named(a) && named(b) && a.node.id !== b.node.id)
-    return { kind: "link", a: a.node.data.name as string, pa: portName(a.handle), b: b.node.data.name as string, pb: portName(b.handle) };
+    return { kind: "link", a: a.node.data.name as string, pa: portName(a.type, a.handle), b: b.node.data.name as string, pb: portName(b.type, b.handle) };
   return null;
 }
 
@@ -175,9 +178,6 @@ function Desk() {
       if (why) say(`${data.stick} to ${data.jack}: ${why}`);
       setEdges((es) => es.map((x) => (x.id === id ? { ...x, data: { ...data, live: why === "", why } } : x)));
       setNodes((ns) => ns.map((n) => (n.type === "joystick" && n.data.name === data.stick ? { ...n, data: { ...n.data, cabled: why === "" } } : n)));
-    } else if (data.kind === "sio") {
-      sim.drivePlug(true);
-      setNodes((ns) => ns.map((n) => (n.type === "drive" ? { ...n, data: { ...n.data, cabled: true } } : n)));
     }
   }, [sim, setEdges, setNodes, say]);
 
@@ -202,10 +202,6 @@ function Desk() {
         if (d.live) sim.unlink(d.stick, "PLUG");
         setNodes((ns) => ns.map((n) => (n.type === "joystick" && n.data.name === d.stick ? { ...n, data: { ...n.data, cabled: false } } : n)));
       }
-      else if (d?.kind === "sio") {
-        sim.drivePlug(false);
-        setNodes((ns) => ns.map((n) => (n.type === "drive" ? { ...n, data: { ...n.data, cabled: false } } : n)));
-      }
     }
   }, [sim, setNodes]);
 
@@ -216,8 +212,7 @@ function Desk() {
     setEdges((es) => es.filter((e) => e.source !== id && e.target !== id));
     setNodes((ns) => ns.filter((x) => x.id !== id));
     if (n.type === "tv") sim.tvRemove(n.data.tv as number);
-    if (n.type === "drive") sim.diskEject();
-    if (n.type === "joystick" || n.type === "computer" || n.type === "disk2card" || n.type === "disk2") sim.blockRemove(n.data.name as string);
+    if (n.type === "joystick" || n.type === "computer" || n.type === "disk2card" || n.type === "disk2" || n.type === "drive") sim.blockRemove(n.data.name as string);
     if (n.type === "computer") setPower(false);
   }, [sim, flow, setEdges, setNodes, unplug]);
 
@@ -232,11 +227,11 @@ function Desk() {
   }, [sim, flow, setNodes, applyCable]);
 
   const insertDisk = useCallback(async (id: string, f: File) => {
-    if (!sim) return;
-    const why = await sim.diskInsert(await f.arrayBuffer(), f.name);
-    if (why) { say(`${f.name}: ${why}`); return; }
-    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, disk: f.name } } : n)));
-  }, [sim, say, setNodes]);
+    const n = flow.getNode(id);
+    if (!sim || !n) return;
+    const why = await sim.d810Insert(n.data.name as string, f.name, await f.arrayBuffer());
+    if (why) say(`${f.name}: ${why}`);
+  }, [sim, flow, say]);
 
   const insertDisk2 = useCallback(async (id: string, f: File) => {
     const n = flow.getNode(id);
@@ -263,8 +258,9 @@ function Desk() {
       if (flow.getNodes().some((n) => n.type === "scope")) { say("The bench has one oscilloscope."); return; }
       setNodes((ns) => [...ns, { id: "scope", type: "scope", position, data: { extra: true }, deletable: false }]);
     } else if (kind === "drive") {
-      if (flow.getNodes().some((n) => n.type === "drive")) { say("The bench has one 810."); return; }
-      setNodes((ns) => [...ns, { id: `drive-${serial.current++}`, type: "drive", position, data: { extra: true }, deletable: false }]);
+      const { name, why } = await sim.blockAdd("atari810");
+      if (!name) { say(`No 810 put down: ${why}`); return; }
+      setNodes((ns) => [...ns, { id: `drive-${serial.current++}`, type: "drive", position, data: { name }, deletable: false }]);
     } else if (kind === "cart") {
       if (flow.getNodes().some((n) => n.type === "cart")) { say("The bench has one cartridge."); return; }
       setNodes((ns) => [...ns, { id: `cart-${serial.current++}`, type: "cart", position, data: { extra: true, image: "basic", fujios: fujios.current }, deletable: false }]);
@@ -402,6 +398,9 @@ function Desk() {
         if (!on) sim.tvPower(tv, false);
         sim.tvInput(tv, input as 0 | 1);
         made.push({ id: b.id, type: "tv", position, width: b.w ?? 448, height: b.h ?? 392, data: { tv, on, input, standard: s.standard, extra: tv !== firstTv }, deletable: false });
+      } else if (b.kind === "drive") {
+        const { name } = await sim.blockAdd("atari810");
+        made.push({ id: b.id, type: "drive", position, data: { name }, deletable: false });
       } else if (b.kind === "disk2card" || b.kind === "disk2") {
         const { name } = await sim.blockAdd(b.kind === "disk2" ? "disk2-drive" : "disk2-card");
         made.push({ id: b.id, type: b.kind, position, data: { name }, deletable: false });

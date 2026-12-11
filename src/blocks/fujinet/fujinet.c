@@ -20,6 +20,7 @@ typedef struct {
     fujinet_t fn;                       /* the ESP32 module's firmware */
     int       p_esp, p_plug, p_usb;
     drive_t   plug_drv[SIO_PINS + 1];   /* what the cable puts on J1's pins */
+    sio_jack_parts_t plug_parts;        /* the parts on J1's lines, for a cable's model */
     bool      usb;                      /* the USB power lead is in */
     bool      sio_5v;                   /* +5 V and ground reach the plug */
     bool      running;                  /* the module has supply */
@@ -128,6 +129,7 @@ static void fn_rebuild(fnb_t *f) {
         wake_all(s);
         net_sim_settle(s);
     }
+    sio_jack_parts_read(&f->plug_parts, s, f->p_plug);
     bool running = f->p_esp >= 0 && !s->parts[f->p_esp].dead && s->parts[f->p_esp].power == PWR_OK;
     if (running && !f->running) fujinet_power_on(&f->fn);       /* the module boots */
     f->running = running;
@@ -217,6 +219,7 @@ static block_t *fn_create(void) {
     f->blk.cls = &FUJINET_BLOCK;
     f->blk.self = f;
     snprintf(f->blk.name, sizeof f->blk.name, "FujiNet");
+    f->sio.parts = &f->plug_parts;
     f->blk.ports = &f->sio;
     f->blk.nports = 1;
 

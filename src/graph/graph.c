@@ -84,6 +84,7 @@ void graph_unlink(graph_t *g, port_t *p) {
     link_t *l = p->link;
     if (!l) return;
     port_t *a = l->a, *b = l->b;
+    free(l->model);                     /* a link owns its model (a cable's state) */
     int at = (int)(l - g->links);
     /* the links are kept packed: the last one takes the freed place */
     g->links[at] = g->links[--g->nlinks];
@@ -210,21 +211,31 @@ void graph_run(graph_t *g, ps_t until) {
     g->now = until;
 }
 
-static bool linked_to(const graph_t *g, const block_t *a, const block_t *b) {
-    for (int i = 0; i < g->nlinks; i++) {
-        const link_t *l = &g->links[i];
-        if ((l->a->owner == a && l->b->owner == b) || (l->a->owner == b && l->b->owner == a)) return true;
-    }
-    return false;
+static int block_index(const graph_t *g, const block_t *b) {
+    for (int i = 0; i < g->nblocks; i++)
+        if (g->blocks[i] == b) return i;
+    return -1;
 }
 
 void graph_run_beside(graph_t *g, const block_t *pacer, ps_t span) {
     ps_t start[GRAPH_MAX_BLOCKS];
-    bool loose[GRAPH_MAX_BLOCKS];
+    bool loose[GRAPH_MAX_BLOCKS], reached[GRAPH_MAX_BLOCKS] = { false };
+    /* what is cabled to the pacer, directly or through other blocks, runs at its pace */
+    int pi = pacer ? block_index(g, pacer) : -1;
+    if (pi >= 0) reached[pi] = true;
+    for (bool grew = pi >= 0; grew;) {
+        grew = false;
+        for (int i = 0; i < g->nlinks; i++) {
+            int x = block_index(g, g->links[i].a->owner), y = block_index(g, g->links[i].b->owner);
+            if (x < 0 || y < 0 || reached[x] == reached[y]) continue;
+            reached[x] = reached[y] = true;
+            grew = true;
+        }
+    }
     for (int i = 0; i < g->nblocks; i++) {
         block_t *b = g->blocks[i];
         start[i] = b->now;
-        loose[i] = b != pacer && b->cls->step && !(pacer && linked_to(g, b, pacer));
+        loose[i] = !reached[i] && b->cls->step;
     }
     for (;;) {
         int next = -1;

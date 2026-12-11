@@ -11,6 +11,7 @@
 #include "blocks/atari810/atari810.h"
 #include "bench_cart.h"
 #include "net_sim.h"
+#include "sio_cable.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -29,7 +30,6 @@ static bool spun(atari800_t *a, block_t *d, int n) {
 
 int main(void) {
     atari800_t *a = atari800_create_xl(true);
-    atari800_set_drive_attached(a, false);          /* the board's own D1: stays off this bench */
     graph_t *g = bench_graph();
     char why[160];
     CHECK(graph_add(g, &a->blk));
@@ -66,8 +66,12 @@ int main(void) {
     CHECK(!spun(a, d, 400));
     CHECK(graph_audit(g, why, sizeof why) == 0);
 
-    /* the drive's 1 MHz clock lifted off the Z101 divider: its 6507 never runs, cable or not */
-    CHECK(graph_link(g, atari800_sio_port(a), in) != NULL);
+    /* the drive's 1 MHz clock lifted off the Z101 divider: its 6507 never runs, cable or not.
+     * This time the link is a 10 m SIO cable, the cable model carrying each line. */
+    l = graph_link(g, atari800_sio_port(a), in);
+    sio_cable_cfg_t cfg;
+    sio_cable_defaults(&cfg, 10.0f);
+    CHECK(l != NULL && sio_cable_link_attach(l, &cfg) && sio_cable_of_link(l) != NULL);
     CHECK(net_sim_apply_fault(ATARI810_BLOCK.sim(d), "D1_Z101.11:open"));
     atari800_power_on(a);
     CHECK(!spun(a, d, 400));

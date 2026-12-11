@@ -207,4 +207,9 @@ static inline const char *net_sim_pin_name(const net_sim_t *s, int pin) {
     return s->pin_names[pin];
 }
 
+/* The parts on one line of a connector, after the board's joins: the pull-up to +5 V, the series
+ * resistor on the connector's own copper (ohms; 0 with none) and the filter capacitance to ground
+ * (farads). pin is the connector's pad number. */
+void net_sim_line_parts(const net_sim_t *s, int connector_part, int pin, float *r_pull, float *r_series, float *cap);
+
 #endif

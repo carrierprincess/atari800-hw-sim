@@ -88,7 +88,7 @@ typedef struct {
 } part_meta_t;
 
 /* Forward declarations for LSI IC descriptors */
-static const ic_type_t IC_6502B, IC_ANTIC, IC_GTIA, IC_POKEY, IC_PIA6520, IC_ATARI810;
+static const ic_type_t IC_6502B, IC_ANTIC, IC_GTIA, IC_POKEY, IC_PIA6520;
 
 static const part_meta_t board_parts[] = {
     /* CPU Card (CA017173) */
@@ -183,16 +183,12 @@ typedef struct { const char *ref, *name, *pins; } conn_meta_t;
 static const part_meta_t *xl_find_meta(const atari800_t *a, const char *ref);
 static const conn_meta_t *xl_conns(const atari800_t *a, int *n);
 static void xl_rebuild_joins(atari800_t *a);
-static void peripheral_joins(atari800_t *a);
 /* The devices on the SIO bus and the cables (peripherals.c, compiled at the end of this file). */
-static const part_meta_t *periph_find_meta(const char *ref);
-static const conn_meta_t *periph_conn_table(int *n);
 static const board_data_t *bench_load(atari800_t *a, const board_data_t *machine);
-static void periph_bind(atari800_t *a, const char *host_jack);
-static void sio_cable_joins(atari800_t *a);
-static void sio_cable_read_ends(atari800_t *a);
-static void sio_cables_pin_step(atari800_t *a);
-static void sio_cables_fast(atari800_t *a, uint8_t host[SIO_PINS + 1], uint8_t d1[SIO_PINS + 1]);
+static void sio_jack_bind(atari800_t *a, const char *host_jack);
+static void sio_jack_joins(atari800_t *a);
+static void sio_port_pin_step(atari800_t *a);
+static void sio_port_fast_step(atari800_t *a, uint8_t host[SIO_PINS + 1]);
 static void xl_run_pin(atari800_t *a, int cycles);
 static void xl_osc_update(atari800_t *a);
 static bool xe_bank_access(uint16_t ad, uint8_t portb, bool antic);
@@ -535,36 +531,7 @@ static const ic_type_t IC_PIA6520 = {
     pia_eval, 0, 0, 0, TECH_NMOS
 };
 
-/* 6. Atari 810 DATA IN driver Q105 (open collector onto SIO DATA IN through L103): on while
- *    its base (TX_C, from A106B) is high, pulling the line to a space. When the protocol-level
- *    drive stands in for the 810's chips (double-density image, or the simple drive), it keys
- *    Q105 directly. */
-static void atari810_eval(net_sim_t *s, sim_part_t *p) {
-    atari800_t *a = p->user;
-    sio_disk_t *dk = &a->disk1;
-    if (!sio_disk_present(dk)) {
-        pin_out(s, p, 3, DRV_Z);
-    } else if (!dk->chip_active || !a->d810b.ok) {
-        pin_out(s, p, 3, dk->tx_level ? DRV_Z : DRV_LO);
-    } else {
-        int pi = part_pin(p, 2);
-        bool on = pi >= 0 && s->pins[pi].fault != PF_OPEN && s->pins[pi].root >= 0 &&
-                  s->nets[s->pins[pi].root].strength >= S_PULL && s->nets[s->pins[pi].root].level;
-        pin_out(s, p, 3, on ? DRV_LO : DRV_Z);
-    }
-}
 
-static const ic_type_t IC_ATARI810 = {
-    "Q105", "GND:P B:M C:O",
-    atari810_eval, 0, 0, 0, TECH_NMOS
-};
-
-/* Small-signal diode: the cathode follows a high anode, otherwise it is left to its load
- * (the 810's diode-OR select CR121/CR122 and the stepper clamps). */
-static void diode_eval(net_sim_t *s, sim_part_t *p) {
-    pin_out(s, p, 2, pin_in(s, p, 1) == 1 ? DRV_HI : DRV_Z);
-}
-static const ic_type_t IC_DIODE = { "DIODE", "A:M K:O", diode_eval, 0, 0, 0, TECH_CMOS };
 
 /* ------------------------------------------------------------------------ */
 /* Cartridge Edge-Slot Evaluation (Left J109 & Right J108)                   */
@@ -709,23 +676,18 @@ static void slot_setup(atari800_t *a, int part, const char *name, const slot_rew
     s->parts[part].eval = slot_eval;
 }
 
-/* Makes the computer's SIO jack a port. Called once the slots are set up: it follows them.
- * TEMPORARY second port: the 810's chain jack, while the 810's boards are part of this
- * simulation and not a block with ports of its own. */
-static void sio_port_setup(atari800_t *a, int jack_part, int chain_jack_part) {
+/* Makes the computer's SIO jack a port. Called once the slots are set up: it follows them. */
+static void sio_port_setup(atari800_t *a, int jack_part) {
     if (jack_part < 0 || a->sio_port) return;
     a->blk.cls = computer_class(a);
     a->blk.self = a;
     snprintf(a->blk.name, sizeof a->blk.name, "%s", a->xe ? "130XE" : a->xl ? "800XL" : "800");
     port_t *pt = &a->ports[a->nslots];
     if (!port_init_wires(pt, &a->blk, "SIO", SIO_FAMILY, SIO_PINS)) return;
+    pt->parts = &a->sio_parts;
     a->sio_port = pt;
     a->blk.ports = a->ports;
     a->blk.nports = a->nslots + 1;
-    if (chain_jack_part >= 0 && port_init_wires(pt + 1, &a->blk, "810 SIO", SIO_FAMILY, SIO_PINS)) {
-        a->chain_port = pt + 1;
-        a->blk.nports++;
-    }
 }
 
 static uint32_t jack_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn sink, void *to, uint32_t max_backlog) {
@@ -801,7 +763,6 @@ static void ctrl_poll(atari800_t *a) {
 port_t *atari800_rf_port(atari800_t *a) { return a->video_port[0]; }
 port_t *atari800_monitor_port(atari800_t *a) { return a->video_port[1]; }
 port_t *atari800_sio_port(atari800_t *a) { return a->sio_port; }
-port_t *atari800_sio_chain_port(atari800_t *a) { return a->chain_port; }
 
 port_t *atari800_cart_port(atari800_t *a, int slot) {
     return slot >= 0 && slot < a->nslots ? &a->ports[slot] : NULL;
@@ -1548,7 +1509,7 @@ static void audio_emit(atari800_t *a, float sample) {
 /* Fast path                                                                 */
 /* ------------------------------------------------------------------------ */
 /* While nothing on the board is faulted, the same chip cores (6502, ANTIC, GTIA, POKEY,
- * PIA, 810 drive) run against a plain memory map instead of through the netlist, in the
+ * PIA) run against a plain memory map instead of through the netlist, in the
  * same order the pin-level loop below uses. Any fault or pulled part switches back to the
  * pin-level loop, with RAM copied into the 4116s first. */
 
@@ -1831,18 +1792,16 @@ static void run_fast(atari800_t *a, int cycles) {
         int kr2 = !((a->kmod_rows >> r) & 1);
         /* The SIO lines through the cables: the computer drives COMMAND (CB2), DATA OUT and
          * MOTOR (CA2); the devices answer on DATA IN and PROCEED, open collector. */
-        uint8_t *host = a->fast_sio_host, d1[SIO_PINS + 1];
+        uint8_t *host = a->fast_sio_host;
         cb2 = pia6520_cb2_out(&a->pia);
         memset(host, 1, SIO_PINS + 1);
         host[SIO_COMMAND] = (uint8_t)(cb2 < 0 ? 1 : cb2);
         host[SIO_DATA_OUT] = a->pokey.sod_level;
         host[SIO_MOTOR] = (uint8_t)(ca2 < 0 ? 1 : ca2);
-        sio_cables_fast(a, host, d1);
+        sio_port_fast_step(a, host);
         int sid = host[SIO_DATA_IN];
         pokey_phi2_tick(&a->pokey, kr1, kr2, sid);
 
-        if (sio_disk_present(&a->disk1) && a->cab_a[0] >= 0)
-            sio_disk_phi2_tick(&a->disk1, d1[SIO_COMMAND], d1[SIO_DATA_OUT]);
         if (dma) antic_complete_dma(an, fast_mem(a, an->dma_addr, true));
         if (cpu_rd && rd_val >= 0) M6502_SET_DATA(a->cpu_pins, (uint8_t)rd_val);
         a->fast_cpu_clock = !dma;
@@ -1891,7 +1850,6 @@ static void run_mode(atari800_t *a, bool fast, int cycles) {
 void atari800_run(atari800_t *a, int cycles) {
     ctrl_poll(a);
     if (a->xl) { if (!a->xe) xl_osc_update(a); xl_audio_update(a); }
-    if (a->disk1.chip) d810_board_health(&a->d810b, &a->sim, a->disk1.chip);
     bool can_fast = a->fast_enabled && a->cpu_running && !a->cpu_in_reset && board_is_healthy(a) &&
                     !a->vb.fitted &&            /* the VBXE board only exists on the nets */
                     (!a->xl || (!a->console_sw[CON_SW_RESET] && a->xl_rc_hi)) &&
@@ -2095,28 +2053,9 @@ static void run_pin(atari800_t *a, int cycles) {
             }
         }
 
-        /* The SIO cables carry each line from one jack to the other. */
-        if (a->disk1.chip_active && a->d810b.ok && sio_disk_present(&a->disk1))
-            d810_board_takeover(&a->d810b, s, a->disk1.chip);
-        sio_cables_pin_step(a);
 
-        /* Step external Atari 810 Floppy Disk Drive D1: from its physical SIO pins. */
-        if (a->p_sio_d1 >= 0 && !s->parts[a->p_sio_d1].dead && sio_disk_present(&a->disk1)) {
-            sim_part_t *pj = &s->parts[a->p_sio_jd1];
-            sio_disk_t *dk = &a->disk1;
-            if (dk->chip_active && a->d810b.ok) {
-                /* The drive's own boards: its oscillator, glue, chips and drivers on the nets. */
-                drive810_t *dc = dk->chip;
-                for (int n = drive810_clocks_due(dc); n > 0; n--)
-                    d810_board_clock(&a->d810b, s, dc);
-                dk->tx_level = dc->sio_data_in;   /* the drive's TX, for a fast takeover */
-                dk->busy_led = dc->motor_on ? 1 : 0;
-                if (dc->fdc.active_sector)
-                    dk->last_sector = dc->fdc.active_track * D810_SPT + dc->fdc.active_sector;
-            } else if (sio_disk_phi2_tick(dk, pin_in(s, pj, 7), pin_in(s, pj, 5))) {
-                net_sim_mark_dirty(s, a->p_sio_d1);
-            }
-        }
+        /* The block cabled to the SIO jack runs this cycle on what the jack's pins show it. */
+        sio_port_pin_step(a);
 
         /* Latch physical data bus D0..D7 into ANTIC (on DMA cycle) or 6502 (on CPU read cycle). */
         if (!p_an->dead && a->antic.halt_active) {
@@ -2163,7 +2102,6 @@ static int atari_rail_of(const char *net) {
      * +5V (A202 7805), +12V (A201 78M12), and -5V (CR201) are generated dynamically
      * through S202 (Power Switch) & S201 (Cover Interlock Switch) on the Power Board. */
     if (!strcmp(net, "9VAC_IN") || !strcmp(net, "PWR$9VAC_IN")) return RAIL_VCC;
-    if (!strcmp(net, "D1R$AC_IN")) return RAIL_VCC;     /* the 810's own wall supply */
     return RAIL_NONE;
 }
 
@@ -2172,16 +2110,6 @@ static int atari_kind_of(const char *ref) {
     /* Distinguish S1_Z501 / S2_R501 sub-card prefixes from R_PA0 / R_TR0 pull-ups. */
     const char *r = (ref[0] == 'S' && isdigit((unsigned char)ref[1]) && ref[2] == '_')
                     ? (base + 1) : ref;
-    if (!strncmp(ref, "D1_", 3)) {                 /* Atari 810 drive boards */
-        const char *dr = ref + 3;
-        if (!strcmp(dr, "CR111") || !strncmp(dr, "S10", 3) || dr[0] == 'L') return PART_LINK;
-        if (!strcmp(dr, "CR105")) return PART_OTHER;                      /* BUSY LED */
-        if (dr[0] == 'A' || dr[0] == 'Z' || dr[0] == 'Q' || dr[0] == 'X' ||
-            !strncmp(dr, "CR", 2)) return PART_IC;
-        if (dr[0] == 'J' || dr[0] == 'P') return PART_CONNECTOR;
-        if (dr[0] == 'R') return PART_RESISTOR;
-        return PART_OTHER;
-    }
     if (!strncmp(ref, "LC_U", 4)) return PART_IC;
     if (!strcmp(ref, "LC_RD5") || !strcmp(ref, "LC_RD4")) return PART_LINK;
     if (!strcmp(r, "CR201") || !strcmp(r, "Q102")) return PART_IC;    /* 3-pin -5V reg & video mixer */
@@ -2213,49 +2141,6 @@ static void reset_left_cart_sockets(atari800_t *a) {
     if (a->p_lc_edge >= 0) s->parts[a->p_lc_edge].removed = true;
 }
 
-/* The 810's own wiring, the same on either computer's bench: its links and series resistors. */
-static void peripheral_joins(atari800_t *a) {
-    net_sim_t *s = &a->sim;
-    /* 0c. Atari 810 boards: beads, the power switch, the bridge, the drive code switches (closed
-     *     per the rear-panel setting) and the series resistors between two signals. */
-    for (int i = 0; i < s->nparts; i++) {
-        const sim_part_t *p = &s->parts[i];
-        if (strncmp(p->ref, "D1_", 3) || p->removed || p->npins != 2) continue;
-        int n0 = s->pins[p->first_pin].net, n1 = s->pins[p->first_pin + 1].net;
-        if (n0 < 0 || n1 < 0 || s->pins[p->first_pin].fault == PF_OPEN ||
-            s->pins[p->first_pin + 1].fault == PF_OPEN) continue;
-        const char *dr = p->ref + 3;
-        bool join = false;
-        if (p->kind == PART_LINK) {
-            join = p->rfault != RF_OPEN;
-            if (!strcmp(dr, "S101A")) join = join && (a->disk1.chip && (a->disk1.chip->drive_code & 2));
-            if (!strcmp(dr, "S101B")) join = join && (a->disk1.chip && (a->disk1.chip->drive_code & 1));
-        } else if (p->kind == PART_RESISTOR && p->rfault != RF_OPEN) {
-            const char *b0 = strchr(s->nets[n0].name, '$'), *b1 = strchr(s->nets[n1].name, '$');
-            b0 = b0 ? b0 + 1 : s->nets[n0].name;
-            b1 = b1 ? b1 + 1 : s->nets[n1].name;
-            bool rail = !strcmp(b0, "+5V") || !strcmp(b0, "+12V") || !strcmp(b0, "-5V") || !strcmp(b0, "GND") ||
-                        !strcmp(b1, "+5V") || !strcmp(b1, "+12V") || !strcmp(b1, "-5V") || !strcmp(b1, "GND");
-            join = !rail;
-        }
-        if (join) net_sim_join(s, n0, n1);
-    }
-
-    /* 0c'. The 810's ribbon from the side board (P101) to the rear board (J106), pin for pin. */
-    {
-        int pa = net_sim_find_part(s, "D1_P101"), pb = net_sim_find_part(s, "D1_J106");
-        if (pa >= 0 && pb >= 0 && !s->parts[pa].removed && !s->parts[pb].removed) {
-            const sim_part_t *ap = &s->parts[pa];
-            for (int k = 0; k < ap->npins; k++) {
-                int api = ap->first_pin + k;
-                if (s->pins[api].fault == PF_OPEN) continue;
-                int bpi = atari800_pad_pin(a, pb, s->bd->pads[api].name);
-                if (bpi < 0 || s->pins[bpi].fault == PF_OPEN) continue;
-                net_sim_join(s, s->pins[api].net, s->pins[bpi].net);
-            }
-        }
-    }
-}
 
 void atari800_rebuild(atari800_t *a) {
     net_sim_t *s = &a->sim;
@@ -2317,8 +2202,7 @@ void atari800_rebuild(atari800_t *a) {
         }
     }
 
-    peripheral_joins(a);
-    sio_cable_joins(a);
+    sio_jack_joins(a);
 
     /* 1. Ferrite beads, switches, cartridge RD5/RD4 jumpers, and 1-ohm links */
     for (int i = 0; i < N_LINK_PARTS; i++) {
@@ -2402,7 +2286,6 @@ reset_caches:
     for (int r = 0; r < 3; r++)
         if (regs[r] >= 0) net_sim_update_part_power(s, regs[r]);
     net_sim_rebuild(s);
-    sio_cable_read_ends(a);
     net_sim_settle(s);
 
     /* Pass 2: update every IC's power state against the live +5V, +12V, and -5V rails,
@@ -2419,17 +2302,17 @@ reset_caches:
         net_sim_rebuild(s);
         net_sim_settle(s);
     }
+    if (a->sio_port) sio_jack_parts_read(&a->sio_parts, s, a->p_sio_jack);   /* what a cable in the jack meets */
 }
 
 static void setup_connector_funcs(atari800_t *a) {
     net_sim_t *s = &a->sim;
     a->pin_func = calloc((size_t)s->npins, sizeof(char *));
-    int nconns, nper;
+    int nconns;
     const conn_meta_t *conns = conn_table(a, &nconns);
-    const conn_meta_t *pconns = periph_conn_table(&nper);
-    a->conn_strings = calloc((size_t)(nconns + nper), sizeof(char *));
-    for (int i = 0; i < nconns + nper; i++) {
-        const conn_meta_t *cm = i < nconns ? &conns[i] : &pconns[i - nconns];
+    a->conn_strings = calloc((size_t)nconns, sizeof(char *));
+    for (int i = 0; i < nconns; i++) {
+        const conn_meta_t *cm = &conns[i];
         int part = net_sim_find_part(s, cm->ref);
         if (part < 0) continue;
         char *copy = strdup(cm->pins), *save = NULL;
@@ -2632,8 +2515,7 @@ atari800_t *atari800_create(bool with_basic) {
     a->p_lc_rd5     = net_sim_find_part(s, "LC_RD5");
     a->p_lc_rd4     = net_sim_find_part(s, "LC_RD4");
     a->p_lc_edge    = net_sim_find_part(s, "J_LCART");
-    periph_bind(a, "J204");
-    sio_disk_init(&a->disk1);
+    sio_jack_bind(a, "J204");
     /* This board has /S5 on pad 15 of the left slot and /S4 on pad 12 as well as pad 1, and no
      * cartridge control line there at all, so that is taken from the right slot's pad; the
      * right slot answers $8000 only, with /S4 and RD4 where a left cartridge finds /S5 and RD5. */
@@ -2641,7 +2523,7 @@ atari800_t *atari800_create(bool with_basic) {
     static const slot_rewire_t right[] = { { CARTP_S4, "" }, { CARTP_CCTL, "" }, { CARTP_RD4, "" }, { 0, NULL } };
     slot_setup(a, a->p_left_cart, "LEFT CARTRIDGE", left, CARTP_S4, CARTP_S5, CARTP_RD4, CARTP_RD5);
     slot_setup(a, a->p_right_cart, "RIGHT CARTRIDGE", right, CARTP_S5, 0, CARTP_RD5, 0);
-    sio_port_setup(a, a->p_jack[0], a->p_jack[2]);
+    sio_port_setup(a, a->p_sio_jack);
     video_ports_setup(a);
     (void)with_basic;       /* whoever sets up the bench pushes a cartridge in */
     reset_left_cart_sockets(a);
@@ -2708,7 +2590,6 @@ atari800_t *atari800_create(bool with_basic) {
 void atari800_destroy(atari800_t *a) {
     if (!a) return;
     logic_free(&a->la);
-    sio_disk_free(&a->disk1);
     for (int k = 0; k < a->blk.nports; k++) port_free(&a->ports[k]);
     net_sim_free(&a->sim);
     bench_free(a->bench_bd);
@@ -2718,10 +2599,9 @@ void atari800_destroy(atari800_t *a) {
     free(a->xe_ext);
     free(a->st_hi); free(a->st_lo); free(a->st_float); free(a->st_fight);
     free(a->pst_hi); free(a->pst_lo); free(a->pst_off); free(a->pst_weak);
-    int nconns, nper;
+    int nconns;
     conn_table(a, &nconns);
-    periph_conn_table(&nper);
-    for (int i = 0; i < nconns + nper; i++) free(a->conn_strings[i]);
+    for (int i = 0; i < nconns; i++) free(a->conn_strings[i]);
     free(a->conn_strings);
     free(a->pin_func);
     free(a);
@@ -2754,7 +2634,6 @@ void atari800_power_on(atari800_t *a) {
     atari800_set_pal_fitted(a, a->pal);
     pokey_init(&a->pokey);
     pia6520_reset(&a->pia);
-    sio_disk_power_on(&a->disk1);
 
     memset(a->screen, 0, GTIA_SCREEN_W * GTIA_SCREEN_H * sizeof(uint32_t));
     memset(a->scope, 0, sizeof(a->scope));
@@ -3050,12 +2929,8 @@ bool atari800_load_file(atari800_t *a, const char *path, bool run, char *msg, in
         return false;
     }
     if (!strcmp(kind, "disk")) {
-        bool ok = sio_disk_load_atr(&a->disk1, path, msg, msglen);
-        if (ok && run)
-            atari800_power_on(a);
-        else if (ok)
-            atari800_rebuild(a);
-        return ok;
+        snprintf(msg, (size_t)msglen, "a diskette goes in a drive cabled to the computer, not in the computer");
+        return false;
     }
     if (!strcmp(kind, "program"))
         return load_xex_into_dram(a, path, run, msg, msglen);
@@ -3063,23 +2938,6 @@ bool atari800_load_file(atari800_t *a, const char *path, bool run, char *msg, in
     return bench_cart_push_file(a, path, msg, msglen);
 }
 
-const char *atari800_disk1_name(const atari800_t *a) {
-    return a->disk1.mounted ? a->disk1.name : NULL;
-}
-
-void atari800_eject_disk1(atari800_t *a) {
-    sio_disk_eject(&a->disk1);
-    atari800_rebuild(a);
-}
-
-bool atari800_drive_attached(const atari800_t *a) {
-    return a->disk1.attached;
-}
-
-void atari800_set_drive_attached(atari800_t *a, bool on) {
-    sio_disk_set_attached(&a->disk1, on);
-    atari800_rebuild(a);
-}
 void atari800_set_pal_fitted(atari800_t *a, bool on) {
     a->pal = on;
     a->cpu_hz = on ? ATARI_PAL_CPU_HZ : ATARI_CPU_HZ;
@@ -3113,17 +2971,6 @@ bool atari800_vbxe_available(const atari800_t *a) { return a->xe && a->vb.ok; }
 const uint32_t *atari800_vbxe_frame(const atari800_t *a) { return a->vb.fitted ? a->vb.frame : NULL; }
 
 
-int atari800_drive_code(const atari800_t *a) {
-    return a->disk1.chip ? a->disk1.chip->drive_code : 0;
-}
-
-void atari800_set_drive_code(atari800_t *a, int code) {
-    if (!a->disk1.chip) return;
-    /* The switches are set with the drive off: power it back up so the firmware reads them. */
-    a->disk1.chip->drive_code = (uint8_t)(code & 3);
-    atari800_rebuild(a);                 /* S101A/S101B close onto the RIOT's PA2/PA0 */
-    sio_disk_drive_power_on(&a->disk1);
-}
 
 /* ------------------------------------------------------------------------ */
 /* Fault Injection & Card Removal                                            */
@@ -3194,36 +3041,6 @@ bool atari800_apply_fault_spec(atari800_t *a, const char *spec) {
     const char *what = colon + 1;
 
     if (!strcasecmp(lhs, "POWER") && !strcmp(what, "cycle")) { atari800_power_on(a); return true; }
-    if (!strcasecmp(lhs, "DRIVE_CODE") && what[0] >= '0' && what[0] <= '3' && !what[1]) {
-        atari800_set_drive_code(a, what[0] - '0');
-        return true;
-    }
-    /* CABLE0:length=10,noise=200 sets the 810's SIO cable.
-     * Keys: length (m), pf (per m), noise (mV rms), impulses (/s), crosstalk (%), dropouts (/s),
-     * ground (ohm). */
-    if (!strcasecmp(lhs, "CABLE0")) {
-        int ci = lhs[5] - '0';
-        sio_cable_cfg_t *g = &a->cable[ci].cfg;
-        char buf[160];
-        snprintf(buf, sizeof(buf), "%s", what);
-        char *save = NULL;
-        for (char *kv = strtok_r(buf, ",", &save); kv; kv = strtok_r(NULL, ",", &save)) {
-            char *eq = strchr(kv, '=');
-            if (!eq) return false;
-            *eq = 0;
-            float v = strtof(eq + 1, NULL);
-            if      (!strcmp(kv, "length"))    g->length_m = v;
-            else if (!strcmp(kv, "pf"))        g->pf_per_m = v;
-            else if (!strcmp(kv, "noise"))     g->noise_mv = v;
-            else if (!strcmp(kv, "impulses"))  g->impulses_per_s = v;
-            else if (!strcmp(kv, "crosstalk")) g->crosstalk_pct = v;
-            else if (!strcmp(kv, "dropouts"))  g->dropouts_per_s = v;
-            else if (!strcmp(kv, "ground"))    g->ground_ohm = v;
-            else return false;
-        }
-        sio_cable_update(&a->cable[ci]);
-        return true;
-    }
 
     /* Console switches */
     static const char *const sw_names[CON_SW_COUNT] = { "RESET", "START", "SELECT", "OPTION" };
@@ -3349,7 +3166,6 @@ void atari800_host_char(int ch, int *out_akey, bool *out_shift) {
 /* ------------------------------------------------------------------------ */
 
 static const part_meta_t *find_meta(const atari800_t *a, const char *ref) {
-    if (!strncmp(ref, "D1_", 3)) return periph_find_meta(ref);
     if (a->xl) return xl_find_meta(a, ref);
     for (int i = 0; i < N_BOARD_PARTS; i++)
         if (!strcmp(board_parts[i].ref, ref)) return &board_parts[i];
@@ -3402,9 +3218,6 @@ const char *atari800_connector_name(const atari800_t *a, int part) {
     const char *ref = a->sim.parts[part].ref;
     int nconns;
     const conn_meta_t *conns = conn_table(a, &nconns);
-    for (int i = 0; i < nconns; i++)
-        if (!strcmp(conns[i].ref, ref)) return conns[i].name;
-    conns = periph_conn_table(&nconns);
     for (int i = 0; i < nconns; i++)
         if (!strcmp(conns[i].ref, ref)) return conns[i].name;
     return NULL;
@@ -3650,50 +3463,20 @@ bool atari800_part_memory(const atari800_t *a, int part, atari800_mem_t *m) {
     return false;
 }
 
-bool atari800_drive_memory(const atari800_t *a, int which, atari800_mem_t *m) {
-    memset(m, 0, sizeof(*m));
-    m->bit = -1;
-    m->part = -1;
-    const drive810_t *d = a->disk1.chip;
-    if (!d) return false;
-    m->writable = true;
-    switch (which) {
-    case 0:
-        m->kind = MEM_D810_ROM; m->base = 0x0800; m->size = 0x800;
-        snprintf(m->title, sizeof(m->title), "810 drive ROM (%s), $0800-$0FFF", a->disk1.rom_name);
-        return true;
-    case 1:
-        m->kind = MEM_D810_RAM; m->base = 0x0080; m->size = 0x80;
-        snprintf(m->title, sizeof(m->title), "810 drive 6810 RAM, $0080-$00FF");
-        return true;
-    case 2:
-        m->kind = MEM_D810_RIOT; m->base = 0x0100; m->size = 0x80;
-        snprintf(m->title, sizeof(m->title), "810 drive 6532 RAM, $0100-$017F");
-        return true;
-    default:
-        return false;
-    }
-}
-
 uint8_t atari800_mem_read(const atari800_t *a, const atari800_mem_t *m, uint32_t off) {
     if (off >= m->size) return 0xFF;
-    const drive810_t *d = a->disk1.chip;
     switch (m->kind) {
     case MEM_DRAM_BANK: return atari800_dram_peek(a, (uint16_t)(m->base + off));
     case MEM_ROM_PART: {
         const rom_chip_state_t *st = a->sim.parts[m->part].state;
         return (st && st->data) ? st->data[off] : 0xFF;
     }
-    case MEM_D810_ROM:  return d ? d->rom[off] : 0xFF;
-    case MEM_D810_RAM:  return d ? d->ram[off] : 0xFF;
-    case MEM_D810_RIOT: return d ? d->riot.ram[off] : 0xFF;
     default:            return 0xFF;
     }
 }
 
 void atari800_mem_write(atari800_t *a, const atari800_mem_t *m, uint32_t off, uint8_t v) {
     if (off >= m->size || !m->writable) return;
-    drive810_t *d = a->disk1.chip;
     switch (m->kind) {
     case MEM_DRAM_BANK:
         atari800_dram_poke(a, (uint16_t)(m->base + off), v);
@@ -3705,9 +3488,6 @@ void atari800_mem_write(atari800_t *a, const atari800_mem_t *m, uint32_t off, ui
         net_sim_mark_dirty(&a->sim, m->part);
         break;
     }
-    case MEM_D810_ROM:  if (d) d->rom[off] = v; break;
-    case MEM_D810_RAM:  if (d) d->ram[off] = v; break;
-    case MEM_D810_RIOT: if (d) d->riot.ram[off] = v; break;
     default: break;
     }
 }

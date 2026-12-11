@@ -17,8 +17,9 @@ need. It is a proposal to be approved before the code changes. The rules it foll
 - The fast path runs the same chip models (`antic.c`, `gtia.c`, `pokey.c`, `pia6520.c`, the
   6502) against a memory map while nothing is faulted, and drops to the net solver the moment
   something is.
-- The chips' state lives inside `atari800_t`, which also holds the 810, the VBXE board, the
-  instruments and more. That is what has to come apart.
+- The chips' state lives inside `atari800_t`, which also holds the VBXE board, the instruments
+  and more. That is what has to come apart. The 810 has come out: it is a block of its own
+  (`src/blocks/atari810/`), cabled to the computer's SIO jack.
 
 ## A chip is a block
 
@@ -160,6 +161,15 @@ A cable joins two ports of the same interface (family), as now: `link_refusal` r
 that does not fit, a joined pair of inputs, and a second plug in a socket that holds one. A
 pin-to-pin jumper is a net inside a board block, never a cable between two blocks of different
 interfaces.
+
+A cable can be more than wires: a link may carry a model as its transfer function. An SIO cable
+(`sio_cable_link_attach`, `src/sio_cable.c`) carries each line through the cable model, in the
+line's real direction: the lines the computer drives reach the far end through it, and the lines
+the devices pull low come back against the computer's pull-ups. The computer's end is the one
+holding +5 V on pin 10. The model's end parts (pull-ups, series resistors, filter capacitors) are
+the two jacks' own, which each block reads off its board and offers on its port
+(`port_t.parts`, `sio_jack_parts_t` in `links/atari_sio.h`). The link owns its model and frees it
+when it is unplugged.
 
 ### Signals on pins
 

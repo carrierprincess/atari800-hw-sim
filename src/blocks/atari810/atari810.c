@@ -26,6 +26,7 @@ typedef struct {
     d810_board_t board;
     drive810_t   drive;
     int          p_jack[JACKS];
+    sio_jack_parts_t parts[JACKS];      /* the parts on each jack's lines, for a cable's model */
     drive_t      jack_drv[JACKS][SIO_PINS + 1];  /* what each cable puts on its jack's pins */
     bool         on_nets;               /* the chips are running on the board's nets */
     ps_t         due;                   /* time run toward the next drive clock */
@@ -165,6 +166,7 @@ static void rebuild(d810b_t *d) {
         net_sim_settle(s);
     }
     d810_board_health(&d->board, s, &d->drive);
+    for (int k = 0; k < JACKS; k++) sio_jack_parts_read(&d->parts[k], s, d->p_jack[k]);
 }
 
 /* Whether anything on the boards is faulted: then the chips run on the nets. */
@@ -235,6 +237,15 @@ static int line(const d810b_t *d, int pin) {
     return DRV_STRENGTH(v) == S_Z ? 1 : DRV_LEVEL(v);
 }
 
+/* The jack the computer's +5 V comes in on, or -1. */
+static int upstream(const d810b_t *d) {
+    for (int k = 0; k < JACKS; k++) {
+        drive_t v = d->jack[k].in[SIO_READY];
+        if (d->jack[k].link && DRV_STRENGTH(v) >= S_STRONG && DRV_LEVEL(v)) return k;
+    }
+    return -1;
+}
+
 /* ---- the block ---- */
 
 static void d810_settle(block_t *b) {
@@ -262,6 +273,10 @@ static ps_t d810_step(block_t *b) {
     }
     if (d->on_nets) give_outputs_nets(d);
     else give_outputs_direct(d);
+    /* The jack toward the computer is the one its +5 V comes in on; while the computer steps the
+     * drive, the drive steps what is plugged into its other jack, as the computer does its own. */
+    int up = upstream(d);
+    if (up >= 0 && d->jack[up ^ 1].link) port_step_far(&d->jack[up ^ 1]);
     return b->now + D810_STEP_PS;
 }
 
@@ -305,6 +320,7 @@ static block_t *d810_create(void) {
             free(d);
             return NULL;
         }
+    for (int k = 0; k < JACKS; k++) d->jack[k].parts = &d->parts[k];
     d->blk.cls = &ATARI810_BLOCK;
     d->blk.self = d;
     snprintf(d->blk.name, sizeof d->blk.name, "810");
@@ -438,3 +454,12 @@ int  atari810_track(const block_t *b) { return drive810_head_track(&self(b)->dri
 int  atari810_drive_number(const block_t *b) { return self(b)->drive.drive_code + 1; }
 bool atari810_board_level(const block_t *b) { return self(b)->on_nets; }
 uint32_t atari810_flux_pulses(const block_t *b) { return self(b)->drive.fx.pulses; }
+
+void atari810_flux_report(const block_t *b, char *out, size_t size) {
+    const drive810_t *dc = &self(b)->drive;
+    if (dc->flux_on)
+        snprintf(out, size, "%u read pulses, %u lost, %u address marks, pulses %.2f us off center, half cell %.3f us at the last mark",
+                 dc->fx.pulses, dc->fx.dropped, dc->fx.marks, drive810_flux_jitter((drive810_t *)dc), dc->fx.period_locked);
+    else
+        snprintf(out, size, "off (the controller is handed whole bytes)");
+}

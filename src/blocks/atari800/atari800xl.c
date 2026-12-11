@@ -307,14 +307,12 @@ static int xl_rail_of(const char *net) {
     if (!strcmp(net, "GND")) return RAIL_GND;
     if (!strcmp(net, "J7_1")) return RAIL_VCC;          /* the power supply's +5 V on J7 */
     if (!strcmp(net, "SW1_A")) return RAIL_VCC;         /* the same on the 130XE */
-    if (!strcmp(net, "D1R$AC_IN")) return RAIL_VCC;
     if (!strcmp(net, "FN$USB_5V")) return RAIL_VCC;
     if (!strcmp(net, "FN$GND")) return RAIL_GND;
     return RAIL_NONE;
 }
 
 static int xl_kind_of(const char *ref) {
-    if (!strncmp(ref, "D1_", 3)) return atari_kind_of(ref);
     if (!strcmp(ref, "NF")) return PART_OTHER;
     if (ref[0] == 'U' || ref[0] == 'Q' || ref[0] == 'Y') return PART_IC;
     if (!strcmp(ref, "C49")) return PART_IC;
@@ -383,7 +381,7 @@ static void xl_rebuild_joins(atari800_t *a) {
     /* Links: inductors and beads, the power switch, the jumpers, series resistors. */
     for (int i = 0; i < s->nparts; i++) {
         const sim_part_t *p = &s->parts[i];
-        if (!strncmp(p->ref, "D1_", 3) || !strncmp(p->ref, "VB_", 3)) continue;
+        if (!strncmp(p->ref, "VB_", 3)) continue;
         if (a->xe && !strcmp(p->ref, "W2")) continue;   /* PAL color jumper: open on NTSC boards */
         if (!strcmp(p->ref, "S1") || !strcmp(p->ref, "SW1")) {
             /* Power switch, ON: the common pin 1 (J7 +5 V) closes to pin 2 (+5V). */
@@ -404,9 +402,7 @@ static void xl_rebuild_joins(atari800_t *a) {
             }
     }
 
-    peripheral_joins(a);
-
-    sio_cable_joins(a);
+    sio_jack_joins(a);
 
     if (a->xe) {
         xe_input_joins(a);
@@ -465,7 +461,6 @@ static void xl_setup_passives(atari800_t *a) {
     for (int i = 0; i < s->nparts; i++) {
         sim_part_t *p = &s->parts[i];
         if (p->kind != PART_RESISTOR || p->npins != 2 || xl_series_resistor(a, p->ref)) continue;
-        if (!strncmp(p->ref, "D1_", 3)) continue;
         int p1 = p->first_pin, p2 = p->first_pin + 1;
         const char *n1 = s->pins[p1].net >= 0 ? s->nets[s->pins[p1].net].name : "";
         const char *n2 = s->pins[p2].net >= 0 ? s->nets[s->pins[p2].net].name : "";
@@ -475,25 +470,6 @@ static void xl_setup_passives(atari800_t *a) {
         else if (v2 && !v1 && !g1) passive_configure(s, i, PASSIVE_PULLUP, p1, p2);
         else if (g1 && !v2)        passive_configure(s, i, PASSIVE_PULLDOWN, p2, p1);
         else if (g2 && !v1)        passive_configure(s, i, PASSIVE_PULLDOWN, p1, p2);
-    }
-    /* The 810's passives follow the 800 bench's rules (setup_passives). */
-    for (int i = 0; i < s->nparts; i++) {
-        sim_part_t *p = &s->parts[i];
-        if (p->kind != PART_RESISTOR || p->npins != 2) continue;
-        if (strncmp(p->ref, "D1_", 3)) continue;
-        int p1 = p->first_pin, p2 = p->first_pin + 1;
-        int n1 = s->pins[p1].net, n2 = s->pins[p2].net;
-        const char *nm1 = n1 >= 0 ? s->nets[n1].name : "", *nm2 = n2 >= 0 ? s->nets[n2].name : "";
-        const char *b1 = strchr(nm1, '$') ? strchr(nm1, '$') + 1 : nm1;
-        const char *b2 = strchr(nm2, '$') ? strchr(nm2, '$') + 1 : nm2;
-        bool v1 = (n1 >= 0 && s->nets[n1].rail == RAIL_VCC) || !strcmp(b1, "+5V") || !strcmp(b1, "+12V");
-        bool v2 = (n2 >= 0 && s->nets[n2].rail == RAIL_VCC) || !strcmp(b2, "+5V") || !strcmp(b2, "+12V");
-        bool g1 = (n1 >= 0 && s->nets[n1].rail == RAIL_GND) || !strcmp(b1, "GND");
-        bool g2 = (n2 >= 0 && s->nets[n2].rail == RAIL_GND) || !strcmp(b2, "GND");
-        if (v1)      passive_configure(s, i, PASSIVE_PULLUP, p2, p1);
-        else if (v2) passive_configure(s, i, PASSIVE_PULLUP, p1, p2);
-        else if (g1) passive_configure(s, i, PASSIVE_PULLDOWN, p2, p1);
-        else if (g2) passive_configure(s, i, PASSIVE_PULLDOWN, p1, p2);
     }
 }
 
@@ -677,25 +653,8 @@ static void xl_run_pin(atari800_t *a, int cycles) {
             }
         }
 
-        if (a->disk1.chip_active && a->d810b.ok && sio_disk_present(&a->disk1))
-            d810_board_takeover(&a->d810b, s, a->disk1.chip);
-        sio_cables_pin_step(a);     /* the SIO cables, jack to jack */
 
-        if (a->p_sio_d1 >= 0 && !s->parts[a->p_sio_d1].dead && sio_disk_present(&a->disk1)) {
-            sim_part_t *pj = &s->parts[a->p_sio_jd1];
-            sio_disk_t *dk = &a->disk1;
-            if (dk->chip_active && a->d810b.ok) {
-                drive810_t *dc = dk->chip;
-                for (int n = drive810_clocks_due(dc); n > 0; n--)
-                    d810_board_clock(&a->d810b, s, dc);
-                dk->tx_level = dc->sio_data_in;   /* the drive's TX, for a fast takeover */
-                dk->busy_led = dc->motor_on ? 1 : 0;
-                if (dc->fdc.active_sector)
-                    dk->last_sector = dc->fdc.active_track * D810_SPT + dc->fdc.active_sector;
-            } else if (sio_disk_phi2_tick(dk, pin_in(s, pj, 7), pin_in(s, pj, 5))) {
-                net_sim_mark_dirty(s, a->p_sio_d1);
-            }
-        }
+        sio_port_pin_step(a);       /* the block cabled to the SIO jack */
 
         if (!p_an->dead && a->antic.halt_active)
             antic_complete_dma(&a->antic, (uint8_t)ic_read_bus(s, p_an, antic_data_pins, 8));
@@ -873,13 +832,12 @@ static atari800_t *xl_create_board(bool with_basic, bool xe) {
         a->pin_xl_rf_gnd = atari800_pad_pin(a, j3, "GND");
     }
 
-    periph_bind(a, "J1");
-    sio_port_setup(a, a->p_jack[0], a->p_jack[2]);
+    sio_jack_bind(a, "J1");
+    sio_port_setup(a, a->p_sio_jack);
     video_ports_setup(a);
 #ifdef HAVE_VBXE
     if (xe) vbxe_board_bind(a);
 #endif
-    sio_disk_init(&a->disk1);
 
     xl_setup_passives(a);
     setup_connector_funcs(a);

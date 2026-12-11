@@ -28,6 +28,8 @@
  *   --save-disk PATH              after a headless run, save D1:'s diskette to PATH
  *   POWER:cycle (as an --at spec) switches the computer off and on
  *   DRIVE_CODE:1 (as --fault or --at) sets the 810's rear drive-code switches (0 = D1:)
+ *   D1_REF... (as --fault or --at) a fault on the 810's boards: D1_Z101.11:open, D1_R125:open
+ *   CABLE0:length=10,noise=200 sets the 810's SIO cable, CABLE1:... the FujiNet's plug
  *
  * Fault SPEC examples:
  *   A302:removed      S1_Z512.14:gnd    S2_Z505:removed    A401.20:open
@@ -39,6 +41,8 @@
 #include "cartridge.h"
 #include "bench_cart.h"
 #include "bench_fujinet.h"
+#include "bench_drive.h"
+#include "blocks/atari810/atari810.h"
 #include "png_out.h"
 #include "tv.h"
 #include "vidout.h"
@@ -77,7 +81,6 @@ static struct {
     int  nat;
     int fast;               /* -1 default, 0 off, 1 on */
     const char *rom810;
-    int simple_drive;
     const char *machine;        /* the Apple II Plus bench (apple2_bench.h) instead of an Atari */
     const char *a2_rom, *a2_chargen, *a2_p5, *a2_p6;
     int no_flux;
@@ -90,9 +93,35 @@ static struct {
 
 static atari800_t *board;
 
+/* A spec for something other than the computer: the 810's boards (D1_), its rear switches, the
+ * SIO cables. Returns -1 when the spec is the computer's, else 1 (taken) or 0 (refused). */
+static int apply_bench_spec(const char *spec) {
+    if (!strncasecmp(spec, "D1_", 3)) {
+        block_t *d = bench_810();
+        net_sim_t *s = d && d->cls->sim ? d->cls->sim(d) : NULL;
+        return s && net_sim_apply_fault(s, spec);     /* the board's refs carry the D1_ */
+    }
+    if (!strncasecmp(spec, "DRIVE_CODE:", 11)) {
+        const char *v = spec + 11;
+        if (v[0] < '0' || v[0] > '3' || v[1]) return 0;
+        char n[2] = { (char)(v[0] + 1), 0 };
+        return bench_810() && !block_set(bench_810(), "drive", n);
+    }
+    if (!strncasecmp(spec, "CABLE0:", 7) || !strncasecmp(spec, "CABLE1:", 7)) {
+        sio_cable_t *c = spec[5] == '0' ? bench_810_cable() : bench_fujinet_cable();
+        return c && sio_cable_set_spec(c, spec + 7);
+    }
+    return -1;
+}
+
+static bool apply_spec(const char *spec) {
+    int r = apply_bench_spec(spec);
+    return r < 0 ? atari800_apply_fault_spec(board, spec) : r > 0;
+}
+
 static void apply_initial_faults(void) {
     for (int i = 0; i < args.nfaults; i++)
-        if (!atari800_apply_fault_spec(board, args.faults[i]))
+        if (!apply_spec(args.faults[i]))
             fprintf(stderr, "bad fault spec: %s\n", args.faults[i]);
 }
 
@@ -169,6 +198,13 @@ static void la_headless_report(void) {
     printf("\n");
 }
 
+/* The computer runs, stepping what is cabled to it; the blocks with no cable to it run beside it
+ * for the same time on their own supplies. */
+static void run_cycles(int cycles) {
+    atari800_run(board, cycles);
+    graph_run_beside(bench_graph(), &board->blk, (ps_t)((double)cycles * 1e12 / atari800_cpu_hz(board)));
+}
+
 static int run_headless(void) {
     char msg[256];
     const char *autoload_xex = NULL;
@@ -182,13 +218,20 @@ static int run_headless(void) {
             atari800_destroy(board);
             return 1;
         }
-        if (!strcmp(kind, "cartridge") || !strcmp(kind, "disk")) {
+        if (!strcmp(kind, "disk")) {
+            /* the diskette goes in the 810, which is cabled to the computer unless --no-drive */
+            if (!bench_810_insert_file(args.file, msg, sizeof(msg))) {
+                fprintf(stderr, "%s: %s\n", args.file, msg);
+                atari800_destroy(board);
+                return 1;
+            }
+            if (args.drive != 0) bench_810_set_attached(board, true);
+        } else if (!strcmp(kind, "cartridge")) {
             if (!atari800_load_file(board, args.file, false, msg, sizeof(msg))) {
                 fprintf(stderr, "%s: %s\n", args.file, msg);
                 atari800_destroy(board);
                 return 1;
             }
-            if (args.drive >= 0) bench_set_drive_attached(board, args.drive);
         } else {
             autoload_xex = args.file;
         }
@@ -253,7 +296,7 @@ static int run_headless(void) {
             if (args.at[i].frame != f) continue;
             if (!strcmp(args.at[i].spec, "repair"))
                 atari800_clear_faults(board);
-            else if (!atari800_apply_fault_spec(board, args.at[i].spec))
+            else if (!apply_spec(args.at[i].spec))
                 fprintf(stderr, "bad fault spec: %s\n", args.at[i].spec);
         }
 
@@ -265,7 +308,6 @@ static int run_headless(void) {
                 atari800_destroy(board);
                 return 1;
             }
-            if (args.drive >= 0) bench_set_drive_attached(board, args.drive);
         }
 
         /* Type characters from A800HW_TYPE cleanly through the physical CD4051 matrix:
@@ -302,14 +344,14 @@ static int run_headless(void) {
             if (f == type_from) paste_begin(&hl_paste, board, getenv("A800HW_PASTE"));
             for (int part = 0; part < 8; part++) {      /* stepped as often as in real time */
                 paste_step(&hl_paste, board);
-                atari800_run(board, atari800_frame_cycles(board) / 8);
+                run_cycles(atari800_frame_cycles(board) / 8);
             }
             if (f >= type_from && !paste_busy(&hl_paste) && !hl_paste_done) {
                 hl_paste_done = true;
                 printf("paste: finished at frame %d, %d skipped\n", f, hl_paste.skipped);
             }
         } else
-        atari800_run(board, atari800_frame_cycles(board));
+        run_cycles(atari800_frame_cycles(board));
         bench_fujinet_idle();
         if (hl_set && !monitor_run(hl_set, 0, 0))       /* nothing on the selected input: it scans noise */
             monitor_run_dead(hl_set, (double)atari800_frame_cycles(board) / atari800_cpu_hz(board));
@@ -349,21 +391,17 @@ static int run_headless(void) {
         printf("CPU: %s  %s  (%.1f%% realtime)\n",
                atari800_cpu_status(board), rbuf, elapsed > 0 ? (emu_sec / elapsed * 100.0) : 0.0);
         for (int c = 0; c < 2; c++) {
-            int pa, pb;
-            if (!atari800_sio_cable_ends(board, c, &pa, &pb)) continue;
-            const sio_cable_t *cb = atari800_sio_cable(board, c);
-            printf("SIO cable %d: %s -> %s, %.1f m, DATA IN RC %.2f us, %u noise glitches\n", c,
-                   board->sim.parts[pa].ref, board->sim.parts[pb].ref, cb->cfg.length_m,
+            const sio_cable_t *cb = c == 0 ? bench_810_cable() : bench_fujinet_cable();
+            if (!cb) continue;
+            printf("SIO cable %d: %s, %.1f m, DATA IN RC %.2f us, %u noise glitches\n", c,
+                   c == 0 ? "computer -> 810 SIO IN" : "FujiNet plug", cb->cfg.length_m,
                    cb->a_rise[SIO_DATA_IN] < 1.0f ? -1e6 / ATARI_CPU_HZ / log(1.0 - cb->a_rise[SIO_DATA_IN]) : 0.0,
                    cb->glitches);
         }
-        if (board->disk1.chip && board->disk1.chip_active) {
-            drive810_t *dc = board->disk1.chip;
-            if (dc->flux_on)
-                printf("810 flux: %u read pulses, %u lost, %u address marks, pulses %.2f us off center, half cell %.3f us at the last mark\n",
-                       dc->fx.pulses, dc->fx.dropped, dc->fx.marks, drive810_flux_jitter(dc), dc->fx.period_locked);
-            else
-                printf("810 flux: off (the controller is handed whole bytes)\n");
+        if (bench_810_attached(board)) {
+            char line[200];
+            atari810_flux_report(bench_810(), line, sizeof line);
+            printf("810 flux: %s\n", line);
         }
     }
     if (args.nets) report_contentions();
@@ -400,7 +438,7 @@ static int run_headless(void) {
         }
     }
     if (args.save_disk) {
-        bool ok = sio_disk_save_atr(&board->disk1, args.save_disk, msg, sizeof(msg));
+        bool ok = bench_810_save_file(args.save_disk, msg, sizeof(msg));
         fprintf(ok ? stdout : stderr, "%s\n", msg);
     }
     if (getenv("A800HW_DUMP_RAM") && board->fram) {
@@ -457,7 +495,6 @@ static void usage(const char *prog) {
            "  --a2-chargen FILE     Apple II Plus character generator, 2K (or A800HW_A2_CHARGEN)\n"
            "  --disk2-p5 FILE       Disk II card boot PROM, 256 bytes (or A800HW_A2_P5)\n"
            "  --disk2-p6 FILE       Disk II card sequencer PROM, 256 bytes (or A800HW_A2_P6)\n"
-           "  --simple-drive        answer the disk protocol directly instead of running the 810's chips\n"
            "  --no-flux             hand the 810's controller whole bytes instead of reading magnetic flux\n"
            "  --drive / --no-drive  plug an empty 810 into the SIO cable / leave it off (a disk image plugs it in)\n"
            "  --fujinet             plug a FujiNet into the SIO port (it boots CONFIG on D1)\n"
@@ -488,7 +525,6 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--disk2-p6") && i + 1 < argc) args.a2_p6 = argv[++i];
         else if (!strcmp(a, "--apple2")) args.machine = "apple2plus";
         else if (!strcmp(a, "--machine") && i + 1 < argc) args.machine = argv[++i];
-        else if (!strcmp(a, "--simple-drive")) args.simple_drive = 1;
         else if (!strcmp(a, "--no-flux")) args.no_flux = 1;
         else if (!strcmp(a, "--drive")) args.drive = 1;
         else if (!strcmp(a, "--no-drive")) args.drive = 0;
@@ -549,16 +585,11 @@ int main(int argc, char **argv) {
         const char *rom810 = args.rom810 ? args.rom810 : getenv("A800HW_810_ROM");
         char msg810[1200];
         if (rom810) {
-            if (sio_disk_load_rom(&board->disk1, rom810, msg810, sizeof(msg810))) printf("%s\n", msg810);
+            if (bench_810_rom_file(rom810, msg810, sizeof(msg810))) printf("%s\n", msg810);
             else fprintf(stderr, "%s\n", msg810);
         }
-        if (args.simple_drive) sio_disk_set_chip(&board->disk1, false);
-        if (args.no_flux) {
-            drive810_default_flux(false);
-            if (board->disk1.chip) drive810_set_flux(board->disk1.chip, false);
-        }
-        if (args.drive >= 0) bench_set_drive_attached(board, args.drive);
-        if (args.drive == 0) board->disk1.stay_off = true;
+        if (args.no_flux) block_set(bench_810(), "flux", "off");
+        if (args.drive > 0) bench_810_set_attached(board, true);
         if (args.fujinet_sd) bench_fujinet_set_sd(args.fujinet_sd);
         if (args.fujinet) bench_fujinet_set_attached(board, true);
     }

@@ -587,3 +587,89 @@ void net_sim_update_part_power(net_sim_t *s, int part) {
     else p->power = PWR_OK;
     p->dead = p->power == PWR_OFF || (p->power != PWR_OK && p->tech != TECH_CMOS);
 }
+
+/* ---- the parts on a connector pin's line ---- */
+
+/* A component value from the board: "4K7", "4.7K", "100", ".001" (uF), "0.001uF", "47p". */
+static double part_value(const char *v, bool cap) {
+    if (!v) return 0.0;
+    char num[32];
+    int n = 0;
+    double mult = 1.0;
+    bool unit = false;
+    for (const char *c = v; *c && n < 30; c++) {
+        if ((*c >= '0' && *c <= '9') || *c == '.') { num[n++] = *c; continue; }
+        double m = 0;
+        switch (*c) {
+        case 'p': m = 1e-12; break;  case 'n': m = 1e-9; break;
+        case 'u': case 'U': m = 1e-6; break;
+        case 'k': case 'K': m = 1e3; break;  case 'M': m = cap ? 1e-3 : 1e6; break;
+        case 'R': case 'r': m = 1.0; break;
+        default: break;
+        }
+        if (m != 0 && !unit) {
+            mult = m; unit = true;
+            if (c[1] >= '0' && c[1] <= '9') num[n++] = '.';     /* 4K7 */
+        }
+    }
+    num[n] = 0;
+    double x = atof(num) * mult;
+    if (cap && !unit) x *= 1e-6;        /* bare capacitor values on these schematics are uF */
+    return x;
+}
+
+static bool net_is_vcc(const net_sim_t *s, int net) {
+    if (net < 0) return false;
+    const char *nm = s->nets[net].name;
+    const char *b = strchr(nm, '$') ? strchr(nm, '$') + 1 : nm;
+    return s->nets[s->nets[net].root].rail == RAIL_VCC || !strncmp(b, "+5", 2);
+}
+
+static bool net_is_gnd(const net_sim_t *s, int net) {
+    if (net < 0) return false;
+    const char *nm = s->nets[net].name;
+    const char *b = strchr(nm, '$') ? strchr(nm, '$') + 1 : nm;
+    return s->nets[s->nets[net].root].rail == RAIL_GND || !strcmp(b, "GND");
+}
+
+void net_sim_line_parts(const net_sim_t *s, int jack_part, int pin, float *r_pull, float *r_series, float *cap) {
+    *r_pull = *r_series = *cap = 0;
+    char pad[4];
+    snprintf(pad, sizeof(pad), "%d", pin);
+    const sim_part_t *jp = &s->parts[jack_part];
+    int pi = -1;
+    for (int i = 0; i < jp->npins && pi < 0; i++)
+        if (!strcmp(s->bd->pads[jp->first_pin + i].name, pad)) pi = jp->first_pin + i;
+    if (pi < 0 || s->pins[pi].net < 0) return;
+    int net = s->pins[pi].net, root = s->nets[net].root;
+    for (int i = 0; i < s->nparts; i++) {
+        const sim_part_t *p = &s->parts[i];
+        if (p->npins != 2 || p->removed || p->kind == PART_CONNECTOR) continue;
+        int n0 = s->pins[p->first_pin].net, n1 = s->pins[p->first_pin + 1].net;
+        if (n0 < 0 || n1 < 0) continue;
+        bool on0 = s->nets[n0].root == root, on1 = s->nets[n1].root == root;
+        if (on0 == on1) continue;
+        int other = on0 ? n1 : n0;
+        const char *ref = p->ref;
+        const char *base = strrchr(ref, '_') ? strrchr(ref, '_') + 1 : ref;
+        const char *val = s->bd->comps[i].value;
+        if (base[0] == 'R' && p->kind == PART_RESISTOR) {
+            double r = part_value(val, false);
+            if (net_is_vcc(s, other) && r > 0) *r_pull = (float)r;
+        } else if (base[0] == 'C' && base[1] != 'R' && net_is_gnd(s, other)) {
+            double c = part_value(val, true);
+            if (c > 0 && c < 1e-6) *cap += (float)c;        /* filter caps, not supply bulk caps */
+        }
+    }
+    /* A series resistor is joined into the line; find it on the jack's own copper. */
+    for (int i = 0; i < s->nparts; i++) {
+        const sim_part_t *p = &s->parts[i];
+        if (p->npins != 2 || p->kind != PART_RESISTOR || p->removed) continue;
+        int n0 = s->pins[p->first_pin].net, n1 = s->pins[p->first_pin + 1].net;
+        if (n0 != net && n1 != net) continue;
+        int other = n0 == net ? n1 : n0;
+        if (net_is_vcc(s, other) || net_is_gnd(s, other)) continue;
+        double r = part_value(s->bd->comps[i].value, false);
+        if (r > 0 && r <= 1000) *r_series = (float)r;
+    }
+}

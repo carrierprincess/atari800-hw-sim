@@ -223,18 +223,22 @@ const handlers = {
     postMessage({ t: "reply", rid: m.rid, why });
     postBench();
   },
-  drivePlug(m) { M._wc_drive_plug(m.on ? 1 : 0); postBench(); },
-  diskInsert(m) {
+  d810Insert(m) {
     const bytes = new Uint8Array(m.buf);
     const p = M._malloc(bytes.length);
     M.HEAPU8.set(bytes, p);
-    const n = cstr(m.name);
-    const why = str(M._wc_disk_insert(p, bytes.length, n));
-    M._free(n);
-    M._free(p);
+    const d = cstr(m.drive), n = cstr(m.name);
+    const why = str(M._wc_810_insert(d, p, bytes.length, n));
+    M._free(d); M._free(n); M._free(p);
     postMessage({ t: "reply", rid: m.rid, why });
   },
-  diskEject() { M._wc_disk_eject(); },
+  d810Eject(m) { const d = cstr(m.drive); M._wc_810_eject(d); M._free(d); },
+  d810Face(m) {
+    const d = cstr(m.drive);
+    const face = JSON.parse(str(M._wc_810_json(d)));
+    M._free(d);
+    postMessage({ t: "reply", rid: m.rid, ...face });
+  },
   pause(m) { paused = m.on; M._wc_set_paused(paused ? 1 : 0); resync(); },
   speed(m) { fast = m.fast; resync(); },
   power(m) { releaseAllKeys(); M._wc_power(m.on ? 1 : 0); },

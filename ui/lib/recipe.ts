@@ -148,10 +148,7 @@ export function missingParts(r: Recipe): string[] {
   }
   if (r.blocks.filter((b) => b.kind === "computer").length !== 1) why.add("the web bench holds exactly one computer");
   if (tvs > 4) why.add("the web bench holds four sets");
-  if (r.blocks.filter((b) => b.kind === "drive").length > 1) why.add("the web bench holds one 810");
   if (r.blocks.filter((b) => b.kind === "scope").length > 1) why.add("the web bench holds one oscilloscope");
-  for (const c of r.cables)
-    if (c.from.port === "chain" || c.to.port === "chain") why.add("needs the 810's chain jack in the web version");
   return [...why];
 }
 

@@ -33,7 +33,7 @@ Use `:ok` on any of them to repair it. `tests/faults.sh` runs a set of classic 8
 
 `A800HW_FN_TRACE=1` logs every command frame the FujiNet sees.
 
-The SIO cables can be set from the command line too: `CABLE0` is the 810's cable and `CABLE1` the FujiNet's plug. `--regs` prints each cable's ends, its DATA IN time constant and how many levels noise flipped.
+The SIO cables can be set from the command line too: `CABLE0` is the 810's cable and `CABLE1` the FujiNet's plug. `--regs` prints each cable, its length, its DATA IN time constant and how many levels noise flipped. Faults on the 810's own boards take its `D1_` references (`--fault D1_Z101.11:open`), and `DRIVE_CODE:1` sets its rear switches.
 
 ```sh
 ./fujibench --fujinet --fault CABLE1:length=30,noise=150,impulses=200 --headless 700 --text --regs
