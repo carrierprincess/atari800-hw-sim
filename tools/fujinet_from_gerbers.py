@@ -527,6 +527,8 @@ def write_kicad(b, out):
     tb.SetTitle("FujiNet for Atari (FN32ROV 1.7.1)")
     tb.SetComment(0, "Design: the FujiNet project (github.com/FujiNetWIFI/fujinet-hardware); copper, pads, holes and placement read from its published Gerbers")
     tb.SetComment(1, "KiCad conversion: fujibench.com")
+    board.BuildListOfNets()
+    apply_schematic(board)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(out, board)
     nets = len(info)
@@ -535,6 +537,100 @@ def write_kicad(b, out):
     for ref, fpn, lib, res, ok in sorted(report, key=lambda r: -r[3]):
         if not ok:
             print(f"   {ref} ({fpn}): the library pattern {lib} does not fit the board's pads (mean miss {res:.2f} mm); pads left unnumbered")
+
+# ------------------------------------------------------------------------------------------
+# Names and pin numbers, from the FujiNet schematic (FN32ROV-1.7.1-Schematic_20240218.jpg)
+# ------------------------------------------------------------------------------------------
+# Transcribed from the schematic: part -> pin -> net. A wire the schematic leaves unnamed is named
+# after the module pin it starts at. Pins the schematic leaves open are not listed.
+_SIO = {"1": "SIO_CKIN", "2": "SIO_CKOUT", "3": "SIO_DATAIN", "4": "GND", "5": "SIO_DATAOUT", "6": "GND", "7": "SIO_CMD",
+        "8": "SIO_MCTL", "9": "SIO_PROC", "10": "SIO_5V", "11": "SIO_AUDIOIN", "12": "SIO_12V", "13": "SIO_INT"}
+SCHEMATIC = {
+    "U1": {"1": "GND", "2": "3V3", "3": "EN", "4": "IO36/MCTRL", "5": "IO39/CMD", "6": "Net-(U1-6)", "7": "Net-(U1-7)",
+           "8": "IO32/CKOUT", "9": "IO33/DATOUT", "10": "Net-(U1-10)", "11": "IO26/INT", "12": "IO27/CKIN", "13": "IO14/TMS",
+           "14": "IO12/TDI", "15": "GND", "16": "IO13/LED3/TCK", "23": "IO15/TDO", "24": "IO2/LED1", "25": "IO0",
+           "26": "IO4/LED2", "29": "IO5/SPI_CS", "30": "IO18/SPI_CLK", "31": "IO19/SPI_MISO", "33": "IO21/DATIN",
+           "34": "USB_TXO", "35": "USB_RXI", "36": "IO22/PROC", "37": "IO23/SPI_MOSI", "38": "GND", "39": "GND"},
+    "J1": _SIO, "J3": _SIO,
+    "U3": {"1": "SIO_CMD", "2": "IO39/CMD", "3": "SIO_MCTL", "4": "IO36/MCTRL", "5": "IO22/PROC", "6": "SIO_PROC", "7": "GND",
+           "8": "SIO_INT", "9": "IO26/INT", "11": "GND", "13": "GND", "14": "VCC_BUF"},
+    "U4": {"1": "IO27/CKIN", "2": "SIO_CKIN", "3": "SIO_CKOUT", "4": "IO32/CKOUT", "5": "IO21/DATIN", "6": "SIO_DATAIN",
+           "7": "GND", "8": "IO33/DATOUT", "9": "SIO_DATAOUT", "11": "GND", "13": "GND", "14": "VCC_BUF"},
+}
+
+
+def apply_schematic(board):
+    """Give nets their schematic names and unnumbered pads their pin numbers, where the copper and
+    the schematic leave only one answer. Everything left over is reported, not guessed."""
+    fps = {f.GetReference(): f for f in board.GetFootprints()}
+    name = {}                               # board net code -> schematic name
+    notes = []
+    def agree(sch, pin_net):
+        """How well a numbering fits: pins the schematic joins share copper, pins it separates do not."""
+        pins = [p for p in sch if p in pin_net]
+        ok = sum(1 for i, a in enumerate(pins) for c in pins[i + 1:] if (sch[a] == sch[c]) == (pin_net[a] == pin_net[c]))
+        return ok, len(pins) * (len(pins) - 1) // 2
+    # a symmetric land pattern fits two ways round: keep the way the schematic's nets agree with
+    for ref, sch in SCHEMATIC.items():
+        f = fps.get(ref)
+        if f is None: continue
+        pads = [p for p in f.Pads()]
+        nums = {p.GetNumber() for p in pads}
+        if not all(n.isdigit() for n in nums) or len(nums) < 4:
+            continue
+        n = max(int(x) for x in nums)
+        best = None
+        for turn in (0, n // 2):
+            renum = [str((int(p.GetNumber()) - 1 + turn) % n + 1) for p in pads]
+            got, of = agree(sch, {r: p.GetNetCode() for r, p in zip(renum, pads)})
+            if not best or got > best[0]: best = (got, of, turn, renum)
+        got, of, turn, renum = best
+        if got < of:
+            notes.append(f"{ref}: copper disagrees with the schematic on {of - got} of {of} pin pairs; left as it was")
+            continue
+        for r, p in zip(renum, pads): p.SetNumber(r)
+        notes.append(f"{ref}: pattern {'turned half way round' if turn else 'as fitted'}; all {of} pin pairs agree with the schematic")
+    def learn():
+        changed = False
+        for ref, sch in SCHEMATIC.items():
+            f = fps.get(ref)
+            if f is None: continue
+            for p in f.Pads():
+                want = sch.get(p.GetNumber())
+                if want and p.GetNetCode() > 0:
+                    have = name.get(p.GetNetCode())
+                    if have is None:
+                        name[p.GetNetCode()] = want; changed = True
+                    elif have != want:
+                        notes.append(f"{ref} pin {p.GetNumber()}: schematic says {want}, the copper there is already {have}")
+        return changed
+    for _ in range(6):
+        learn()
+        progress = False
+        for ref, sch in SCHEMATIC.items():       # pads with no number: the pin whose net this copper is
+            f = fps.get(ref)
+            if f is None: continue
+            by_net = {}
+            for pin, net in sch.items(): by_net.setdefault(net, []).append(pin)
+            taken = {p.GetNumber() for p in f.Pads()}
+            for p in f.Pads():
+                if not p.GetNumber().startswith("P"): continue
+                pins = [q for q in by_net.get(name.get(p.GetNetCode()), []) if q not in taken]
+                if len(by_net.get(name.get(p.GetNetCode()), [])) == 1 and pins:
+                    p.SetNumber(pins[0]); taken.add(pins[0]); progress = True
+        if not progress and not learn(): break
+    used = set()
+    for code, nm in sorted(name.items()):
+        ni = board.FindNet(code)
+        if ni is not None and nm not in used:
+            ni.SetNetname(nm); used.add(nm)
+        elif nm in used:
+            notes.append(f"{nm}: on more than one piece of copper (net {ni.GetNetname()}) - not joined on the board as read")
+    left = {ref: sorted(p.GetNumber() for p in fps[ref].Pads() if p.GetNumber().startswith("P")) for ref in SCHEMATIC if ref in fps}
+    print(f"schematic: {len(used)} nets named")
+    for ref, l in left.items():
+        if l: print(f"   {ref}: {len(l)} pads still without a pin number (their copper could be more than one pin)")
+    for nline in notes: print("   " + nline)
 
 
 def main():
