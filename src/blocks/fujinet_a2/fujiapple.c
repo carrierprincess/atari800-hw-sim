@@ -282,6 +282,15 @@ unsigned fujiapple_disk2_writes(block_t *b, unsigned *errors) {
     if (errors) *errors = 0;
     return fw ? fa2_disk2_writes(fw, errors) : 0;
 }
+unsigned fujiapple_sp_packets(block_t *b, unsigned *errors) {
+    void *fw = esp32_firmware(self(b)->mcu);
+    if (errors) *errors = 0;
+    return fw ? fa2_sp_packets(fw, errors) : 0;
+}
+const char *fujiapple_sp_last(block_t *b) {
+    void *fw = esp32_firmware(self(b)->mcu);
+    return fw ? fa2_sp_last(fw) : "";
+}
 int fujiapple_quarter_track(block_t *b, int drive) {
     void *fw = esp32_firmware(self(b)->mcu);
     return fw ? fa2_quarter_track(fw, drive) : -1;

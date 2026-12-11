@@ -419,7 +419,7 @@ static void net_command(sp_bus_t *s, sp_dev_t *dev, const uint8_t *frame, const 
     uint8_t command = frame[0], pcount = frame[1];
     unsigned unit = 0;
     if ((command == SP_CMD_STATUS || command == SP_CMD_CONTROL) && pcount == 4) unit = frame[5];
-    if ((command == SP_CMD_READ || command == SP_CMD_WRITE) && pcount == 5) unit = frame[7];
+    if ((command == SP_CMD_READ || command == SP_CMD_WRITE) && pcount == 5) unit = frame[6];   /* char_rw.fuji.network_unit */
     if (!unit) unit = (unsigned)s->default_network_unit;
     if (unit < 1 || unit > SP_NETWORKS) { reply(r, dev, SP_ERR_IOERROR, NULL, 0); return; }
     sp_net_t *n = &s->net[unit - 1];

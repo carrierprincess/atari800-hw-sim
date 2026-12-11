@@ -119,9 +119,12 @@ typedef struct {
     int     rx_len;
     uint8_t rx_buf[SPI_SP_LEN];
     size_t  rx_samples, rx_limit, rx_quiet;
-    bool    rx_edge, rx_last;
+    bool    rx_last;
     ps_t    rx_next, isr_deadline;
     bool    dec_prev;                   /* iwm_decode_byte's static prev_level */
+    bool    dec_starved;                /* the decoder reached the samples not taken yet */
+    bool    rx_dec_prev;                /* dec_prev when the packet's capture began */
+    int     rx_error;                   /* read_packet_decode's result for the packet */
     int     sv_state, sv_after;
     ps_t    sv_deadline;
     sp_reply_t reply;
@@ -420,8 +423,18 @@ static void wreq_isr(fw_t *f) {
 static uint8_t sp_phases(const fw_t *f) { return f->phases; }
 static bool req(const fw_t *f) { return pin(f, SP_REQ); }
 
-/* iwm_ll::iwm_decode_byte, over the samples taken so far */
-static uint8_t decode_byte(fw_t *f, const uint8_t *src, size_t src_size, int timeout_us, size_t *bit_offset, bool *more_avail) {
+/* iwm_ll::iwm_decode_byte, over the samples taken so far. The SPI transfer's buffer ends at
+ * src_bits; past the samples taken so far (f->rx_samples, when that is less) the bits have not
+ * arrived yet, and the decoder stops there with f->dec_starved set, as the firmware's decoder
+ * would be waiting for them. */
+static bool decode_bit_at(fw_t *f, const uint8_t *src, size_t src_bits, size_t offset, bool *level) {
+    if (offset >= src_bits) return false;
+    if (offset >= f->rx_samples) { f->dec_starved = true; return false; }
+    *level = ((src[offset / 8] << (offset % 8)) & 0x80) != 0;
+    return true;
+}
+
+static uint8_t decode_byte(fw_t *f, const uint8_t *src, size_t src_bits, int timeout_us, size_t *bit_offset, bool *more_avail) {
     const int samples_per_cell = SAMPLES_PER_CELL, half_samples = samples_per_cell / 2;
     size_t offset = *bit_offset;
     int timeout_ctr = (int)(SPIRX_HZ / 1000000u) * timeout_us;
@@ -431,8 +444,7 @@ static uint8_t decode_byte(fw_t *f, const uint8_t *src, size_t src_size, int tim
     for (int numbits = 8; numbits; numbits--) {
         int idx;
         for (idx = 0, bit = false; idx < samples_per_cell; idx++) {
-            if (offset / 8 >= src_size) { numbits = 1; *more_avail = false; break; }
-            current_level = ((src[offset / 8] << (offset % 8)) & 0x80) != 0;
+            if (!decode_bit_at(f, src, src_bits, offset, &current_level)) { numbits = 1; *more_avail = false; break; }
             offset++;
             if (f->dec_prev != current_level) { bit = true; idx = half_samples; }
             f->dec_prev = current_level;
@@ -440,8 +452,7 @@ static uint8_t decode_byte(fw_t *f, const uint8_t *src, size_t src_size, int tim
         byte = (uint8_t)(byte << 1 | bit);
     }
     for (; timeout_ctr; timeout_ctr--) {
-        if (offset / 8 >= src_size) { *more_avail = false; break; }
-        current_level = ((src[offset / 8] << (offset % 8)) & 0x80) != 0;
+        if (!decode_bit_at(f, src, src_bits, offset, &current_level)) { *more_avail = false; break; }
         offset++;
         if (f->dec_prev != current_level) break;
     }
@@ -452,9 +463,10 @@ static uint8_t decode_byte(fw_t *f, const uint8_t *src, size_t src_size, int tim
 
 /* iwm_read_packet_spi's decoding and its on-the-fly checksum: 0 good, 2 checksum error */
 static int read_packet_decode(fw_t *f, uint8_t *buffer, int packet_len) {
+    f->dec_starved = false;
     uint8_t checksum = 0, numodd = 0, numgrps = 0, oddbits = 0, evenbits = 0;
     int grpstart = 14, group = 0, idx = 0;
-    size_t ctr = 0, size = (f->rx_samples + 7) / 8;
+    size_t ctr = 0, size = f->rx_limit;
     bool more_data = true, have_data = true, synced = false;
     do {
         if (idx > 6 && idx < 12) checksum ^= buffer[idx - 1];
@@ -482,8 +494,11 @@ static int read_packet_decode(fw_t *f, uint8_t *buffer, int packet_len) {
     return 2;
 }
 
-/* The receiver: the packet's bits on WRDATA at 2 MHz, from REQ until the decoder runs out of
- * edges (19 us without one) or the transfer's length. */
+/* The receiver: the packet's bits on WRDATA at 2 MHz from REQ, in the firmware's SPI transfer
+ * (at most the transfer's length), with iwm_decode_byte working through them as they come. The
+ * decoder ends the packet itself, after 19 us with no edge following a byte; whenever the line
+ * has been that quiet, the decoder is run over what has come so far, and the packet is in once
+ * it ends without wanting samples still to come. */
 static void rx_start(fw_t *f, uint8_t *dest, int len) {
     f->rx_dest = dest;
     f->rx_len = len;
@@ -491,12 +506,13 @@ static void rx_start(fw_t *f, uint8_t *dest, int len) {
     memset(f->rx_buf, 0, sizeof f->rx_buf);
     f->rx_limit = (size_t)len * 11 / 10 * 8 * SAMPLES_PER_CELL;
     if (f->rx_limit > SPI_SP_LEN * 8) f->rx_limit = SPI_SP_LEN * 8;
-    f->rx_edge = false;
     f->rx_last = pin(f, SP_WRDATA);
     f->rx_next = f->now;
+    f->rx_dec_prev = f->dec_prev;
     f->isr_state = ISR_RX;
 }
 
+/* true once the packet is in, f->rx_error then holding read_packet_decode's result */
 static bool rx_sample(fw_t *f) {
     while (f->now >= f->rx_next) {
         bool level = pin(f, SP_WRDATA);
@@ -504,17 +520,21 @@ static bool rx_sample(fw_t *f) {
         uint8_t mask = (uint8_t)(0x80 >> (bit % 8));
         if (level) f->rx_buf[bit / 8] |= mask; else f->rx_buf[bit / 8] &= (uint8_t)~mask;
         f->rx_samples++;
-        if (level != f->rx_last) { f->rx_edge = true; f->rx_quiet = 0; } else f->rx_quiet++;
+        if (level != f->rx_last) f->rx_quiet = 0; else f->rx_quiet++;
         f->rx_last = level;
         f->rx_next += SPIRX_PS;
-        if (f->rx_samples >= f->rx_limit || (f->rx_edge && f->rx_quiet >= 19 * SPIRX_HZ / 1000000u)) return true;
+        if (f->rx_samples >= f->rx_limit || f->rx_quiet >= 19 * SPIRX_HZ / 1000000u) {
+            f->dec_prev = f->rx_dec_prev;
+            f->rx_error = read_packet_decode(f, f->rx_dest, f->rx_len);
+            if (!f->dec_starved || f->rx_samples >= f->rx_limit) return true;
+        }
     }
     return false;
 }
 
 /* the phase interrupt's SmartPort part, once the packet is in */
 static void isr_packet_in(fw_t *f) {
-    int error = read_packet_decode(f, f->rx_dest, f->rx_len);
+    int error = f->rx_error;
     f->isr_state = ISR_NONE;
     if (f->sp_mode == SP_STANDBY) {
         uint8_t c = f->command_packet[14] & 0x0f;
