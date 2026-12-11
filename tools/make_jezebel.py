@@ -77,7 +77,9 @@ LCSC = {
     "SRP4020TA-1R0M":    ("C913245",  1405),
     "TYPE-C 16PIN 2MD(073)": ("C2765186", 1066783),
     "RP2040":            ("C2040",    71446),
-    "LMR51420XDDCR":     ("C5246146", 19736),
+    "LMR38010SDDAR":     ("C5219310", 8522),
+    "SWPA5040S220MT":    ("C68434",   23615),
+    "PJ-002BH":          ("C22359705", 651),
     "X322512MOB4SI":     ("C70565",   119641),
     "USBLC6-2SC6-ES":    ("C5180249", 97917),
     "74HC4052PW,118":    ("C5646",    7777),
@@ -97,7 +99,6 @@ UNCONFIRMED = {
     "XT60PW-M": "searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801)",
     "oscillator 50MHz": "searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found",
     "oscillator 14.31818MHz": "searches for 14.31818MHz and 14.318 found nothing",
-    "L 8.2uH": "searches for 8.2uH found no 8.2 uH part",
     "L 7.2uH": "searches for 7.2uH and 'SRP1038' found nothing; 6.8 uH parts found are too small (MS1350-6R8M C380073 is 10 A, 333 in stock, a different footprint)",
 }
 
@@ -692,7 +693,7 @@ HOLDS = [("HOLD_VIN", "EF_UV", "the fuse: everything after VIN"), ("HOLD_5V", "B
          ("HOLD_1V0", "EN_1V0", "+1V0"), ("HOLD_1V8", "EN_1V8", "+1V8"), ("HOLD_3V3", "EN_3V3", "+3V3"),
          ("HOLD_2V5", "EN_2V5", "+2V5"), ("HOLD_1V2", "EN_1V2", "+1V2")]
 RAILS_NOTE = [
-    ("VIN", "6.4 to 27 V", "XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse", "4.5 A limit (R(ILIM) 4.02k, data sheet table)", "limit from the data sheet; the load is not added up"),
+    ("VIN", "6.4 to 27 V", "XT60 or the barrel jack (one input), or USB-C (15 V requested), through an ideal diode each, then the fuse", "4.5 A limit (R(ILIM) 4.02k, data sheet table)", "limit from the data sheet; the load is not added up"),
     ("+5V", "5.0 V", "TPS54560, the data sheet's 5 V 5 A example at 400 kHz", "5 A converter rating", "values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A"),
     ("+1V0", "1.0 V", "SY8089A1 from +5V", "2 A converter rating", "FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess"),
     ("+1V8", "1.8 V", "SY8089A1 from +5V, after +1V0", "2 A rating", "FPGA auxiliary and XADC; a guess of under 0.3 A"),
@@ -723,6 +724,13 @@ def power():
     R2512 = "Resistor_SMD:R_2512_6332Metric"
     # inputs
     part("power", "J50", box_symbol("XT60", [(1, "+"), (2, "-")], ref="J"), "XT60 male", OWN + "XT60PW-M", {"1": "VBAT", "2": "GND"}, bom="XT60PW-M")
+    # DC barrel jack in parallel with the XT60, center positive: Same Sky (CUI) PJ-002BH, through-hole,
+    # 2.5 mm center pin (a 2.1 mm plug also seats on it, loosely), rated 24 V and 5 A (data sheet). The
+    # reference supply is a 24 V 5 A brick (Mean Well GST120A24-P1M). It shares VBAT with the XT60, so the
+    # same ideal diode, surge diode and fuse follow it; the two are not isolated from each other.
+    # Terminals: 1 center pin, 2 sleeve, 3 the switched contact (left open).
+    part("power", "J52", box_symbol("BARREL", [(1, "+"), (2, "-"), (3, "SW")], ref="J"), "DC jack 5.5/2.5", OWN + "PJ-002BH",
+         {"1": "VBAT", "2": "GND", "3": None}, bom="PJ-002BH")
     part("power", "J51", "Connector:USB_C_Receptacle_USB2.0_16P", "USB-C", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
          {"GND": "GND", "VBUS": "VBUS_C", "CC1": "USBC_CC1", "CC2": "USBC_CC2", "D+": "USBC_DP", "D-": "USBC_DM",
           "SBU1": None, "SBU2": None, "SHIELD": "GND"}, bom="TYPE-C 16PIN 2MD(073)")
@@ -766,7 +774,7 @@ def power():
     # 82 nF gives 0.59 V/ms (20 ms at 12 V). MODE open: latch off after a fault, as the part before
     # did; taking UVLO low and high again (the HOLD_VIN transistor) resets it. SHDN open: on (it has
     # its own pull-up). PGOOD is open drain, pulled up on the service sheet. IMON gives 27.9 uA per
-    # amp: 24k makes 0.67 V/A, 3.0 V at the limit. FLT is not used.
+    # amp: 20k makes 0.558 V/A, 2.5 V at the limit. FLT is not used.
     part("power", "U73", box_symbol("TPS16630", [(1, "IN"), (2, "IN"), (3, "IN"), (4, "NC"), (5, "NC"), (6, "P_IN"), (7, "UVLO"), (8, "OVP"),
                                                 (9, "GND"), (10, "dVdT"), (11, "ILIM"), (12, "MODE"), (13, "SHDN"), (14, "IMON"),
                                                 (15, "FLT"), (16, "PGOOD"), (17, "NC"), (18, "OUT"), (19, "OUT"), (20, "OUT"), (21, "PAD")]),
@@ -776,11 +784,12 @@ def power():
           "18": "VIN_FUSED", "19": "VIN_FUSED", "20": "VIN_FUSED", "21": "GND"}, bom="TPS16630PWPR")
     r("430k", "VIN_OR", "EF_UV"); r("100k", "EF_UV", "GND")
     r("1M", "VIN_OR", "EF_OV"); r("46k4", "EF_OV", "GND")
-    r("4k02", "EF_ILM", "GND"); c("82nF", "EF_DVDT"); r("24k", "VIN_IMON", "GND")
+    r("4k02", "EF_ILM", "GND"); c("82nF", "EF_DVDT"); r("20k", "VIN_IMON", "GND"); c("100nF", "VIN_IMON")
     c("100nF 50V", "VIN_OR"); c("100nF 50V", "VIN_FUSED")
     # A link where the input shunt was: the INA3221's inputs are rated 26 V, under this input's 27 V,
-    # so the input current is no longer measured there. The fuse's IMON pin gives it as a voltage on
-    # VIN_IMON, which nothing reads yet: the controller has no converter input free.
+    # so the input current is no longer measured there. The fuse's IMON pin gives 27.9 uA per amp; into
+    # 20k that is 0.558 V per amp on VIN_IMON, 2.5 V at the 4.5 A limit, read by the service controller's
+    # converter input 2 (GPIO28). The controller-alive light moved to the port expander to free that pin.
     r("0R", "VIN_FUSED", "VIN", R2512)
     # 5 V: the TPS54560 data sheet's own example (7 to 60 V in, 5 V at 5 A, 400 kHz), part for part
     part("power", "U74", "Regulator_Switching:TPS54560BDDA", "TPS54560B", "Package_SO:Texas_R-PDSO-G8_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias",
@@ -858,12 +867,12 @@ SVC_GPIO = [
     (22, "SVC_HB_R", "heartbeat to the board FPGA"), (23, "A7_HB_R", "heartbeat from the board FPGA"),
     (24, "BTN_RECOVERY", "recovery button"), (25, "BTN_RESET", "reset button"),
     (26, "SENSE_1V2", "+1V2 level (converter input 0)"), (27, "SVC_XINT", "port expander interrupt"),
-    (28, "SVC_ALIVE", "controller-alive light"), (29, "SENSE_VIN", "input voltage ahead of the fuse, 1/11 (converter input 3)"),
+    (28, "VIN_IMON", "input current from the fuse, 0.558 V per amp (converter input 2)"), (29, "SENSE_VIN", "input voltage ahead of the fuse, 1/11 (converter input 3)"),
 ]
 # The port expander (TCA9535, address 0x20): slow lines. Its pins are inputs at power-on, with no pull-ups inside.
 SVC_EXP = [("P00", "HOLD_VIN"), ("P01", "HOLD_5V"), ("P02", "HOLD_1V0"), ("P03", "HOLD_1V8"), ("P04", "HOLD_3V3"),
            ("P05", "HOLD_2V5"), ("P06", "HOLD_1V2"), ("P07", "SD_DET"), ("P10", "VIN_PG"), ("P11", "PV_A"), ("P12", "PV_B"),
-           ("P13", "USBC_FAULT_R"), ("P14", "ZQ_DONE_R"), ("P15", None), ("P16", None), ("P17", None)]
+           ("P13", "USBC_FAULT_R"), ("P14", "ZQ_DONE_R"), ("P15", "SVC_ALIVE"), ("P16", None), ("P17", None)]
 SVC_BUS = [("0x20", "U93 TCA9535", "holds, power-good lines, card detect"), ("0x24-0x27, 0x34-0x37", "U96 TM1650", "start-up code display"),
            ("0x40", "U81 INA3221", "VIN, +5V, +3V3"), ("0x41", "U82 INA3221", "+1V0, +1V8, +2V5"),
            ("0x50", "U94 MB85RC64TA", "event log, 64 kbit FRAM"), ("0x68", "U95 DS3231M", "clock, coin cell")]
@@ -881,15 +890,22 @@ def svc():
     def button(ref, name, net):
         part("svc", ref, "Switch:SW_Push", name, "Button_Switch_SMD:SW_SPST_TL3342", {"1": net, "2": "GND"}, bom="TS-1187A-B-A-B")
     C1206 = "Capacitor_SMD:C_1206_3216Metric"
-    # Always-on 3.3 V from VIN_OR, the joined inputs ahead of the fuse: LMR51420 (TI data sheet, table 9-1,
-    # 500 kHz, 3.3 V: 8.2 uH, 2 x 22 uF, RFBT 100k, RFBB 22.1k; 0.1 uF bootstrap; two 4.7 uF at the input).
-    # It runs from 4.5 V, so the controller is alive on a 5 V source that cannot start the board.
-    part("svc", "U97", box_symbol("LMR51420", [(1, "GND"), (2, "SW"), (3, "VIN"), (4, "FB"), (5, "EN"), (6, "CB")]), "LMR51420X",
-         "Package_TO_SOT_SMD:SOT-23-6", {"GND": "GND", "SW": "SVC_SW", "VIN": "VIN_OR", "FB": "SVC_FB", "EN": "SVC_EN", "CB": "SVC_CB"},
-         bom="LMR51420XDDCR")
-    r("100k", "VIN_OR", "SVC_EN"); c("4.7uF 50V", "VIN_OR", count=2, fp=C1206); c("100nF", "SVC_CB", "SVC_SW")
-    part("svc", "L90", "Device:L", "8.2uH", "Inductor_SMD:L_Bourns_SRN6045TA", {"1": "SVC_SW", "2": AON}, bom="L 8.2uH")
-    r("100k", AON, "SVC_FB"); r("22k1", "SVC_FB", "GND"); c("22uF", AON, count=2)
+    # Always-on 3.3 V from VIN_OR, the joined inputs ahead of the fuse: LMR38010S (TI data sheet SNVSC73B).
+    # 4.2 to 80 V in, 85 V absolute, so it is above the surge diode's 45.4 V clamp and still runs from a 5 V
+    # source that cannot start the board. Pins (table 6-1, HSOIC-8): 1 GND, 2 EN, 3 VIN, 4 RT/SYNC, 5 FB, 6 PG,
+    # 7 BOOT, 8 SW, pad to ground. Reference 1.0 V: RFBT 100k (recommended), RFBB = 100k / (3.3 - 1) = 43.5k,
+    # 43k2 fitted = 3.31 V. RT 52.3k = 500 kHz (table 8-1); 1 MHz would need a 122 ns on-time at 27 V in,
+    # under the 131 ns worst-case minimum. Table 9-1 has no 3.3 V row: 22 uH is from the section's 30 % ripple
+    # rule at 27 V in and 1 A, and 2 x 22 uF is the table's 5 V row. 100 nF bootstrap, 4.7 uF and 100 nF at
+    # the input (section 9.2.2.6). EN may go straight to VIN; PG is left open as the data sheet allows.
+    part("svc", "U97", box_symbol("LMR38010", [(1, "GND"), (2, "EN"), (3, "VIN"), (4, "RT/SYNC"), (5, "FB"), (6, "PG"), (7, "BOOT"),
+                                                (8, "SW"), (9, "PAD")]), "LMR38010S",
+         "Package_SO:Texas_HSOP-8-1EP_3.9x4.9mm_P1.27mm_ThermalVias",
+         {"1": "GND", "2": "VIN_OR", "3": "VIN_OR", "4": "SVC_RT", "5": "SVC_FB", "6": None, "7": "SVC_CB", "8": "SVC_SW", "9": "GND"},
+         bom="LMR38010SDDAR")
+    r("52k3", "SVC_RT", "GND"); c("4.7uF 100V", "VIN_OR", count=2, fp=C1206); c("100nF 100V", "VIN_OR"); c("100nF", "SVC_CB", "SVC_SW")
+    part("svc", "L90", "Device:L", "22uH", "Inductor_SMD:L_Sunlord_SWPA5040S", {"1": "SVC_SW", "2": AON}, bom="SWPA5040S220MT")
+    r("100k", AON, "SVC_FB"); r("43k2", "SVC_FB", "GND"); c("22uF", AON, count=2)
     # the controller
     pins = {"IOVDD": AON, "USB_VDD": AON, "ADC_AVDD": AON, "VREG_VIN": AON, "VREG_VOUT": "SVC_1V1", "DVDD": "SVC_1V1",
             "GND": "GND", "TESTEN": "GND", "XIN": "SVC_XIN", "XOUT": "SVC_XOUT", "SWCLK": "SVC_SWCLK", "SWDIO": "SVC_SWDIO",
@@ -1198,10 +1214,15 @@ def write_readme(path, counts, nets):
     w.append("\n**Input range.** 6.4 to 27 V: on above 6.36 V, off above 27.1 V (26.5 V at the low end of the fuse's\n"
              "threshold), back on under 25.3 V. A full six-cell pack (25.2 V) runs, which meets the specification's 26 V.\n"
              "The fuse (TPS16630), the ideal diodes and their FETs and the 5 V converter are 60 V parts or better, above the\n"
-             "battery surge diode's 45.4 V clamp. The always-on converter is not: see the open points.\n")
+             "battery surge diode's 45.4 V clamp, and so is the always-on converter (LMR38010, 80 V).\n")
+    w.append("**Inputs.** J50 (XT60) and J52 (a 5.5 mm barrel jack with a 2.5 mm pin, center positive, PJ-002BH) are in\n"
+             "parallel on `VBAT`, behind one ideal diode, surge diode and fuse; they are not isolated from each other, so a\n"
+             "pack and a brick must not be plugged in together. The reference supply is a 24 V 5 A brick (Mean Well\n"
+             "GST120A24-P1M, 2.5 mm plug). The jack is rated 24 V and 5 A, so inputs above 24 V belong on the XT60.\n")
     w.append("**Input current.** The INA3221's inputs are rated 26 V, under this input's range, so the input shunt is gone\n"
-             "(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.67 V per amp on\n"
-             "`VIN_IMON`; nothing reads it yet.\n")
+             "(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.558 V per amp on\n"
+             "`VIN_IMON` (27.9 uA per amp into 20k; 2.5 V at the 4.5 A limit), read by the service controller's GPIO28.\n"
+             "It reads nothing while the fuse is off.\n")
     w.append("**USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's\n"
              "6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.\n")
     w.append("Still estimated on this sheet: every load current; the 20 mR and 10 mR shunt values; the 50 V rating written on the input capacitors (chosen for 27 V working, not taken from a part); the two-transistor\n"
@@ -1262,7 +1283,8 @@ def write_readme(path, counts, nets):
              "capacitors, 1k in the crystal line, 27 ohm USB resistors, decoupling, the 1k boot resistor: Raspberry Pi's\n"
              "reference design as remembered); the 74HC4052, TM1650 and display pin numbers (FJ3261AH's pin order in\n"
              "particular is a guess); the bus addresses; the TCA9535's power-on state; all series and pull resistor values.\n"
-             "From data sheets read today: the LMR51420 values (TI, table 9-1) and the INA3221's open-drain PV pin.\n")
+             "From data sheets read today: the LMR38010 pins and values (TI SNVSC73B, tables 6-1, 8-1 and 9-1, section 9.2.2;\n"
+             "the 22 uH is calculated, the table has no 3.3 V row) and the INA3221's open-drain PV pin.\n")
     w.append("## Open points\n")
     for line in OPEN_POINTS: w.append("- " + line)
     w.append("\n## Supplier numbers\n\nFrom a search of JLCPCB's parts list on 2026-12-11.\n\n| Part | LCSC | Stock that day |\n| --- | --- | --- |")
@@ -1280,12 +1302,14 @@ OPEN_POINTS = [
     "USB-C: when the source has no offer at or under 15 V with 3 A, the HUSB238A either tries the next lower voltage or "
     "asks for 5 V at once, by a factory option (RDO_VOLTAGE_SELECT) the data sheet does not state for the BB001 order "
     "code. A 9 V or 12 V result runs the board with less power in hand; a 5 V result leaves it off.",
-    "The always-on converter (LMR51420, U97) is fed ahead of the fuse and is rated 36 V working, 38 V absolute (TI data "
-    "sheet). It is inside its rating at the 27 V working maximum, but the battery surge diode clamps at up to 45.4 V at "
-    "full pulse current, above that. It needs a 60 V part or its own second clamp before the board is built; neither is "
-    "drawn. Nothing ahead of the fuse stops a steady input over 36 V from reaching it either.",
-    "Input current is not read: the fuse's IMON voltage is on `VIN_IMON` with no converter input to take it, and U81's "
-    "first channel is unused.",
+    "The controller-alive light is now on the port expander (P15), so it needs the service bus working as well as the "
+    "controller; its pin went to the input-current reading. The 100 nF on `VIN_IMON` and the 20k are chosen, not from "
+    "a data sheet example; the fuse's IMON pin is rated 4 V.",
+    "The barrel jack's terminal numbers (1 center, 2 sleeve, 3 switched contact) are read off the data sheet's small "
+    "schematic and should be checked against the part; its footprint is still to be drawn. A 2.1 mm plug in the "
+    "2.5 mm jack makes loose contact.",
+    "The always-on converter's inductor (22 uH, SWPA5040S220MT, 1.5 A) is rated under the LMR38010's 1.6 A typical "
+    "switch limit; the controller's load is far below 1 A, but the load is not added up.",
     "Surge diode figures (28 V stand-off, 45.4 V clamp; 20 V, 32.4 V) are from the stock listing, not a data sheet.",
     "A source between 5 V and 6.4 V, a 5 V USB source included, still does not start the board.",
     "The USB-C receptacle's supplier number is a generic 16-pin part (C2765186); the footprint named is still the HRO "
@@ -1302,12 +1326,11 @@ OPEN_POINTS = [
     "The module's PS_POR_B is pulled low by a transistor here; ALINX's schematic was not checked for what else drives it.",
     "Lines from the always-on controller into parts on switched rails have 100 ohm or 1k in line and no isolating "
     "buffer; the firmware must leave them low or as inputs while that rail is off.",
-    "The always-on converter's 8.2 uH inductor has no supplier number.",
     "The debug port's 5 V powers nothing, so the controller cannot be reached with no input power on the board.",
     "The module's processor console: no UART pin is known on the module's connectors; two FPGA pins stand in.",
     "The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.",
     "The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.",
-    "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60) are still to be drawn.",
+    "Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, barrel jack) are still to be drawn.",
     "Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to "
     "the remaining chips one by one.",
 ]

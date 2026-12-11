@@ -14,8 +14,8 @@ Stage 3 holds the schematic only (`jezebel.kicad_sch` and one file per sheet). T
 | Venus module | `jezebel-venus.kicad_sch` | 8 | 30 |
 | Bus bridge | `jezebel-bridge.kicad_sch` | 35 | 117 |
 | Board FPGA | `jezebel-fpga.kicad_sch` | 102 | 108 |
-| Power | `jezebel-power.kicad_sch` | 130 | 76 |
-| Service controller | `jezebel-svc.kicad_sch` | 138 | 140 |
+| Power | `jezebel-power.kicad_sch` | 132 | 76 |
+| Service controller | `jezebel-svc.kicad_sch` | 139 | 141 |
 
 ## 130XE parts left out
 
@@ -151,7 +151,7 @@ lets it go on its usual timing.
 
 | Rail | Voltage | Source | Limit | Load |
 | --- | --- | --- | --- | --- |
-| `VIN` | 6.4 to 27 V | XT60 or USB-C (15 V requested) through an ideal diode each, then the fuse | 4.5 A limit (R(ILIM) 4.02k, data sheet table) | limit from the data sheet; the load is not added up |
+| `VIN` | 6.4 to 27 V | XT60 or the barrel jack (one input), or USB-C (15 V requested), through an ideal diode each, then the fuse | 4.5 A limit (R(ILIM) 4.02k, data sheet table) | limit from the data sheet; the load is not added up |
 | `+5V` | 5.0 V | TPS54560, the data sheet's 5 V 5 A example at 400 kHz | 5 A converter rating | values from the data sheet example; load is a guess: the five NMOS chips about 0.6 A, the module up to 1.5 A (its maker's figure for another module), the low rails about 1.5 A |
 | `+1V0` | 1.0 V | SY8089A1 from +5V | 2 A converter rating | FPGA core and block RAM; AMD's power estimator has not been run, so the load is a guess |
 | `+1V8` | 1.8 V | SY8089A1 from +5V, after +1V0 | 2 A rating | FPGA auxiliary and XADC; a guess of under 0.3 A |
@@ -180,11 +180,17 @@ Data sheets read on 2026-12-11.
 **Input range.** 6.4 to 27 V: on above 6.36 V, off above 27.1 V (26.5 V at the low end of the fuse's
 threshold), back on under 25.3 V. A full six-cell pack (25.2 V) runs, which meets the specification's 26 V.
 The fuse (TPS16630), the ideal diodes and their FETs and the 5 V converter are 60 V parts or better, above the
-battery surge diode's 45.4 V clamp. The always-on converter is not: see the open points.
+battery surge diode's 45.4 V clamp, and so is the always-on converter (LMR38010, 80 V).
+
+**Inputs.** J50 (XT60) and J52 (a 5.5 mm barrel jack with a 2.5 mm pin, center positive, PJ-002BH) are in
+parallel on `VBAT`, behind one ideal diode, surge diode and fuse; they are not isolated from each other, so a
+pack and a brick must not be plugged in together. The reference supply is a 24 V 5 A brick (Mean Well
+GST120A24-P1M, 2.5 mm plug). The jack is rated 24 V and 5 A, so inputs above 24 V belong on the XT60.
 
 **Input current.** The INA3221's inputs are rated 26 V, under this input's range, so the input shunt is gone
-(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.67 V per amp on
-`VIN_IMON`; nothing reads it yet.
+(a 0 ohm link is in its place) and U81's first channel is unused. The fuse's IMON pin puts 0.558 V per amp on
+`VIN_IMON` (27.9 uA per amp into 20k; 2.5 V at the 4.5 A limit), read by the service controller's GPIO28.
+It reads nothing while the fuse is off.
 
 **USB-C.** The board asks a USB-C PD source for 15 V at 3 A. On a source that offers 5 V only, the fuse's
 6.36 V turn-on threshold is never reached: the board does not start, and nothing works around that.
@@ -249,7 +255,7 @@ when the fuse or any rail is off, and needs neither FPGA.
 | GPIO25 | `BTN_RESET` | reset button |
 | GPIO26 | `SENSE_1V2` | +1V2 level (converter input 0) |
 | GPIO27 | `SVC_XINT` | port expander interrupt |
-| GPIO28 | `SVC_ALIVE` | controller-alive light |
+| GPIO28 | `VIN_IMON` | input current from the fuse, 0.558 V per amp (converter input 2) |
 | GPIO29 | `SENSE_VIN` | input voltage ahead of the fuse, 1/11 (converter input 3) |
 
 All 30 pins are used. The slower lines are on a port expander:
@@ -269,7 +275,7 @@ All 30 pins are used. The slower lines are on a port expander:
 | P12 | `PV_B` |
 | P13 | `USBC_FAULT` |
 | P14 | `ZQ_DONE` |
-| P15 | free |
+| P15 | `SVC_ALIVE` |
 | P16 | free |
 | P17 | free |
 
@@ -331,15 +337,17 @@ Estimated on this sheet, not from a data sheet read today: everything around the
 capacitors, 1k in the crystal line, 27 ohm USB resistors, decoupling, the 1k boot resistor: Raspberry Pi's
 reference design as remembered); the 74HC4052, TM1650 and display pin numbers (FJ3261AH's pin order in
 particular is a guess); the bus addresses; the TCA9535's power-on state; all series and pull resistor values.
-From data sheets read today: the LMR51420 values (TI, table 9-1) and the INA3221's open-drain PV pin.
+From data sheets read today: the LMR38010 pins and values (TI SNVSC73B, tables 6-1, 8-1 and 9-1, section 9.2.2;
+the 22 uH is calculated, the table has no 3.3 V row) and the INA3221's open-drain PV pin.
 
 ## Open points
 
 - PIA register selects: settled. The netlist's A0 on pin 35 (RS1) and A1 on pin 36 (RS0) is right. The 6520 puts the two data registers at RS1 = 0 and 1 with RS0 = 0, and Atari's map has PORTA at $D300, PORTB at $D301 and the control registers at $D302 and $D303 (Altirra Hardware Reference Manual; src/chips/pia6520.h and .c agree).
 - GTIA luminance pins: the generator and the netlist have L0 on pin 31 and L1-L3 on pins 22-24. The bench's own table (IC_GTIA in src/blocks/atari800/atari800.c) names pins 22, 23, 24, 31 LUM0-LUM3. No data sheet is on disk to settle which numbering is Atari's.
 - USB-C: when the source has no offer at or under 15 V with 3 A, the HUSB238A either tries the next lower voltage or asks for 5 V at once, by a factory option (RDO_VOLTAGE_SELECT) the data sheet does not state for the BB001 order code. A 9 V or 12 V result runs the board with less power in hand; a 5 V result leaves it off.
-- The always-on converter (LMR51420, U97) is fed ahead of the fuse and is rated 36 V working, 38 V absolute (TI data sheet). It is inside its rating at the 27 V working maximum, but the battery surge diode clamps at up to 45.4 V at full pulse current, above that. It needs a 60 V part or its own second clamp before the board is built; neither is drawn. Nothing ahead of the fuse stops a steady input over 36 V from reaching it either.
-- Input current is not read: the fuse's IMON voltage is on `VIN_IMON` with no converter input to take it, and U81's first channel is unused.
+- The controller-alive light is now on the port expander (P15), so it needs the service bus working as well as the controller; its pin went to the input-current reading. The 100 nF on `VIN_IMON` and the 20k are chosen, not from a data sheet example; the fuse's IMON pin is rated 4 V.
+- The barrel jack's terminal numbers (1 center, 2 sleeve, 3 switched contact) are read off the data sheet's small schematic and should be checked against the part; its footprint is still to be drawn. A 2.1 mm plug in the 2.5 mm jack makes loose contact.
+- The always-on converter's inductor (22 uH, SWPA5040S220MT, 1.5 A) is rated under the LMR38010's 1.6 A typical switch limit; the controller's load is far below 1 A, but the load is not added up.
 - Surge diode figures (28 V stand-off, 45.4 V clamp; 20 V, 32.4 V) are from the stock listing, not a data sheet.
 - A source between 5 V and 6.4 V, a 5 V USB source included, still does not start the board.
 - The USB-C receptacle's supplier number is a generic 16-pin part (C2765186); the footprint named is still the HRO TYPE-C-31-M-12's and has to be matched to the part bought.
@@ -351,12 +359,11 @@ From data sheets read today: the LMR51420 values (TI, table 9-1) and the INA3221
 - Hardware write protection of the two flashes is not possible with the IQ part fitted (the IM version was not found at JLCPCB); see Write protect above.
 - The module's PS_POR_B is pulled low by a transistor here; ALINX's schematic was not checked for what else drives it.
 - Lines from the always-on controller into parts on switched rails have 100 ohm or 1k in line and no isolating buffer; the firmware must leave them low or as inputs while that rail is off.
-- The always-on converter's 8.2 uH inductor has no supplier number.
 - The debug port's 5 V powers nothing, so the controller cannot be reached with no input power on the board.
 - The module's processor console: no UART pin is known on the module's connectors; two FPGA pins stand in.
 - The FPGA's power has not been estimated with AMD's tool, and the board's total draw is not added up.
 - The FPGA's block RAM and flash hold layer 0's memory and ROM images; nothing here checks they are large enough.
-- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60) are still to be drawn.
+- Footprints named `jezebel:...` (keyboard, SIO, monitor, cartridge, ECI, module connectors, XT60, barrel jack) are still to be drawn.
 - Decoupling capacitors of the 130XE are all kept except the sixteen at the RAMs; they have not been matched to the remaining chips one by one.
 
 ## Supplier numbers
@@ -381,12 +388,13 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | LM358DR2G | C7950 | 187291 |
 | LM74700QDBVRQ1 | C2941042 | 2789 |
 | LMH6643MMX/NOPB | C478382 | 13698 |
-| LMR51420XDDCR | C5246146 | 19736 |
+| LMR38010SDDAR | C5219310 | 8522 |
 | MB85RC64TAPNF-G-BDERE1 | C189804 | 14663 |
 | MMBT3904 | C7420353 | 6889880 |
 | MMBTA56LT1G | C85394 | 115499 |
 | NE555DR | C7593 | 174420 |
 | PESD15VS2UT | C3011176 | 4800 |
+| PJ-002BH | C22359705 | 651 |
 | RP2040 | C2040 | 71446 |
 | SMBJ20A | C364296 | 152279 |
 | SMBJ28A | C383705 | 6157 |
@@ -395,6 +403,7 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | SN74LVC245APWR | C7848 | 47133 |
 | SN74LVC8T245PWR | C27643 | 50660 |
 | SRP4020TA-1R0M | C913245 | 1405 |
+| SWPA5040S220MT | C68434 | 23615 |
 | SY8089A1AAC | C479074 | 123095 |
 | TCA9535PWR | C130204 | 7117 |
 | TF-01A | C91145 | 90798 |
@@ -412,7 +421,6 @@ From a search of JLCPCB's parts list on 2026-12-11.
 | 74HCT08 | unconfirmed | no 74HCT08 found in the search; any SOIC-14 74HCT08 fits |
 | DIP-40 socket | unconfirmed | not looked up |
 | L 7.2uH | unconfirmed | searches for 7.2uH and 'SRP1038' found nothing; 6.8 uH parts found are too small (MS1350-6R8M C380073 is 10 A, 333 in stock, a different footprint) |
-| L 8.2uH | unconfirmed | searches for 8.2uH found no 8.2 uH part |
 | XT60PW-M | unconfirmed | searches for XT60PW-M, XT60-M, XT60PB-M and 'XT60 male' show only female parts (XT60PW-F C428722, XT60U-F C19191801) |
 | oscillator 14.31818MHz | unconfirmed | searches for 14.31818MHz and 14.318 found nothing |
 | oscillator 50MHz | unconfirmed | searched again: only 50 MHz crystals and two temperature-compensated parts (8132H-50.000ML33DTL C19674255, 785) came up; no plain 3.3 V oscillator found |
