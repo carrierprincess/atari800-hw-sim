@@ -222,7 +222,7 @@ static void test_4116(void) {
 /* ------------------------------------------------------------------------ */
 
 enum { S_READY = 4, S_WE = 5, S_CE = 6, S_GND = 8, S_CLOCK = 14, S_VCC = 16 };
-static const int s_data[8] = { 10, 11, 12, 13, 15, 1, 2, 3 };    /* D0 .. D7 */
+static const int s_data[8] = { 3, 2, 1, 15, 13, 12, 11, 10 };    /* D0 .. D7 (TI: D0 is the MSB) */
 static const ps_t CLK_PS = 279365;                               /* 3.579545 MHz */
 
 static void s_clock(block_t *b) {
@@ -249,25 +249,44 @@ static void test_76489(void) {
     /* READY: low as the write starts, let go after 32 clocks */
     CHECK(s_write(b, 0x9F) == 32);                  /* tone 1 off */
     CHECK(out(b, S_READY) == DRV_Z);
-    /* a second write while READY is low is not taken */
-    for (int i = 0; i < 8; i++) set(b, s_data[i], 0xBF >> (7 - i) & 1);
+    /* a transfer of 0x9F again; a second byte while it runs is not taken: /WE pulsed again,
+     * and /CE falling again before READY is let go (0x90 would turn tone 1 on) */
+    for (int i = 0; i < 8; i++) set(b, s_data[i], 0x9F >> (7 - i) & 1);
     set(b, S_CE, 0); set(b, S_WE, 0); settle(b);
     for (int i = 0; i < 10; i++) s_clock(b);
+    for (int i = 0; i < 8; i++) set(b, s_data[i], 0x90 >> (7 - i) & 1);
     set(b, S_WE, 1); settle(b); set(b, S_WE, 0); settle(b);
+    set(b, S_CE, 1); settle(b); set(b, S_CE, 0); settle(b);
     CHECK(out(b, S_READY) == DRV_LO);
     int more = 0;
     while (out(b, S_READY) == DRV_LO) { s_clock(b); more++; }
     CHECK(more == 22);
     set(b, S_WE, 1); set(b, S_CE, 1); settle(b);
-    s_write(b, 0xDF); s_write(b, 0xFF);             /* tones 2 and 3 and noise off */
+    /* READY falls with /CE alone; the byte is taken when /WE then falls */
+    for (int i = 0; i < 8; i++) set(b, s_data[i], 0xBF >> (7 - i) & 1);     /* tone 2 off */
+    set(b, S_CE, 0); settle(b);
+    CHECK(out(b, S_READY) == DRV_LO);
+    for (int i = 0; i < 5; i++) s_clock(b);
+    set(b, S_WE, 0); settle(b);
+    more = 0;
+    while (out(b, S_READY) == DRV_LO) { s_clock(b); more++; }
+    CHECK(more == 27);
+    set(b, S_WE, 1); set(b, S_CE, 1); settle(b);
+    s_write(b, 0xDF); s_write(b, 0xFF);             /* tone 3 and noise off */
+    sn76489_reader_t r = { 0 };
+    static float buf[1 << 16];
+    sn76489_audio(b, &r, buf, 1 << 16);
+    for (int i = 0; i < 16 * 2100; i++) s_clock(b);
+    size_t n = sn76489_audio(b, &r, buf, 1 << 16);
+    float loud = 0;
+    for (size_t i = 0; i < n; i++) if (buf[i] > loud) loud = buf[i];
+    CHECK(n == 2100 && loud == 0.0f);               /* all four silent: the ignored 0x90 was not taken */
     /* tone 1 divider 254 (0x0FE): latch byte low four bits, data byte high six */
     s_write(b, 0x8E); s_write(b, 0x0F);
     s_write(b, 0x90);                               /* tone 1 at 0 dB */
-    sn76489_reader_t r = { 0 };
-    static float buf[1 << 16];
     sn76489_audio(b, &r, buf, 1 << 16);             /* skip what came before */
     for (int i = 0; i < 16 * 4096; i++) s_clock(b);
-    size_t n = sn76489_audio(b, &r, buf, 1 << 16);
+    n = sn76489_audio(b, &r, buf, 1 << 16);
     CHECK(n == 4096);
     double hz = sn76489_sample_hz(b);
     CHECK(fabs(hz - 3579545.0 / 16) < 2.0);

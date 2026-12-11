@@ -9,11 +9,11 @@
 #include "links/chip_pins.h"
 
 enum { P_READY = 4, P_WE = 5, P_CE = 6, P_AUDIO = 7, P_GND = 8, P_CLOCK = 14, P_VCC = 16 };
-static const int data_pins[8] = { 3, 2, 1, 15, 13, 12, 11, 10 };    /* D7 (bit 0) to D0 (bit 7) */
+static const int data_pins[8] = { 10, 11, 12, 13, 15, 1, 2, 3 };    /* D7 (bit 0) to D0 (bit 7) */
 
 /* The clock and the write strobes wake the chip; the data pins are read when a byte is taken. */
-const char SN76489_PIN_LIST[] = "D5:t D6:t D7:t READY:O /WE:T /CE:T AUDIO_OUT:O GND:P NC:O D0:t D1:t D2:t D3:t "
-                                "CLOCK:T D4:t VCC:P";
+const char SN76489_PIN_LIST[] = "D2:t D1:t D0:t READY:O /WE:T /CE:T AUDIO_OUT:O GND:P NC:O D7:t D6:t D5:t D4:t "
+                                "CLOCK:T D3:t VCC:P";
 
 #define RING (1u << 16)
 #define WRITE_CLOCKS 32
@@ -25,7 +25,8 @@ typedef struct {
     int     model;
     bool    on;
     bool    clk;                /* CLOCK as last seen */
-    bool    sel;                /* /WE and /CE both low when last seen */
+    bool    ce;                 /* /CE low when last seen */
+    bool    armed;              /* /CE fell and started the transfer now running, and is still low */
     int     phase;              /* input clocks into the current step */
     int     busy;               /* clocks left before READY is let go */
     ps_t    last_step;
@@ -45,7 +46,8 @@ static void psg_settle(block_t *b) {
         s->on = true;
         sn76489_chip_init(&s->chip, s->model);
         s->clk = chip_in(p, P_CLOCK);
-        s->sel = false;
+        s->ce = false;
+        s->armed = false;
         s->phase = 0;
         s->busy = 0;
         s->timed = 0;
@@ -63,12 +65,14 @@ static void psg_settle(block_t *b) {
         }
     }
     s->clk = clk;
-    bool sel = !chip_in(p, P_WE) && !chip_in(p, P_CE);
-    if (sel && !s->sel && s->busy == 0) {
+    bool ce = !chip_in(p, P_CE);
+    if (ce && !s->ce && s->busy == 0) { s->busy = WRITE_CLOCKS; s->armed = true; }
+    if (!ce) s->armed = false;
+    else if (s->armed && s->busy && !chip_in(p, P_WE)) {
         sn76489_chip_write(&s->chip, (uint8_t)chip_in_bus(p, data_pins, 8));
-        s->busy = WRITE_CLOCKS;
+        s->armed = false;
     }
-    s->sel = sel;
+    s->ce = ce;
     chip_out(p, P_READY, s->busy ? DRV_LO : DRV_Z);
     chip_out(p, P_AUDIO, DRV_Z);
     chip_out(p, 9, DRV_Z);

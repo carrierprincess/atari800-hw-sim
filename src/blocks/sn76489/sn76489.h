@@ -1,18 +1,20 @@
 /* sn76489.h - the SN76489AN programmable sound generator (SN76489A die) as a block.
  *
- *   1 D5   2 D6   3 D7   4 READY   5 /WE   6 /CE   7 AUDIO OUT   8 GND
- *   9 NC   10 D0   11 D1   12 D2   13 D3   14 CLOCK   15 D4   16 VCC
+ *   1 D2   2 D1   3 D0   4 READY   5 /WE   6 /CE   7 AUDIO OUT   8 GND
+ *   9 NC   10 D7   11 D6   12 D5   13 D4   14 CLOCK   15 D3   16 VCC
  *
- * TI numbers the data bits from the most significant end: D0 is the latch bit of a register
- * byte (bit 7 of a processor's byte when the board wires CPU D7 to D0, as most boards do). The
+ * TI numbers the data bits from the most significant end: D0 (pin 3) is the latch bit of a
+ * register byte, bit 7 of a processor's byte when the board wires CPU D7 to pin 3. The
  * register and byte protocol, the tone and noise generators and the attenuators are in
  * chips/sn76489.h.
  *
  * Pins: every rising edge of CLOCK is one input clock; the chip steps once per 16 of them.
- * When /WE and /CE are both low, the byte on D0-D7 is taken and READY is pulled low; it is let
- * go again after 32 clock cycles. READY is an open-drain output: it reads high only through
- * the board's pull-up. While READY is low a further write is ignored; a byte is taken once per
- * time /WE and /CE go low together. Without clock edges nothing advances, READY included.
+ * When /CE falls, READY is pulled low and a transfer of 32 clock cycles starts; the byte on
+ * D0-D7 is taken the first time /WE is low while /CE is low and the transfer runs (once per
+ * /CE low; boards that tie /WE to /CE take it as /CE falls). After the 32 cycles READY is let
+ * go. READY is open collector: it reads high only through the board's pull-up. A fall of /CE
+ * while a transfer runs starts nothing. Without clock edges nothing advances, READY included
+ * (the data sheet's function table: with the clock stopped, /CE low holds READY low).
  *
  * AUDIO OUT is analog: this block leaves the pin's digital drive off and gives its voltage as
  * samples, one per internal step (clock / 16), through sn76489_audio. A sample is the sum of
