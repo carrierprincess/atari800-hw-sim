@@ -7,6 +7,7 @@
 
 #include "blocks/apple2/apple2.h"
 #include "blocks/monitor/monitor.h"
+#include "apple2_test_roms.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -32,6 +33,7 @@ int main(void) {
     graph_t g;
     graph_init(&g);
     block_t *a2 = APPLE2_BLOCK.create(), *tv = monitor_create(TV_STD_NTSC);
+    a2_test_board_roms(a2);
     graph_add(&g, a2);
     graph_add(&g, tv);
     monitor_tv(tv)->input = TV_IN_MONITOR;
@@ -99,6 +101,7 @@ int main(void) {
 
     /* the RAM fitted is the board's own parameter: Applesoft finds the top of 16K */
     block_t *small = APPLE2_BLOCK.create();
+    a2_test_board_roms(small);
     CHECK(apple2_set_ram_kb(small, 16) && !apple2_set_ram_kb(small, 24));
     char msg[160];
     static const uint8_t short_image[16];
@@ -117,6 +120,17 @@ int main(void) {
     CHECK(found);
     graph_remove(&g, small);
     APPLE2_BLOCK.destroy(small);
+
+    /* a board with empty system ROM sockets: the 6502 runs on whatever floats on the bus, and
+     * no BASIC comes up; with an empty character generator socket every dot of the text is lit */
+    block_t *bare = APPLE2_BLOCK.create();
+    graph_add(&g, bare);
+    for (int f = 0; f < 120; f++) apple2_run(bare, APPLE2_FRAME_CYCLES);
+    bool title = false;
+    for (int r = 0; r < 24; r++) { apple2_text_row(bare, r, row); if (strstr(row, "APPLE ][")) title = true; }
+    CHECK(!title);
+    graph_remove(&g, bare);
+    APPLE2_BLOCK.destroy(bare);
 
     graph_remove(&g, tv);
     graph_remove(&g, a2);

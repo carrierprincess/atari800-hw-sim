@@ -11,6 +11,21 @@
 #include "blocks/monitor/monitor.h"
 #include "png_out.h"
 
+/* A ROM file for one socket: the option, else its environment variable, else none. */
+static const char *rom_path(const char *opt, const char *var) {
+    if (opt) return opt;
+    const char *e = getenv(var);
+    return e && *e ? e : NULL;
+}
+
+static bool put_rom(block_t *b, const char *path, bool (*load)(block_t *, const char *, char *, int)) {
+    char msg[300];
+    if (!path) return true;
+    bool ok = load(b, path, msg, sizeof msg);
+    fprintf(ok ? stdout : stderr, "%s\n", msg);
+    return ok;
+}
+
 int apple2_bench_headless(const apple2_bench_opts_t *o) {
     graph_t g;
     graph_init(&g);
@@ -18,6 +33,8 @@ int apple2_bench_headless(const apple2_bench_opts_t *o) {
     if (!a2) { fprintf(stderr, "Apple II Plus: out of memory\n"); return 1; }
     graph_add(&g, a2);
     int rc = 0;
+    if (!put_rom(a2, rom_path(o->rom, "A800HW_A2_ROM"), apple2_load_rom) ||
+        !put_rom(a2, rom_path(o->chargen, "A800HW_A2_CHARGEN"), apple2_load_chargen)) { rc = 1; goto out; }
     if (o->file) {
         char msg[300];
         card = DISK2_CARD_BLOCK.create();
@@ -25,6 +42,8 @@ int apple2_bench_headless(const apple2_bench_opts_t *o) {
         if (!card || !drive) { fprintf(stderr, "Disk II: out of memory\n"); rc = 1; goto out; }
         graph_add(&g, card);
         graph_add(&g, drive);
+        if (!put_rom(card, rom_path(o->p5, "A800HW_A2_P5"), disk2_card_load_p5) ||
+            !put_rom(card, rom_path(o->p6, "A800HW_A2_P6"), disk2_card_load_p6)) { rc = 1; goto out; }
         graph_link(&g, block_port(a2, "SLOT 6"), block_port(card, "SLOT"));
         graph_link(&g, block_port(card, "DRIVE 1"), block_port(drive, "CABLE"));
         if (disk2_drive_insert_file(drive, o->file, msg, sizeof msg)) printf("%s\n", msg);

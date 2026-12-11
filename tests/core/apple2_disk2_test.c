@@ -10,6 +10,7 @@
 #include "blocks/apple2/apple2.h"
 #include "blocks/disk2_card/disk2_card.h"
 #include "blocks/disk2_drive/disk2_drive.h"
+#include "apple2_test_roms.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -30,6 +31,8 @@ static void bench_up(bench_t *b, bool card_in, bool cable_in, const char *disk) 
     b->a2 = APPLE2_BLOCK.create();
     b->card = DISK2_CARD_BLOCK.create();
     b->drive = DISK2_DRIVE_BLOCK.create();
+    a2_test_board_roms(b->a2);
+    a2_test_card_proms(b->card);
     graph_add(&b->g, b->a2);
     graph_add(&b->g, b->card);
     graph_add(&b->g, b->drive);
@@ -164,6 +167,26 @@ int main(int argc, char **argv) {
     frames(&b, 300);
     CHECK(on_screen(&b, "WRITE PROTECTED") && !disk2_drive_written(b.drive));
     bench_down(&b);
+
+    /* a card with empty PROM sockets: no boot code answers in slot 6, so the Autostart ROM finds
+     * no controller and goes to BASIC; the drive never turns */
+    {
+        graph_t g;
+        graph_init(&g);
+        block_t *a2 = APPLE2_BLOCK.create(), *card = DISK2_CARD_BLOCK.create(), *drive = DISK2_DRIVE_BLOCK.create();
+        char msg[300];
+        a2_test_board_roms(a2);
+        CHECK(disk2_drive_insert_file(drive, argv[1], msg, sizeof msg));
+        graph_add(&g, a2); graph_add(&g, card); graph_add(&g, drive);
+        graph_link(&g, block_port(a2, "SLOT 6"), block_port(card, "SLOT"));
+        graph_link(&g, block_port(card, "DRIVE 1"), block_port(drive, "CABLE"));
+        for (int f = 0; f < 300; f++) apple2_run(a2, APPLE2_FRAME_CYCLES);
+        bool basic = false;
+        for (int row = 0; row < 24; row++) { char line[41]; apple2_text_row(a2, row, line); if (strstr(line, "APPLE ][")) basic = true; }
+        CHECK(basic && !disk2_drive_spinning(drive));
+        while (g.nblocks) graph_remove(&g, g.blocks[0]);
+        DISK2_DRIVE_BLOCK.destroy(drive); DISK2_CARD_BLOCK.destroy(card); APPLE2_BLOCK.destroy(a2);
+    }
 
     printf(fails ? "%d checks failed\n" : "Disk II card and drive blocks: all checks passed\n", fails);
     return fails != 0;

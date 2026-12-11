@@ -11,6 +11,7 @@
 #include "blocks/apple2/apple2.h"
 #include "blocks/disk2_card/disk2_card.h"
 #include "blocks/fujinet_a2/fujiapple.h"
+#include "apple2_test_roms.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -36,6 +37,8 @@ static void bench_up(bench_t *b, bool cable, const char *disk) {
     b->a2 = APPLE2_BLOCK.create();
     b->card = DISK2_CARD_BLOCK.create();
     b->fn = FUJIAPPLE_BLOCK.create();
+    a2_test_board_roms(b->a2);
+    a2_test_card_proms(b->card);
     graph_add(&b->g, b->a2);
     graph_add(&b->g, b->card);
     graph_add(&b->g, b->fn);

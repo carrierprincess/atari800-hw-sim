@@ -16,8 +16,9 @@
  *   "SPEAKER"           family "audio-line", the speaker lead, toggled at $C030.
  *
  * Its parameters are its own: the RAM fitted (16K, 32K or 48K), the system ROM image (12K,
- * $D000-$FFFF) and the character generator image (2K). A new board has 48K and the built-in
- * images (roms/apple2_roms.c).
+ * $D000-$FFFF) and the character generator image (2K), each loaded from a file. A new board has
+ * 48K and empty ROM sockets: with no system ROM the 6502 reads a floating bus at $D000-$FFFF,
+ * and with no character generator every dot of a text cell is lit.
  *
  * Its step is one machine cycle. */
 #ifndef BLOCKS_APPLE2_H

@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "apple2_roms.h"
 
 #define MOTOR_HOLD 2040000u             /* sequencer clocks the 556 holds the motor after "off" */
 
@@ -13,6 +12,7 @@ typedef struct {
     block_t  blk;
     port_t   ports[3];
     uint8_t  p5[256];                   /* boot PROM, at $Cn00-$CnFF */
+    bool     p5_in;                     /* its socket holds a chip */
     uint8_t  lss[256];                  /* the P6 PROM unscrambled: index state<<4 | Q7<<3 | Q6<<2 | MSB<<1 | no pulse */
 
     /* 74LS259 */
@@ -54,6 +54,7 @@ static bool prom_bytes(size_t len, char *msg, int msglen) {
 bool disk2_card_set_p5(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen) {
     if (!prom_bytes(len, msg, msglen)) return false;
     memcpy(self(b)->p5, data, 256);
+    self(b)->p5_in = true;
     snprintf(msg, (size_t)msglen, "Disk II card P5 PROM: 256 bytes");
     return true;
 }
@@ -196,7 +197,7 @@ static void card_settle(block_t *b) {
     c->q3_was = q3;
     /* the data bus: the boot PROM on I/O select, the data register on an even device select read */
     int drive = -1;
-    if (read && iosel) drive = c->p5[addr & 0xFF];
+    if (read && iosel && c->p5_in) drive = c->p5[addr & 0xFF];
     else if (read && devsel && !(addr & 1)) drive = c->reg;
     if (drive < 0) data_off(s);
     else for (int i = 0; i < 8; i++) s->out[a2slot_data_pin(i)] = DRV_BIT((drive >> i) & 1);
@@ -217,8 +218,11 @@ static block_t *card_create(void) {
     c->ports[DISK2_CARD_SLOT].tight = true;     /* the edge goes straight into the slot */
     c->blk.ports = c->ports;
     c->blk.nports = 3;
-    memcpy(c->p5, rom_disk2_boot, 256);
-    set_p6(c, rom_disk2_p6);
+    /* Both PROM sockets empty until files are put in: the boot PROM drives nothing, and the
+     * sequencer reads its open data lines as high. */
+    uint8_t open_lines[256];
+    memset(open_lines, 0xFF, sizeof open_lines);
+    set_p6(c, open_lines);
     for (int i = 0; i < 3; i++) let_go(&c->ports[i]);
     return &c->blk;
 }

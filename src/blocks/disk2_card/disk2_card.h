@@ -32,9 +32,9 @@
 extern const block_class_t DISK2_CARD_BLOCK;
 enum { DISK2_CARD_SLOT = 0, DISK2_CARD_DRIVE1 = 1, DISK2_CARD_DRIVE2 = 2 };
 
-/* The PROMs: a new card has the 16 sector P5A boot PROM and the P6 sequencer PROM (both
- * 256 bytes, roms/apple2_roms.c). A file replaces one; it must be 256 bytes, in the chip's own
- * address order. */
+/* The PROMs, each loaded from a 256 byte file in the chip's own address order: P5, the boot
+ * PROM (16 sector P5A), and P6, the sequencer. A new card has empty sockets: no boot code at its
+ * I/O select addresses, and a sequencer that reads every PROM output high. */
 bool disk2_card_load_p5(block_t *b, const char *path, char *msg, int msglen);
 bool disk2_card_load_p6(block_t *b, const char *path, char *msg, int msglen);
 /* The same from bytes already read. */

@@ -15,7 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "apple2_roms.h"
 #include "m6502.h"
 
 #define CYCLE_PS        ((ps_t)(1e12 / APPLE2_CPU_HZ))
@@ -42,6 +41,7 @@ typedef struct {
     uint8_t  ram[0xC000];
     uint8_t  rom[0x3000];
     uint8_t  chargen[0x800];
+    uint8_t  rom_in;                    /* the system ROM sockets that hold a chip: bit n = $D000 + n * 2K */
 
     /* soft switches */
     bool     text, mixed, page2, hires;
@@ -245,7 +245,11 @@ static uint8_t io_access(apple2_t *a, uint16_t addr, bool write) {
 
 static uint8_t mem_read(apple2_t *a, uint16_t addr) {
     if (addr < 0xC000) return addr < (uint32_t)a->ram_kb * 1024u ? a->ram[addr] : floating_bus(a);
-    if (addr >= 0xD000) return a->rom[addr - 0xD000];
+    if (addr >= 0xD000) {
+        /* an empty socket drives nothing: the bus floats */
+        int sock = (addr - 0xD000) >> 11;
+        return (a->rom_in >> sock) & 1 ? a->rom[addr - 0xD000] : floating_bus(a);
+    }
     return addr < 0xC080 ? io_access(a, addr, false) : floating_bus(a);
 }
 
@@ -425,7 +429,9 @@ static bool load_image(const char *path, uint8_t *out, size_t size, const char *
 }
 
 bool apple2_load_rom(block_t *b, const char *path, char *msg, int msglen) {
-    return load_image(path, self(b)->rom, sizeof self(b)->rom, "system ROM", msg, msglen);
+    if (!load_image(path, self(b)->rom, sizeof self(b)->rom, "system ROM", msg, msglen)) return false;
+    self(b)->rom_in = 0x3F;
+    return true;
 }
 
 bool apple2_load_chargen(block_t *b, const char *path, char *msg, int msglen) {
@@ -433,7 +439,9 @@ bool apple2_load_chargen(block_t *b, const char *path, char *msg, int msglen) {
 }
 
 bool apple2_set_rom(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen) {
-    return set_image(self(b)->rom, sizeof self(b)->rom, data, len, "system ROM", msg, msglen);
+    if (!set_image(self(b)->rom, sizeof self(b)->rom, data, len, "system ROM", msg, msglen)) return false;
+    self(b)->rom_in = 0x3F;
+    return true;
 }
 
 bool apple2_set_chargen(block_t *b, const uint8_t *data, size_t len, char *msg, int msglen) {
@@ -498,8 +506,9 @@ static block_t *a2_create(void) {
     a->blk.nports = APPLE2_NPORTS;
     if (!ok) { APPLE2_BLOCK.destroy(&a->blk); return NULL; }
     a->ram_kb = 48;
-    memcpy(a->rom, rom_apple2_plus, sizeof a->rom);
-    memcpy(a->chargen, rom_apple2_video, sizeof a->chargen);
+    /* No ROMs until files are put in: the system ROM sockets are empty, and the character
+     * generator's socket leaves the shift register's inputs open, which TTL reads as high. */
+    memset(a->chargen, 0xFF, sizeof a->chargen);
     apple2_power_on(&a->blk);
     return &a->blk;
 }
