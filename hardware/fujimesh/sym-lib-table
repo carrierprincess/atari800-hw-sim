@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "fujimesh")(type "KiCad")(uri "${KIPRJMOD}/fujimesh.kicad_sym")(options "")(descr "E22-900M22S and L76KB-A58 from LCSC/EasyEDA (easyeda2kicad)"))
+)
