@@ -58,4 +58,11 @@ static inline void pin_drive_no_samples(port_t *p, int k) {
     if (p->run && k >= 1 && k <= p->npins) p->run[k].n = 0;
 }
 
+/* For a board's chip bridge: presents run r (what the board's net carries on the pad, from
+ * net_sim_pin_in_run with &p->in_sum[k] as its sum) on pin k of a seated chip, beside the level
+ * it puts in p->in[k]. Needs port_init_runs; a port without runs takes nothing. */
+static inline void port_present_run(port_t *p, int k, const pin_run_t *r) {
+    if (p->in_run && k >= 1 && k <= p->npins) p->in_run[k] = r;
+}
+
 #endif

@@ -343,12 +343,18 @@ bool port_init_source(port_t *p, block_t *owner, const char *name, const char *f
 bool port_init_runs(port_t *p) {
     if (p->kind != PORT_WIRES) return false;
     if (!p->run) p->run = calloc((size_t)p->npins + 1, sizeof *p->run);
-    return p->run != NULL;
+    if (!p->in_run) p->in_run = calloc((size_t)p->npins + 1, sizeof *p->in_run);
+    if (!p->in_sum) p->in_sum = calloc((size_t)p->npins + 1, sizeof *p->in_sum);
+    return p->run && p->in_run && p->in_sum;
 }
 
 const pin_run_t *port_in_run(const port_t *p, int k) {
+    if (p->kind != PORT_WIRES || k < 1 || k > p->npins) return NULL;
     const link_t *l = p->link;
-    if (!l || p->kind != PORT_WIRES || k < 1 || k > p->npins) return NULL;
+    if (!l) {
+        const pin_run_t *r = p->in_run ? p->in_run[k] : NULL;
+        return r && r->n ? r : NULL;
+    }
     const port_t *far = l->a == p ? l->b : l->a;
     int j = k;
     if (l->seat) {
@@ -360,7 +366,7 @@ const pin_run_t *port_in_run(const port_t *p, int k) {
 }
 
 void port_free(port_t *p) {
-    free(p->out); free(p->in); free(p->run);
+    free(p->out); free(p->in); free(p->run); free(p->in_run); free(p->in_sum);
     if (p->kind == PORT_SIGNAL && p->dir == PORT_OUT && p->sig) { free(p->sig->buf); free(p->sig); }
     memset(p, 0, sizeof *p);
 }

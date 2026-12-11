@@ -690,6 +690,19 @@ void net_sim_pin_run(net_sim_t *s, int pin, const pin_run_t *run) {
 }
 
 const pin_run_t *net_sim_net_run(const net_sim_t *s, int net, pin_run_t *sum) {
+    return net_sim_net_run_except(s, net, -1, sum);
+}
+
+/* What a pin reads: the run the rest of its net carries, its own left out. Nothing when the pin
+ * itself is out of circuit (its pad open, its part removed). */
+const pin_run_t *net_sim_pin_in_run(const net_sim_t *s, int pin, pin_run_t *sum) {
+    if (!s->run_src || pin < 0 || pin >= s->npins) return NULL;
+    const sim_pin_t *p = &s->pins[pin];
+    if (p->fault == PF_OPEN || s->parts[p->part].removed) return NULL;
+    return net_sim_net_run_except(s, p->net, pin, sum);
+}
+
+const pin_run_t *net_sim_net_run_except(const net_sim_t *s, int net, int except, pin_run_t *sum) {
     if (!s->run_src || net < 0 || net >= s->nnets) return NULL;
     int root = s->nets[net].root;
     if (root < 0) return NULL;
@@ -702,6 +715,7 @@ const pin_run_t *net_sim_net_run(const net_sim_t *s, int net, pin_run_t *sum) {
         int pi = n->pins[i];
         const sim_pin_t *p = &s->pins[pi];
         if (p->fault == PF_GND || p->fault == PF_VCC) return NULL;     /* held to a rail */
+        if (pi == except) continue;
         const pin_run_t *r = s->run_src[pi];
         if (!r || !r->n) continue;
         const sim_part_t *part = &s->parts[p->part];
@@ -714,7 +728,7 @@ const pin_run_t *net_sim_net_run(const net_sim_t *s, int net, pin_run_t *sum) {
     for (int i = 0; i < n->npins; i++) {                               /* another driver overrides them */
         int pi = n->pins[i];
         const pin_run_t *r = s->run_src[pi];
-        if (s->pins[pi].fault == PF_OPEN || (r && r->n)) continue;
+        if (pi == except || s->pins[pi].fault == PF_OPEN || (r && r->n)) continue;
         if (DRV_STRENGTH(effective_pin_drive(s, &s->pins[pi])) >= S_STRONG) return NULL;
     }
     if (live == 1) return one;
@@ -725,7 +739,7 @@ const pin_run_t *net_sim_net_run(const net_sim_t *s, int net, pin_run_t *sum) {
         const sim_pin_t *p = &s->pins[pi];
         const pin_run_t *r = s->run_src[pi];
         const sim_part_t *part = &s->parts[p->part];
-        if (pi == from || !r || !r->n || p->fault != PF_OK || p->locked || part->removed || part->power == PWR_OFF) continue;
+        if (pi == from || pi == except || !r || !r->n || p->fault != PF_OK || p->locked || part->removed || part->power == PWR_OFF) continue;
         if (r->n != sum->n || r->rate != sum->rate) return NULL;
         for (int k = 0; k < sum->n; k++) sum->v[k] += r->v[k];
     }

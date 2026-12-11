@@ -72,6 +72,11 @@ struct port {
     /* The analog run each pin puts out beside its level (graph/wire.h), from port_init_runs;
      * NULL for a port with no analog pins. Entry 0 is unused. */
     pin_run_t *run;
+    /* For a chip seated on a board (no link on this port): the run its board's net presents on
+     * each pin, set by the board's chip bridge (port_present_run), with room for a sum of current
+     * outputs; from port_init_runs. port_in_run reads it when the port has no link. */
+    const pin_run_t **in_run;
+    pin_run_t *in_sum;
     /* The electrical parts on the connector's lines, read off the block's board, of the type the
      * family's header in links/ gives; NULL when the family has none. A cable's model reads them. */
     const void *parts;
@@ -216,8 +221,9 @@ bool     port_init_source(port_t *p, block_t *owner, const char *name, const cha
 /* Gives a wire port's pins their analog runs (port.run), each empty. */
 bool     port_init_runs(port_t *p);
 
-/* The analog run the far end of p's link puts on pin k of p (through a chip seated off its own
- * holes too), or NULL when nothing there puts one out. */
+/* The analog run presented to the block on pin k: what the far end of the port's link puts on the
+ * matching pin (through a chip seated off its own holes too), or, for a chip seated on a board (no
+ * link), what the board's net carries there (port.in_run). NULL for none. */
 const pin_run_t *port_in_run(const port_t *p, int k);
 void     port_free(port_t *p);
 

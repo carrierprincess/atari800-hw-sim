@@ -161,6 +161,12 @@ void net_sim_pin_run(net_sim_t *s, int pin, const pin_run_t *run);
  * Runs all marked `sum`, of one length and rate, are added into *sum (when sum is not NULL) and
  * that is returned; a pin out of circuit then only leaves its run out of the sum. */
 const pin_run_t *net_sim_net_run(const net_sim_t *s, int net, pin_run_t *sum);
+/* The same, leaving out the run of pin `except` (-1: none). */
+const pin_run_t *net_sim_net_run_except(const net_sim_t *s, int net, int except, pin_run_t *sum);
+/* What pin `pin` reads as an analog input: the run the rest of its net carries (net_sim_net_run
+ * without the pin's own), or NULL when there is none or the pin is out of circuit (its pad open,
+ * its part removed). A board's chip bridge puts this beside the pin's level (port_present_run). */
+const pin_run_t *net_sim_pin_in_run(const net_sim_t *s, int pin, pin_run_t *sum);
 
 void net_sim_drive_changed(net_sim_t *s, sim_pin_t *p);
 static inline void net_sim_drive(net_sim_t *s, int pin, drive_t d) {
