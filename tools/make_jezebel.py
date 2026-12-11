@@ -217,6 +217,17 @@ def symbol_def(symname):
         _defs[symname] = (["symbol", Q(symname)] + BOX[name][2:]) if lib == NAME else library_symbol(lib, name)
     return _defs[symname]
 
+def body_top(sdef):
+    """The highest y of the symbol's drawn outline (rectangles and polylines), in symbol units."""
+    ys = []
+    def walk(x):
+        for y in x:
+            if isinstance(y, list) and y:
+                if y[0] in ("start", "end", "xy") and len(y) >= 3: ys.append(float(y[2]))
+                elif y[0] != "pin": walk(y)
+    walk(sdef)
+    return max(ys) if ys else 0.0
+
 def symbol_pins(sdef):
     """[(unit, number, name, x, y, angle)] for the normal body style."""
     out = []
@@ -1029,7 +1040,10 @@ def make_sheet(out, key, page_title, root, sheet_uuid, resolved):
             pos["shelf"] = max(pos["shelf"], h)
             top = min(-p[4] for p in mine)
             if horiz:
-                ref_at = (["at", num(sx), num(sy + top - 6.35), "0"], ["at", num(sx), num(sy + top - 3.81), "0"])
+                up = 22.86 if any(p[5] == 270 for p in mine) else 0.0     # clear of the labels on pins along the top
+                over = -body_top(sdef) - top                              # a body drawn well above its top pin
+                if over < -5.0: up = max(up, -over)
+                ref_at = (["at", num(sx), num(sy + top - 6.35 - up), "0"], ["at", num(sx), num(sy + top - 3.81 - up), "0"])
                 ref_font = FONT
             else:
                 ref_at = (["at", num(sx + 2.54), num(sy - 1.27), "0"], ["at", num(sx + 2.54), num(sy + 1.27), "0"])
@@ -1087,12 +1101,12 @@ def make_schematic(out):
         n = make_sheet(os.path.join(d, fname), key, page_title, root, su, resolved)
         used = {net for net, pins in nets.items() if any(ref in {p[1] for p in PARTS if p[0] == key} for ref, _ in pins)}
         counts.append((page_title, fname, n, len(used)))
-        y = 40.0 + 30.0 * i
-        sheets.append(["sheet", ["at", "40", num(y)], ["size", "70", "20"],
+        x, y = 40.0 + 85.0 * (i // 4), 40.0 + 30.0 * (i % 4)          # four to a column, clear of the title block
+        sheets.append(["sheet", ["at", num(x), num(y)], ["size", "70", "20"],
                        ["stroke", ["width", "0.1524"], ["type", "solid"]], ["fill", ["color", "0", "0", "0", "0.0000"]],
                        ["uuid", Q(su)],
-                       ["property", Q("Sheetname"), Q(page_title), ["at", "40", num(y - 0.7), "0"], hidden_no],
-                       ["property", Q("Sheetfile"), Q(fname), ["at", "40", num(y + 20.6), "0"],
+                       ["property", Q("Sheetname"), Q(page_title), ["at", num(x), num(y - 0.7), "0"], hidden_no],
+                       ["property", Q("Sheetfile"), Q(fname), ["at", num(x), num(y + 20.6), "0"],
                         ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", "left", "top"], ["hide", "yes"]]],
                        ["instances", ["project", Q(NAME), ["path", Q("/" + root), ["page", Q(str(i + 2))]]]]])
     sch = ["kicad_sch", ["version", "20231120"], ["generator", Q("fujibench")], ["generator_version", Q("1")],
