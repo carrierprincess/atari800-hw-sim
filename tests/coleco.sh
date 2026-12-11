@@ -96,7 +96,10 @@ fi
 
 # Jurl, burned onto a 27C128 through the programmer and played from a 16K cartridge board: its
 # header (55 AA) starts it at once, and by frame 200 it shows its title. MAME runs the same image
-# from -cart; every pixel of frames 200-299 must match (ours n = MAME n - 2, as above).
+# from -cart; every pixel of frames 200-299 must match (ours n = MAME n - 2, as above). The same
+# runs record the sound: ours from the television's speaker lead (the chip's output on the RF
+# lead's sound carrier, detected by the set), MAME's with -wavwrite; tests/coleco_sound_compare.py
+# lines them up and compares them 20 ms at a time.
 if [ ! -f "$JURL" ]; then
     echo "FAIL  jurl   (not run: no image at $JURL)"; fail=$((fail + 1))
 else
@@ -104,14 +107,19 @@ else
     if [ -x "$OUT/cc_test" ] && CV_BIOS="$BIOS" CV_CART="$JURL" "$OUT/cc_test" > "$OUT/cck.out" 2>&1
     then echo "PASS  keypad   ($(tail -1 "$OUT/cck.out"))"
     else echo "FAIL  keypad   (see $OUT/cck.out)"; fail=$((fail + 1)); fi
-    if CV_BIOS="$BIOS" CV_CART="$JURL" CV_FRAMES=300 CV_DUMP="$(seq -s, 200 299)" CV_OUT="$OUT/jurl" "$OUT/cv_test" > "$OUT/jurl.out" 2>&1 &&
+    if CV_BIOS="$BIOS" CV_CART="$JURL" CV_FRAMES=300 CV_DUMP="$(seq -s, 200 299)" CV_OUT="$OUT/jurl" CV_WAV="$OUT/jurl.wav" \
+       "$OUT/cv_test" > "$OUT/jurl.out" 2>&1 &&
        command -v "$MAME_BIN" > /dev/null &&
        (cd "$OUT" && CV_MAME_OUT="$OUT/mjurl" CV_MAME_DUMP="$(seq -s, 198 297)" CV_MAME_FRAMES=298 \
         "$MAME_BIN" coleco -rompath "$ZIPS" -cart "$JURL" -video none -sound none -nothrottle -skip_gameinfo \
-        -autoboot_script "$OLDPWD/tests/coleco_mame.lua" > "$OUT/mjurl.log" 2>&1) &&
+        -wavwrite "$OUT/mjurl.wav" -autoboot_script "$OLDPWD/tests/coleco_mame.lua" > "$OUT/mjurl.log" 2>&1) &&
        python3 -I tests/coleco_compare.py "$OUT/jurl" "$OUT/mjurl" 200 299 2 "$SHOTS" jurl > "$OUT/jurl.cmp" 2>&1
     then echo "PASS  jurl-mame   ($(grep 'real time' "$OUT/jurl.out"); $(tail -1 "$OUT/jurl.cmp"))"
     else echo "FAIL  jurl-mame   (see $OUT/jurl.out, $OUT/jurl.cmp and $OUT/mjurl.log)"; fail=$((fail + 1)); fi
+    if [ -s "$OUT/jurl.wav" ] && [ -s "$OUT/mjurl.wav" ] &&
+       python3 -I tests/coleco_sound_compare.py "$OUT/jurl.wav" "$OUT/mjurl.wav" > "$OUT/sound.cmp" 2>&1
+    then echo "PASS  jurl-sound-mame   ($(sed -n 3p "$OUT/sound.cmp"))"
+    else echo "FAIL  jurl-sound-mame   (see $OUT/sound.cmp)"; fail=$((fail + 1)); fi
     cp "$OUT/jurl_00299_tv.png" "$SHOTS/jurl_tv.png" 2>/dev/null
 fi
 

@@ -23,7 +23,10 @@
 #include "tv.h"
 
 extern const block_class_t MONITOR_BLOCK;       /* create() makes an NTSC set */
-enum { MONITOR_PORT_ANTENNA = 0, MONITOR_PORT_VIDEO = 1 };
+/* "SPEAKER" (family "audio-line", links/audio.h) is the set's sound: what its FM detector makes of
+ * the sound carrier on the antenna input (tv.h), in volts at the set's audio rate. It falls silent
+ * (no new samples) while the set is off or listening to the video input, which carries no sound. */
+enum { MONITOR_PORT_ANTENNA = 0, MONITOR_PORT_VIDEO = 1, MONITOR_PORT_SPEAKER = 2 };
 
 /* A set of the given kind (TV_STD_NTSC or TV_STD_PAL), switched on, selector on the antenna. */
 block_t *monitor_create(int standard);

@@ -6,15 +6,17 @@
 #include <string.h>
 #include <stddef.h>
 #include "graph/state.h"
+#include "links/audio.h"
 
 typedef struct {
     block_t  blk;
-    port_t   ports[2];
+    port_t   ports[3];
     tv_t     tv;
     bool     on;                /* the mains switch */
     int      listening;         /* the input the reader below is on */
     video_reader_t rd;          /* its place on the cable in the selected input */
     uint32_t *dark;             /* the screen of a set that is off */
+    uint64_t aud_sent;          /* the set's sound samples already put out on SPEAKER */
 } monitor_t;
 
 static monitor_t *self(const block_t *b) { return b->self; }
@@ -47,7 +49,15 @@ uint32_t monitor_run(block_t *b, uint32_t budget, uint32_t max_backlog) {
         return 0;
     }
     m->rd.budget = budget;
-    return j->read(j, &m->rd, into_set, &m->tv, max_backlog);
+    uint32_t got = j->read(j, &m->rd, into_set, &m->tv, max_backlog);
+    /* what the set's sound section made meanwhile goes out on the speaker lead */
+    signal_t *s = m->ports[MONITOR_PORT_SPEAKER].sig;
+    if (m->tv.aud_wr - m->aud_sent > 8192) m->aud_sent = m->tv.aud_wr - 8192;
+    for (; m->aud_sent < m->tv.aud_wr; m->aud_sent++) {
+        s->buf[s->wr & (s->size - 1)] = m->tv.aud[m->aud_sent & 8191u];
+        s->wr++;
+    }
+    return got;
 }
 
 void monitor_run_dead(block_t *b, double seconds) {
@@ -93,8 +103,12 @@ block_t *monitor_create(int standard) {
     snprintf(m->blk.name, sizeof m->blk.name, "%s TV", standard == TV_STD_PAL ? "PAL" : "NTSC");
     port_init_signal(&m->ports[MONITOR_PORT_ANTENNA], &m->blk, "ANTENNA", VIDEO_RF_FAMILY, PORT_IN, 0, 0);
     port_init_signal(&m->ports[MONITOR_PORT_VIDEO], &m->blk, "VIDEO IN", VIDEO_COMPOSITE_FAMILY, PORT_IN, 0, 0);
+    if (!port_init_signal(&m->ports[MONITOR_PORT_SPEAKER], &m->blk, "SPEAKER", AUDIO_FAMILY, PORT_OUT,
+                          m->tv.aud_rate, 8192)) {
+        tv_free(&m->tv); free(m->dark); free(m); return NULL;
+    }
     m->blk.ports = m->ports;
-    m->blk.nports = 2;
+    m->blk.nports = 3;
     return &m->blk;
 }
 
@@ -103,6 +117,7 @@ static block_t *monitor_create_ntsc(void) { return monitor_create(TV_STD_NTSC); 
 static void monitor_destroy(block_t *b) {
     monitor_t *m = self(b);
     tv_free(&m->tv);
+    port_free(&m->ports[MONITOR_PORT_SPEAKER]);
     free(m->dark);
     free(m);
 }
@@ -115,6 +130,7 @@ static void monitor_save(block_t *b, state_out_t *o) {
     state_u8(o, m->on);
     state_u32(o, (uint32_t)m->listening);
     state_put_struct(o, "television input", &m->rd, 0, sizeof m->rd, NULL, 0);
+    state_u64(o, m->aud_sent);
 }
 
 static const char *monitor_load(block_t *b, state_in_t *in) {
@@ -128,6 +144,7 @@ static const char *monitor_load(block_t *b, state_in_t *in) {
     m->on = state_get_u8(in);
     m->listening = (int)state_get_u32(in);
     state_get_struct(in, "television input", &m->rd, 0, sizeof m->rd, NULL, 0);
+    m->aud_sent = state_get_u64(in);
     return NULL;
 }
 
@@ -142,6 +159,8 @@ static const char *monitor_set(block_t *b, const char *key, const char *value) {
         if (b->ports[i].link) return "the set must be unplugged to be made another standard";
     tv_free(&m->tv);
     tv_init(&m->tv, std);
+    m->aud_sent = 0;
+    m->ports[MONITOR_PORT_SPEAKER].sig->rate = m->tv.aud_rate;
     return NULL;
 }
 
@@ -153,5 +172,5 @@ const block_class_t MONITOR_BLOCK = {
     .type = "tv", .title = "TV",
     .create = monitor_create_ntsc, .destroy = monitor_destroy,
     .power = monitor_power, .plugged = monitor_plugged,
-    .state_version = 1, .save = monitor_save, .load = monitor_load, .set = monitor_set, .params = monitor_params,
+    .state_version = 2, .save = monitor_save, .load = monitor_load, .set = monitor_set, .params = monitor_params,
 };

@@ -1,5 +1,6 @@
-/* monitor_test.c - the television block: its two inputs, its video cable as a link on the bench
- * graph, and what it shows when the cable, the selector or the mains switch is wrong. */
+/* monitor_test.c - the television block: its two inputs and its speaker lead, its video cable as a
+ * link on the bench graph, and what it shows when the cable, the selector or the mains switch is
+ * wrong. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,6 +8,7 @@
 #include "blocks/atari800/atari800.h"
 #include "bench_cart.h"
 #include "bench_monitor.h"
+#include "links/audio.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -44,9 +46,11 @@ int main(void) {
     CHECK(mon && mon->kind == PORT_SIGNAL && mon->dir == PORT_OUT && !strcmp(mon->family, VIDEO_COMPOSITE_FAMILY));
     CHECK(block_port(&a->blk, "RF") == rf && block_port(&a->blk, "MONITOR") == mon);
     block_t *m = bench_monitor_add(TV_STD_NTSC);
-    CHECK(m && m->nports == 2 && !strcmp(m->cls->type, "tv"));
-    port_t *ant = block_port(m, "ANTENNA"), *vin = block_port(m, "VIDEO IN");
+    CHECK(m && m->nports == 3 && !strcmp(m->cls->type, "tv"));
+    port_t *ant = block_port(m, "ANTENNA"), *vin = block_port(m, "VIDEO IN"), *spk = block_port(m, "SPEAKER");
     CHECK(ant && ant->kind == PORT_SIGNAL && ant->dir == PORT_IN && vin && vin->dir == PORT_IN);
+    CHECK(spk && spk->kind == PORT_SIGNAL && spk->dir == PORT_OUT && !strcmp(spk->family, AUDIO_FAMILY) &&
+          spk->sig && spk->sig->rate > 44000.0 && spk->sig->rate < 45000.0);
     CHECK(monitor_powered(m) && monitor_tv(m)->input == TV_IN_RF);
 
     /* each plug fits the input of its own kind and nothing else */
@@ -64,13 +68,20 @@ int main(void) {
     bench_monitor_set_cable(m, a, VCABLE_RF);
     CHECK(bench_graph()->nlinks == links + 1 && ant->link && ant->link == rf->link && ant->src == rf->src);
     CHECK(bench_monitor_cable(m, a) == VCABLE_RF);
+    uint64_t heard = spk->sig->wr;
     run(a, m, 150);
     CHECK(locked(m) && monitor_tv(m)->color_on);
+    /* the set's sound comes out on the speaker lead while it listens to the antenna */
+    CHECK(spk->sig->wr - heard > (uint64_t)(2.0 * spk->sig->rate));
 
-    /* the selector on the other input: the cable is still in, the set shows nothing of it */
+    /* the selector on the other input: the cable is still in, the set shows nothing of it, and the
+     * video input carries no sound */
     monitor_tv(m)->input = TV_IN_MONITOR;
     run(a, m, 150);
     CHECK(!locked(m) && bench_monitor_cable(m, a) == VCABLE_RF);
+    heard = spk->sig->wr;
+    run(a, m, 30);
+    CHECK(spk->sig->wr == heard);
     /* the cable moved to the monitor jack and the video input: a picture again */
     bench_monitor_set_cable(m, a, VCABLE_MONITOR);
     CHECK(vin->link && !ant->link && !ant->src && bench_graph()->nlinks == links + 1);

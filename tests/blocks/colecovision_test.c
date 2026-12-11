@@ -37,6 +37,30 @@ static double now_s(void) {
     return (double)ts.tv_sec + ts.tv_nsec * 1e-9;
 }
 
+/* The set's speaker lead, recorded: CV_WAV names a 16-bit mono WAV file, 1 V full scale. */
+static FILE *wav;
+static uint64_t wav_rd, wav_n;
+static void wav_header(FILE *f, double rate, uint64_t n) {
+    uint32_t r = (uint32_t)(rate + 0.5), bytes = (uint32_t)(n * 2);
+    uint8_t h[44] = { 'R','I','F','F' };
+    #define U32(at, v) do { uint32_t x_ = (v); for (int i_ = 0; i_ < 4; i_++) h[(at) + i_] = (uint8_t)(x_ >> (8 * i_)); } while (0)
+    U32(4, 36 + bytes); memcpy(h + 8, "WAVEfmt ", 8); U32(16, 16); h[20] = 1; h[22] = 1;
+    U32(24, r); U32(28, r * 2); h[32] = 2; h[34] = 16; memcpy(h + 36, "data", 4); U32(40, bytes);
+    #undef U32
+    fseek(f, 0, SEEK_SET);
+    fwrite(h, 1, 44, f);
+}
+static void wav_take(const port_t *spk) {
+    const signal_t *sg = spk->sig;
+    if (!wav) return;
+    if (sg->wr - wav_rd > sg->size) wav_rd = sg->wr - sg->size;
+    for (; wav_rd < sg->wr; wav_rd++, wav_n++) {
+        float v = sg->buf[wav_rd & (sg->size - 1)] * 32767.0f;
+        int16_t q = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : (int)v);
+        fwrite(&q, 2, 1, wav);
+    }
+}
+
 static bool listed(const char *list, int n) {
     char key[16];
     snprintf(key, sizeof key, "%d", n);
@@ -77,6 +101,12 @@ int main(void) {
     if (faults) printf("graph audit: %s\n", why_audit);
     CHECK(faults == 0);
 
+    port_t *spk = block_port(tv, "SPEAKER");
+    if (getenv("CV_WAV") && *getenv("CV_WAV")) {
+        wav = fopen(getenv("CV_WAV"), "wb");
+        if (!wav) { printf("FAIL: cannot write %s\n", getenv("CV_WAV")); return 1; }
+        wav_header(wav, spk->sig->rate, 0);
+    }
     block_t *vdp = colecovision_vdp(cv);
     ps_t clock_ps = (ps_t)(1e12 / 3579545.0);
     uint64_t clocks = 0;
@@ -89,6 +119,7 @@ int main(void) {
         graph_run(&g, g.now + 228 * clock_ps);
         clocks += 228;
         monitor_run(tv, 0, 0);
+        wav_take(spk);
         color_lines += t->color_on;
         lines_in_frame++;
         if (t->burst_ire > burst_peak) burst_peak = t->burst_ire;
@@ -121,6 +152,11 @@ int main(void) {
         }
     }
     double secs = now_s() - t0;
+    if (wav) {
+        wav_header(wav, spk->sig->rate, wav_n);
+        fclose(wav);
+        printf("sound: %llu samples at %.1f Hz from the set's speaker lead\n", (unsigned long long)wav_n, spk->sig->rate);
+    }
     double real = (double)clocks / 3579545.0;
     z80_regs_t r;
     z80_block_regs(colecovision_cpu(cv), &r);

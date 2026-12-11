@@ -21,6 +21,9 @@
 #define IF_RING     64
 #define CDL_SIZE    2048
 #define PAL_DELAY   1134                /* the glass delay line: 283.5 subcarrier cycles */
+#define SND_STEP    8                   /* the FM detector looks every 8 samples */
+#define SND_LP      0.06f               /* the sound IF's second stage (about 140 kHz NTSC) */
+#define PIC_LP      0.02f               /* the picture carrier reference (about 45 kHz NTSC) */
 
 static float gauss_tbl[4096];
 static float if_taps[2][IF_TAPS / 2 + 1];      /* center tap first */
@@ -91,6 +94,7 @@ void tv_init(tv_t *tv, int standard) {
     tv->pal_sw = 1.0f;
     tv->mix_c = 1.0f; tv->trap_c = 1.0f;
     tv->rng = 0x2545F491u;
+    tv->aud_rate = tv->fs / (pal ? 400.0 : 320.0);
     tv->img = calloc((size_t)TV_W * TV_H, sizeof(uint32_t));
     tv->cdl = calloc(CDL_SIZE, sizeof(float));
     if (!tables_ready) {
@@ -368,6 +372,40 @@ static inline void tv_video(tv_t *tv, float v, float alpha) {
  * feeds the next; the filters that remember (trap, AGC, video) run in order as before. */
 static void if_to_video(tv_t *tv, const rf_t *r, float e);
 
+/* The sound section. bi/bq: the sound carrier, shifted to zero by the trap's oscillator and
+ * through the trap's filter; xi/xq: the IF with the sound taken out, whose picture carrier is the
+ * reference. Every SND_STEP samples the detector measures how far the carrier has turned against
+ * the picture carrier since it last looked; that is the frequency, after the limiter (only the
+ * angle is used). */
+static void sound(tv_t *tv, const float *xi, const float *xq, const float *bi, const float *bq, int n) {
+    const bool pal = tv->standard == TV_STD_PAL;
+    const float dev_peak = pal ? 50e3f : 25e3f;
+    const float to_volts = (float)(tv->fs / SND_STEP / 6.283185307179586) / dev_peak;
+    const float de = 1.0f - expf(-(float)SND_STEP / (float)(tv->fs * (pal ? 50e-6 : 75e-6)));
+    const int per_out = (pal ? 400 : 320) / SND_STEP;
+    float pi = tv->pic_lp.i, pq = tv->pic_lp.q, si = tv->snd_lp.i, sq = tv->snd_lp.q;
+    for (int k = 0; k < n; k++) {
+        pi += (xi[k] - pi) * PIC_LP; pq += (xq[k] - pq) * PIC_LP;
+        si += (bi[k] - si) * SND_LP; sq += (bq[k] - sq) * SND_LP;
+        if (++tv->snd_k < SND_STEP) continue;
+        tv->snd_k = 0;
+        /* the intercarrier: the sound against the picture carrier's phase */
+        float ci = si * pi + sq * pq, cq = sq * pi - si * pq;
+        float di = ci * tv->snd_prev.i + cq * tv->snd_prev.q, dq = cq * tv->snd_prev.i - ci * tv->snd_prev.q;
+        tv->snd_prev.i = ci; tv->snd_prev.q = cq;
+        float f = (di == 0.0f && dq == 0.0f) ? 0.0f : atan2f(dq, di) * to_volts;
+        tv->snd_de += (f - tv->snd_de) * de;
+        tv->snd_acc += tv->snd_de;
+        if (++tv->snd_nacc == per_out) {
+            tv->aud[tv->aud_wr & 8191u] = tv->snd_acc / (float)per_out;
+            tv->aud_wr++;
+            tv->snd_acc = 0.0f;
+            tv->snd_nacc = 0;
+        }
+    }
+    tv->pic_lp.i = pi; tv->pic_lp.q = pq; tv->snd_lp.i = si; tv->snd_lp.q = sq;
+}
+
 static void rf_block(tv_t *tv, const rf_t *r, const float *zi, const float *zq, int n) {
     enum { PAD = RF_BLOCK + 4 };
     float oc[PAD], os[PAD];
@@ -430,6 +468,7 @@ static void rf_block(tv_t *tv, const rf_t *r, const float *zi, const float *zq, 
         xi[k] -= bi[k] * oc[k] - bq[k] * os[k];
         xq[k] -= bi[k] * os[k] + bq[k] * oc[k];
     }
+    sound(tv, xi, xq, bi, bq, n);
 
     /* IF strip: move the middle of the passband to zero frequency and low-pass there. The buffer
      * holds the last IF_TAPS-1 samples of the block before, then this block. */
@@ -483,7 +522,7 @@ static inline float cubic(float p0, float p1, float p2, float p3, float t) {
 }
 
 void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz) {
-    if (n < 3) return;
+    if (!n) return;
     rf_t r;
     rf_setup(tv, &r);
     const double step = fs / tv->fs;
@@ -491,41 +530,42 @@ void tv_rf_in(tv_t *tv, const rf_iq_t *iq, size_t n, double fs, double center_hz
     r.lo_c = (float)cos(TWO_PI * lo_step); r.lo_s = (float)sin(TWO_PI * lo_step);
     if (lo_step == 0.0) { r.lo_c = 1.0f; r.lo_s = 0.0f; }
     r.trap_c = (float)cos(TWO_PI * tv->sound_hz / tv->fs); r.trap_s = (float)sin(TWO_PI * tv->sound_hz / tv->fs);
-    float zi[RF_BLOCK], zq[RF_BLOCK];       /* the cable, resampled to the set's rate, a block at a time */
-    int fill = 0;
-    double p = tv->in_pos;
-    #define IQ_AT(j) ((j) < 0 ? tv->in_hist[3 + (j)] : iq[(j)])
-    while (p < (double)n - 2.0) {
-        long j = (long)floor(p);
-        float t = (float)(p - (double)j);
-        rf_iq_t a = IQ_AT(j - 1), b = IQ_AT(j), c = IQ_AT(j + 1), d = IQ_AT(j + 2), z;
-        if (t == 0.0f) z = b;
-        else { z.i = cubic(a.i, b.i, c.i, d.i, t); z.q = cubic(a.q, b.q, c.q, d.q, t); }
-        zi[fill] = z.i; zq[fill] = z.q;
-        if (++fill == RF_BLOCK) { rf_block(tv, &r, zi, zq, fill); fill = 0; }
-        p += step;
+    /* the cable, resampled to the set's rate: each input sample moves the window on by one, and
+     * the output samples between its middle two are made from it */
+    rf_iq_t *w = tv->in_win;
+    double fr = tv->in_frac;
+    for (size_t j = 0; j < n; j++) {
+        w[0] = w[1]; w[1] = w[2]; w[2] = w[3]; w[3] = iq[j];
+        while (fr < 1.0) {
+            float t = (float)fr;
+            if (t == 0.0f) { tv->z_i[tv->z_fill] = w[1].i; tv->z_q[tv->z_fill] = w[1].q; }
+            else {
+                tv->z_i[tv->z_fill] = cubic(w[0].i, w[1].i, w[2].i, w[3].i, t);
+                tv->z_q[tv->z_fill] = cubic(w[0].q, w[1].q, w[2].q, w[3].q, t);
+            }
+            if (++tv->z_fill == RF_BLOCK) { rf_block(tv, &r, tv->z_i, tv->z_q, RF_BLOCK); tv->z_fill = 0; }
+            fr += step;
+        }
+        fr -= 1.0;
     }
-    if (fill) rf_block(tv, &r, zi, zq, fill);
-    #undef IQ_AT
-    tv->in_pos = p - (double)n;
-    tv->in_hist[0] = iq[n - 3]; tv->in_hist[1] = iq[n - 2]; tv->in_hist[2] = iq[n - 1];
+    tv->in_frac = fr;
 }
 
 void tv_composite_in(tv_t *tv, const float *v, size_t n, double fs) {
-    if (n < 3) return;
     const double step = fs / tv->fs;
-    double p = tv->in_pos;
-    #define CV_AT(j) ((j) < 0 ? tv->cv_hist[3 + (j)] : v[(j)])
-    while (p < (double)n - 2.0) {
-        long j = (long)floor(p);
-        float t = (float)(p - (double)j);
-        float s = t == 0.0f ? CV_AT(j) : cubic(CV_AT(j - 1), CV_AT(j), CV_AT(j + 1), CV_AT(j + 2), t);
-        tv_video(tv, s + 0.25f * gauss(tv), 0.85f);
-        p += step;
+    float *w = tv->cv_win;
+    double fr = tv->in_frac;
+    for (size_t j = 0; j < n; j++) {
+        w[0] = w[1]; w[1] = w[2]; w[2] = w[3]; w[3] = v[j];
+        while (fr < 1.0) {
+            float t = (float)fr;
+            float s = t == 0.0f ? w[1] : cubic(w[0], w[1], w[2], w[3], t);
+            tv_video(tv, s + 0.25f * gauss(tv), 0.85f);
+            fr += step;
+        }
+        fr -= 1.0;
     }
-    #undef CV_AT
-    tv->in_pos = p - (double)n;
-    tv->cv_hist[0] = v[n - 3]; tv->cv_hist[1] = v[n - 2]; tv->cv_hist[2] = v[n - 1];
+    tv->in_frac = fr;
 }
 
 void tv_run_dead(tv_t *tv, double seconds) {

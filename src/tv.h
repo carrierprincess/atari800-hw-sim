@@ -11,7 +11,15 @@
  *
  * Two sets exist: an NTSC-M set (525 lines, 60 Hz, 3.58 MHz color, 4.5 MHz sound) and a
  * PAL-B/G set (625 lines, 50 Hz, 4.43 MHz color with the alternating-line switch and a
- * one-line chroma delay line, 5.5 MHz sound). */
+ * one-line chroma delay line, 5.5 MHz sound).
+ *
+ * The sound: an intercarrier set takes the sound carrier from the IF beside the trap, refers it
+ * to the picture carrier (so fine tuning moves picture and sound together and the sound stays
+ * put), limits it and detects its frequency, then de-emphasizes it (75 us NTSC, 50 us PAL). The
+ * detector's output is the set's sound, in volts at the speaker, 1 V at the standard's peak
+ * deviation (25 kHz NTSC-M, 50 kHz PAL-B/G), at tv->aud_rate samples a second (the set's sample
+ * rate over 320, NTSC, or 400, PAL). Without a carrier the limiter works on noise and the set
+ * hisses. The composite input has no sound. */
 #ifndef A800_TV_H
 #define A800_TV_H
 
@@ -56,9 +64,20 @@ typedef struct tv_s {
     double fs, fsc, h_free, kx, sound_hz;
     float setup, v_off, field_lines;
     uint64_t n;                         /* samples processed */
-    double in_pos;                      /* resampler position in the input block */
-    rf_iq_t in_hist[3];                 /* last input samples of the previous block */
-    float cv_hist[3];
+    /* The resampler and the front end take the input one sample at a time and work in blocks
+     * counted from the start of the stream, so what the set shows and plays depends only on the
+     * samples, never on how the cable hands them over. */
+    rf_iq_t in_win[4];                  /* the last four input samples (radio) */
+    float cv_win[4];                    /* the last four input samples (composite) */
+    double in_frac;                     /* where the next output sample lies after in_win[1] */
+    float z_i[256], z_q[256]; int z_fill;   /* resampled radio waiting for a whole front-end block */
+    /* sound */
+    rf_iq_t pic_lp;                     /* the picture carrier, the intercarrier detector's reference */
+    rf_iq_t snd_lp, snd_prev;           /* the sound IF's second stage; the last carrier the detector saw */
+    uint32_t snd_k;                     /* samples since the stream began, mod the detector's step */
+    float snd_de, snd_acc; int snd_nacc;    /* de-emphasis, and the sum toward the next output sample */
+    double aud_rate;                    /* output samples a second */
+    float aud[8192]; uint64_t aud_wr;   /* the set's sound: aud[i % 8192] for i < aud_wr */
     float mix_c, mix_s, trap_c, trap_s;
     float eh_i[1024], eh_q[1024];       /* tuner output kept for the coax reflection */
     rf_iq_t trap_lp;
