@@ -2060,9 +2060,18 @@ static void mdm_connect_result(fujinet_t *f) {
 
 static bool mdm_connected(const fujinet_t *f) { return f->mdm.client >= 0 && netio_connected(f->mdm.client); }
 static bool mdm_has_caller(const fujinet_t *f) { return f->mdm.listen_h >= 0 && netio_pending(f->mdm.listen_h); }
+/* fnTcpClient::stop drops the socket but not its receive buffer: what had arrived stays counted
+ * by available() until the next connect or answer. (Stock counts only what its last fetch pulled
+ * in; here it is everything that reached the module.) */
 static void mdm_hangup(fujinet_t *f) {
-    if (f->mdm.client >= 0) netio_close(f->mdm.client);
+    if (f->mdm.client >= 0) {
+        f->mdm.rx_left = netio_available(f->mdm.client);
+        netio_close(f->mdm.client);
+    }
     f->mdm.client = -1;
+}
+static int mdm_available(const fujinet_t *f) {
+    return f->mdm.client >= 0 ? netio_available(f->mdm.client) : f->mdm.rx_left;
 }
 static void mdm_tcp_write(fujinet_t *f, const uint8_t *b, int n) {
     if (f->mdm.client >= 0 && n > 0) netio_send(f->mdm.client, b, n);
@@ -2247,6 +2256,7 @@ static void mdm_dial_done(fujinet_t *f) {
             return;
         }
         f->mdm.client = h;
+        f->mdm.rx_left = 0;
         mdm_connect_result(f);
         f->mdm.crx = true;
         f->mdm.cmd_mode = false;
@@ -2258,6 +2268,7 @@ static void mdm_dial_done(fujinet_t *f) {
     }
     if (h >= 0) {                                    /* at_handle_dial */
         f->mdm.client = h;
+        f->mdm.rx_left = 0;
         f->mdm.answered = false;
         f->mdm.answer_timer = f->cycles ? f->cycles : 1;
         f->mdm.cmd_mode = false;
@@ -2272,6 +2283,7 @@ static void mdm_answer(fujinet_t *f) {
     if (!mdm_has_caller(f)) return;
     mdm_hangup(f);
     f->mdm.client = netio_accept(f->mdm.listen_h);
+    f->mdm.rx_left = 0;
     f->mdm.answer_timer = f->cycles ? f->cycles : 1;
     f->mdm.answered = false;
     f->mdm.crx = true;
@@ -2763,7 +2775,7 @@ static void modem_command(fujinet_t *f, uint8_t cmd, uint8_t a1, uint8_t a2) {
         uint8_t st[2] = { 0, 0 };
         st[1] |= conn || caller ? 192 : 0;           /* DSR */
         st[1] |= conn || caller ? 12 : 0;            /* CRX */
-        st[1] |= (f->mdm.client >= 0 && netio_available(f->mdm.client) > 0) || caller ? 1 : 0;
+        st[1] |= mdm_available(f) > 0 || caller ? 1 : 0;
         if (f->auto_answer && caller) {
             f->mdm.active = true;
             f->mdm.answered = false;

@@ -129,6 +129,33 @@ RUN
         sed 's/^[0-9.]* //' "$OUT/netio.stock.echo" > "$OUT/netio.stock.echo.bytes"
         diff "$OUT/netio.ours.echo.bytes" "$OUT/netio.stock.echo.bytes" && echo "  same bytes" || true
     } ;;
+modem)
+    # R1: in command mode through SIOV: a 'W' with ATDT dials the echo server, 'S' reads the
+    # connection bits, a 'W' with text goes to the far end, 'S' again shows the echo waiting.
+    # Concurrent mode needs the R: handler and is left to the unit test.
+    prog="$SIOV_STUB"'100 DIM H$(40):DV=80:B$=CHR$(0):B$(64)=CHR$(0):B$(2)=B$:H$="ATDT127.0.0.1:'"$ECHO_PORT"'":H$(LEN(H$)+1)=CHR$(13)
+110 B$(1,LEN(H$))=H$:CM=87:ST=128:LN=64:X1=LEN(H$):X2=0:GOSUB 9000:? "DIAL ";S
+120 FOR W=1 TO 60:NEXT W
+130 CM=83:ST=64:LN=2:X1=0:GOSUB 9000:? "STATUS ";S;" ";PEEK(ADR(B$));" ";PEEK(ADR(B$)+1)
+140 B$=CHR$(0):B$(64)=CHR$(0):B$(2)=B$:B$(1,7)="PING 42":CM=87:ST=128:LN=64:X1=7:GOSUB 9000:? "WRITE ";S
+150 FOR W=1 TO 60:NEXT W
+160 CM=83:ST=64:LN=2:X1=0:GOSUB 9000:? "STATUS ";S;" ";PEEK(ADR(B$));" ";PEEK(ADR(B$)+1)
+170 CM=65:ST=0:LN=0:X1=128:GOSUB 9000:? "DTR OFF ";S
+180 CM=83:ST=64:LN=2:X1=0:GOSUB 9000:? "STATUS ";S;" ";PEEK(ADR(B$));" ";PEEK(ADR(B$)+1)
+190 END
+RUN
+'
+    for b in ours stock; do
+        echo "== modem: $b"
+        "$OUT/fujinet_referee" --block "$b" --frames 20000 --trace "$OUT/modem.$b.trace" \
+            --screen "$OUT/modem.$b.screen" --shot "$OUT/modem.$b.png" --config "$CONFIG" --flash "$FNDIR/data" --plug-at 300 \
+            --type-at 400 --type "$prog" --after-typing 900 --echo-port "$ECHO_PORT" --echo-log "$OUT/modem.$b.echo" | tee "$OUT/modem.$b.out"
+    done
+    python3 -I "$ROOT/tests/fujinet_referee_compare.py" "$OUT/modem.ours" "$OUT/modem.stock" | tee "$OUT/modem.compare" || true
+    sed 's/^[0-9.]* //' "$OUT/modem.ours.echo" > "$OUT/modem.ours.echo.bytes" 2>/dev/null
+    sed 's/^[0-9.]* //' "$OUT/modem.stock.echo" > "$OUT/modem.stock.echo.bytes" 2>/dev/null
+    diff "$OUT/modem.ours.echo.bytes" "$OUT/modem.stock.echo.bytes" > /dev/null && echo "echo server: same bytes" ||
+        { echo "echo server bytes differ:"; diff "$OUT/modem.ours.echo.bytes" "$OUT/modem.stock.echo.bytes" || true; } ;;
 tnfs)
     # WRITE HOSTS with tnfs.fujibench.com in slot 1, MOUNT HOST 0, OPEN DIRECTORY "/",
     # READ DIRECTORY until the end, CLOSE DIRECTORY.

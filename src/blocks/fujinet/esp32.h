@@ -159,6 +159,7 @@ typedef struct {
         int      cmd_len;
         char     term[16];           /* telnet terminal type */
         int      client, listen_h;   /* netio handles, -1 for none */
+        int      rx_left;            /* bytes fnTcpClient kept after stop() (it clears them on the next call) */
         int      listen_port;
         int      plus_count;
         uint64_t plus_time, answer_timer, last_ring;   /* in machine cycles; 0 = none */
