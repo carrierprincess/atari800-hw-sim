@@ -251,7 +251,8 @@ void memchip_eval(memchip_t *m, uint64_t now, const drive_t *in, const float *vo
     m->now = now;
 #define LVL(k) (isnan(volts[k]) ? 1 : DRV_LEVEL(in[k]))   /* a floating input reads high */
 
-    /* over its ratings */
+    /* over its ratings: from then on no programming or writes, contents kept (assumption, owner
+       unconfirmed) */
     for (int k = 1; k <= p->pins && !m->damaged; k++) {
         float v = volts[k], lim = p->pin_abs;
         if (isnan(v)) continue;

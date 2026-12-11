@@ -24,8 +24,8 @@
  *   (AA 55 80 AA 55, 30 at the sector), chip erase (AA 55 80 AA 55 10) and the ID read (AA 55 90,
  *   F0 to leave), each self-timed with DATA polling and the toggle bit.
  * - A voltage past the part's absolute maximum rating on any pin damages it: from then on it no
- *   longer programs or writes, and it keeps what it held. (What else a damaged part does is the
- *   owner's call, open.)
+ *   longer programs or writes, and it keeps what it held (assumption, owner unconfirmed: what
+ *   damage does is the owner's call; this is the proposed default, in part).
  * - Wear: every write cycle (a page, a sector, a UV erase) is counted; nothing fails on the count.
  */
 #ifndef CHIPS_MEMCHIP_H
