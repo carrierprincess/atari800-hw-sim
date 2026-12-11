@@ -10,6 +10,8 @@
 #include "net_sim.h"
 #include "links/chip_pins.h"
 #include "links/video.h"
+#include "links/c64_keyboard.h"
+#include "links/iec.h"
 #include "blocks/mos6510/mos6510.h"
 #include "blocks/mos251715/mos251715.h"
 #include "blocks/mos656x/mos656x.h"
@@ -32,7 +34,17 @@ typedef struct {
     struct { uint8_t k, kind; int pin; } pins[64];
 } bridge_t;
 
+/* A connector: its pads on the board, and the block's port that is its other side. */
 typedef struct {
+    struct c64 *c;
+    port_t     *port;
+    int         part;
+    drive_t     seen[24];           /* the port's in[] as last put on the nets */
+} conn_t;
+
+enum { C64_PORT_AV, C64_PORT_KEYBOARD, C64_PORT_SERIAL, C64_NPORTS };
+
+typedef struct c64 {
     block_t   blk;
     net_sim_t sim;
     bool      pal;
@@ -46,7 +58,8 @@ typedef struct {
     bool      last_phi2;
     /* the A/V socket's composite video: the board's video stage sums the VIC-II's S/LUM and
      * COLOR pins; each set cabled to it reads from its own place */
-    port_t    ports[1];
+    port_t    ports[C64_NPORTS];
+    conn_t    conn[2];              /* CN1 the keyboard header, CN4 the serial bus DIN */
     video_jack_t av;
     struct { const video_reader_t *who; mos656x_reader_t at; } readers[4];
     float     lum[2048], col[2048];
@@ -85,6 +98,16 @@ static void bridge_init(net_sim_t *s, sim_part_t *p, bridge_t *br, block_t *chip
     }
 }
 
+/* What the rest of a pin's net drives, leaving out the pin itself. */
+static drive_t net_rest(const net_sim_t *s, int pin) {
+    const sim_pin_t *sp = &s->pins[pin];
+    if (sp->eff == DRV_Z && sp->root >= 0 && sp->fault != PF_OPEN && !s->nets[sp->root].contention) {
+        const sim_net_t *n = &s->nets[sp->root];
+        return n->strength > S_Z ? DRIVE(n->strength, n->level) : DRV_Z;
+    }
+    return net_sim_drive_except((net_sim_t *)s, pin, pin);
+}
+
 static void chip_eval(net_sim_t *s, sim_part_t *p) {
     bridge_t *br = p->user;
     block_t *b = br->chip;
@@ -95,14 +118,7 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
         case BP_BOTH: {
             /* what the rest of the net drives: while this pin is not driving, that is what the
              * net resolved to (unless it is fighting, where the solver's own rule decides) */
-            const sim_pin_t *sp = &s->pins[pin];
-            drive_t d;
-            if (sp->eff == DRV_Z && sp->root >= 0 && sp->fault != PF_OPEN && !s->nets[sp->root].contention) {
-                const sim_net_t *n = &s->nets[sp->root];
-                d = n->strength > S_Z ? DRIVE(n->strength, n->level) : DRV_Z;
-            } else {
-                d = net_sim_drive_except(s, pin, pin);
-            }
+            drive_t d = net_rest(s, pin);
             pt->in[k] = DRV_STRENGTH(d) > S_Z ? d : DRIVE(S_Z, net_sim_read(s, pin));
             break;
         }
@@ -123,6 +139,58 @@ static void chip_eval(net_sim_t *s, sim_part_t *p) {
     for (int i = 0; i < br->n; i++) {
         uint8_t kind = br->pins[i].kind;
         if (kind != BP_OPEN && kind != BP_POWER) net_sim_drive(s, br->pins[i].pin, pt->out[br->pins[i].k]);
+    }
+}
+
+/* A connector's pads: what the board drives on each goes out through the port (leaving out
+ * what came in through it), and what the far side drives comes onto the nets. A plug on a
+ * header (the keyboard) is settled at once, so a row read right after a column is written
+ * sees the keys. */
+static void conn_eval(net_sim_t *s, sim_part_t *p) {
+    conn_t *cn = p->user;
+    port_t *pt = cn->port;
+    for (int k = 1; k <= pt->npins; k++) {
+        int pin = part_pin(p, k);
+        if (pin < 0) { pt->out[k] = DRV_Z; continue; }
+        int root = s->pins[pin].root;
+        int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
+        pt->out[k] = rail == RAIL_VCC ? DRIVE(S_SUPPLY, 1) : rail == RAIL_GND ? DRIVE(S_SUPPLY, 0) : net_rest(s, pin);
+    }
+    port_exchange(pt);
+    for (int k = 1; k <= pt->npins && k < 24; k++) {
+        int pin = part_pin(p, k);
+        cn->seen[k] = pt->in[k];
+        if (pin >= 0 && (s->pins[pin].flags & PIN_OUT)) net_sim_drive(s, pin, pt->in[k]);
+    }
+}
+
+static bool conn_seat(c64_t *c, conn_t *cn, const char *ref, port_t *pt) {
+    net_sim_t *s = &c->sim;
+    int part = net_sim_find_part(s, ref);
+    if (part < 0) { fprintf(stderr, "c64: no connector %s on the board\n", ref); return false; }
+    sim_part_t *p = &s->parts[part];
+    cn->c = c;
+    cn->port = pt;
+    cn->part = part;
+    for (int k = 1; k <= pt->npins; k++) {
+        int pin = part_pin(p, k);
+        if (pin < 0) continue;
+        int root = s->pins[pin].root;
+        int rail = root >= 0 ? s->nets[root].rail : RAIL_NONE;
+        s->pins[pin].flags = rail != RAIL_NONE ? 0 : (uint8_t)(PIN_IN | PIN_OUT | PIN_SENSE);
+    }
+    p->eval = conn_eval;
+    p->user = cn;
+    return true;
+}
+
+/* Whether what comes in through a connector's port has changed since it was put on the nets. */
+static void conn_check(c64_t *c) {
+    for (int i = 0; i < 2; i++) {
+        conn_t *cn = &c->conn[i];
+        if (!cn->port) continue;
+        int n = cn->port->npins < 24 ? cn->port->npins : 23;
+        if (memcmp(&cn->seen[1], &cn->port->in[1], (size_t)n)) net_sim_mark_dirty(&c->sim, cn->part);
     }
 }
 
@@ -223,6 +291,7 @@ static ps_t c64_step(block_t *b) {
         if (c->por_part >= 0) net_sim_mark_dirty(&c->sim, c->por_part);
     }
     chip_eval(&c->sim, &c->sim.parts[c->clk_part]);
+    conn_check(c);
     net_sim_settle(&c->sim);
     return t;
 }
@@ -260,7 +329,16 @@ static uint32_t av_read(const video_jack_t *j, video_reader_t *rd, video_sink_fn
     return (uint32_t)(total / 4);
 }
 
-port_t *c64_av_port(block_t *b) { return &self(b)->ports[0]; }
+/* Something cabled to a connector changed what it drives, with no time passing. */
+static void c64_settle(block_t *b) {
+    c64_t *c = self(b);
+    conn_check(c);
+    net_sim_settle(&c->sim);
+}
+
+port_t *c64_av_port(block_t *b) { return &self(b)->ports[C64_PORT_AV]; }
+port_t *c64_keyboard_port(block_t *b) { return &self(b)->ports[C64_PORT_KEYBOARD]; }
+port_t *c64_serial_port(block_t *b) { return &self(b)->ports[C64_PORT_SERIAL]; }
 
 block_t *c64_cpu(block_t *b) { return self(b)->cpu; }
 block_t *c64_vic(block_t *b) { return self(b)->vic; }
@@ -349,15 +427,23 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen) {
         int pin = part_pin(&c->sim.parts[c->por_part], 1);
         if (pin >= 0) c->sim.pins[pin].flags = PIN_OUT;
     }
+    bool wired = port_init_wires(&c->ports[C64_PORT_KEYBOARD], &c->blk, "KEYBOARD", C64KBD_FAMILY, C64KBD_PINS) &&
+                 port_init_wires(&c->ports[C64_PORT_SERIAL], &c->blk, "SERIAL", IEC_FAMILY, IEC_PINS);
+    c->ports[C64_PORT_KEYBOARD].tight = true;
+    if (!wired || !conn_seat(c, &c->conn[0], "C64_CN1", &c->ports[C64_PORT_KEYBOARD]) ||
+        !conn_seat(c, &c->conn[1], "C64_CN4", &c->ports[C64_PORT_SERIAL])) {
+        snprintf(msg, msglen, "a connector could not be wired");
+        return NULL;
+    }
     net_sim_rebuild(&c->sim);
     for (int i = 0; i < c->sim.nparts; i++) net_sim_update_part_power(&c->sim, i);
     for (int i = 0; i < c->sim.nparts; i++)
         if (c->sim.parts[i].eval) net_sim_mark_dirty(&c->sim, i);
     net_sim_settle(&c->sim);
     c->av = (video_jack_t){ .ctx = c, .read = av_read };
-    port_init_source(&c->ports[0], &c->blk, "A/V", VIDEO_COMPOSITE_FAMILY, &c->av);
+    port_init_source(&c->ports[C64_PORT_AV], &c->blk, "A/V", VIDEO_COMPOSITE_FAMILY, &c->av);
     c->blk.ports = c->ports;
-    c->blk.nports = 1;
+    c->blk.nports = C64_NPORTS;
     snprintf(msg, msglen, "C64 (%s) on board 250469", prm->pal ? "PAL" : "NTSC");
     return &c->blk;
 }
@@ -366,12 +452,14 @@ static void c64_destroy(block_t *b) {
     c64_t *c = self(b);
     for (int i = 0; i < c->nchips; i++) c->chip[i]->cls->destroy(c->chip[i]);
     net_sim_free(&c->sim);
+    port_free(&c->ports[C64_PORT_KEYBOARD]);
+    port_free(&c->ports[C64_PORT_SERIAL]);
     free(c);
 }
 
 const block_class_t C64_BLOCK = {
     .type = "c64", .title = "Commodore 64",
-    .destroy = c64_destroy, .step = c64_step,
+    .destroy = c64_destroy, .step = c64_step, .settle = c64_settle,
 };
 
 /* For probes: the level on a net by its name on the board ("/A15", "PHI2"); -1 if there is none. */

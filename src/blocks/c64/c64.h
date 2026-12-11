@@ -28,10 +28,18 @@ block_t *c64_create(const c64_params_t *prm, char *msg, size_t msglen);
 /* Runs the board for n processor cycles (PHI2 periods). */
 void c64_run_cycles(block_t *b, uint64_t n);
 
+/* The block's ports:
+ *   "A/V"       the A/V socket's composite video output, family composite-video;
+ *   "KEYBOARD"  CN1, the 20 pin keyboard header, family c64-keyboard (links/c64_keyboard.h):
+ *               the matrix lines are CIA 1's ports, RESTORE goes to the NMI circuit;
+ *   "SERIAL"    CN4, the serial bus DIN, family iec (links/iec.h): ATN, CLK and DATA driven by
+ *               CIA 2 through the 7406 (U22) and read back by it, held up by RP6. */
+port_t  *c64_av_port(block_t *b);
+port_t  *c64_keyboard_port(block_t *b);
+port_t  *c64_serial_port(block_t *b);
+
 /* For instruments and tests: the processor block, the VIC-II block, and a byte of RAM by the
  * processor's address (read out of the two DRAMs through the board's wiring of their pins). */
-/* The A/V socket's composite video output, a port of family composite-video. */
-port_t  *c64_av_port(block_t *b);
 block_t *c64_cpu(block_t *b);
 block_t *c64_vic(block_t *b);
 uint8_t  c64_peek_ram(block_t *b, uint16_t addr);
