@@ -13469,13 +13469,24 @@
 	)
 	(embedded_fonts no)
 	(gr_text "fujibench.com"
-		(at 107.700 103.740 0)
+		(at 106.639 103.950 0)
 		(layer "F.SilkS")
 		(uuid "528c77af-c9a6-5436-ae1d-4d74d7a7bd92")
 		(effects
 			(font
-				(size 1.2 1.2)
-				(thickness 0.18)
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "Ruby"
+		(at 114.689 103.950 0)
+		(layer "F.SilkS")
+		(uuid "e3b5d0b9-2a36-5f82-af93-7325cd5fd78c")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
 			)
 		)
 	)
