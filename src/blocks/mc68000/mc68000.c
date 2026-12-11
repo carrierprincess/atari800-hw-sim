@@ -42,6 +42,7 @@ typedef struct {
     bool     vpa;                       /* the cycle became a 6800 one */
     bool     vma;
     bool     e_seen_high;
+    bool     e_latched;                 /* the 6800 read's data, taken as E fell */
     uint16_t rdata;
     bool     clk;
     int      ecount;                    /* CLK periods into E's cycle of ten */
@@ -124,7 +125,7 @@ static void start_action(cpu_t *c) {
     c->act = m68000_next(&c->cpu);
     c->clocks = 0;
     c->status = M68000_OK;
-    c->vpa = c->vma = c->e_seen_high = false;
+    c->vpa = c->vma = c->e_seen_high = c->e_latched = false;
     c->rdata = 0;
     switch (c->act->kind) {
     case M68000_READ: case M68000_WRITE: case M68000_IACK:
@@ -145,6 +146,11 @@ static void read_data(cpu_t *c) {
 }
 
 static void rising(cpu_t *c) {
+    /* E falls at this edge: a 6800 read takes the data still on the bus from the high phase */
+    if (c->ecount == 9 && c->vpa && c->vma && c->e_seen_high && c->act && c->act->kind != M68000_WRITE) {
+        read_data(c);
+        c->e_latched = true;
+    }
     c->ecount = (c->ecount + 1) % 10;
     c->cycles++;
     /* the interrupt level on the pins, as the processor sees it at each clock */
@@ -191,7 +197,8 @@ static void falling(cpu_t *c) {
             /* the 6800 cycle: /VMA once E is low, the transfer as E falls after its high phase */
             if (!e && !c->vma) c->vma = true;
             if (c->vma && c->e_seen_high && !e) {
-                if (c->act->kind != M68000_WRITE) read_data(c);
+                if (c->act->kind != M68000_WRITE && !c->e_latched) read_data(c);
+                c->e_latched = false;
                 c->bs = BS_S7;
                 c->vma = false;
                 break;
