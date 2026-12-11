@@ -15,7 +15,7 @@
 #define BLOCKS_MOS6510_H
 
 #include <stdint.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 extern const block_class_t MOS6510_BLOCK;
 extern const char MOS6510_PIN_LIST[];

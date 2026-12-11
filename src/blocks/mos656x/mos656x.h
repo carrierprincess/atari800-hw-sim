@@ -21,7 +21,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 enum { VIC_6569 = 0, VIC_6567R8 = 1, VIC_8565 = 2, VIC_8562 = 3 };
 extern const block_class_t MOS656X_BLOCK;

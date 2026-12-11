@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/atari_cart.h"
 
 extern const block_class_t CART_BLOCK;

@@ -1,6 +1,6 @@
 #!/bin/bash
 # An Apple II Plus boots DOS 3.3 from the FujiNet on its Disk II card and catalogs the disk
-# (tests/core/fujinet_a2_test.c): the main board, the card in slot 6 and the FujiNet are three
+# (tests/blocks/fujinet_a2_test.c): the main board, the card in slot 6 and the FujiNet are three
 # blocks joined by links. It needs a real DOS 3.3 System Master image, which is not in the
 # repository: set A800HW_A2_DISK to its path, as tests/smoke.sh does. A800HW_A2_WOZ, if set,
 # is a WOZ image to boot as well.
@@ -13,11 +13,11 @@ if [ -z "${A800HW_A2_DISK:-}" ] || [ ! -f "${A800HW_A2_DISK:-}" ]; then
     exit 1
 fi
 OUT=$(mktemp -d /tmp/fujibench-a2fn.XXXXXX)
-inc="-Isrc -Ichips -Itests/core"
+inc="-Isrc -Ichips -Itests/blocks"
 SRC="src/blocks/apple2/apple2.c src/blocks/disk2_card/disk2_card.c src/chips_impl.c
-  src/core/graph.c src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/analog.c
+  src/graph/graph.c src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/analog.c
   src/blocks/fujinet_a2/fujiapple.c src/blocks/fujinet_a2/iwm_fw.c src/blocks/fujinet_a2/board_data.c"
-if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/test.o" tests/core/fujinet_a2_test.c 2> "$OUT/build.log" &&
+if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/test.o" tests/blocks/fujinet_a2_test.c 2> "$OUT/build.log" &&
    gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/fa.o" src/blocks/fujinet_a2/fujiapple.c 2>> "$OUT/build.log" &&
    gcc -std=gnu11 -O2 -w $inc -o "$OUT/test" "$OUT/test.o" $SRC -lm -lpthread 2>> "$OUT/build.log" &&
    "$OUT/test" "$A800HW_A2_DISK" ${A800HW_A2_WOZ:+"$A800HW_A2_WOZ"} > "$OUT/test.out" 2>&1

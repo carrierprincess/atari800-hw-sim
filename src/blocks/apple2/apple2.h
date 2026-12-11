@@ -28,7 +28,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/apple_game.h"
 #include "links/apple_slot.h"
 #include "links/audio.h"

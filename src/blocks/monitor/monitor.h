@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/video.h"
 #include "tv.h"
 

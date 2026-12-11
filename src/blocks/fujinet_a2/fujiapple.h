@@ -8,7 +8,7 @@
 #ifndef BLOCKS_FUJINET_A2_FUJIAPPLE_H
 #define BLOCKS_FUJINET_A2_FUJIAPPLE_H
 
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/apple_disk.h"
 
 /* Its power() hook is the USB power lead. A new block has none. */

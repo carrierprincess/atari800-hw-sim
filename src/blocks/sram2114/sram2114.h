@@ -8,7 +8,7 @@
 #define BLOCKS_SRAM2114_H
 
 #include <stdint.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 extern const block_class_t SRAM2114_BLOCK;
 extern const char SRAM2114_PIN_LIST[];

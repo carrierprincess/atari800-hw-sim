@@ -6,7 +6,7 @@ fail=0
 C64_SRC="src/blocks/c64/c64.c src/blocks/c64/board_data.c src/blocks/mos6510/mos6510.c
   src/blocks/mos251715/mos251715.c src/blocks/mos656x/mos656x.c src/blocks/mos8701/mos8701.c
   src/blocks/rom/rom.c src/blocks/dram41464/dram41464.c src/blocks/sram2114/sram2114.c src/blocks/ttl/ttl.c src/blocks/mos6526/mos6526.c
-  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/chips_impl.c src/core/graph.c"
+  src/net_sim.c src/ic_models.c src/ic_models_xl.c src/ic_models_a2.c src/chips_impl.c src/graph/graph.c"
 run() { # name, test source, sources
     local name=$1 inc="-Isrc -Ichips -Iroms -Ithird_party"
     if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $inc -c -o "$OUT/$name.o" "$2" 2> "$OUT/$name.log" &&
@@ -15,6 +15,18 @@ run() { # name, test source, sources
     then echo "PASS  $name   ($(tail -1 "$OUT/$name.out"))"
     else echo "FAIL  $name   (see $OUT/$name.log and $OUT/$name.out)"; fail=$((fail + 1)); fi
 }
-run c64-pla tests/core/c64_pla_test.c "src/blocks/mos251715/mos251715.c src/core/graph.c"
-run c64-boot tests/core/c64_boot_test.c "$C64_SRC"
+run c64-pla tests/blocks/c64_pla_test.c "src/blocks/mos251715/mos251715.c src/graph/graph.c"
+run c64-boot tests/blocks/c64_boot_test.c "$C64_SRC"
+# VICE's picture of the same boot, as color numbers: its colodore palette exactly (no video
+# filter, neutral color controls), about three seconds after power-on
+ROMS=${C64_ROMS:-/usr/share/vice/C64}
+if command -v x64sc > /dev/null && command -v xvfb-run > /dev/null; then
+    timeout 120 xvfb-run -a x64sc -default -drive8type 0 -sounddev dummy -warp -VICIIfilter 0 \
+        -VICIIextpal -VICIIpalette colodore.vpl -VICIIsaturation 1000 -VICIIcontrast 1000 \
+        -VICIIbrightness 1000 -VICIIgamma 1000 -VICIItint 1000 -limitcycles 3000000 \
+        -exitscreenshot "$OUT/vice_boot.png" > "$OUT/vice.log" 2>&1
+    python3 -I tools/vice_shot_to_dots.py "$OUT/vice_boot.png" "$ROMS/colodore.vpl" "$OUT/vice_boot.dots" >> "$OUT/vice.log" 2>&1
+fi
+C64_VICE_DOTS="$OUT/vice_boot.dots" C64_SHOTS="$OUT" \
+    run c64-video tests/blocks/c64_video_test.c "$C64_SRC src/tv.c src/blocks/monitor/monitor.c src/png_out.c"
 exit $fail

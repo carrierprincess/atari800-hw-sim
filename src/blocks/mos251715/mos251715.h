@@ -3,7 +3,7 @@
 #define BLOCKS_MOS251715_H
 
 #include <stdint.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 extern const block_class_t MOS251715_BLOCK;
 extern const char MOS251715_PIN_LIST[];

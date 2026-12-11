@@ -7,7 +7,7 @@ need. It is a proposal to be approved before the code changes. The rules it foll
 
 ## Where things stand
 
-- `src/core/` (to be renamed `src/graph/`) has blocks, ports, links and the graph. A port is a
+- `src/graph/` (to be renamed `src/graph/`) has blocks, ports, links and the graph. A port is a
   set of pins (`PORT_WIRES`, each pin a `drive_t`: a level and a strength), a sampled signal
   (`PORT_SIGNAL`) or a slot for media (`PORT_MEDIA`). A link joins two ports.
 - Inside a computer, `net_sim` solves one board: every chip is a part with a pin spec and an
@@ -74,6 +74,12 @@ model; it is compiled for running:
 
 So the hierarchy costs nothing at run time: it changes who owns the state and what a fault is,
 not the inner loop.
+
+One graph step runs every block on the bench, each at its own clock. The web build does not
+do that yet: `wc_run` and `wc_run_cycles` in `src/web/web.c` call `atari800_run` or
+`apple2_run` for whichever computer is on the bench. That machine-specific stepping is a stopgap.
+The target is a single graph step that runs every block, computers included, with no code in the
+web build that knows which machine is on the bench.
 
 ### Opening the box
 

@@ -13,7 +13,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 enum { ROM_2332, ROM_2364, ROM_27128 };
 extern const block_class_t ROM_BLOCK;

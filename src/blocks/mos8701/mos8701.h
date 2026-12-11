@@ -9,7 +9,7 @@
 #define BLOCKS_MOS8701_H
 
 #include <stdbool.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 extern const block_class_t MOS8701_BLOCK;
 extern const char MOS8701_PIN_LIST[];

@@ -10,7 +10,7 @@
 #ifndef BLOCKS_TTL_H
 #define BLOCKS_TTL_H
 
-#include "core/block.h"
+#include "graph/block.h"
 
 enum { TTL_74LS08, TTL_74LS06, TTL_74LS14, TTL_CD4066 };
 extern const block_class_t TTL_BLOCK;

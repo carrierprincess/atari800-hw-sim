@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "board_data.h"
-#include "core/wire.h"
+#include "graph/wire.h"
 
 /* Interactive pin fault modes. */
 enum { PF_OK = 0, PF_OPEN, PF_GND, PF_VCC };

@@ -11,7 +11,7 @@
 #define BLOCKS_DRAM41464_H
 
 #include <stdint.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 extern const block_class_t DRAM41464_BLOCK;
 extern const char DRAM41464_PIN_LIST[];

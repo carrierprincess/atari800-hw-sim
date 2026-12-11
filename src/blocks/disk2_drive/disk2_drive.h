@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/apple_disk.h"
 
 extern const block_class_t DISK2_DRIVE_BLOCK;

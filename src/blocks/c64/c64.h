@@ -14,7 +14,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 extern const block_class_t C64_BLOCK;
 

@@ -5,7 +5,7 @@ These are the owner's design rules. They are binding for every change, human or 
 ## The simulator is a graph of independent blocks
 
 - There is no core. There are only objects (blocks) and the cables between them. The shared
-  code that defines ports and links (now `src/core/`, to be renamed `src/graph/`) holds no device,
+  code that defines ports and links (`src/graph/`) holds no device,
   no machine and no state of any device. Each computer lives in its own block folder like every
   other device.
 

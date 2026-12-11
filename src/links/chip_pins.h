@@ -14,7 +14,7 @@
 #define LINKS_CHIP_PINS_H
 
 #include <stdbool.h>
-#include "core/block.h"
+#include "graph/block.h"
 
 #define CHIP_PINS_FAMILY_PREFIX "pins-"
 

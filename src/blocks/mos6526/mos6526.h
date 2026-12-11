@@ -11,7 +11,7 @@
 #ifndef BLOCKS_MOS6526_H
 #define BLOCKS_MOS6526_H
 
-#include "core/block.h"
+#include "graph/block.h"
 
 extern const block_class_t MOS6526_BLOCK;
 extern const char MOS6526_PIN_LIST[];

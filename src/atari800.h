@@ -15,7 +15,7 @@
 #include "pokey.h"
 #include "pia6520.h"
 #include "cartridge.h"
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/atari_cart.h"
 #include "links/atari_controller.h"
 #include "links/atari_sio.h"

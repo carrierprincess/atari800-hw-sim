@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/atari_sio.h"
 
 /* Its power() hook is the USB power lead: plugged in or pulled out. A new block has none. */

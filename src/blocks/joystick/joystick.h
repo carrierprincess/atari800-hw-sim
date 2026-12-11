@@ -11,7 +11,7 @@
 
 #include <stdint.h>
 
-#include "core/block.h"
+#include "graph/block.h"
 #include "links/atari_controller.h"
 
 extern const block_class_t JOYSTICK_BLOCK;
