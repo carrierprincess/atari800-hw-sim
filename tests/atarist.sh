@@ -48,4 +48,18 @@ else
     notrun m68000-musashi "no Musashi checkout at $MUSASHI_DIR, or it did not build"
 fi
 
+# The ST's other chips as blocks, each driven at its pins by its own test.
+chiptest() {
+    local name=$1 test=$2; shift 2
+    if gcc -std=gnu11 -O2 -Wall -Wextra -Werror $INC -o "$OUT/$name" "$test" "$@" src/graph/graph.c -lm \
+           2> "$OUT/$name.log"; then
+        if "$OUT/$name" > "$OUT/$name.out" 2>&1
+        then echo "PASS  $name   ($(tail -1 "$OUT/$name.out"))"
+        else echo "FAIL  $name   (see $OUT/$name.out)"; fail=$((fail + 1)); fi
+    else
+        echo "FAIL  $name   (does not build, see $OUT/$name.log)"; fail=$((fail + 1))
+    fi
+}
+chiptest dram41256 tests/blocks/dram41256_test.c src/blocks/dram41256/dram41256.c
+
 exit $fail
