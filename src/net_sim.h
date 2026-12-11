@@ -7,6 +7,7 @@
 #ifndef NET_SIM_H
 #define NET_SIM_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include "board_data.h"
@@ -104,6 +105,8 @@ struct sim_part {
     part_eval_fn commit;
     part_eval_fn reset;
     void *state;
+    size_t state_size;          /* bytes at state: the part model's own, saved with the board */
+    size_t state_keep;          /* its leading bytes that point into the board, kept on a load */
     void *user;
     int ras_pin_first;
     uint8_t bank_idle;

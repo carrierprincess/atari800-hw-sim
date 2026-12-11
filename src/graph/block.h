@@ -36,6 +36,8 @@ typedef struct block block_t;
 typedef struct port port_t;
 typedef struct link link_t;
 typedef struct graph graph_t;
+struct state_out;
+struct state_in;
 typedef uint64_t ps_t;                  /* picoseconds since the bench was switched on */
 
 typedef enum { PORT_WIRES, PORT_SIGNAL, PORT_MEDIA } port_kind_t;
@@ -120,6 +122,16 @@ typedef struct block_class {
     /* Sets one of the block's own parameters ("standard" to "PAL"), as a GNU Radio block's
      * parameter is set on that block. NULL when it took it, or why not. */
     const char              *(*set)(block_t *b, const char *key, const char *value);
+    /* Save states (graph/state.h). The version of what save writes, bumped whenever that
+     * changes, so a state from another build is refused rather than misread; save writes the
+     * block's own state (not its ports, which the graph saves) and load reads it back over a
+     * block of the same type, returning NULL or why not. A block without them cannot be saved. */
+    uint32_t                  state_version;
+    void                     (*save)(block_t *b, struct state_out *o);
+    const char              *(*load)(block_t *b, struct state_in *in);
+    /* For a board: the i-th chip block seated on it and the part it sits on ("C64_U7"; where
+     * may be NULL), NULL past the last. The graph saves and loads each as a block of its own. */
+    block_t                 *(*child)(block_t *b, int i, const char **where);
 } block_class_t;
 
 struct block {

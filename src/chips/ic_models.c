@@ -10,7 +10,7 @@ void ic_bind_type(net_sim_t *s, int part_idx, const ic_type_t *t) {
     p->commit = t->commit;
     p->reset = t->reset;
     p->tech = (uint8_t)t->tech;
-    if (t->state_size) p->state = calloc(1, t->state_size);
+    if (t->state_size) { p->state = calloc(1, t->state_size); p->state_size = t->state_size; }
 
     char *copy = strdup(t->pins), *save = NULL;
     int number = 1;
@@ -661,6 +661,7 @@ void passive_configure(net_sim_t *s, int part_idx, int kind, int pin_a, int pin_
     st->delayed = 1;
     st->por_until = POR_HOLD_CYCLES;
     p->state = st;
+    p->state_size = sizeof *st;
     p->eval = passive_eval;
     if (kind == PASSIVE_DELAY) {
         s->pins[pin_a].flags = (p->rfault == RF_SHORT ? PIN_SENSE : 0) | PIN_IN;
