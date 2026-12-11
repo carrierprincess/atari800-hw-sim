@@ -54,40 +54,64 @@ static const uint8_t ROUTINE[] = {
     0x4C, 0x34, 0x06,       /* 0634 JMP $0634 */
 };
 
-static const char *make_cart(void) {
-    static uint8_t car[16 + 0x10000];
+/* A second cartridge, of the kind whose banks are chosen by the address of ANY access to
+ * $D500-$D51F, reads included (MaxFlash 128K; $D510-$D51F switch it off). Its routine runs
+ * from $0510 and reads PORTA: the opcode fetch that follows is at $0518, an address that has
+ * the control page's A8-A10. The board decodes the page from those lines and from an I/O select
+ * made of the upper ones, so a new address appearing before PHI2 has fallen would look, for a
+ * moment, like a read of $D518 and switch the cartridge off. */
+static const uint8_t ROUTINE2[] = {
+    0xAD, 0x90, 0x06,       /* 0510 LDA $0690   wait for the go */
+    0xF0, 0xFB,             /* 0513 BEQ $0510 */
+    0xAD, 0x00, 0xD3,       /* 0515 LDA PORTA */
+    0xAD, 0x10, 0xA0,       /* 0518 LDA $A010 */
+    0x8D, 0x80, 0x06,       /* 051B STA $0680   still bank 0 */
+    0x8D, 0x03, 0xD5,       /* 051E STA $D503   bank 3 */
+    0xAD, 0x10, 0xA0,       /* 0521 LDA $A010 */
+    0x8D, 0x81, 0x06,       /* 0524 STA $0681 */
+    0xA9, 0xA5,             /* 0527 LDA #$A5 */
+    0x8D, 0x85, 0x06,       /* 0529 STA $0685   done */
+    0x4C, 0x2C, 0x05,       /* 052C JMP $052C */
+};
+
+/* Every bank holds the same start code, which copies `routine` to `dest` and jumps there, and
+ * at $A010 a byte that names the bank (`mark` + bank). */
+static const char *make_cart(int car_type, int banks, const uint8_t *routine, int len, uint16_t dest, uint8_t mark) {
+    static uint8_t car[16 + 0x20000];
     memset(car, 0xFF, sizeof car);
     memset(car, 0, 16);
     memcpy(car, "CART", 4);
-    car[7] = 10;                                    /* .car type 10: Diamond 64K */
-    for (int bank = 0; bank < 8; bank++) {
+    car[7] = (uint8_t)car_type;
+    for (int bank = 0; bank < banks; bank++) {
         uint8_t *b = car + 16 + bank * 0x2000;
-        static const uint8_t start[] = {
-            0xA2, sizeof ROUTINE - 1,               /* A000 LDX #n-1 */
-            0xBD, 0x20, 0xA0,                       /* A002 LDA $A020,X */
-            0x9D, 0x00, 0x06,                       /* A005 STA $0600,X */
-            0xCA,                                   /* A008 DEX */
-            0x10, 0xF7,                             /* A009 BPL $A002 */
-            0x4C, 0x00, 0x06,                       /* A00B JMP $0600 */
+        const uint8_t start[] = {
+            0xA2, (uint8_t)(len - 1),                               /* A000 LDX #n-1 */
+            0xBD, 0x20, 0xA0,                                       /* A002 LDA $A020,X */
+            0x9D, (uint8_t)dest, (uint8_t)(dest >> 8),              /* A005 STA dest,X */
+            0xCA,                                                   /* A008 DEX */
+            0x10, 0xF7,                                             /* A009 BPL $A002 */
+            0x4C, (uint8_t)dest, (uint8_t)(dest >> 8),              /* A00B JMP dest */
         };
         memcpy(b, start, sizeof start);
-        b[0x10] = (uint8_t)bank;
+        b[0x10] = (uint8_t)(mark + bank);
         b[0x1F] = 0x60;                             /* RTS: the init routine */
-        memcpy(b + 0x20, ROUTINE, sizeof ROUTINE);
+        memcpy(b + 0x20, routine, (size_t)len);
         b[0x1FFA] = 0x00; b[0x1FFB] = 0xA0;         /* start $A000 */
         b[0x1FFC] = 0x00;                           /* a cartridge is present */
         b[0x1FFD] = 0x04;                           /* start it, no disk boot */
         b[0x1FFE] = 0x1F; b[0x1FFF] = 0xA0;         /* init $A01F */
     }
-    return tmp_file("banks.car", car, sizeof car);
+    return tmp_file("banks.car", car, 16 + (size_t)banks * 0x2000);
 }
 
-static void cart_case(bool xe, bool fast) {
+static void cart_case(bool xe, bool fast, bool by_read) {
     char msg[300], what[64];
     snprintf(what, sizeof what, "%s, %s", xe ? "130XE" : "800XL", fast ? "fast path" : "pin level");
     atari800_t *a = xe ? atari800_create_xe(true) : atari800_create_xl(true);
     atari800_set_drive_attached(a, false);
-    if (!bench_cart_push_file(a, make_cart(), msg, sizeof msg)) { printf("FAIL %s: %s\n", what, msg); fails++; return; }
+    const char *car = by_read ? make_cart(41, 16, ROUTINE2, sizeof ROUTINE2, 0x0510, 0x40)
+                              : make_cart(10, 8, ROUTINE, sizeof ROUTINE, 0x0600, 0);
+    if (!bench_cart_push_file(a, car, msg, sizeof msg)) { printf("FAIL %s: %s\n", what, msg); fails++; return; }
     atari800_power_on(a);
     for (int f = 0; f < 200; f++) atari800_run(a, ATARI_CYCLES_PER_FRAME);    /* the OS starts the cartridge */
     a->fast_enabled = fast;
@@ -97,7 +121,13 @@ static void cart_case(bool xe, bool fast) {
     uint8_t got[6];
     for (int i = 0; i < 6; i++) got[i] = atari800_dram_peek(a, (uint16_t)(0x0680 + i));
     static const uint8_t want[6] = { 2, 7, 7, 0xFF, 3, 0xA5 };
-    if (memcmp(got, want, 6)) {
+    if (by_read) {
+        if (got[0] != 0x40 || got[1] != 0x43 || got[5] != 0xA5) {
+            printf("FAIL %s, banks by any access: read %02X then %02X, end mark %02X; wanted 40 43, A5\n",
+                   what, got[0], got[1], got[5]);
+            fails++;
+        }
+    } else if (memcmp(got, want, 6)) {
         printf("FAIL %s: banks read %02X %02X %02X, PORTA %02X, bank %02X, end mark %02X; wanted 02 07 07, FF, 03, A5\n",
                what, got[0], got[1], got[2], got[3], got[4], got[5]);
         fails++;
@@ -186,8 +216,10 @@ int main(void) {
     if (!mkdtemp(tmpdir)) { printf("FAIL no temporary folder\n"); return 1; }
     border_case();
     for (int xe = 0; xe < 2; xe++) {
-        cart_case(xe, true);
-        cart_case(xe, false);
+        for (int by_read = 0; by_read < 2; by_read++) {
+            cart_case(xe, true, by_read);
+            cart_case(xe, false, by_read);
+        }
         xex_case(xe);
     }
     char path[128];

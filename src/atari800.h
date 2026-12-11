@@ -241,6 +241,8 @@ typedef struct atari800 {
 
     /* Cached output bus values to avoid redundant pin updates */
     int32_t cache_cpu_addr, cache_cpu_data;
+    uint64_t cpu_bus_pins;          /* what the CPU's bus pins show: they change only while PHI0 is low */
+    bool     cpu_bus_run;
     int32_t cache_antic_addr, cache_antic_data;
     int32_t cache_gtia_data, cache_pokey_data, cache_pia_data;
     int     cache_gtia_lum, cache_gtia_csync, cache_gtia_consol, cache_gtia_col;

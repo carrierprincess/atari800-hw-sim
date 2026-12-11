@@ -42,9 +42,9 @@ static const part_meta_t *xe_parts(int *n);
  * PHI2 out (pin 39) and PHI1 out (pin 3) follow the PHI0 input (pin 37). */
 static void sally_eval(net_sim_t *s, sim_part_t *p) {
     atari800_t *a = p->user;
-    uint64_t pins = a->cpu_pins;
     bool run = a->xl_halt_latch != 0;
     int phi0 = pin_in(s, p, 37);
+    uint64_t pins = cpu_bus_hold(a, a->cpu_pins, phi0 != 0, &run);
     bool write = (pins & M6502_RW) == 0;
     pin_out(s, p, 39, DRV_BIT(phi0));
     pin_out(s, p, 3, DRV_BIT(!phi0));

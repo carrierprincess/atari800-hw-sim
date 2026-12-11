@@ -292,9 +292,25 @@ static const conn_meta_t *conn_table(const atari800_t *a, int *n) {
  *     write cycles (producing the 1.14 MHz average PHI0 in FSM Table 7-1);
  *   - Z303 & Z304 (74LS244) tri-state 6502 A0..A15 when CPU_BE_N is high;
  *   - Z301B & Z301A force backplane R/W_EARLY high (Read) when CPU_BE_N is high. */
+/* A 6502 changes its address, R/W and SYNC outputs after PHI2 has fallen, never while it is
+ * high. The core has already advanced to the next cycle when the clock's falling edge is still
+ * on its way through the board, so until PHI0 is seen low the pins keep showing the cycle that
+ * is ending: decoders downstream never see a new address inside the old cycle's PHI2. */
+static uint64_t cpu_bus_hold(atari800_t *a, uint64_t pins, bool phi0_high, bool *run) {
+    const uint64_t bus = 0xFFFFull | M6502_RW;
+    if (!phi0_high || (!((pins ^ a->cpu_bus_pins) & bus) && *run == a->cpu_bus_run)) {
+        a->cpu_bus_pins = pins;
+        a->cpu_bus_run = *run;
+        return pins;
+    }
+    *run = a->cpu_bus_run;
+    return a->cpu_bus_pins;
+}
+
 static void cpu6502_eval(net_sim_t *s, sim_part_t *p) {
     atari800_t *a = p->user;
-    uint64_t pins = a->cpu_pins;
+    bool run = true;
+    uint64_t pins = cpu_bus_hold(a, a->cpu_pins, pin_in(s, p, 37) != 0, &run);
     uint16_t addr = M6502_GET_ADDR(pins);
     bool write = (pins & M6502_RW) == 0;
 
